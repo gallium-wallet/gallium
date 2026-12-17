@@ -1,0 +1,693 @@
+// Secondary windows. Each is a real OS window.
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Field, FlowCard } from "types.slint";
+import { Cell, FieldLabel, FlowView, HeaderCell, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
+
+component FieldRow inherits HorizontalLayout {
+    in property <Field> field;
+    in property <length> key-width: Theme.label-width;
+    spacing: Theme.s3;
+    FieldLabel {
+        text: root.field.key;
+        width: root.key-width;
+    }
+    Text {
+        text: root.field.value;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+}
+
+component FlowScroll inherits ScrollView {
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    content-width: self.visible-width;
+    content-height: fv.height;
+    fv := FlowView {
+        width: root.visible-width;
+        inputs: root.inputs;
+        outputs: root.outputs;
+    }
+}
+
+export component TxDialog inherits Window {
+    in property <string> window-title: "Transaction";
+    title: root.window-title;
+    preferred-width: 980px;
+    preferred-height: 660px;
+    in property <string> txid;
+    in property <[Field]> fields;
+    in property <bool> mixed;
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    in-out property <string> label;
+    callback copy(string);
+    callback save-label();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Transaction ID"; }
+            LineEdit {
+                text: root.txid;
+                read-only: true;
+                font-family: Theme.mono;
+            }
+            Button {
+                text: "Copy";
+                clicked => { root.copy(root.txid); }
+            }
+        }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Label"; }
+            LineEdit {
+                text <=> root.label;
+                accepted => { root.save-label(); }
+            }
+            Button {
+                text: "Save";
+                clicked => { root.save-label(); }
+            }
+        }
+        if root.mixed: Text {
+            text: "⚠ This transaction spent coins from several compartments together.";
+            color: Theme.warning;
+        }
+        Rectangle { height: Theme.s2; }
+        FlowScroll {
+            vertical-stretch: 1;
+            inputs: root.inputs;
+            outputs: root.outputs;
+        }
+    }
+}
+
+export component ReviewDialog inherits Window {
+    title: "Review transaction";
+    preferred-width: 980px;
+    preferred-height: 700px;
+    in property <[Field]> fields;
+    in property <[string]> warnings;
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    in property <string> error;
+    in-out property <string> label;
+    callback sign();
+    callback cancel();
+    callback copy-psbt();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: "Check where every coin goes before signing"; }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Label"; }
+            LineEdit { text <=> root.label; }
+        }
+        for w in root.warnings: Text {
+            text: "⚠ " + w;
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.s2; }
+        FlowScroll {
+            vertical-stretch: 1;
+            inputs: root.inputs;
+            outputs: root.outputs;
+        }
+        if root.error != "": Text {
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Copy unsigned PSBT";
+                clicked => { root.copy-psbt(); }
+            }
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Sign & broadcast";
+                primary: true;
+                clicked => { root.sign(); }
+            }
+        }
+    }
+}
+
+export component MessageDialog inherits Window {
+    title: "Sign / verify message";
+    preferred-width: 680px;
+    preferred-height: 460px;
+    in-out property <string> address;
+    in-out property <string> message;
+    in-out property <string> signature;
+    in property <string> result;
+    in property <bool> ok;
+    callback sign();
+    callback verify();
+    callback dismiss();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Address"; }
+            LineEdit {
+                text <=> root.address;
+                font-family: Theme.mono;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            vertical-stretch: 1;
+            FieldLabel { text: "Message"; vertical-alignment: top; }
+            TextEdit {
+                text <=> root.message;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Signature"; vertical-alignment: top; }
+            TextEdit {
+                text <=> root.signature;
+                height: 70px;
+                font-size: Theme.font;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: Theme.label-width; }
+            Text {
+                text: root.result;
+                color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        Muted {
+            text: "Legacy, nested and native SegWit use the BIP-137 format. Taproot needs BIP-322 (later milestone).";
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            vertical-stretch: 0;
+            alignment: end;
+            Button {
+                text: "Sign";
+                clicked => { root.sign(); }
+            }
+            Button {
+                text: "Verify";
+                clicked => { root.verify(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+export component WalletInfoDialog inherits Window {
+    in property <string> window-title: "Wallet information";
+    title: root.window-title;
+    preferred-width: 780px;
+    preferred-height: 620px;
+    in property <[Field]> fields;
+    in property <[Field]> keychains;
+    in property <bool> has-seed;
+    in property <bool> seed-shown;
+    in property <[string]> seed-words;
+    in property <[string]> types;
+    in-out property <int> acct-type: 0;
+    in-out property <int> acct-number: 1;
+    in-out property <string> custom-path;
+    in property <string> message;
+    in property <bool> ok;
+    callback show-seed(bool);
+    callback add-standard();
+    callback add-custom();
+
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s2;
+            alignment: start;
+            for f in root.fields: FieldRow { field: f; }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Seed words"; }
+            if !root.has-seed: Muted { text: "This wallet has no seed."; }
+            if root.has-seed && !root.seed-shown: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Show seed words…";
+                    clicked => { root.show-seed(true); }
+                }
+            }
+            if root.has-seed && root.seed-shown: VerticalLayout {
+                spacing: Theme.s2;
+                Text {
+                    text: "⚠ Anyone who sees these words can take the funds.";
+                    color: Theme.warning;
+                }
+                GridLayout {
+                    spacing: Theme.s2;
+                    for w[i] in root.seed-words: Text {
+                        col: Math.mod(i, 4);
+                        row: i / 4;
+                        text: (i + 1) + ". " + w;
+                        font-family: Theme.mono;
+                        font-size: Theme.font-large;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Hide";
+                        clicked => { root.show-seed(false); }
+                    }
+                }
+            }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Keychains"; }
+            for k in root.keychains: FieldRow {
+                field: k;
+                key-width: 240px;
+            }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Add account"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Type"; }
+                ComboBox {
+                    width: 260px;
+                    model: root.types;
+                    current-index <=> root.acct-type;
+                }
+                Rectangle { }
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Account"; }
+                SpinBox {
+                    width: 120px;
+                    minimum: 0;
+                    maximum: 1000;
+                    value <=> root.acct-number;
+                }
+                Button {
+                    text: "Add standard account";
+                    clicked => { root.add-standard(); }
+                }
+                Rectangle { }
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Custom path"; }
+                LineEdit {
+                    width: 260px;
+                    placeholder-text: "m/84'/0'/7'";
+                    text <=> root.custom-path;
+                    font-family: Theme.mono;
+                }
+                Button {
+                    text: "Add custom path";
+                    clicked => { root.add-custom(); }
+                }
+                Rectangle { }
+            }
+            Text {
+                text: root.message;
+                color: root.ok ? Theme.positive : Theme.negative;
+            }
+        }
+    }
+}
+
+export component ImportKeysDialog inherits Window {
+    title: "Import private keys";
+    preferred-width: 640px;
+    preferred-height: 420px;
+    in-out property <string> keys;
+    in property <[string]> compartments;
+    in-out property <int> compartment: 0;
+    in-out property <bool> legacy: true;
+    in-out property <bool> nested;
+    in-out property <bool> segwit: true;
+    in-out property <bool> taproot;
+    in property <string> message;
+    in property <bool> ok;
+    callback import();
+    callback dismiss();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        Muted { text: "One WIF key per line (K…, L… or 5…). Uncompressed keys (5…) can only be watched as legacy addresses."; }
+        TextEdit {
+            text <=> root.keys;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Watch as"; }
+            CheckBox { text: "Legacy 1…"; checked <=> root.legacy; }
+            CheckBox { text: "Nested 3…"; checked <=> root.nested; }
+            CheckBox { text: "SegWit bc1q…"; checked <=> root.segwit; }
+            CheckBox { text: "Taproot bc1p…"; checked <=> root.taproot; }
+            Rectangle { }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Compartment"; }
+            ComboBox {
+                width: 220px;
+                model: root.compartments;
+                current-index <=> root.compartment;
+            }
+            Rectangle { }
+        }
+        Text {
+            text: root.message;
+            color: root.ok ? Theme.positive : Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Import";
+                primary: true;
+                clicked => { root.import(); }
+            }
+        }
+    }
+}
+
+export component AboutDialog inherits Window {
+    title: "About Illidium";
+    preferred-width: 420px;
+    preferred-height: 360px;
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        SectionTitle { text: "Illidium"; }
+        Text {
+            text: "A lightweight Bitcoin wallet with compartments and coin control.\nMilestone 0 — demo mode.";
+            wrap: word-wrap;
+        }
+        AboutSlint { }
+    }
+}
+
+export struct ServerRow {
+    host: string,
+    port: int,
+    tls: bool,
+}
+
+export component SettingsDialog inherits Window {
+    title: "Settings";
+    preferred-width: 680px;
+    preferred-height: 720px;
+    in-out property <int> unit: 0;
+    in-out property <bool> rbf: true;
+    in-out property <int> fee-preset: 1;
+    in-out property <bool> spend-unconfirmed;
+    in-out property <int> warn-fee-rate: 200;
+    in-out property <int> warn-fee-percent: 10;
+    in-out property <int> dust: 1000;
+    in property <[ServerRow]> servers;
+    in-out property <int> server-selected: -1;
+    in-out property <string> new-host;
+    in-out property <string> new-port: "50001";
+    in-out property <bool> new-tls;
+    in-out property <string> tor-proxy;
+    in-out property <int> min-servers: 1;
+    in property <string> message;
+    in property <bool> ok: true;
+    callback add-server();
+    callback remove-server(int);
+    callback save();
+    callback cancel();
+
+    VerticalLayout {
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Theme.s4;
+                spacing: Theme.s2;
+                alignment: start;
+
+                SectionTitle { text: "Display"; }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Amounts in"; width: 200px; }
+                    ComboBox {
+                        width: 200px;
+                        model: ["BTC", "satoshis"];
+                        current-index <=> root.unit;
+                    }
+                    Rectangle { }
+                }
+
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Transactions"; }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Default fee"; width: 200px; }
+                    ComboBox {
+                        width: 200px;
+                        model: ["Slow", "Normal", "Fast"];
+                        current-index <=> root.fee-preset;
+                    }
+                    Rectangle { }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    Rectangle { width: 200px; }
+                    CheckBox {
+                        text: "New transactions are replaceable (RBF)";
+                        checked <=> root.rbf;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    Rectangle { width: 200px; }
+                    VerticalLayout {
+                        CheckBox {
+                            text: "Spend unconfirmed payments from others";
+                            checked <=> root.spend-unconfirmed;
+                        }
+                        Muted { text: "Until confirmed, such coins exist only on the server's word. Your own unconfirmed change is always spendable."; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Warn above fee rate (sat/vB)"; width: 200px; }
+                    SpinBox {
+                        width: 140px;
+                        minimum: 1;
+                        maximum: 10000;
+                        value <=> root.warn-fee-rate;
+                    }
+                    Rectangle { }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Warn when fee is above (%)"; width: 200px; }
+                    SpinBox {
+                        width: 140px;
+                        minimum: 1;
+                        maximum: 100;
+                        value <=> root.warn-fee-percent;
+                    }
+                    Rectangle { }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Auto-freeze incoming below (sat)"; width: 200px; }
+                    SpinBox {
+                        width: 140px;
+                        minimum: 0;
+                        maximum: 1000000;
+                        value <=> root.dust;
+                    }
+                    Rectangle { }
+                }
+
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Network"; }
+                Muted { text: "Used when connecting to real Electrum servers (milestone 2). The demo chain ignores these settings."; }
+                // Servers: a fixed-height list, so the window never grows.
+                Rectangle {
+                    height: 150px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    border-radius: 4px;
+                    clip: true;
+                    VerticalLayout {
+                        TableHeader {
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2 + 12px;
+                                spacing: Theme.s3;
+                                HeaderCell { text: "Server"; horizontal-stretch: 1; }
+                                HeaderCell { text: "Port"; width: 60px; numeric: true; }
+                                HeaderCell { text: "Transport"; width: 90px; }
+                            }
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for srv[i] in root.servers: RowBase {
+                                index: i;
+                                selected: root.server-selected == i;
+                                clicked => { root.server-selected = i; }
+                                HorizontalLayout {
+                                    padding-left: Theme.s2;
+                                    padding-right: Theme.s2;
+                                    spacing: Theme.s3;
+                                    Cell { text: srv.host; font-family: Theme.mono; horizontal-stretch: 1; }
+                                    Cell { text: srv.port; width: 60px; numeric: true; }
+                                    Cell { text: srv.tls ? "TLS" : "plain TCP"; width: 90px; dim: !srv.tls; }
+                                }
+                            }
+                        }
+                        if root.servers.length == 0: Muted {
+                            text: "No servers yet. Add one below (your own Electrs/Fulcrum is best).";
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            height: 60px;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Button {
+                        text: "Remove selected";
+                        enabled: root.server-selected >= 0 && root.server-selected < root.servers.length;
+                        clicked => {
+                            root.remove-server(root.server-selected);
+                            root.server-selected = -1;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    FieldLabel { text: "Add server"; width: 200px; }
+                    LineEdit {
+                        placeholder-text: "host";
+                        text <=> root.new-host;
+                        font-family: Theme.mono;
+                    }
+                    LineEdit {
+                        width: 80px;
+                        text <=> root.new-port;
+                        horizontal-alignment: right;
+                    }
+                    CheckBox {
+                        text: "TLS";
+                        checked <=> root.new-tls;
+                    }
+                    Button {
+                        text: "Add";
+                        clicked => { root.add-server(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Tor SOCKS5 proxy"; width: 200px; }
+                    LineEdit {
+                        placeholder-text: "127.0.0.1:9050 (empty: direct)";
+                        text <=> root.tor-proxy;
+                        font-family: Theme.mono;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Agree on chain tip across"; width: 200px; }
+                    SpinBox {
+                        width: 140px;
+                        minimum: 1;
+                        maximum: 5;
+                        value <=> root.min-servers;
+                    }
+                    Text { text: "servers"; vertical-alignment: center; }
+                    Rectangle { }
+                }
+                Muted { text: "Whatever the server says is verified: transactions by their txid, input amounts by their parent transactions, spends of your coins by their signatures, confirmations by merkle proofs against proof-of-work headers."; }
+            }
+        }
+        HorizontalLayout {
+            padding: Theme.s3;
+            spacing: Theme.s2;
+            Text {
+                text: root.message;
+                color: root.ok ? Theme.muted : Theme.negative;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Save";
+                primary: true;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+export component AlertsDialog inherits Window {
+    title: "Security alerts";
+    preferred-width: 720px;
+    preferred-height: 420px;
+    in property <[Field]> alerts;
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Muted { text: "Data from the server that failed verification, and coin movements this wallet did not make."; }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.s3;
+                alignment: start;
+                for a in root.alerts: VerticalLayout {
+                    Text {
+                        text: a.key;
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    Text {
+                        text: a.value;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

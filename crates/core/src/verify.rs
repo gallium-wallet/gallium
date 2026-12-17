@@ -1,0 +1,159 @@
+//! Checks on data from a chain server, which is never trusted.
+//!
+//! - Transactions are identified by the txid the wallet computes itself, so
+//!   a server cannot alter a transaction it sends.
+//! - Input values come only from parent transactions whose computed txid
+//!   matches the outpoint, so a server cannot lie about amounts or fees.
+//! - An unconfirmed transaction spending this wallet's coins must carry valid
+//!   signatures from this wallet's keys, so a server cannot invent spends
+//!   (for example a fake "replacement" of our own transaction).
+//! - Confirmed transactions will additionally need a merkle proof against
+//!   proof-of-work-checked headers (milestone 2); a valid inclusion proof
+//!   means miners already validated their signatures.
+
+use bitcoin::hashes::Hash;
+use bitcoin::key::TweakedPublicKey;
+use bitcoin::script::Instruction;
+use bitcoin::secp256k1::{Message, Secp256k1, Verification, XOnlyPublicKey};
+use bitcoin::sighash::{Prevouts, SighashCache, TapSighashType};
+use bitcoin::{CompressedPublicKey, PublicKey, ScriptBuf, Transaction, TxOut, ecdsa, taproot};
+
+use crate::types::ScriptType;
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum InputError {
+    #[error("malformed signature data")]
+    Malformed,
+    #[error("signed by a different key")]
+    WrongKey,
+    #[error("invalid signature")]
+    BadSignature,
+    #[error("the values of the other inputs are unknown, so the signature cannot be checked")]
+    MissingPrevouts,
+}
+
+fn pushes(script: &bitcoin::Script) -> Option<Vec<Vec<u8>>> {
+    script
+        .instructions()
+        .map(|i| match i {
+            Ok(Instruction::PushBytes(b)) => Some(b.as_bytes().to_vec()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Verifies that input `i` of `tx`, which spends `prevouts[i]` (an output of
+/// this wallet paying `pk` with script type `st`), is validly signed by `pk`.
+/// `prevouts` must contain every input's previous output for taproot.
+pub fn verify_input<C: Verification>(
+    secp: &Secp256k1<C>,
+    tx: &Transaction,
+    i: usize,
+    prevouts: &[Option<TxOut>],
+    st: ScriptType,
+    pk: &PublicKey,
+) -> Result<(), InputError> {
+    let input = tx.input.get(i).ok_or(InputError::Malformed)?;
+    let prev = prevouts
+        .get(i)
+        .cloned()
+        .flatten()
+        .ok_or(InputError::MissingPrevouts)?;
+    let mut cache = SighashCache::new(tx);
+    match st {
+        ScriptType::P2pkh => {
+            let p = pushes(&input.script_sig).ok_or(InputError::Malformed)?;
+            let [sig, key] = p.as_slice() else {
+                return Err(InputError::Malformed);
+            };
+            if key.as_slice() != pk.to_bytes().as_slice() {
+                return Err(InputError::WrongKey);
+            }
+            let sig = ecdsa::Signature::from_slice(sig).map_err(|_| InputError::Malformed)?;
+            let h = cache
+                .legacy_signature_hash(i, &prev.script_pubkey, sig.sighash_type.to_u32())
+                .map_err(|_| InputError::Malformed)?;
+            secp.verify_ecdsa(
+                &Message::from_digest(h.to_byte_array()),
+                &sig.signature,
+                &pk.inner,
+            )
+            .map_err(|_| InputError::BadSignature)
+        }
+        ScriptType::P2wpkh | ScriptType::P2shP2wpkh => {
+            let cpk = CompressedPublicKey::try_from(*pk).map_err(|_| InputError::WrongKey)?;
+            let wpkh = ScriptBuf::new_p2wpkh(&cpk.wpubkey_hash());
+            if st == ScriptType::P2shP2wpkh {
+                let p = pushes(&input.script_sig).ok_or(InputError::Malformed)?;
+                if p.as_slice() != [wpkh.to_bytes()] {
+                    return Err(InputError::Malformed);
+                }
+            } else if !input.script_sig.is_empty() {
+                return Err(InputError::Malformed);
+            }
+            let w: Vec<&[u8]> = input.witness.iter().collect();
+            let [sig, key] = w.as_slice() else {
+                return Err(InputError::Malformed);
+            };
+            if *key != cpk.to_bytes().as_slice() {
+                return Err(InputError::WrongKey);
+            }
+            let sig = ecdsa::Signature::from_slice(sig).map_err(|_| InputError::Malformed)?;
+            let h = cache
+                .p2wpkh_signature_hash(i, &wpkh, prev.value, sig.sighash_type)
+                .map_err(|_| InputError::Malformed)?;
+            secp.verify_ecdsa(
+                &Message::from_digest(h.to_byte_array()),
+                &sig.signature,
+                &pk.inner,
+            )
+            .map_err(|_| InputError::BadSignature)
+        }
+        ScriptType::P2tr => {
+            // Key-path spend only: the witness is a single signature.
+            let w: Vec<&[u8]> = input.witness.iter().collect();
+            let [sig] = w.as_slice() else {
+                return Err(InputError::Malformed);
+            };
+            let sig = taproot::Signature::from_slice(sig).map_err(|_| InputError::Malformed)?;
+            let all: Vec<TxOut>;
+            let pv = if matches!(
+                sig.sighash_type,
+                TapSighashType::AllPlusAnyoneCanPay
+                    | TapSighashType::NonePlusAnyoneCanPay
+                    | TapSighashType::SinglePlusAnyoneCanPay
+            ) {
+                Prevouts::One(i, prev.clone())
+            } else {
+                all = prevouts
+                    .iter()
+                    .cloned()
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(InputError::MissingPrevouts)?;
+                Prevouts::All(&all)
+            };
+            let h = cache
+                .taproot_key_spend_signature_hash(i, &pv, sig.sighash_type)
+                .map_err(|_| InputError::Malformed)?;
+            // The output key is in the script itself: OP_1 <32 bytes>.
+            let bytes = prev.script_pubkey.as_bytes();
+            if bytes.len() != 34 {
+                return Err(InputError::Malformed);
+            }
+            let output_key =
+                XOnlyPublicKey::from_slice(&bytes[2..]).map_err(|_| InputError::Malformed)?;
+            // It must be our key, tweaked.
+            let expected = TweakedPublicKey::dangerous_assume_tweaked(output_key);
+            let ours = ScriptBuf::new_p2tr(secp, pk.inner.x_only_public_key().0, None);
+            if ours != ScriptBuf::new_p2tr_tweaked(expected) {
+                return Err(InputError::WrongKey);
+            }
+            secp.verify_schnorr(
+                &sig.signature,
+                &Message::from_digest(h.to_byte_array()),
+                &output_key,
+            )
+            .map_err(|_| InputError::BadSignature)
+        }
+    }
+}

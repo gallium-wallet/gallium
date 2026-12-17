@@ -1,0 +1,174 @@
+import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+
+export component CoinsTab inherits VerticalLayout {
+    property <length> w-check: 22px;
+    property <length> w-comp: 150px;
+    property <length> w-conf: 70px;
+    property <length> w-type: 64px;
+    property <length> w-notes: 160px;
+    padding: Theme.s3;
+    spacing: Theme.s2;
+
+    HorizontalLayout {
+        spacing: Theme.s2;
+        ComboBox {
+            width: 200px;
+            model: WalletUi.compartment-filter-names;
+            current-index <=> WalletUi.coins-filter;
+            selected => { WalletUi.coins-filter-changed(); }
+        }
+        CheckBox {
+            text: "Hide frozen";
+            checked <=> WalletUi.coins-hide-frozen;
+            toggled => { WalletUi.coins-filter-changed(); }
+        }
+        Rectangle { }
+        Muted {
+            text: WalletUi.coins-summary;
+            vertical-alignment: center;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.s2;
+        Button {
+            text: "Select all";
+            clicked => { WalletUi.coins-select-all(); }
+        }
+        Button {
+            text: "Clear";
+            enabled: WalletUi.coins-any-selected;
+            clicked => { WalletUi.coins-clear(); }
+        }
+        Rectangle { width: Theme.s3; }
+        Button {
+            text: "Freeze";
+            enabled: WalletUi.coins-any-selected;
+            clicked => { WalletUi.coins-freeze(true); }
+        }
+        Button {
+            text: "Unfreeze";
+            enabled: WalletUi.coins-any-selected;
+            clicked => { WalletUi.coins-freeze(false); }
+        }
+        Rectangle { width: Theme.s3; }
+        ComboBox {
+            width: 180px;
+            model: WalletUi.compartment-names;
+            current-index <=> WalletUi.coins-move-to;
+            enabled: WalletUi.coins-any-selected;
+        }
+        Button {
+            text: "Move";
+            enabled: WalletUi.coins-any-selected;
+            clicked => { WalletUi.coins-move(); }
+        }
+        Rectangle { }
+        Button {
+            text: "Spend selected…";
+            primary: true;
+            enabled: WalletUi.coins-any-selected;
+            clicked => { WalletUi.coins-spend(); }
+        }
+    }
+    if WalletUi.coins-mixed: Text {
+        text: "⚠ The selection contains coins from several compartments. Spending them together links the compartments.";
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+
+    VerticalLayout {
+        TableHeader {
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s2 + 12px;
+                spacing: Theme.s3;
+                HeaderCell { text: ""; width: root.w-check; }
+                HeaderCell { text: "Compartment"; width: root.w-comp; }
+                HeaderCell { text: "Amount"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Address"; horizontal-stretch: 1; }
+                HeaderCell { text: "Conf."; width: root.w-conf; numeric: true; }
+                HeaderCell { text: "Type"; width: root.w-type; }
+                HeaderCell { text: "Notes"; width: root.w-notes; }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in WalletUi.coins: ContextMenuArea {
+                height: Theme.row-height;
+                Menu {
+                    MenuItem {
+                        title: "Spend this coin…";
+                        activated => { WalletUi.coin-action(row.key, "spend"); }
+                    }
+                    MenuItem {
+                        title: row.frozen ? "Unfreeze" : "Freeze";
+                        activated => { WalletUi.coin-action(row.key, row.frozen ? "unfreeze" : "freeze"); }
+                    }
+                    Menu {
+                        title: "Move to compartment";
+                        for c[ci] in WalletUi.compartment-names: MenuItem {
+                            title: c;
+                            activated => { WalletUi.coin-move(row.key, ci); }
+                        }
+                    }
+                    MenuSeparator { }
+                    MenuItem {
+                        title: "Copy address";
+                        activated => { WalletUi.copy(row.address); }
+                    }
+                    MenuItem {
+                        title: "Copy outpoint";
+                        activated => { WalletUi.copy(row.key); }
+                    }
+                }
+                RowBase {
+                    index: i;
+                    selected: row.selected;
+                    clicked => { WalletUi.coin-toggle(row.key); }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        Cell {
+                            width: root.w-check;
+                            text: row.selected ? "☑" : "☐";
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            width: root.w-comp;
+                            spacing: Theme.s1 + 2px;
+                            VerticalLayout {
+                                alignment: center;
+                                Swatch { tint: row.color; }
+                            }
+                            Cell { text: row.compartment; }
+                        }
+                        Cell {
+                            width: Theme.amount-width;
+                            text: row.amount;
+                            numeric: true;
+                            dim: row.frozen;
+                        }
+                        Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
+                        Cell {
+                            width: root.w-conf;
+                            text: row.conf;
+                            numeric: true;
+                            color: row.conf == "pending" ? Theme.pending : Theme.text;
+                        }
+                        Cell { width: root.w-type; text: row.kind; dim: true; }
+                        Cell {
+                            width: root.w-notes;
+                            text: (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + (row.change ? "change  " : "") + row.label;
+                            color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

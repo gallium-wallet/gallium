@@ -1,0 +1,116 @@
+#!/bin/sh
+# Builds Illidium in Docker; nothing but Docker is needed on the host.
+#
+#   ./build.sh            macOS (Apple Silicon): dist/Illidium.app, signed ad hoc
+#   ./build.sh demo       the same, then starts it with --demo
+#   ./build.sh check      rustfmt check, clippy (deny warnings) and tests
+#   ./build.sh linux      Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/illidium
+#   ./build.sh windows    Windows x86_64 + arm64: dist/windows-*/illidium.exe
+#   ./build.sh shots      render every window headlessly to dist/shots/*.png
+#   ./build.sh all        check, macos, linux, windows
+#   ./build.sh shell      a shell in the build container
+#
+# Cargo registry, build output and zig cache live in Docker volumes
+# (illidium-*), so rebuilds are incremental. Version: packaging/app.conf.
+set -eu
+cd "$(dirname "$0")"
+. packaging/app.conf
+
+IMAGE=illidium-builder
+mkdir -p dist
+
+targets=${*:-macos}
+[ "$targets" = all ] && targets="check macos linux windows"
+
+builder() {
+  docker build -q -t "$IMAGE" . >/dev/null
+}
+
+# run <shell script>: runs in the build container with the repo at /src.
+run() {
+  tty=; [ -t 1 ] && tty=-t
+  docker run --rm $tty \
+    -v "$PWD":/src \
+    -v illidium-cargo-registry:/usr/local/cargo/registry \
+    -v illidium-cargo-git:/usr/local/cargo/git \
+    -v illidium-target:/target \
+    -v illidium-cache:/root/.cache \
+    -e VERSION="$VERSION" -e BUNDLE_ID="$BUNDLE_ID" \
+    "$IMAGE" sh -euc "$1"
+}
+
+build_check() {
+  builder
+  run '
+    echo "== fmt";    cargo fmt --all --check
+    echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
+                      ILLIDIUM_STYLE=cupertino cargo clippy -p illidium-gui --features screenshot --locked -- -D warnings
+    echo "== test";   cargo test --workspace --locked
+  '
+}
+
+build_shots() {
+  builder
+  run '
+    rm -rf dist/shots
+    ILLIDIUM_STYLE=${ILLIDIUM_STYLE:-cupertino} cargo run --release --locked -p illidium-gui --features screenshot -- --screenshot dist/shots
+  '
+}
+
+build_macos() {
+  builder
+  run '
+    echo "== build (macOS aarch64)"
+    cargo zigbuild --release --locked -p illidium-gui --target aarch64-apple-darwin
+    app=dist/Illidium.app/Contents
+    rm -rf dist/Illidium.app
+    mkdir -p $app/MacOS $app/Resources
+    sed -e "s|@VERSION@|$VERSION|g" -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" packaging/macos/Info.plist >$app/Info.plist
+    cp /target/aarch64-apple-darwin/release/illidium $app/MacOS/
+  '
+  # Apple Silicon only runs signed code: sign ad hoc on the Mac.
+  if command -v codesign >/dev/null; then
+    codesign -f -s - dist/Illidium.app
+  fi
+}
+
+build_linux() {
+  builder
+  run '
+    for arch in x86_64 aarch64; do
+      echo "== build (Linux $arch, glibc 2.17)"
+      cargo zigbuild --release --locked -p illidium-gui --target $arch-unknown-linux-gnu.2.17
+      mkdir -p dist/linux-$arch
+      cp /target/$arch-unknown-linux-gnu/release/illidium dist/linux-$arch/
+    done
+  '
+}
+
+build_windows() {
+  builder
+  run '
+    for t in x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm; do
+      echo "== build ($t)"
+      cargo zigbuild --release --locked -p illidium-gui --target $t
+      out=dist/windows-${t%%-*}
+      mkdir -p $out
+      cp /target/$t/release/illidium.exe $out/
+    done
+  '
+}
+
+for t in $targets; do
+  case $t in
+    check) build_check ;;
+    shots) build_shots ;;
+    macos) build_macos ;;
+    demo) build_macos; exec dist/Illidium.app/Contents/MacOS/illidium --demo ;;
+    linux) build_linux ;;
+    windows) build_windows ;;
+    shell) builder; docker run --rm -it -v "$PWD":/src \
+             -v illidium-cargo-registry:/usr/local/cargo/registry \
+             -v illidium-cargo-git:/usr/local/cargo/git \
+             -v illidium-target:/target -v illidium-cache:/root/.cache "$IMAGE" bash ;;
+    *) echo "unknown target $t (want check, shots, macos, demo, linux, windows, all or shell)" >&2; exit 2 ;;
+  esac
+done

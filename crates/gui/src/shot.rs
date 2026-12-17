@@ -1,0 +1,129 @@
+//! `--screenshot DIR`: renders every window with the software renderer and
+//! writes PNGs, so the layout can be checked without a display.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::{PhysicalSize, Rgb8Pixel};
+
+struct ShotPlatform {
+    windows: Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>,
+    start: Instant,
+}
+
+impl Platform for ShotPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        self.windows.borrow_mut().push(w.clone());
+        Ok(w)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.start.elapsed()
+    }
+}
+
+const SCALE: f32 = 2.0;
+
+fn save(win: &MinimalSoftwareWindow, size: (u32, u32), path: &Path) {
+    let (w, h) = (
+        (size.0 as f32 * SCALE) as u32,
+        (size.1 as f32 * SCALE) as u32,
+    );
+    win.dispatch_event(WindowEvent::ScaleFactorChanged {
+        scale_factor: SCALE,
+    });
+    win.set_size(PhysicalSize::new(w, h));
+    let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
+    // Let layouts and animations settle.
+    for _ in 0..3 {
+        slint::platform::update_timers_and_animations();
+        win.request_redraw();
+        win.draw_if_needed(|r| {
+            r.render(&mut buf, w as usize);
+        });
+    }
+    let file = std::fs::File::create(path).expect("create png");
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().expect("png header");
+    let bytes: Vec<u8> = buf.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+    writer.write_image_data(&bytes).expect("png data");
+    eprintln!("wrote {}", path.display());
+}
+
+pub fn run(dir: &str) {
+    let dir = Path::new(dir);
+    std::fs::create_dir_all(dir).expect("output dir");
+    let windows = Rc::new(RefCell::new(Vec::new()));
+    slint::platform::set_platform(Box::new(ShotPlatform {
+        windows: windows.clone(),
+        start: Instant::now(),
+    }))
+    .expect("platform");
+
+    let (app, _ui, _timer) = crate::app::start(true).expect("start");
+    // Window 0: main, window 1: demo controls.
+    let main = || windows.borrow()[0].clone();
+    let main_size = (1240, 780);
+
+    app.borrow_mut().shot_scenario();
+    save(&windows.borrow()[1], (440, 720), &dir.join("demo.png"));
+
+    for (tab, name) in [
+        (0, "history"),
+        (3, "addresses"),
+        (4, "coins"),
+        (5, "compartments"),
+    ] {
+        app.borrow_mut().shot_tab(tab);
+        save(&main(), main_size, &dir.join(format!("{name}.png")));
+    }
+    app.borrow_mut().shot_tab(2);
+    app.borrow_mut().shot_receive();
+    save(&main(), main_size, &dir.join("receive.png"));
+    app.borrow_mut().shot_tab(1);
+    app.borrow_mut().shot_send();
+    save(&main(), main_size, &dir.join("send.png"));
+
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_review();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (980, 700), &dir.join("review.png"));
+    }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_tx();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (980, 660), &dir.join("tx.png"));
+    }
+    app.borrow_mut().shot_lies();
+    save(&main(), main_size, &dir.join("history-alerts.png"));
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_alerts();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (720, 420), &dir.join("alerts.png"));
+    }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_settings();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (680, 720), &dir.join("settings.png"));
+    }
+
+    app.borrow_mut().shot_many_wallets();
+    save(&main(), main_size, &dir.join("wallets.png"));
+
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_dialogs();
+    let ws = windows.borrow();
+    if let Some(w) = ws.get(before) {
+        save(w, (780, 620), &dir.join("info.png"));
+    }
+    if let Some(w) = ws.get(before + 1) {
+        save(w, (680, 460), &dir.join("message.png"));
+    }
+}

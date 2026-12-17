@@ -1,0 +1,181 @@
+//! Small shared types: networks, script types, compartments.
+
+use bitcoin::secp256k1::{Secp256k1, Verification};
+use bitcoin::{Address, CompressedPublicKey, Network, PublicKey, Script};
+
+/// The network a wallet lives on. Fixed when the wallet is created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Chain {
+    Mainnet,
+    Testnet4,
+    Signet,
+    Regtest,
+}
+
+impl Chain {
+    pub const ALL: [Chain; 4] = [
+        Chain::Mainnet,
+        Chain::Testnet4,
+        Chain::Signet,
+        Chain::Regtest,
+    ];
+
+    /// The rust-bitcoin network used for address encoding. Testnet4 shares
+    /// testnet3's address format.
+    pub fn network(self) -> Network {
+        match self {
+            Chain::Mainnet => Network::Bitcoin,
+            Chain::Testnet4 => Network::Testnet,
+            Chain::Signet => Network::Signet,
+            Chain::Regtest => Network::Regtest,
+        }
+    }
+
+    /// BIP44 coin type: 0 on mainnet, 1 on every test network.
+    pub fn coin_type(self) -> u32 {
+        match self {
+            Chain::Mainnet => 0,
+            _ => 1,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Chain::Mainnet => "Mainnet",
+            Chain::Testnet4 => "Testnet4",
+            Chain::Signet => "Signet",
+            Chain::Regtest => "Regtest",
+        }
+    }
+}
+
+/// Single-key script types. Multisig comes later through descriptors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ScriptType {
+    P2pkh,
+    P2shP2wpkh,
+    P2wpkh,
+    P2tr,
+}
+
+impl ScriptType {
+    pub const ALL: [ScriptType; 4] = [
+        ScriptType::P2wpkh,
+        ScriptType::P2tr,
+        ScriptType::P2shP2wpkh,
+        ScriptType::P2pkh,
+    ];
+
+    /// BIP purpose for the standard derivation path of this type.
+    pub fn purpose(self) -> u32 {
+        match self {
+            ScriptType::P2pkh => 44,
+            ScriptType::P2shP2wpkh => 49,
+            ScriptType::P2wpkh => 84,
+            ScriptType::P2tr => 86,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ScriptType::P2pkh => "Legacy (P2PKH)",
+            ScriptType::P2shP2wpkh => "Nested SegWit (P2SH-P2WPKH)",
+            ScriptType::P2wpkh => "Native SegWit (P2WPKH)",
+            ScriptType::P2tr => "Taproot (P2TR)",
+        }
+    }
+
+    pub fn short(self) -> &'static str {
+        match self {
+            ScriptType::P2pkh => "legacy",
+            ScriptType::P2shP2wpkh => "nested",
+            ScriptType::P2wpkh => "segwit",
+            ScriptType::P2tr => "taproot",
+        }
+    }
+
+    /// Whether an uncompressed public key may be used (only legacy P2PKH).
+    pub fn allows_uncompressed(self) -> bool {
+        self == ScriptType::P2pkh
+    }
+
+    /// Estimated virtual size of one input of this type, signed.
+    pub fn input_vbytes(self) -> f64 {
+        match self {
+            ScriptType::P2pkh => 148.0,
+            ScriptType::P2shP2wpkh => 91.0,
+            ScriptType::P2wpkh => 68.0,
+            ScriptType::P2tr => 57.5,
+        }
+    }
+
+    pub fn is_segwit(self) -> bool {
+        self != ScriptType::P2pkh
+    }
+
+    /// The address of `pk` in this script type, or `None` when the type cannot
+    /// use the key (segwit/taproot with an uncompressed key).
+    pub fn address<C: Verification>(
+        self,
+        secp: &Secp256k1<C>,
+        pk: &PublicKey,
+        network: Network,
+    ) -> Option<Address> {
+        match self {
+            ScriptType::P2pkh => Some(Address::p2pkh(pk, network)),
+            ScriptType::P2shP2wpkh => {
+                let c = CompressedPublicKey::try_from(*pk).ok()?;
+                Some(Address::p2shwpkh(&c, network))
+            }
+            ScriptType::P2wpkh => {
+                let c = CompressedPublicKey::try_from(*pk).ok()?;
+                Some(Address::p2wpkh(&c, network))
+            }
+            ScriptType::P2tr => {
+                if !pk.compressed {
+                    return None;
+                }
+                Some(Address::p2tr(
+                    secp,
+                    pk.inner.x_only_public_key().0,
+                    None,
+                    network,
+                ))
+            }
+        }
+    }
+}
+
+/// Estimated virtual size of an output paying to `spk`.
+pub fn output_vbytes(spk: &Script) -> f64 {
+    // value (8) + script length prefix (1) + script
+    9.0 + spk.len() as f64
+}
+
+/// Fixed transaction overhead in vbytes (version, locktime, counts, segwit marker).
+pub fn tx_overhead_vbytes(segwit: bool) -> f64 {
+    if segwit { 10.5 } else { 10.0 }
+}
+
+pub type CompartmentId = u32;
+
+/// A group of coins that must never be spent together with coins of another
+/// compartment unless the user explicitly overrides it.
+#[derive(Clone, Debug)]
+pub struct Compartment {
+    pub id: CompartmentId,
+    pub name: String,
+    pub color: [u8; 3],
+}
+
+/// Colours handed out to new compartments, in order.
+pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
+    [0x8e, 0x9a, 0xaf],
+    [0x4c, 0xa3, 0xdd],
+    [0xe0, 0x9f, 0x3e],
+    [0x5f, 0xb4, 0x6f],
+    [0xb5, 0x7e, 0xdc],
+    [0xd9, 0x5f, 0x76],
+    [0x3e, 0xb8, 0xb0],
+    [0xc9, 0xb2, 0x4a],
+];

@@ -1,0 +1,102 @@
+// Data passed from Rust. All amounts arrive pre-formatted.
+
+export struct WalletTab {
+    name: string,
+    network: string,
+    demo: bool,
+}
+
+export struct Choice {
+    id: int,
+    name: string,
+    color: color,
+}
+
+export struct CompRow {
+    id: int,
+    name: string,
+    color: color,
+    confirmed: string,
+    unconfirmed: string,
+    frozen: string,
+    total: string,
+    coins: int,
+}
+
+export struct HistoryRow {
+    txid: string,
+    date: string,
+    status: string,
+    // 0 = unconfirmed, 1 = 1–5 confirmations, 2 = final, 3 = problem
+    state: int,
+    compartment: string,
+    color: color,
+    mixed: bool,
+    description: string,
+    amount: string,
+    negative: bool,
+    balance: string,
+}
+
+export struct CoinRow {
+    key: string,
+    selected: bool,
+    compartment: string,
+    color: color,
+    amount: string,
+    address: string,
+    conf: string,
+    kind: string,
+    frozen: bool,
+    change: bool,
+    reused: bool,
+    label: string,
+}
+
+export struct AddrRow {
+    id: int,
+    keychain: string,
+    path: string,
+    kind: string,
+    address: string,
+    compartment: string,
+    color: color,
+    txs: int,
+    balance: string,
+    label: string,
+    fresh: bool,
+    frozen: bool,
+}
+
+export struct RecvRow {
+    id: int,
+    address: string,
+    kind: string,
+    used: string,
+    label: string,
+    frozen: bool,
+}
+
+export struct AddrGroup {
+    text: string,
+    strong: bool,
+}
+
+// One line of an address shown in groups (hardware-wallet style).
+export struct AddrLine {
+    groups: [AddrGroup],
+}
+
+export struct FlowCard {
+    tag: string,
+    address: string,
+    amount: string,
+    color: color,
+    // 0..1, ribbon thickness
+    weight: float,
+}
+
+export struct Field {
+    key: string,
+    value: string,
+}

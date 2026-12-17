@@ -1,0 +1,223 @@
+# Illidium — plan
+
+A lightweight, security-focused Bitcoin wallet: Electrum-protocol backend, clear
+display of where funds move, first-class coin control and *compartments* that
+keep coins from mixing. Rust, egui, built entirely in Docker for macOS, Linux
+and Windows.
+
+## Principles
+
+1. **Clarity over cleverness.** Every transaction — past or about to be signed —
+   is shown as a flow: which coins (and compartments) go in, where every satoshi
+   goes out, what is change, what is fee.
+2. **Coins never mix by accident.** Compartments are enforced by the transaction
+   builder, not just labelled in the UI.
+3. **Trust the chain, not the server.** Amounts come from parsing raw
+   transactions and their prevouts; confirmations are checked against merkle
+   proofs and a validated header chain.
+4. **Fast at any size.** 50k–200k transactions must scroll smoothly.
+5. **One GUI, many backends.** The GUI does not know whether it talks to the demo
+   chain, regtest, testnet or mainnet (apart from the banner).
+
+## Stack
+
+| Area | Choice |
+|---|---|
+| Language | Rust (pinned in `rust-toolchain.toml`) |
+| Bitcoin primitives | `bitcoin` (rust-bitcoin), later `miniscript` for descriptors/multisig |
+| Seeds | `bip39`; Electrum seed format later |
+| Storage | SQLite (`rusqlite`) from milestone 1; secrets sealed with Argon2id + XChaCha20-Poly1305 |
+| Backend | Electrum protocol (TCP/TLS/Tor), batched JSON-RPC; `bdk_chain` evaluated in a spike |
+| GUI | Slint (declarative `.slint` UI, real OS windows, native menubar on macOS, platform style: Cupertino on macOS, Fluent elsewhere), lazy list models for 200k-row tables |
+| Lightning (late) | swaps first, then `ldk-node` + LSP |
+| Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK) — no host toolchain |
+
+## Architecture
+
+```
+crates/
+  core/    domain model: keychains, addresses, compartments, wallet state,
+           tx summaries, coin selection, tx builder (PSBT), signing,
+           message signing, chain event types
+  chain/   ChainSource trait; DemoChain (simulated chain); ElectrumSource (M2)
+  gui/     Slint app (binary `illidium`): ui/*.slint + Rust controller;
+           `--screenshot DIR` renders every window headlessly (./build.sh shots)
+later:
+  store/   SQLite persistence, encrypted secrets, BIP-329 labels
+  signer/  hardware & air-gapped signers behind a `Signer` trait
+  ln/      Lightning
+  cli/     scripting/debug CLI
+```
+
+Rules:
+- Everything spends through a PSBT, even single-sig software signing.
+- Keys are only derived at signing time; the GUI never holds private keys.
+- The GUI never blocks: sync/generation runs on workers and reports events.
+- Internally every keychain is (or will be) a descriptor:
+  `wpkh(xprv/84'/0'/0'/<0;1>/*)`, imported WIF → `pkh(K)`, `sh(wpkh(K))`,
+  `wpkh(K)`, `tr(K)`; multisig → `wsh(sortedmulti(...))`.
+
+## Wallet types and addresses
+
+- **Seed**: BIP39 (+ passphrase), presets BIP44 (`1…`), BIP49 (`3…`),
+  BIP84 (`bc1q…`), BIP86 (`bc1p…`); custom paths, accounts, gap limits;
+  discovery scan of common paths. Electrum seed format later.
+- **Raw keys**: import any number of WIF keys; choose script types per key
+  (uncompressed keys → P2PKH only). Sweep is a separate action.
+- **Watch-only**: xpub/ypub/zpub, descriptors, single addresses (M1–M2).
+- **Multisig**: `wsh`/`sh-wsh`/`sh` sortedmulti, cosigner xpubs, PSBT round
+  trips (M5).
+
+## Compartments
+
+- Every address belongs to one compartment; UTXOs inherit it (a UTXO can be
+  reassigned individually).
+- The builder refuses inputs from more than one compartment unless the user
+  explicitly overrides (typed confirmation; recorded with the transaction).
+- Change goes to a fresh change address owned by the source compartment, with
+  the same script type as the inputs where possible.
+- Coin control is the default send flow. Automatic selection never crosses a
+  compartment boundary.
+- Freeze coins/addresses; unsolicited tiny UTXOs (dust attacks) are frozen
+  automatically.
+- Address reuse and look-alike addresses (address poisoning) are flagged.
+- Privacy: with public servers, optionally one connection/Tor circuit per
+  compartment.
+
+## Server trust model
+
+The Electrum server is never trusted; everything it says is either verified
+or treated as unverified. Implemented in `core` (wallet + `verify.rs`) and
+exercised by the demo's "lying server" buttons:
+
+| Server claim | How it is checked |
+|---|---|
+| A transaction | Identified by the txid the wallet computes itself; the server cannot alter it. |
+| Input amounts (fees, flow view, signing) | Only from parent transactions whose computed txid matches the input; mismatching parents are ignored and raise an alert. Segwit v0/taproot signatures also commit to input amounts; legacy inputs carry the full parent in the PSBT. |
+| An unconfirmed spend of our coins | Every such input must be validly signed by our key (ECDSA/Schnorr checked locally); otherwise rejected with an alert. A fake "replacement" of our transaction is impossible without our keys. |
+| Our own transactions | Recorded locally before/at broadcast, together with their verified prevouts. The server cannot delete or swap them; "dropped" claims only flag them. Fee bumps (RBF/CPFP, milestone 3) are built from this local copy, never from server-supplied transactions. |
+| Double spends | Resolved locally: confirmed > our own (newest wins, i.e. our fee bump) > others. A validly signed spend of our coins that this wallet did not make raises an alert (seed used elsewhere?). |
+| Unconfirmed incoming payments | Shown as unconfirmed and not spent by automatic coin selection (configurable). |
+| Confirmations (milestone 2) | Merkle proof against headers whose proof of work and chain linkage are checked; tip compared across servers. A valid inclusion proof implies miners validated the signatures. |
+| Broadcast | The returned txid must equal the computed one. |
+| Fee estimates (milestone 2) | Bounded and compared across servers; high fees warned about (configurable thresholds). |
+
+What a malicious server can still do: hide transactions (mitigated by
+multiple servers or your own server) and learn your addresses (privacy:
+own server, Tor, per-compartment connections).
+
+## Clear display of funds
+
+- Flow view for every transaction and for the pre-sign review: inputs (with
+  compartment, address, amount) → outputs (external / change→compartment / own
+  receive) and fee (sats, sat/vB, % of amount).
+- Addresses grouped in 4s, first and last group emphasised (the same way
+  hardware wallets display them).
+- Change is re-derived and proven ours before signing.
+- Clipboard: pasted addresses are shown back for confirmation.
+- BIP21 `bitcoin:` links pasted into Send fill in address, amount and label;
+  unknown `req-` parameters are refused. Registering as the OS handler for
+  clicked `bitcoin:` links (macOS app-delegate URL events, Windows registry,
+  Linux `.desktop` MIME type) comes with milestone 1.
+
+## Performance
+
+- Precomputed per-transaction summaries (net amount per compartment, fee,
+  running balance) — stored in SQLite from M1.
+- Virtualized tables: only visible rows are laid out.
+- Batched, pipelined Electrum requests; confirmed raw txs cached forever;
+  merkle proofs verified lazily (UTXOs and recent history first).
+- Budget: < 16 ms/frame while scrolling 200k rows; < 1 s warm start.
+- Demo can generate 1k / 10k / 50k / 200k transactions for benchmarking.
+
+## Security
+
+- Encrypted secrets; decrypted only for signing, then zeroized. Watch-only open
+  without password.
+- No auto-update, no telemetry, no network traffic except the configured server.
+- `cargo-deny` / `cargo-vet`, small dependency tree, reproducible Docker builds.
+- Fuzzing of parsers (PSBT, descriptors, server responses).
+- CI against regtest `bitcoind` + `electrs`.
+- Message signing: legacy "Bitcoin Signed Message" (P2PKH, plus the
+  Electrum/Trezor segwit header convention) now; BIP-322 (incl. taproot) later.
+
+## Networks and testing ladder
+
+Network is a property of the wallet (fixed at creation, separate data dir,
+distinct accent colour, always shown in the title bar).
+
+1. **Demo** — simulated chain, mainnet-format addresses, red DEMO banner. Demo
+   wallets are flagged and cannot be opened without `--demo` (and vice versa).
+2. **Regtest** — `bitcoind` + `electrs` in Docker, automated tests.
+3. **Testnet4 / Signet** — real network conditions (needs a test-network
+   `electrs`; e.g. a second instance on `enas.galaxy`).
+4. **Mainnet** — `enas.galaxy:50001` (electrs 0.12, protocol 1.4), small amounts first.
+
+## Hardware wallets (M4)
+
+`Signer` trait from milestone 0: software signer, then:
+
+| Device | Transport | Library | Notes |
+|---|---|---|---|
+| Foundation Passport | animated QR (BC-UR) both ways, microSD | `ur`, `nokhwa` (webcam), `rqrr` | first: also covers SeedSigner/Keystone/Jade |
+| BitBox02 | USB, Noise pairing | `bitbox-api` | |
+| Trezor | USB | `trezor-client` | own protocol, PSBT translation |
+| Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
+
+The device screen is the trust anchor; for multisig the descriptor is
+registered on-device so it can verify change.
+
+## Lightning (postponed)
+
+Why existing wallets confuse: channels, inbound liquidity, two balances,
+reserves, many invoice formats, force-close delays, online-to-receive, odd
+backups.
+
+| Approach | Pros | Cons |
+|---|---|---|
+| **A. Swaps only** (pay/receive LN via submarine swaps from on-chain) | no channels or LN backups; fits compartments and coin control; refundable via timelock | on-chain fee + ~0.1–0.5 % per payment; slower; needs a swap provider |
+| **B. Embedded `ldk-node` + LSP (LSPS2 JIT channels)** | real LN: instant, cheap, self-custodial, one app | LSP dependency and setup fee; app must run to receive; channel-state backups critical; force-close timelocks; most code and risk |
+| **C. Remote node** (LND/CLN API) | node always online and mature; our app is only UI | you run a node; channels still exist elsewhere |
+
+Plan: A first (M6), B as an optional "Lightning" compartment later (M7).
+
+UX rules: one Pay box that accepts anything (address, BOLT11/12, LN address,
+BIP21) and shows the same flow view; Lightning is just a compartment with
+"can send / can receive"; costs shown before the QR appears; the word
+"channel" only under Advanced; bad news stated plainly with block height and
+days ("412 000 sat back on-chain at block 981 240, ≈ 13 days, nothing to do");
+visible backup status.
+
+## Demo mode (`--demo`)
+
+`DemoChain` implements `ChainSource`. Keys, signing and message signing are
+real; only the chain is simulated.
+
+Control panel:
+- incoming payment (to a compartment or address, any script type)
+- mine 1 / 6 blocks
+- fee spike
+- dust attack (→ auto-freeze)
+- generate history (1k / 10k / 50k)
+- later: RBF replacement of an incoming tx, double spend, reorg of depth N,
+  server disconnect, save/load demo state, fake hardware signer with
+  "confirm on device" and animated-QR PSBT round trip.
+
+## Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
+| 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
+| 2 | Electrum backend | regtest CI → testnet4/signet → `enas.galaxy` mainnet watch-only; SPV checks; TLS; Tor |
+| 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, RBF/CPFP, sweep |
+| 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
+| 5 | Multisig | sortedmulti, cosigner workflow, device registration |
+| 6 | Lightning A | swaps |
+| 7 | Lightning B | `ldk-node` + LSP (optional) |
+
+## Build
+
+Everything builds in Docker (`./build.sh`), see the script header. macOS is
+cross-compiled with zig and the macOS SDK from the `cargo-zigbuild` image and
+signed ad hoc on the Mac so it can run locally.

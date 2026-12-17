@@ -1,0 +1,39 @@
+[package]
+name = "illidium-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "illidium"
+path = "src/main.rs"
+
+[dependencies]
+illidium-core.workspace = true
+illidium-chain.workspace = true
+bitcoin.workspace = true
+qrcode.workspace = true
+slint.workspace = true
+arboard = { version = "3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+png = { version = "0.18", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
+
+[features]
+# Headless rendering of every window to PNG (`--screenshot DIR`), for
+# checking the layout without a display.
+screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+
+[build-dependencies]
+slint-build.workspace = true
+
+# Slint's generated code needs `allow(unsafe_code)`, which `forbid` would reject.
+[lints.rust]
+unsafe_code = "deny"

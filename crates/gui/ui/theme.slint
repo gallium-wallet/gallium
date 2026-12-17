@@ -1,0 +1,42 @@
+// Design tokens: one spacing scale, one type scale, semantic colours that
+// work in both light and dark mode.
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // Spacing (4px grid).
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s6: 24px;
+
+    // Sizes.
+    out property <length> row-height: 26px;
+    out property <length> label-width: 120px;
+    out property <length> amount-width: 170px;
+
+    // Type.
+    out property <length> font-small: 11px;
+    out property <length> font: 13px;
+    out property <length> font-large: 16px;
+    out property <length> font-title: 20px;
+    out property <string> mono: "DejaVu Sans Mono";
+
+    // Colours.
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> text: Palette.foreground;
+    out property <color> muted: Palette.foreground.transparentize(0.45);
+    out property <color> faint: Palette.foreground.transparentize(0.7);
+    out property <color> stripe: Palette.foreground.transparentize(0.965);
+    out property <color> line: Palette.foreground.transparentize(0.88);
+    out property <color> header: Palette.foreground.transparentize(0.94);
+    out property <color> card: dark ? #2a2a2c : #ffffff;
+    out property <color> positive: dark ? #7cc285 : #2e7d32;
+    out property <color> negative: dark ? #ef8f8f : #c62828;
+    out property <color> warning: dark ? #f0b44c : #a35d00;
+    out property <color> pending: dark ? #f0b44c : #a35d00;
+    out property <color> frozen: dark ? #8fc1ee : #1565c0;
+    out property <color> demo: #c62828;
+    out property <color> selection: Palette.selection-background;
+    out property <color> selection-text: Palette.selection-foreground;
+}

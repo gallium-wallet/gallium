@@ -1,0 +1,219 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
+
+export component AddressesTab inherits VerticalLayout {
+    property <length> w-keychain: 170px;
+    property <length> w-path: 64px;
+    property <length> w-type: 64px;
+    property <length> w-comp: 140px;
+    property <length> w-txs: 40px;
+    property <length> w-label: 140px;
+    padding: Theme.s3;
+    spacing: Theme.s2;
+
+    HorizontalLayout {
+        spacing: Theme.s2;
+        ComboBox {
+            width: 130px;
+            model: ["All", "Receiving", "Change"];
+            current-index <=> WalletUi.addr-kind;
+            selected => { WalletUi.addr-filter-changed(); }
+        }
+        ComboBox {
+            width: 200px;
+            model: WalletUi.compartment-filter-names;
+            current-index <=> WalletUi.addr-filter;
+            selected => { WalletUi.addr-filter-changed(); }
+        }
+        CheckBox {
+            text: "Show unused lookahead";
+            checked <=> WalletUi.addr-show-unused;
+            toggled => { WalletUi.addr-filter-changed(); }
+        }
+        LineEdit {
+            width: 220px;
+            placeholder-text: "Search";
+            text <=> WalletUi.addr-search;
+            edited => { WalletUi.addr-filter-changed(); }
+        }
+        Rectangle { }
+        Muted {
+            text: WalletUi.addresses-count;
+            vertical-alignment: center;
+        }
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        TableHeader {
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s2 + 12px;
+                spacing: Theme.s3;
+                SortHeader {
+                    text: "Keychain";
+                    width: root.w-keychain;
+                    column: 0;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Path";
+                    width: root.w-path;
+                    column: 1;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Type";
+                    width: root.w-type;
+                    column: 2;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Address";
+                    horizontal-stretch: 1;
+                    column: 3;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Compartment";
+                    width: root.w-comp;
+                    column: 4;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Txs";
+                    width: root.w-txs;
+                    column: 5;
+                    numeric: true;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Balance";
+                    width: Theme.amount-width;
+                    column: 6;
+                    numeric: true;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Label";
+                    width: root.w-label;
+                    column: 7;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in WalletUi.addresses: ContextMenuArea {
+                height: Theme.row-height;
+                Menu {
+                    MenuItem {
+                        title: "Copy address";
+                        activated => { WalletUi.copy(row.address); }
+                    }
+                    MenuItem {
+                        title: "Sign / verify message…";
+                        activated => { WalletUi.addr-action(row.id, "sign"); }
+                    }
+                    MenuItem {
+                        title: "Receive to this address";
+                        activated => { WalletUi.addr-action(row.id, "receive"); }
+                    }
+                    MenuItem {
+                        title: row.frozen ? "Unfreeze address" : "Freeze address";
+                        activated => { WalletUi.addr-action(row.id, row.frozen ? "unfreeze" : "freeze"); }
+                    }
+                    Menu {
+                        title: "Move to compartment";
+                        for c[ci] in WalletUi.compartment-names: MenuItem {
+                            title: c;
+                            activated => { WalletUi.addr-move(row.id, ci); }
+                        }
+                    }
+                }
+                RowBase {
+                    index: i;
+                    selected: WalletUi.addr-selected-id == row.id;
+                    clicked => { WalletUi.addr-select(row.id); }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        Cell { width: root.w-keychain; text: row.keychain; dim: true; }
+                        Cell { width: root.w-path; text: row.path; font-family: Theme.mono; dim: true; }
+                        Cell { width: root.w-type; text: row.kind; dim: true; }
+                        Cell {
+                            text: row.address;
+                            font-family: Theme.mono;
+                            horizontal-stretch: 1;
+                            dim: row.fresh;
+                        }
+                        HorizontalLayout {
+                            width: root.w-comp;
+                            spacing: Theme.s1 + 2px;
+                            VerticalLayout {
+                                alignment: center;
+                                Swatch { tint: row.color; }
+                            }
+                            Cell { text: row.compartment; }
+                        }
+                        Cell {
+                            width: root.w-txs;
+                            text: row.txs;
+                            numeric: true;
+                            color: row.txs > 1 ? Theme.warning : Theme.text;
+                        }
+                        Cell { width: Theme.amount-width; text: row.balance; numeric: true; }
+                        Cell {
+                            width: root.w-label;
+                            text: (row.frozen ? "❄ frozen  " : "") + row.label;
+                            color: row.frozen ? Theme.frozen : Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Selected address.
+    if WalletUi.addr-selected-id >= 0: HorizontalLayout {
+        spacing: Theme.s2;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: WalletUi.addr-selected-text;
+                font-family: Theme.mono;
+                font-size: Theme.font-large;
+            }
+            Muted { text: WalletUi.addr-selected-info; }
+        }
+        LineEdit {
+            width: 240px;
+            placeholder-text: "Label";
+            text <=> WalletUi.addr-label;
+            accepted => { WalletUi.addr-save-label(); }
+        }
+        Button {
+            text: "Save label";
+            clicked => { WalletUi.addr-save-label(); }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/chain", "crates/gui"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+illidium-core = { path = "crates/core" }
+illidium-chain = { path = "crates/chain" }
+bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
+bip39 = "2.2"
+base64 = "0.22"
+thiserror = "2"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+slint-build = "1.19"
+qrcode = { version = "0.14", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Keep the build volume small: line numbers in backtraces are enough.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

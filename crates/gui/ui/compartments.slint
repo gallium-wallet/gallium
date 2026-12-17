@@ -1,0 +1,126 @@
+import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+
+export component CompartmentsTab inherits VerticalLayout {
+    property <length> w-coins: 60px;
+    padding: Theme.s3;
+    spacing: Theme.s2;
+
+    Muted {
+        text: "Coins in different compartments are never spent together unless you explicitly override it. Change always returns to the compartment it came from.";
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        TableHeader {
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s2 + 12px;
+                spacing: Theme.s3;
+                HeaderCell { text: "Compartment"; horizontal-stretch: 1; }
+                HeaderCell { text: "Confirmed"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Unconfirmed"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Frozen"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Coins"; width: root.w-coins; numeric: true; }
+                HeaderCell { text: "Total"; width: Theme.amount-width; numeric: true; }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in WalletUi.comp-rows: ContextMenuArea {
+                height: Theme.row-height;
+                Menu {
+                    MenuItem {
+                        title: "Receive…";
+                        activated => { WalletUi.comp-action(row.id, "receive"); }
+                    }
+                    MenuItem {
+                        title: "Send from here…";
+                        activated => { WalletUi.comp-action(row.id, "send"); }
+                    }
+                    MenuItem {
+                        title: "Show coins";
+                        activated => { WalletUi.comp-action(row.id, "coins"); }
+                    }
+                    MenuItem {
+                        title: "Show history";
+                        activated => { WalletUi.comp-action(row.id, "history"); }
+                    }
+                }
+                RowBase {
+                    index: i;
+                    selected: WalletUi.comp-selected == i;
+                    clicked => {
+                        WalletUi.comp-selected = i;
+                        WalletUi.comp-rename-text = row.name;
+                    }
+                    double-clicked => { WalletUi.comp-action(row.id, "coins"); }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.s1 + 2px;
+                            VerticalLayout {
+                                alignment: center;
+                                Swatch { tint: row.color; }
+                            }
+                            Cell { text: row.name; font-weight: 600; }
+                        }
+                        Cell { width: Theme.amount-width; text: row.confirmed; numeric: true; }
+                        Cell {
+                            width: Theme.amount-width;
+                            text: row.unconfirmed;
+                            numeric: true;
+                            color: Theme.pending;
+                        }
+                        Cell {
+                            width: Theme.amount-width;
+                            text: row.frozen;
+                            numeric: true;
+                            color: Theme.frozen;
+                        }
+                        Cell { width: root.w-coins; text: row.coins; numeric: true; }
+                        Cell {
+                            width: Theme.amount-width;
+                            text: row.total;
+                            numeric: true;
+                            font-weight: 600;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.s2;
+        LineEdit {
+            width: 240px;
+            placeholder-text: "New compartment name";
+            text <=> WalletUi.comp-new-name;
+            accepted => { WalletUi.comp-add(); }
+        }
+        Button {
+            text: "Add";
+            clicked => { WalletUi.comp-add(); }
+        }
+        Rectangle { width: Theme.s6; }
+        LineEdit {
+            width: 240px;
+            enabled: WalletUi.comp-selected >= 0;
+            placeholder-text: "Select a compartment to rename";
+            text <=> WalletUi.comp-rename-text;
+            accepted => { WalletUi.comp-rename(); }
+        }
+        Button {
+            text: "Rename";
+            enabled: WalletUi.comp-selected >= 0;
+            clicked => { WalletUi.comp-rename(); }
+        }
+        Rectangle { }
+    }
+}

@@ -1,0 +1,269 @@
+// Small shared building blocks.
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AddrLine, FlowCard } from "types.slint";
+
+// An address in groups of four, first and last group emphasised, the way
+// hardware wallets show them.
+export component AddressView inherits VerticalLayout {
+    in property <[AddrLine]> lines;
+    in property <length> size: 15px;
+    spacing: 0.3 * root.size;
+    for l in root.lines: HorizontalLayout {
+        spacing: 0.6 * root.size;
+        alignment: start;
+        for g in l.groups: Text {
+            text: g.text;
+            font-family: Theme.mono;
+            font-size: root.size;
+            font-weight: g.strong ? 700 : 400;
+            color: g.strong ? Theme.text : Theme.muted;
+        }
+    }
+}
+
+export component Swatch inherits Rectangle {
+    in property <color> tint;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: root.tint;
+}
+
+// A table cell: fixed width unless stretched, single line, elided.
+export component Cell inherits Text {
+    in property <bool> numeric;
+    in property <bool> dim;
+    font-size: Theme.font;
+    font-family: root.numeric ? Theme.mono : "";
+    vertical-alignment: center;
+    horizontal-alignment: root.numeric ? right : left;
+    overflow: elide;
+    color: root.dim ? Theme.muted : Theme.text;
+}
+
+export component HeaderCell inherits Text {
+    in property <bool> numeric;
+    font-size: Theme.font-small;
+    font-weight: 600;
+    color: Theme.muted;
+    vertical-alignment: center;
+    horizontal-alignment: root.numeric ? right : left;
+    overflow: elide;
+}
+
+// A clickable column header showing the sort direction.
+export component SortHeader inherits Rectangle {
+    in property <string> text;
+    in property <bool> numeric;
+    in property <int> column;
+    in property <int> sort-column: -1;
+    in property <bool> ascending: true;
+    callback sort(int);
+    HeaderCell {
+        width: 100%;
+        height: 100%;
+        numeric: root.numeric;
+        text: root.sort-column == root.column ? (root.numeric ? (root.ascending ? "▲ " : "▼ ") + root.text : root.text + (root.ascending ? " ▲" : " ▼")) : root.text;
+        color: root.sort-column == root.column || ta.has-hover ? Theme.text : Theme.muted;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.sort(root.column); }
+    }
+}
+
+// Row background for list views: stripes, hover, selection.
+export component RowBase inherits Rectangle {
+    in property <int> index;
+    in property <bool> selected;
+    callback clicked();
+    callback double-clicked();
+    height: Theme.row-height;
+    background: root.selected ? Theme.selection : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
+    TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { root.double-clicked(); }
+    }
+    @children
+}
+
+export component TableHeader inherits Rectangle {
+    height: Theme.row-height;
+    background: Theme.header;
+    @children
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+    in property <color> text-color: white;
+    border-radius: 3px;
+    background: root.tint;
+    height: 18px;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.text;
+            color: root.text-color;
+            font-size: Theme.font-small;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Muted inherits Text {
+    color: Theme.muted;
+    font-size: Theme.font-small;
+    wrap: word-wrap;
+}
+
+export component SectionTitle inherits Text {
+    font-size: Theme.font-large;
+    font-weight: 600;
+}
+
+export component FieldLabel inherits Text {
+    width: Theme.label-width;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+    color: Theme.muted;
+}
+
+component FlowCardView inherits Rectangle {
+    in property <FlowCard> card;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.card;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: 4px;
+        background: root.card.color;
+    }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 2px;
+        HorizontalLayout {
+            Text {
+                text: root.card.tag;
+                color: root.card.color;
+                font-size: Theme.font-small;
+                font-weight: 700;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.card.amount;
+                font-family: Theme.mono;
+                font-size: Theme.font;
+                horizontal-alignment: right;
+            }
+        }
+        Text {
+            text: root.card.address;
+            font-family: Theme.mono;
+            font-size: Theme.font-small;
+            color: Theme.muted;
+            overflow: elide;
+        }
+    }
+}
+
+// Inputs on the left, outputs (and fee, last) on the right, joined by
+// ribbons whose thickness follows the amount.
+export component FlowView inherits Rectangle {
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    property <length> card-h: 48px;
+    property <length> gap: 8px;
+    property <int> rows: max(root.inputs.length, root.outputs.length);
+    property <length> col-w: root.width * 0.38;
+    property <length> mid-x: root.width / 2;
+    property <length> mid-y: root.height / 2;
+    property <length> in-top: (root.rows - root.inputs.length) * (root.card-h + root.gap) / 2;
+    property <length> out-top: (root.rows - root.outputs.length) * (root.card-h + root.gap) / 2;
+    min-width: 560px;
+    height: root.rows * (root.card-h + root.gap);
+
+    for c[i] in root.inputs: Path {
+        property <length> y0: root.in-top + i * (root.card-h + root.gap) + root.card-h / 2;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: c.color.transparentize(0.55);
+        stroke-width: 2px + 12px * c.weight;
+        MoveTo {
+            x: root.col-w / 1px;
+            y: y0 / 1px;
+        }
+        CubicTo {
+            control-1-x: (root.col-w + root.mid-x) / 2px;
+            control-1-y: y0 / 1px;
+            control-2-x: (root.col-w + root.mid-x) / 2px;
+            control-2-y: root.mid-y / 1px;
+            x: root.mid-x / 1px;
+            y: root.mid-y / 1px;
+        }
+    }
+    for c[i] in root.outputs: Path {
+        property <length> y1: root.out-top + i * (root.card-h + root.gap) + root.card-h / 2;
+        property <length> x1: root.width - root.col-w;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: c.color.transparentize(0.55);
+        stroke-width: 2px + 12px * c.weight;
+        MoveTo {
+            x: root.mid-x / 1px;
+            y: root.mid-y / 1px;
+        }
+        CubicTo {
+            control-1-x: (root.mid-x + x1) / 2px;
+            control-1-y: root.mid-y / 1px;
+            control-2-x: (root.mid-x + x1) / 2px;
+            control-2-y: y1 / 1px;
+            x: x1 / 1px;
+            y: y1 / 1px;
+        }
+    }
+    for c[i] in root.inputs: FlowCardView {
+        card: c;
+        x: 0;
+        y: root.in-top + i * (root.card-h + root.gap);
+        width: root.col-w;
+        height: root.card-h;
+    }
+    for c[i] in root.outputs: FlowCardView {
+        card: c;
+        x: root.width - root.col-w;
+        y: root.out-top + i * (root.card-h + root.gap);
+        width: root.col-w;
+        height: root.card-h;
+    }
+    Rectangle {
+        x: root.mid-x - 5px;
+        y: root.mid-y - 5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.text;
+    }
+}

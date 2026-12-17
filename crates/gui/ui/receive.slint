@@ -1,0 +1,159 @@
+import { Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { Cell, HeaderCell, RowBase, TableHeader, Muted, FieldLabel, AddressView } from "widgets.slint";
+
+export component ReceiveTab inherits VerticalLayout {
+    property <length> w-type: 70px;
+    property <length> w-used: 80px;
+    padding: Theme.s3;
+    spacing: Theme.s4;
+
+    HorizontalLayout {
+        spacing: Theme.s6;
+        // Form.
+        GridLayout {
+            spacing: Theme.s2;
+            width: 520px;
+            Row {
+                FieldLabel { text: "Compartment"; }
+                ComboBox {
+                    model: WalletUi.compartment-names;
+                    current-index <=> WalletUi.recv-comp;
+                    selected => { WalletUi.recv-changed(); }
+                }
+            }
+            Row {
+                FieldLabel { text: "Address type"; }
+                ComboBox {
+                    model: WalletUi.recv-types;
+                    current-index <=> WalletUi.recv-type;
+                    selected => { WalletUi.recv-changed(); }
+                }
+            }
+            Row {
+                FieldLabel { text: "Label"; }
+                LineEdit {
+                    placeholder-text: "Who is paying, what for";
+                    text <=> WalletUi.recv-label;
+                    accepted => { WalletUi.recv-save-label(); }
+                }
+            }
+            Row {
+                Rectangle { }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    alignment: start;
+                    Button {
+                        text: "New address";
+                        primary: true;
+                        clicked => { WalletUi.recv-new(); }
+                    }
+                    Button {
+                        text: "Save label";
+                        enabled: WalletUi.recv-has-address;
+                        clicked => { WalletUi.recv-save-label(); }
+                    }
+                }
+            }
+        }
+
+        // Current address.
+        if WalletUi.recv-has-address: HorizontalLayout {
+            spacing: Theme.s4;
+            Rectangle {
+                width: 176px;
+                height: 176px;
+                background: white;
+                border-radius: 4px;
+                Image {
+                    width: 160px;
+                    height: 160px;
+                    source: WalletUi.recv-qr;
+                    image-rendering: pixelated;
+                }
+            }
+            VerticalLayout {
+                spacing: Theme.s2;
+                alignment: start;
+                AddressView { lines: WalletUi.recv-lines; size: 18px; }
+                Muted { text: WalletUi.recv-info; }
+                if WalletUi.recv-used: Text {
+                    text: "⚠ This address has already received funds. Use a new one for privacy.";
+                    color: Theme.warning;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    alignment: start;
+                    Button {
+                        text: "Copy address";
+                        clicked => { WalletUi.copy(WalletUi.recv-address); }
+                    }
+                    Button {
+                        text: "Sign message…";
+                        clicked => { WalletUi.recv-sign(); }
+                    }
+                }
+            }
+        }
+        Rectangle { }
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        spacing: Theme.s1;
+        Text {
+            text: "Addresses given out for this compartment";
+            font-weight: 600;
+        }
+        TableHeader {
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s2 + 12px;
+                spacing: Theme.s3;
+                HeaderCell { text: "Address"; horizontal-stretch: 1; }
+                HeaderCell { text: "Type"; width: root.w-type; }
+                HeaderCell { text: "Used"; width: root.w-used; }
+                HeaderCell { text: "Label"; width: 220px; }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in WalletUi.recv-list: ContextMenuArea {
+                height: Theme.row-height;
+                Menu {
+                    MenuItem {
+                        title: "Copy address";
+                        activated => { WalletUi.copy(row.address); }
+                    }
+                    MenuItem {
+                        title: "Sign / verify message…";
+                        activated => { WalletUi.addr-action(row.id, "sign"); }
+                    }
+                    MenuItem {
+                        title: row.frozen ? "Unfreeze address" : "Freeze address";
+                        activated => { WalletUi.addr-action(row.id, row.frozen ? "unfreeze" : "freeze"); }
+                    }
+                }
+                RowBase {
+                    index: i;
+                    selected: WalletUi.recv-current-id == row.id;
+                    clicked => { WalletUi.recv-pick(row.id); }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
+                        Cell { width: root.w-type; text: row.kind; dim: true; }
+                        Cell {
+                            width: root.w-used;
+                            text: row.frozen ? "❄ frozen" : row.used;
+                            color: row.frozen ? Theme.frozen : Theme.muted;
+                        }
+                        Cell { width: 220px; text: row.label; }
+                    }
+                }
+            }
+        }
+    }
+}

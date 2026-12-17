@@ -1,0 +1,369 @@
+//! Lazy list models for the big tables. They keep only an index list and
+//! build a row when Slint asks for it, so a 200k-transaction history costs
+//! nothing until it is scrolled into view.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+use bitcoin::OutPoint;
+use illidium_core::types::CompartmentId;
+use illidium_core::wallet::{AddrId, TxKind, Wallet};
+use slint::{Model, ModelNotify, ModelTracker, SharedString};
+
+use crate::fmt::{self, Unit};
+use crate::{AddrRow, CoinRow, HistoryRow};
+
+pub type Shared<T> = Rc<RefCell<T>>;
+
+fn comp_style(w: &Wallet, c: CompartmentId) -> (SharedString, slint::Color) {
+    match w.compartment(c) {
+        Some(c) => (c.name.as_str().into(), fmt::rgb(c.color)),
+        None => ("?".into(), slint::Color::from_rgb_u8(128, 128, 128)),
+    }
+}
+
+// ------------------------------------------------------------------ history
+
+pub struct HistoryModel {
+    wallet: Shared<Wallet>,
+    unit: Rc<Cell<Unit>>,
+    /// Indices into `wallet.history()`, newest first.
+    rows: RefCell<Vec<usize>>,
+    show_balance: Cell<bool>,
+    notify: ModelNotify,
+}
+
+impl HistoryModel {
+    pub fn new(wallet: Shared<Wallet>, unit: Rc<Cell<Unit>>) -> Rc<Self> {
+        Rc::new(HistoryModel {
+            wallet,
+            unit,
+            rows: RefCell::default(),
+            show_balance: Cell::new(true),
+            notify: ModelNotify::default(),
+        })
+    }
+
+    pub fn refresh(&self, filter: Option<CompartmentId>, search: &str) {
+        let w = self.wallet.borrow();
+        let q = search.trim().to_lowercase();
+        let h = w.history();
+        *self.rows.borrow_mut() = (0..h.len())
+            .rev()
+            .filter(|&i| {
+                let s = &h[i];
+                if filter.is_some_and(|c| !s.compartments.contains(&c)) {
+                    return false;
+                }
+                q.is_empty()
+                    || s.label.to_lowercase().contains(&q)
+                    || s.txid.to_string().contains(&q)
+                    || s.counterparty
+                        .as_deref()
+                        .is_some_and(|c| c.to_lowercase().contains(&q))
+            })
+            .collect();
+        self.show_balance.set(filter.is_none() && q.is_empty());
+        self.notify.reset();
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.borrow().len()
+    }
+}
+
+impl Model for HistoryModel {
+    type Data = HistoryRow;
+
+    fn row_count(&self) -> usize {
+        self.rows.borrow().len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<HistoryRow> {
+        let w = self.wallet.try_borrow().ok()?;
+        let s = w.history().get(*self.rows.borrow().get(row)?)?;
+        let unit = self.unit.get();
+        let conf = w.confirmations(s.height);
+        let (status, state) = match conf {
+            _ if s.conflicted => ("conflicted".to_string(), 3),
+            0 if s.server_dropped => ("dropped?".to_string(), 3),
+            0 => ("unconfirmed".to_string(), 0),
+            1..=5 => (format!("{conf}/6"), 1),
+            _ => ("✔".to_string(), 2),
+        };
+        let first = s.compartments.first().copied().unwrap_or(0);
+        let (compartment, color) = comp_style(&w, first);
+        let who = s
+            .counterparty
+            .as_deref()
+            .map(fmt::short)
+            .unwrap_or_default();
+        let description = if !s.label.is_empty() {
+            s.label.clone()
+        } else {
+            match s.kind {
+                TxKind::Incoming => format!("Received to {who}"),
+                TxKind::Outgoing => format!("Sent to {who}"),
+                TxKind::Internal => "Internal transfer".into(),
+            }
+        };
+        Some(HistoryRow {
+            txid: s.txid.to_string().into(),
+            date: fmt::date(s.time).into(),
+            status: status.into(),
+            state,
+            compartment,
+            color,
+            mixed: s.mixed,
+            description: description.into(),
+            amount: fmt::plain_signed(s.delta, unit).into(),
+            negative: s.delta < 0,
+            balance: if self.show_balance.get() {
+                fmt::plain(s.balance_after.max(0) as u64, unit).into()
+            } else {
+                SharedString::new()
+            },
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+// ------------------------------------------------------------------ coins
+
+pub struct CoinsModel {
+    wallet: Shared<Wallet>,
+    unit: Rc<Cell<Unit>>,
+    rows: RefCell<Vec<OutPoint>>,
+    pub selected: RefCell<BTreeSet<OutPoint>>,
+    notify: ModelNotify,
+}
+
+impl CoinsModel {
+    pub fn new(wallet: Shared<Wallet>, unit: Rc<Cell<Unit>>) -> Rc<Self> {
+        Rc::new(CoinsModel {
+            wallet,
+            unit,
+            rows: RefCell::default(),
+            selected: RefCell::default(),
+            notify: ModelNotify::default(),
+        })
+    }
+
+    pub fn refresh(&self, filter: Option<CompartmentId>, hide_frozen: bool) {
+        let w = self.wallet.borrow();
+        let mut coins: Vec<_> = w
+            .utxos()
+            .filter(|u| filter.is_none_or(|c| u.compartment == c))
+            .filter(|u| !(hide_frozen && u.frozen))
+            .collect();
+        coins.sort_by_key(|u| std::cmp::Reverse(u.txout.value));
+        *self.rows.borrow_mut() = coins.iter().map(|u| u.outpoint).collect();
+        self.selected.borrow_mut().retain(|op| w.utxo(op).is_some());
+        self.notify.reset();
+    }
+
+    pub fn shown(&self) -> Vec<OutPoint> {
+        self.rows.borrow().clone()
+    }
+
+    pub fn toggle(&self, op: OutPoint) {
+        {
+            let mut sel = self.selected.borrow_mut();
+            if !sel.remove(&op) {
+                sel.insert(op);
+            }
+        }
+        if let Some(i) = self.rows.borrow().iter().position(|o| *o == op) {
+            self.notify.row_changed(i);
+        }
+    }
+
+    pub fn set_selection(&self, ops: impl IntoIterator<Item = OutPoint>) {
+        *self.selected.borrow_mut() = ops.into_iter().collect();
+        self.notify.reset();
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.borrow().len()
+    }
+}
+
+impl Model for CoinsModel {
+    type Data = CoinRow;
+
+    fn row_count(&self) -> usize {
+        self.rows.borrow().len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<CoinRow> {
+        let w = self.wallet.try_borrow().ok()?;
+        let op = *self.rows.borrow().get(row)?;
+        let u = w.utxo(&op)?;
+        let a = w.addr(u.addr);
+        let (compartment, color) = comp_style(&w, u.compartment);
+        let conf = w.confirmations(u.height);
+        Some(CoinRow {
+            key: op.to_string().into(),
+            selected: self.selected.borrow().contains(&op),
+            compartment,
+            color,
+            amount: fmt::plain(u.txout.value.to_sat(), self.unit.get()).into(),
+            address: a.address.to_string().into(),
+            conf: if conf == 0 {
+                "pending".into()
+            } else {
+                conf.to_string().into()
+            },
+            kind: a.script_type.short().into(),
+            frozen: u.frozen,
+            change: a.is_change(),
+            reused: a.tx_count > 1,
+            label: a.label.as_str().into(),
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+// ------------------------------------------------------------------ addresses
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AddrKind {
+    All,
+    Receiving,
+    Change,
+}
+
+pub struct AddrModel {
+    wallet: Shared<Wallet>,
+    unit: Rc<Cell<Unit>>,
+    /// Column to sort by (-1: wallet order) and direction.
+    pub sort: Cell<(i32, bool)>,
+    rows: RefCell<Vec<AddrId>>,
+    balances: RefCell<HashMap<AddrId, u64>>,
+    notify: ModelNotify,
+}
+
+impl AddrModel {
+    pub fn new(wallet: Shared<Wallet>, unit: Rc<Cell<Unit>>) -> Rc<Self> {
+        Rc::new(AddrModel {
+            wallet,
+            unit,
+            sort: Cell::new((-1, true)),
+            rows: RefCell::default(),
+            balances: RefCell::default(),
+            notify: ModelNotify::default(),
+        })
+    }
+
+    pub fn refresh(
+        &self,
+        kind: AddrKind,
+        filter: Option<CompartmentId>,
+        show_unused: bool,
+        search: &str,
+    ) {
+        let w = self.wallet.borrow();
+        let mut balances = HashMap::new();
+        for u in w.utxos() {
+            *balances.entry(u.addr).or_insert(0) += u.txout.value.to_sat();
+        }
+        let q = search.trim().to_lowercase();
+        let mut rows: Vec<AddrId> = w
+            .addresses()
+            .iter()
+            .filter(|a| show_unused || a.revealed || a.tx_count > 0)
+            .filter(|a| match kind {
+                AddrKind::All => true,
+                AddrKind::Receiving => !a.is_change(),
+                AddrKind::Change => a.is_change(),
+            })
+            .filter(|a| filter.is_none_or(|c| a.compartment == c))
+            .filter(|a| {
+                q.is_empty()
+                    || a.address.to_string().to_lowercase().contains(&q)
+                    || a.label.to_lowercase().contains(&q)
+            })
+            .map(|a| a.id)
+            .collect();
+        let (col, asc) = self.sort.get();
+        if col >= 0 {
+            let comp_name = |c| {
+                w.compartment(c)
+                    .map(|c| c.name.to_lowercase())
+                    .unwrap_or_default()
+            };
+            let bal = |id: &AddrId| balances.get(id).copied().unwrap_or(0);
+            rows.sort_by(|x, y| {
+                let (a, b) = (w.addr(*x), w.addr(*y));
+                let o = match col {
+                    0 => w.keychains()[a.keychain as usize]
+                        .name
+                        .cmp(&w.keychains()[b.keychain as usize].name),
+                    1 => (a.keychain, a.path_key()).cmp(&(b.keychain, b.path_key())),
+                    2 => a.script_type.cmp(&b.script_type),
+                    3 => a.address.to_string().cmp(&b.address.to_string()),
+                    4 => comp_name(a.compartment).cmp(&comp_name(b.compartment)),
+                    5 => a.tx_count.cmp(&b.tx_count),
+                    6 => bal(x).cmp(&bal(y)),
+                    _ => a.label.to_lowercase().cmp(&b.label.to_lowercase()),
+                };
+                // Stable tie-break: wallet order.
+                let o = o.then(x.cmp(y));
+                if asc { o } else { o.reverse() }
+            });
+        }
+        *self.rows.borrow_mut() = rows;
+        *self.balances.borrow_mut() = balances;
+        self.notify.reset();
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.borrow().len()
+    }
+}
+
+impl Model for AddrModel {
+    type Data = AddrRow;
+
+    fn row_count(&self) -> usize {
+        self.rows.borrow().len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<AddrRow> {
+        let w = self.wallet.try_borrow().ok()?;
+        let id = *self.rows.borrow().get(row)?;
+        let a = w.addr(id);
+        let (compartment, color) = comp_style(&w, a.compartment);
+        Some(AddrRow {
+            id: id as i32,
+            keychain: w.keychains()[a.keychain as usize].name.as_str().into(),
+            path: a.path_string().into(),
+            kind: a.script_type.short().into(),
+            address: a.address.to_string().into(),
+            compartment,
+            color,
+            txs: a.tx_count as i32,
+            balance: self
+                .balances
+                .borrow()
+                .get(&id)
+                .map(|b| fmt::plain(*b, self.unit.get()))
+                .unwrap_or_default()
+                .into(),
+            label: a.label.as_str().into(),
+            fresh: !a.revealed && a.tx_count == 0,
+            frozen: a.frozen,
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}

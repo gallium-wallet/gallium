@@ -1,0 +1,103 @@
+import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+
+export component HistoryTab inherits VerticalLayout {
+    property <length> w-status: 70px;
+    property <length> w-date: 130px;
+    property <length> w-comp: 150px;
+    padding: Theme.s3;
+    spacing: Theme.s2;
+
+    HorizontalLayout {
+        spacing: Theme.s2;
+        ComboBox {
+            width: 200px;
+            model: WalletUi.compartment-filter-names;
+            current-index <=> WalletUi.history-filter;
+            selected => { WalletUi.history-filter-changed(); }
+        }
+        LineEdit {
+            width: 280px;
+            placeholder-text: "Search label, address or txid";
+            text <=> WalletUi.history-search;
+            edited => { WalletUi.history-filter-changed(); }
+        }
+        Rectangle { }
+        Muted {
+            text: WalletUi.history-count;
+            vertical-alignment: center;
+        }
+    }
+
+    VerticalLayout {
+        TableHeader {
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s2 + 12px;
+                spacing: Theme.s3;
+                HeaderCell { text: "Status"; width: root.w-status; }
+                HeaderCell { text: "Date (UTC)"; width: root.w-date; }
+                HeaderCell { text: "Compartment"; width: root.w-comp; }
+                HeaderCell { text: "Description"; horizontal-stretch: 1; }
+                HeaderCell { text: "Amount"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Balance"; width: Theme.amount-width; numeric: true; }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in WalletUi.history: ContextMenuArea {
+                height: Theme.row-height;
+                Menu {
+                    MenuItem {
+                        title: "Details…";
+                        activated => { WalletUi.open-tx(row.txid); }
+                    }
+                    MenuItem {
+                        title: "Copy transaction ID";
+                        activated => { WalletUi.copy(row.txid); }
+                    }
+                }
+                RowBase {
+                    index: i;
+                    selected: WalletUi.history-selected == i;
+                    clicked => { WalletUi.history-selected = i; }
+                    double-clicked => { WalletUi.open-tx(row.txid); }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        Cell {
+                            width: root.w-status;
+                            text: row.status;
+                            color: row.state == 3 ? Theme.negative : (row.state == 0 ? Theme.pending : (row.state == 1 ? Theme.warning : Theme.muted));
+                        }
+                        Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
+                        HorizontalLayout {
+                            width: root.w-comp;
+                            spacing: Theme.s1 + 2px;
+                            alignment: start;
+                            VerticalLayout {
+                                alignment: center;
+                                Swatch { tint: row.color; }
+                            }
+                            Cell {
+                                text: row.mixed ? "⚠ mixed" : row.compartment;
+                                color: row.mixed ? Theme.warning : Theme.text;
+                            }
+                        }
+                        Cell { text: row.description; horizontal-stretch: 1; }
+                        Cell {
+                            width: Theme.amount-width;
+                            text: row.amount;
+                            numeric: true;
+                            color: row.negative ? Theme.negative : Theme.positive;
+                        }
+                        Cell { width: Theme.amount-width; text: row.balance; numeric: true; dim: true; }
+                    }
+                }
+            }
+        }
+    }
+}

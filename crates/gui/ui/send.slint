@@ -1,0 +1,189 @@
+import { Button, CheckBox, ComboBox, LineEdit, Slider, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletUi } from "bridge.slint";
+import { FieldLabel, Muted } from "widgets.slint";
+
+export component SendTab inherits VerticalLayout {
+    padding: Theme.s3;
+    spacing: Theme.s4;
+    alignment: start;
+
+    GridLayout {
+        spacing: Theme.s2;
+        max-width: 860px;
+
+        Row {
+            FieldLabel { text: "Pay to"; vertical-alignment: top; }
+            VerticalLayout {
+                spacing: Theme.s1;
+                TextEdit {
+                    height: 64px;
+                    font-size: Theme.font;
+                    font-family: Theme.mono;
+                    text <=> WalletUi.send-to;
+                    edited => { WalletUi.send-changed(); }
+                }
+                Muted { text: "One address, or several lines of \"address, amount\" (amount \"!\" = everything else)."; }
+            }
+        }
+        Row {
+            Rectangle { }
+            Text {
+                text: WalletUi.send-check;
+                color: WalletUi.send-check-ok ? Theme.positive : Theme.negative;
+                font-family: Theme.mono;
+                wrap: word-wrap;
+            }
+        }
+        Row {
+            FieldLabel { text: "Description"; }
+            LineEdit {
+                placeholder-text: "Label in your history";
+                text <=> WalletUi.send-desc;
+            }
+        }
+        Row {
+            FieldLabel { text: "Amount"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                LineEdit {
+                    width: 200px;
+                    enabled: !WalletUi.send-max && !WalletUi.send-pay-many;
+                    text <=> WalletUi.send-amount;
+                    horizontal-alignment: right;
+                    edited => { WalletUi.send-changed(); }
+                }
+                Text {
+                    text: WalletUi.unit;
+                    vertical-alignment: center;
+                }
+                CheckBox {
+                    text: "Max";
+                    enabled: !WalletUi.send-pay-many;
+                    checked <=> WalletUi.send-max;
+                    toggled => { WalletUi.send-changed(); }
+                }
+                Rectangle { }
+            }
+        }
+        Row {
+            FieldLabel { text: "From"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                ComboBox {
+                    width: 220px;
+                    model: WalletUi.compartment-names;
+                    current-index <=> WalletUi.send-comp;
+                    selected => { WalletUi.send-changed(); }
+                }
+                Muted {
+                    text: WalletUi.send-spendable;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+            }
+        }
+        Row {
+            FieldLabel { text: "Coins"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Text {
+                    text: WalletUi.send-coins-text;
+                    vertical-alignment: center;
+                }
+                if WalletUi.send-manual: Button {
+                    text: "Use automatic selection";
+                    clicked => { WalletUi.send-clear-coins(); }
+                }
+                Rectangle { }
+            }
+        }
+        if WalletUi.send-mixing-needed: Row {
+            Rectangle { }
+            VerticalLayout {
+                spacing: Theme.s1;
+                Text {
+                    text: "⚠ Some selected coins belong to other compartments. Spending them together links the compartments on-chain, permanently.";
+                    color: Theme.warning;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    CheckBox {
+                        text: "Allow mixing for this transaction";
+                        checked <=> WalletUi.send-allow-mixing;
+                    }
+                    if WalletUi.send-allow-mixing: LineEdit {
+                        width: 160px;
+                        placeholder-text: "type MIX";
+                        text <=> WalletUi.send-mix-confirm;
+                    }
+                    Rectangle { }
+                }
+            }
+        }
+        Row {
+            FieldLabel { text: "Fee rate"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Slider {
+                    width: 260px;
+                    minimum: 1;
+                    maximum: 300;
+                    value <=> WalletUi.send-fee-rate;
+                    changed => { WalletUi.send-changed(); }
+                }
+                Text {
+                    width: 110px;
+                    text: WalletUi.send-fee-text;
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Slow";
+                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-slow; WalletUi.send-changed(); }
+                }
+                Button {
+                    text: "Normal";
+                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-normal; WalletUi.send-changed(); }
+                }
+                Button {
+                    text: "Fast";
+                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-fast; WalletUi.send-changed(); }
+                }
+                Rectangle { }
+            }
+        }
+        Row {
+            Rectangle { }
+            CheckBox {
+                text: "Replaceable (RBF): allows bumping the fee later";
+                checked <=> WalletUi.send-rbf;
+            }
+        }
+        Row {
+            Rectangle { }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                alignment: start;
+                Button {
+                    text: "Clear";
+                    clicked => { WalletUi.send-clear(); }
+                }
+                Button {
+                    text: "Review…";
+                    primary: true;
+                    clicked => { WalletUi.send-pay(); }
+                }
+            }
+        }
+        Row {
+            Rectangle { }
+            Text {
+                text: WalletUi.send-error;
+                color: Theme.negative;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

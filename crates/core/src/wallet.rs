@@ -441,7 +441,9 @@ impl Wallet {
         Ok(id)
     }
 
-    pub(crate) fn import_pubkey(
+    /// Watches an imported key by its public key; the private key stays
+    /// with the signer.
+    pub fn import_pubkey(
         &mut self,
         pk: PublicKey,
         types: &[ScriptType],

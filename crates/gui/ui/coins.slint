@@ -1,7 +1,7 @@
 import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, HeaderCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
     property <length> w-check: 22px;
@@ -9,6 +9,7 @@ export component CoinsTab inherits VerticalLayout {
     property <length> w-conf: 70px;
     property <length> w-type: 64px;
     property <length> w-notes: 160px;
+    property <length> w-amount: Theme.amount-width;
     padding: Theme.s3;
     spacing: Theme.s2;
 
@@ -87,12 +88,12 @@ export component CoinsTab inherits VerticalLayout {
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
                 HeaderCell { text: ""; width: root.w-check; }
-                HeaderCell { text: "Compartment"; width: root.w-comp; }
-                HeaderCell { text: "Amount"; width: Theme.amount-width; numeric: true; }
+                ResizableHeader { text: "Compartment"; size <=> root.w-comp; }
+                ResizableHeader { text: "Amount"; numeric: true; size <=> root.w-amount; }
                 HeaderCell { text: "Address"; horizontal-stretch: 1; }
-                HeaderCell { text: "Conf."; width: root.w-conf; numeric: true; }
-                HeaderCell { text: "Type"; width: root.w-type; }
-                HeaderCell { text: "Notes"; width: root.w-notes; }
+                ResizableHeader { text: "Conf."; numeric: true; size <=> root.w-conf; }
+                ResizableHeader { text: "Type"; size <=> root.w-type; }
+                ResizableHeader { text: "Notes"; size <=> root.w-notes; }
             }
         }
         ListView {
@@ -103,6 +104,10 @@ export component CoinsTab inherits VerticalLayout {
                     MenuItem {
                         title: "Spend this coin…";
                         activated => { WalletUi.coin-action(row.key, "spend"); }
+                    }
+                    if WalletUi.coins-any-selected: MenuItem {
+                        title: "Spend the selected coins…";
+                        activated => { WalletUi.coins-spend(); }
                     }
                     MenuItem {
                         title: row.frozen ? "Unfreeze" : "Freeze";
@@ -128,15 +133,22 @@ export component CoinsTab inherits VerticalLayout {
                 RowBase {
                     index: i;
                     selected: row.selected;
-                    clicked => { WalletUi.coin-toggle(row.key); }
+                    picked(m) => { WalletUi.coin-pick(i, m); }
                     HorizontalLayout {
                         padding-left: Theme.s2;
                         padding-right: Theme.s2;
                         spacing: Theme.s3;
-                        Cell {
+                        // The checkbox toggles, like Ctrl/⌘-click.
+                        Rectangle {
                             width: root.w-check;
-                            text: row.selected ? "☑" : "☐";
-                            horizontal-alignment: center;
+                            Cell {
+                                width: 100%;
+                                text: row.selected ? "☑" : "☐";
+                                horizontal-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => { WalletUi.coin-pick(i, 1); }
+                            }
                         }
                         HorizontalLayout {
                             width: root.w-comp;
@@ -148,7 +160,7 @@ export component CoinsTab inherits VerticalLayout {
                             Cell { text: row.compartment; }
                         }
                         Cell {
-                            width: Theme.amount-width;
+                            width: root.w-amount;
                             text: row.amount;
                             numeric: true;
                             dim: row.frozen;

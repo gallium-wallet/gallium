@@ -1,0 +1,338 @@
+//! The main app's link to Illidium Signer: finds the signer next to this
+//! executable, starts it, greets it, sends calls and hands back their
+//! answers. Polled from the controller's timer; never blocks the UI thread
+//! except when waiting for the last saves on exit.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use illidium_core::types::ScriptType;
+use illidium_pipe::{ErrorCode, Event, Incoming, Reply, Request, Response, SignerProcess, VERSION};
+
+const APP: &str = concat!("Illidium ", env!("CARGO_PKG_VERSION"));
+
+/// How long the signer may take to answer hello (first start of a large,
+/// freshly signed binary can be slow on macOS).
+const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Never started (screenshots), or could not be started.
+    Off(String),
+    Starting,
+    Ready,
+    /// The session ended.
+    Closed(String),
+}
+
+/// What a call was for, so its answer can be applied. Wallets are named by
+/// file, which stays the same across signer restarts.
+#[derive(Clone, Debug)]
+pub enum Purpose {
+    List,
+    Create,
+    /// Opening a wallet for a new tab (`queued`: from the last session).
+    Open {
+        file: String,
+        queued: bool,
+    },
+    /// Opening again after the signer restarted, for an existing tab.
+    Reattach {
+        file: String,
+    },
+    Save {
+        file: String,
+        version: u64,
+    },
+    Ignore,
+    Password {
+        file: String,
+    },
+    Seed,
+    Account {
+        file: String,
+    },
+    Import {
+        file: String,
+        types: Vec<ScriptType>,
+        compartment: u32,
+    },
+    Message,
+    Address,
+    Psbt {
+        file: String,
+    },
+}
+
+pub struct SignerLink {
+    process: Option<SignerProcess>,
+    state: State,
+    hello: Option<u64>,
+    started: Instant,
+    /// Bring the window up once the session is ready.
+    show_when_ready: bool,
+    pending: HashMap<u64, Purpose>,
+    /// Calls made before the session was ready.
+    queued: Vec<(Request, Purpose)>,
+    /// Answers for calls that will never be answered (session ended).
+    lost: Vec<(Purpose, Response)>,
+    /// Set when a new session becomes ready: open wallets must be opened
+    /// again in it. The controller clears it.
+    pub fresh_session: bool,
+    /// Set when a session ends: its wallet ids mean nothing any more (the
+    /// next session numbers wallets from 1 again). The controller clears it.
+    pub session_ended: bool,
+    /// Never start the signer (headless screenshots).
+    disabled: bool,
+}
+
+/// Where the signer binary is: inside the app bundle on macOS, next to
+/// this executable elsewhere. Debug builds may override it with
+/// `ILLIDIUM_SIGNER`.
+fn locate() -> Result<PathBuf, String> {
+    if cfg!(debug_assertions)
+        && let Some(p) = std::env::var_os("ILLIDIUM_SIGNER")
+    {
+        return Ok(p.into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("no directory for this executable")?;
+    let name = format!("illidium-signer{}", std::env::consts::EXE_SUFFIX);
+    let mut candidates = Vec::new();
+    if cfg!(target_os = "macos") {
+        candidates.push(
+            dir.join("../Helpers/Illidium Signer.app/Contents/MacOS")
+                .join(&name),
+        );
+    }
+    candidates.push(dir.join(&name));
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("{name} not found next to {}", exe.display()))
+}
+
+fn gone(message: &str) -> Response {
+    Response::Error {
+        code: ErrorCode::Failed,
+        message: message.into(),
+    }
+}
+
+impl SignerLink {
+    pub fn new() -> SignerLink {
+        SignerLink {
+            process: None,
+            state: State::Off("not started".into()),
+            hello: None,
+            started: Instant::now(),
+            show_when_ready: false,
+            pending: HashMap::new(),
+            queued: Vec::new(),
+            lost: Vec::new(),
+            fresh_session: false,
+            session_ended: false,
+            disabled: false,
+        }
+    }
+
+    pub fn start(&mut self) {
+        self.stop();
+        let spawned = locate().and_then(|exe| {
+            SignerProcess::spawn(&exe, APP).map_err(|e| format!("{}: {e}", exe.display()))
+        });
+        match spawned {
+            Ok(p) => {
+                // `spawn` sent hello as call 1.
+                self.hello = Some(1);
+                self.process = Some(p);
+                self.started = Instant::now();
+                self.state = State::Starting;
+            }
+            Err(e) => {
+                eprintln!("illidium: signer: {e}");
+                self.state = State::Off(e);
+                self.drop_all("the signer is not running");
+            }
+        }
+    }
+
+    /// Ends the session: the signer quits (killed if it does not).
+    pub fn stop(&mut self) {
+        self.process = None;
+        self.hello = None;
+        self.drop_all("the signer was stopped");
+    }
+
+    fn drop_all(&mut self, why: &str) {
+        let pending = std::mem::take(&mut self.pending);
+        let queued = std::mem::take(&mut self.queued);
+        self.lost.extend(
+            pending
+                .into_values()
+                .chain(queued.into_iter().map(|(_, p)| p))
+                .map(|p| (p, gone(why))),
+        );
+    }
+
+    /// Screenshots: calls fail instead of starting a signer.
+    pub fn disable(&mut self) {
+        self.disabled = true;
+    }
+
+    pub fn ready(&self) -> bool {
+        self.state == State::Ready
+    }
+
+    /// Starts the signer unless it is running or starting.
+    pub fn ensure_started(&mut self) {
+        if !self.disabled && matches!(self.state, State::Off(_) | State::Closed(_)) {
+            self.start();
+        }
+    }
+
+    /// Sends a call, or queues it until the signer is ready, starting the
+    /// signer if it is not running. If it cannot start, the call fails
+    /// through `poll`.
+    pub fn call(&mut self, req: Request, purpose: Purpose) {
+        self.ensure_started();
+        match self.state {
+            State::Ready => {
+                let id = self.process.as_mut().and_then(|p| p.client.send(req));
+                match id {
+                    Some(id) => {
+                        self.pending.insert(id, purpose);
+                    }
+                    None => self.lost.push((purpose, gone("the signer is not running"))),
+                }
+            }
+            State::Starting => self.queued.push((req, purpose)),
+            State::Off(_) | State::Closed(_) => {
+                self.lost
+                    .push((purpose, gone("the signer could not be started")));
+            }
+        }
+    }
+
+    /// Whether a save of `file` is on its way.
+    pub fn saving(&self, file: &str) -> bool {
+        self.pending
+            .values()
+            .chain(self.queued.iter().map(|(_, p)| p))
+            .any(|p| matches!(p, Purpose::Save { file: f, .. } if f == file))
+    }
+
+    /// Shows the device window, starting the signer if it is not running.
+    pub fn show(&mut self) {
+        match &self.state {
+            State::Ready => self.call(Request::Show, Purpose::Ignore),
+            State::Starting => self.show_when_ready = true,
+            State::Off(_) | State::Closed(_) => {
+                self.start();
+                self.show_when_ready = true;
+            }
+        }
+    }
+
+    fn end(&mut self, why: String) {
+        if !matches!(self.state, State::Closed(_)) {
+            eprintln!("illidium: signer: {why}");
+        }
+        self.state = State::Closed(why.clone());
+        self.process = None;
+        self.hello = None;
+        self.session_ended = true;
+        self.drop_all(&format!("the signer closed ({why})"));
+    }
+
+    /// Handles what the signer sent since the last call. Returns whether
+    /// the state changed, and the answered calls.
+    pub fn poll(&mut self) -> (bool, Vec<(Purpose, Response)>) {
+        let before = self.state.clone();
+        let mut done = std::mem::take(&mut self.lost);
+        while let Some(m) = self.process.as_ref().and_then(|p| p.client.try_recv()) {
+            match m {
+                Incoming::Msg(Reply::Response { id, res }) => {
+                    if Some(id) == self.hello {
+                        self.hello_answer(res);
+                    } else if let Some(p) = self.pending.remove(&id) {
+                        let fatal = match &res {
+                            Response::Error {
+                                code: ErrorCode::Protocol | ErrorCode::Version,
+                                message,
+                            } => Some(format!("refused: {message}")),
+                            _ => None,
+                        };
+                        done.push((p, res));
+                        if let Some(why) = fatal {
+                            self.end(why);
+                        }
+                    }
+                }
+                Incoming::Msg(Reply::Event {
+                    event: Event::Closing,
+                }) => self.end("switched off on the device".into()),
+                Incoming::End(why) => {
+                    self.end(why.unwrap_or_else(|| "the signer exited".into()));
+                }
+            }
+        }
+        if self.state == State::Starting && self.started.elapsed() > HELLO_TIMEOUT {
+            self.end("the signer did not answer".into());
+        }
+        done.append(&mut self.lost);
+        (self.state != before, done)
+    }
+
+    fn hello_answer(&mut self, res: Response) {
+        self.hello = None;
+        match res {
+            Response::Hello { version, .. } if version == VERSION => {
+                self.state = State::Ready;
+                self.fresh_session = true;
+                for (req, p) in std::mem::take(&mut self.queued) {
+                    self.call(req, p);
+                }
+                if std::mem::take(&mut self.show_when_ready) {
+                    self.call(Request::Show, Purpose::Ignore);
+                }
+            }
+            Response::Hello { version, .. } => self.end(format!(
+                "protocol version {version}, this app speaks {VERSION}"
+            )),
+            Response::Error { message, .. } => self.end(format!("refused: {message}")),
+            _ => self.end("unexpected answer to hello".into()),
+        }
+    }
+
+    /// Waits (blocking, at most `limit`) until no save is pending; returns
+    /// everything answered meanwhile. For quitting.
+    pub fn finish_saves(&mut self, limit: Duration) -> Vec<(Purpose, Response)> {
+        let until = Instant::now() + limit;
+        let mut out = Vec::new();
+        loop {
+            let (_, mut done) = self.poll();
+            out.append(&mut done);
+            let saving = self
+                .pending
+                .values()
+                .chain(self.queued.iter().map(|(_, p)| p))
+                .any(|p| matches!(p, Purpose::Save { .. }));
+            if !saving || Instant::now() >= until || self.process.is_none() {
+                return out;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Status bar text and whether it is good news.
+    pub fn status(&self) -> (bool, String) {
+        match &self.state {
+            State::Off(_) => (false, "Signer not running".into()),
+            State::Starting => (true, "Signer starting…".into()),
+            State::Ready => (true, "Signer ready".into()),
+            State::Closed(why) => (false, format!("Signer closed: {why}")),
+        }
+    }
+}

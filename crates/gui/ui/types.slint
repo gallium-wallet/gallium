@@ -4,7 +4,7 @@ export struct WalletTab {
     name: string,
     network: string,
     demo: bool,
-    // "", "🔒" (keys sealed) or "🔓" (unlocked for this session)
+    // "🔒" for an encrypted wallet file, else ""
     lock: string,
 }
 
@@ -57,6 +57,7 @@ export struct CoinRow {
 
 export struct AddrRow {
     id: int,
+    selected: bool,
     keychain: string,
     path: string,
     kind: string,
@@ -96,6 +97,19 @@ export struct FlowCard {
     color: color,
     // 0..1, ribbon thickness
     weight: float,
+}
+
+// A chart axis label at `pos` (0..1 along the axis).
+export struct ChartTick {
+    pos: float,
+    label: string,
+}
+
+// One chart column for hovering: position (0..1, y from the top) and tip.
+export struct ChartPoint {
+    x: float,
+    y: float,
+    tip: string,
 }
 
 export struct Field {

@@ -1,14 +1,21 @@
 //! Illidium Signer: the only process that ever sees private keys. It never
-//! uses the network. This first version is the device's look (`--preview`):
-//! skins and every screen, with sample data.
+//! uses the network. `--pipe`: started by Illidium, talking to it over
+//! stdin/stdout. `--preview`: the device's look, skins and every screen,
+//! with sample data.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 slint::include_modules!();
 
+mod device;
+mod phrase;
+mod pipe;
+mod qr;
 #[cfg(feature = "screenshot")]
 mod shot;
 mod skins;
+mod vault;
+mod wallets;
 
 use std::rc::Rc;
 
@@ -19,7 +26,26 @@ Illidium Signer — offline signing device for Illidium
 
 USAGE:
     illidium-signer --preview      show the device with sample screens and skins
+    illidium-signer --pipe         run as Illidium's signer (started by Illidium)
 ";
+
+/// Moves the frameless window with the mouse (the OS does the dragging).
+/// The OS keeps the button release, so Slint would still think the button
+/// is down on the device body and swallow the next click (e.g. ✓ after
+/// typing a password): tell it the button is up, at a point outside every
+/// control so nothing is clicked.
+pub fn drag(window: &slint::Window) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::winit_030::WinitWindowAccessor;
+    window.with_winit_window(|w| {
+        let _ = w.drag_window();
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(-1.0, -1.0),
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+}
 
 fn page(kind: i32, title: &str) -> Page {
     Page {
@@ -31,6 +57,7 @@ fn page(kind: i32, title: &str) -> Page {
         body: SharedString::new(),
         verified: false,
         tone: 0,
+        qr: slint::Image::default(),
     }
 }
 
@@ -98,6 +125,20 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(4, "SIGN?")
         },
     ];
+    let addr = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
+    let show_address = vec![
+        Page {
+            groups: groups(addr),
+            body: "native segwit · m/84'/0'/0'/0/3\ncompartment Savings".into(),
+            verified: true,
+            ..page(2, "RECEIVE ADDRESS")
+        },
+        Page {
+            qr: qr::image(addr),
+            body: "scan to pay this address".into(),
+            ..page(7, "QR")
+        },
+    ];
     let words = [
         "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract", "absurd",
         "abuse", "access", "accident",
@@ -147,6 +188,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ("Wrong password", 2, locked_wrong),
         ("Transaction", 1, tx),
         ("Message", 1, message),
+        ("Address", 1, show_address),
         ("Seed", 1, seed),
         ("Signed", 0, signed),
         ("Rejected", 2, rejected),
@@ -204,6 +246,7 @@ impl Preview {
             });
         }
         p.ui.set_phrase("amber falcon".into());
+        p.ui.set_wallet("Demo wallet 1".into());
         p.set_skin(0);
         p.set_scenario(3);
         // Keys from the device keyboard (no OS keystrokes).
@@ -226,10 +269,7 @@ impl Preview {
         let w = Rc::downgrade(&p);
         p.ui.on_start_drag(move || {
             if let Some(p) = w.upgrade() {
-                use slint::winit_030::WinitWindowAccessor;
-                p.ui.window().with_winit_window(|win| {
-                    let _ = win.drag_window();
-                });
+                drag(p.ui.window());
             }
         });
         p.ui.on_power(|| {
@@ -278,6 +318,9 @@ impl Preview {
             self.ui
                 .set_pages(ModelRc::new(VecModel::from(pages.clone())));
             self.ui.set_led(*led);
+            // Every request names its wallet; the idle screen does not.
+            self.ui
+                .set_wallet(if i == 0 { "" } else { "Demo wallet 1" }.into());
             self.scenario.set(i);
             if let Some(c) = &self.controls {
                 c.set_scenario(i as i32);
@@ -297,6 +340,7 @@ impl Preview {
 fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
+        Some("--pipe") => pipe::run(),
         Some("--preview") => {
             let p = Preview::new(true).expect("window");
             p.ui.show().expect("show");

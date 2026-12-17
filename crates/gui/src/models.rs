@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use bitcoin::OutPoint;
 use illidium_core::types::CompartmentId;
-use illidium_core::wallet::{AddrId, TxKind, Wallet};
+use illidium_core::wallet::{AddrId, TxKind, TxSummary, Wallet};
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
 use crate::fmt::{self, Unit};
@@ -73,6 +73,19 @@ impl HistoryModel {
     }
 }
 
+/// A transaction's status text and state (0 unconfirmed, 1 confirming,
+/// 2 final, 3 problem), as History shows it.
+pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
+    let conf = w.confirmations(s.height);
+    match conf {
+        _ if s.conflicted => ("conflicted".to_string(), 3),
+        0 if s.server_dropped => ("dropped?".to_string(), 3),
+        0 => ("unconfirmed".to_string(), 0),
+        1..=5 => (format!("{conf}/6"), 1),
+        _ => ("✔".to_string(), 2),
+    }
+}
+
 impl Model for HistoryModel {
     type Data = HistoryRow;
 
@@ -84,27 +97,17 @@ impl Model for HistoryModel {
         let w = self.wallet.try_borrow().ok()?;
         let s = w.history().get(*self.rows.borrow().get(row)?)?;
         let unit = self.unit.get();
-        let conf = w.confirmations(s.height);
-        let (status, state) = match conf {
-            _ if s.conflicted => ("conflicted".to_string(), 3),
-            0 if s.server_dropped => ("dropped?".to_string(), 3),
-            0 => ("unconfirmed".to_string(), 0),
-            1..=5 => (format!("{conf}/6"), 1),
-            _ => ("✔".to_string(), 2),
-        };
+        let (status, state) = status(&w, s);
         let first = s.compartments.first().copied().unwrap_or(0);
         let (compartment, color) = comp_style(&w, first);
-        let who = s
-            .counterparty
-            .as_deref()
-            .map(fmt::short)
-            .unwrap_or_default();
+        // The whole address: the cell elides it only in a narrow window.
+        let who = s.counterparty.as_deref().unwrap_or_default();
         let description = if !s.label.is_empty() {
             s.label.clone()
         } else {
             match s.kind {
-                TxKind::Incoming => format!("Received to {who}"),
-                TxKind::Outgoing => format!("Sent to {who}"),
+                TxKind::Incoming => format!("↓ {who}"),
+                TxKind::Outgoing => format!("↑ {who}"),
                 TxKind::Internal => "Internal transfer".into(),
             }
         };
@@ -132,6 +135,52 @@ impl Model for HistoryModel {
     }
 }
 
+// ------------------------------------------------------------------ selection
+
+/// `picked` modifier bits from the UI (see `RowBase`).
+pub const PICK_TOGGLE: i32 = 1;
+pub const PICK_RANGE: i32 = 2;
+pub const PICK_CONTEXT: i32 = 4;
+
+/// List selection as in any desktop list: a click selects only that row;
+/// Ctrl/⌘ toggles it; Shift selects the range from the last clicked row
+/// (added to the selection with Ctrl/⌘ too); a right click on an
+/// unselected row selects just it, on a selected one keeps the selection.
+pub fn pick<K: Ord + Copy>(
+    set: &mut BTreeSet<K>,
+    anchor: &mut Option<K>,
+    rows: &[K],
+    index: usize,
+    mods: i32,
+) {
+    let Some(&k) = rows.get(index) else { return };
+    if mods & PICK_CONTEXT != 0 {
+        if !set.contains(&k) {
+            *set = BTreeSet::from([k]);
+            *anchor = Some(k);
+        }
+        return;
+    }
+    if mods & PICK_RANGE != 0
+        && let Some(a) = anchor.and_then(|a| rows.iter().position(|r| *r == a))
+    {
+        let (lo, hi) = (a.min(index), a.max(index));
+        if mods & PICK_TOGGLE == 0 {
+            set.clear();
+        }
+        set.extend(rows[lo..=hi].iter().copied());
+        return;
+    }
+    if mods & PICK_TOGGLE != 0 {
+        if !set.remove(&k) {
+            set.insert(k);
+        }
+    } else {
+        *set = BTreeSet::from([k]);
+    }
+    *anchor = Some(k);
+}
+
 // ------------------------------------------------------------------ coins
 
 pub struct CoinsModel {
@@ -139,6 +188,7 @@ pub struct CoinsModel {
     unit: Rc<Cell<Unit>>,
     rows: RefCell<Vec<OutPoint>>,
     pub selected: RefCell<BTreeSet<OutPoint>>,
+    anchor: Cell<Option<OutPoint>>,
     notify: ModelNotify,
 }
 
@@ -149,8 +199,23 @@ impl CoinsModel {
             unit,
             rows: RefCell::default(),
             selected: RefCell::default(),
+            anchor: Cell::new(None),
             notify: ModelNotify::default(),
         })
+    }
+
+    /// A click on row `index` (see [`pick`]).
+    pub fn pick(&self, index: usize, mods: i32) {
+        let mut anchor = self.anchor.get();
+        pick(
+            &mut self.selected.borrow_mut(),
+            &mut anchor,
+            &self.rows.borrow(),
+            index,
+            mods,
+        );
+        self.anchor.set(anchor);
+        self.notify.reset();
     }
 
     pub fn refresh(&self, filter: Option<CompartmentId>, hide_frozen: bool) {
@@ -168,18 +233,6 @@ impl CoinsModel {
 
     pub fn shown(&self) -> Vec<OutPoint> {
         self.rows.borrow().clone()
-    }
-
-    pub fn toggle(&self, op: OutPoint) {
-        {
-            let mut sel = self.selected.borrow_mut();
-            if !sel.remove(&op) {
-                sel.insert(op);
-            }
-        }
-        if let Some(i) = self.rows.borrow().iter().position(|o| *o == op) {
-            self.notify.row_changed(i);
-        }
     }
 
     pub fn set_selection(&self, ops: impl IntoIterator<Item = OutPoint>) {
@@ -247,6 +300,8 @@ pub struct AddrModel {
     pub sort: Cell<(i32, bool)>,
     rows: RefCell<Vec<AddrId>>,
     balances: RefCell<HashMap<AddrId, u64>>,
+    pub selected: RefCell<BTreeSet<AddrId>>,
+    anchor: Cell<Option<AddrId>>,
     notify: ModelNotify,
 }
 
@@ -258,8 +313,25 @@ impl AddrModel {
             sort: Cell::new((-1, true)),
             rows: RefCell::default(),
             balances: RefCell::default(),
+            selected: RefCell::default(),
+            anchor: Cell::new(None),
             notify: ModelNotify::default(),
         })
+    }
+
+    /// A click on row `index` (see [`pick`]); returns the clicked address.
+    pub fn pick(&self, index: usize, mods: i32) -> Option<AddrId> {
+        let mut anchor = self.anchor.get();
+        pick(
+            &mut self.selected.borrow_mut(),
+            &mut anchor,
+            &self.rows.borrow(),
+            index,
+            mods,
+        );
+        self.anchor.set(anchor);
+        self.notify.reset();
+        self.rows.borrow().get(index).copied()
     }
 
     pub fn refresh(
@@ -360,10 +432,44 @@ impl Model for AddrModel {
             label: a.label.as_str().into(),
             fresh: !a.revealed && a.tx_count == 0,
             frozen: a.frozen,
+            selected: self.selected.borrow().contains(&id),
         })
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_selection() {
+        let rows = [10, 11, 12, 13, 14];
+        let (mut set, mut anchor) = (BTreeSet::new(), None);
+        let mut click = |i, m| {
+            pick(&mut set, &mut anchor, &rows, i, m);
+            set.iter().copied().collect::<Vec<_>>()
+        };
+        // Plain click: only that row.
+        assert_eq!(click(1, 0), [11]);
+        assert_eq!(click(3, 0), [13]);
+        // Ctrl/Cmd: toggle.
+        assert_eq!(click(0, PICK_TOGGLE), [10, 13]);
+        assert_eq!(click(3, PICK_TOGGLE), [10]);
+        // Shift: range from the last clicked row (row 3, toggled off).
+        assert_eq!(click(1, PICK_RANGE), [11, 12, 13]);
+        // Shift+Ctrl: add a range.
+        assert_eq!(click(4, 0), [14]);
+        assert_eq!(click(4, PICK_TOGGLE | PICK_RANGE), [14]);
+        assert_eq!(click(0, PICK_TOGGLE), [10, 14]);
+        assert_eq!(click(1, PICK_TOGGLE | PICK_RANGE), [10, 11, 14]);
+        // Right click: inside the selection keeps it, outside replaces it.
+        assert_eq!(click(10 - 10, PICK_CONTEXT), [10, 11, 14]);
+        assert_eq!(click(2, PICK_CONTEXT), [12]);
+        // Out of range: nothing changes.
+        assert_eq!(click(9, 0), [12]);
     }
 }

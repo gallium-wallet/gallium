@@ -14,7 +14,6 @@ use illidium_chain::demo::{DemoChain, DemoClient, GenTx, generate_history};
 use illidium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
 use illidium_core::keys::KeychainId;
 use illidium_core::message::verify_message;
-use illidium_core::sign::SoftwareSigner;
 use illidium_core::types::{Chain, CompartmentId, ScriptType};
 use illidium_core::wallet::{AddrId, Flow, Owner, Wallet};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -22,17 +21,15 @@ use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use crate::fmt::{self, Unit};
 use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
 use crate::settings::{Server, Settings};
-use crate::vault::Vault;
+use crate::signer::{Purpose, SignerLink};
 use crate::{
-    AboutDialog, AddrGroup, AddrLine, AlertsDialog, Choice, CompRow, DemoWindow, Field, FlowCard,
-    ImportKeysDialog, MainWindow, MessageDialog, NewWalletDialog, OpenWalletDialog, PasswordDialog,
-    RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog, UnlockDialog, WalletFileRow,
-    WalletInfoDialog, WalletTab, WalletUi, qr,
+    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
+    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog,
+    NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, qr,
 };
 use illidium_core::persist::WalletData;
-use illidium_core::secrets::Secrets;
-use illidium_store::{KdfParams, Key32};
-use std::path::PathBuf;
+use illidium_pipe::{Request, Response, WalletFile, WalletId};
 
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
@@ -44,54 +41,8 @@ const BACKEND: &str = "demo";
 /// Seconds between autosaves of a changed wallet.
 const AUTOSAVE_SECS: u64 = 5;
 
-/// A wallet ready to open: public data (or the wallet), file key, vault.
-type Opened<T> = Result<(T, Option<Key32>, Vault), String>;
-
-/// Slow work (Argon2 key derivation, decryption) done off the UI thread.
-enum Job {
-    Create {
-        rx: Receiver<Opened<Wallet>>,
-    },
-    Open {
-        path: PathBuf,
-        rx: Receiver<Opened<WalletData>>,
-    },
-    Rekey {
-        session: PathBuf,
-        rx: Receiver<Result<(Option<Key32>, Vault), String>>,
-    },
-    Unlock {
-        op: Op,
-        session: PathBuf,
-        rx: Receiver<Result<(Secrets, Key32), String>>,
-    },
-}
-
-/// Operations that need the wallet's secrets.
-#[derive(Clone, Copy, Debug)]
-enum Op {
-    SignReview,
-    SignMessage,
-    ShowSeed,
-    AddAccount { custom: bool },
-    ImportKeys,
-}
-
-impl Op {
-    fn reason(self) -> &'static str {
-        match self {
-            Op::SignReview => "Enter the password to sign this transaction.",
-            Op::SignMessage => "Enter the password to sign the message.",
-            Op::ShowSeed => "Enter the password to show the seed words.",
-            Op::AddAccount { .. } => {
-                "Enter the password to add an account (its public key is derived from the master key)."
-            }
-            Op::ImportKeys => {
-                "Enter the password to store the imported keys in the wallet's vault."
-            }
-        }
-    }
-}
+/// How long a note from the signer stays in the status bar.
+const NOTE_SECS: u64 = 10;
 
 /// Order of the script-type combo boxes in the demo window.
 const TYPES: [ScriptType; 4] = ScriptType::ALL;
@@ -152,6 +103,7 @@ struct UiState {
     send_mix_confirm: SharedString,
     send_fee_rate: f32,
     send_rbf: bool,
+    send_change_outputs: i32,
     send_error: SharedString,
     comp_selected: i32,
     comp_new_name: SharedString,
@@ -188,6 +140,7 @@ impl Default for UiState {
             send_mix_confirm: SharedString::new(),
             send_fee_rate: 6.0,
             send_rbf: true,
+            send_change_outputs: 1,
             send_error: SharedString::new(),
             comp_selected: -1,
             comp_new_name: SharedString::new(),
@@ -226,6 +179,7 @@ impl UiState {
             send_mix_confirm: g.get_send_mix_confirm(),
             send_fee_rate: g.get_send_fee_rate(),
             send_rbf: g.get_send_rbf(),
+            send_change_outputs: g.get_send_change_outputs(),
             send_error: g.get_send_error(),
             comp_selected: g.get_comp_selected(),
             comp_new_name: g.get_comp_new_name(),
@@ -261,6 +215,7 @@ impl UiState {
         g.set_send_mix_confirm(self.send_mix_confirm.clone());
         g.set_send_fee_rate(self.send_fee_rate);
         g.set_send_rbf(self.send_rbf);
+        g.set_send_change_outputs(self.send_change_outputs);
         g.set_send_error(self.send_error.clone());
         g.set_comp_selected(self.comp_selected);
         g.set_comp_new_name(self.comp_new_name.clone());
@@ -282,11 +237,12 @@ struct Session {
     recv_kcs: Vec<KeychainId>,
     /// Form state while another wallet tab is active.
     ui: UiState,
-    /// Wallet file and, if encrypted, the derived key (wiped on drop).
-    path: PathBuf,
-    key: Option<Key32>,
-    /// The wallet's secrets: open (encrypted in memory) or locked.
-    vault: Vault,
+    /// The wallet's file in the signer's wallets folder (empty: never
+    /// saved, screenshots only), and its id in the current signer session
+    /// (none: not open there, e.g. right after the signer restarted).
+    file: String,
+    wallet_id: Option<WalletId>,
+    encrypted: bool,
     saved_version: u64,
     last_save: Instant,
 }
@@ -296,9 +252,9 @@ impl Session {
         wallet: Wallet,
         chain: Rc<RefCell<DemoChain>>,
         unit: Rc<Cell<Unit>>,
-        path: PathBuf,
-        key: Option<Key32>,
-        vault: Vault,
+        file: String,
+        wallet_id: Option<WalletId>,
+        encrypted: bool,
     ) -> Self {
         let recv_kcs = wallet
             .keychains()
@@ -319,25 +275,34 @@ impl Session {
             recv_current: None,
             recv_kcs,
             ui: UiState::default(),
-            path,
-            key,
-            vault,
+            file,
+            wallet_id,
+            encrypted,
             saved_version: 0,
             last_save: Instant::now(),
         }
     }
 
-    /// Writes the wallet file (encrypted with the session key, if any).
-    fn save(&mut self) -> Result<(), String> {
-        let (mut data, version) = {
+    /// The call that saves this wallet through the signer, if it is open
+    /// there. The signer adds the keys' vault and writes the file.
+    fn save_call(&mut self) -> Option<(Request, Purpose)> {
+        let wallet = self.wallet_id?;
+        let (data, version) = {
             let w = self.wallet.borrow();
             (w.snapshot(BACKEND), w.version())
         };
-        data.vault = Some(self.vault.file_data()?);
-        illidium_store::save(&self.path, &data, self.key.as_ref()).map_err(|e| e.to_string())?;
-        self.saved_version = version;
+        // Retry after an error later, not on every tick.
         self.last_save = Instant::now();
-        Ok(())
+        Some((
+            Request::SaveWallet {
+                wallet,
+                data: Box::new(data),
+            },
+            Purpose::Save {
+                file: self.file.clone(),
+                version,
+            },
+        ))
     }
 
     fn dirty(&self) -> bool {
@@ -363,6 +328,8 @@ struct Review {
     dialog: ReviewDialog,
     draft: Draft,
     session: usize,
+    /// Signed by the signer, not broadcast yet.
+    signed: Option<bitcoin::Transaction>,
 }
 
 struct Generation {
@@ -383,6 +350,8 @@ pub struct App {
     generation: Option<Generation>,
     review: Option<Review>,
     tx_dialogs: Vec<TxDialog>,
+    /// Transactions of one address (double-click in Addresses).
+    addr_txs: Option<AddressTxDialog>,
     message: Option<MessageDialog>,
     info: Option<WalletInfoDialog>,
     import: Option<ImportKeysDialog>,
@@ -392,11 +361,29 @@ pub struct App {
     alerts_dialog: Option<AlertsDialog>,
     /// A `bitcoin:` link just applied to the Send form: (address, note).
     uri_note: RefCell<Option<(String, String)>>,
-    job: Option<Job>,
     new_dialog: Option<NewWalletDialog>,
-    open_dialog: Option<(OpenWalletDialog, Vec<PathBuf>)>,
-    password_dialog: Option<PasswordDialog>,
-    unlock_dialog: Option<UnlockDialog>,
+    /// The Open dialog and the files it lists.
+    open_dialog: Option<(OpenWalletDialog, Vec<String>)>,
+    /// The separate signer process.
+    signer: SignerLink,
+    /// Wallets from the last session still to open, last first.
+    open_queue: Vec<String>,
+    /// A short message for the status bar.
+    note: Option<(String, Instant)>,
+    /// Started with `--demo`: keep the demo controls at hand.
+    demo_mode: bool,
+    /// Wallets being opened again in a new signer session, and the calls
+    /// about them that wait for it.
+    reattaching: std::collections::HashSet<String>,
+    deferred: Vec<Deferred>,
+}
+
+/// A call about a wallet that is not open in the signer yet: sent once it
+/// is (after the signer restarted).
+struct Deferred {
+    file: String,
+    req: Box<dyn FnOnce(WalletId) -> Request>,
+    purpose: Purpose,
 }
 
 pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
@@ -404,7 +391,9 @@ pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
     let weak = Rc::downgrade(&app);
     ui.window().on_close_requested(move || {
         if let Some(a) = weak.upgrade() {
-            a.borrow_mut().save_all();
+            let mut a = a.borrow_mut();
+            a.save_all();
+            a.signer.stop();
         }
         let _ = slint::quit_event_loop();
         slint::CloseRequestResponse::HideWindow
@@ -440,6 +429,7 @@ pub fn start(
             generation: None,
             review: None,
             tx_dialogs: Vec::new(),
+            addr_txs: None,
             message: None,
             info: None,
             import: None,
@@ -448,11 +438,14 @@ pub fn start(
             settings_dialog: None,
             alerts_dialog: None,
             uri_note: RefCell::new(None),
-            job: None,
             new_dialog: None,
             open_dialog: None,
-            password_dialog: None,
-            unlock_dialog: None,
+            signer: SignerLink::new(),
+            open_queue: Vec::new(),
+            note: None,
+            demo_mode: demo && !shot,
+            reattaching: Default::default(),
+            deferred: Vec::new(),
         })
     });
     let weak = Rc::downgrade(&app);
@@ -460,8 +453,10 @@ pub fn start(
     {
         let mut a = app.borrow_mut();
         if shot {
+            a.signer.disable();
             a.create_wallet("Demo wallet 1".into());
         } else {
+            a.signer.start();
             a.reopen_last();
         }
         if demo {
@@ -503,9 +498,9 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
 
     // Coins.
     g.on_coins_filter_changed(with_app!(weak, |a| a.refresh_coins()));
-    g.on_coin_toggle(with_app!(weak, |a, key: SharedString| {
-        if let (Some(s), Ok(op)) = (a.sessions.get(a.active), OutPoint::from_str(key.as_str())) {
-            s.coins.toggle(op);
+    g.on_coin_pick(with_app!(weak, |a, index: i32, mods: i32| {
+        if let Some(s) = a.sessions.get(a.active) {
+            s.coins.pick(index.max(0) as usize, mods);
             a.refresh_coin_selection();
         }
     }));
@@ -554,8 +549,17 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
         g.set_addr_sort_asc(asc);
         a.refresh_addresses();
     }));
-    g.on_addr_select(with_app!(weak, |a, id: i32| {
-        a.ui.global::<WalletUi>().set_addr_selected_id(id);
+    g.on_addr_pick(with_app!(weak, |a, index: i32, mods: i32| {
+        let Some(s) = a.sessions.get(a.active) else {
+            return;
+        };
+        let keep_focus =
+            mods & crate::models::PICK_CONTEXT != 0 && s.addrs.selected.borrow().len() > 1;
+        if let Some(id) = s.addrs.pick(index.max(0) as usize, mods)
+            && !keep_focus
+        {
+            a.ui.global::<WalletUi>().set_addr_selected_id(id as i32);
+        }
         a.refresh_addr_selection(true);
     }));
     g.on_addr_save_label(with_app!(weak, |a| {
@@ -605,6 +609,11 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_recv_sign(with_app!(weak, |a| {
         if let Some(id) = a.sessions.get(a.active).and_then(|s| s.recv_current) {
             a.addr_action(id, "sign");
+        }
+    }));
+    g.on_recv_show(with_app!(weak, |a| {
+        if let Some(id) = a.sessions.get(a.active).and_then(|s| s.recv_current) {
+            a.addr_action(id, "show");
         }
     }));
 
@@ -660,23 +669,37 @@ impl App {
     fn menu(&mut self, id: &str) {
         match id {
             "new-demo" => self.open_new_dialog(),
-            "open" => self.open_open_dialog(None, ""),
-            "password" => self.open_password_dialog(),
+            "open" => self.open_open_dialog(""),
+            "password" => {
+                self.wallet_call(
+                    self.active,
+                    move |wallet| Request::ChangePassword { wallet },
+                    |file| Purpose::Password { file },
+                );
+                self.set_note("Set the password on the signer.");
+            }
             "lock" => {
-                if let Some(s) = self.sessions.get_mut(self.active) {
-                    s.vault.lock();
-                }
-                self.refresh();
+                self.wallet_call(
+                    self.active,
+                    move |wallet| Request::LockWallet { wallet },
+                    |_| Purpose::Ignore,
+                );
+                self.set_note("Keys locked: the signer asks for the password on next use.");
             }
             "close" => self.close_session(self.active),
             "quit" => {
                 self.save_all();
+                self.signer.stop();
                 let _ = slint::quit_event_loop();
             }
             "info" => self.open_info(),
             "import" => self.open_import(),
             "message" => self.open_message(None),
             "demo" => self.open_demo(),
+            "signer" => {
+                self.signer.show();
+                self.refresh_status();
+            }
             "settings" => self.open_settings(),
             "alerts" => self.open_alerts(),
             "about" => {
@@ -725,6 +748,7 @@ impl App {
     fn fresh_ui_state(&self) -> UiState {
         UiState {
             send_rbf: self.settings.rbf,
+            send_change_outputs: self.settings.change_outputs as i32,
             send_fee_rate: self.preset_fee_rate(),
             ..UiState::default()
         }
@@ -744,11 +768,18 @@ impl App {
             spend_unconfirmed: self.settings.spend_unconfirmed,
             warn_fee_rate: self.settings.warn_fee_rate,
             warn_fee_percent: self.settings.warn_fee_percent,
+            change_outputs: self.settings.change_outputs,
         }
     }
 
     /// Adds an open wallet as a new tab and makes it active.
-    fn add_session(&mut self, w: Wallet, path: PathBuf, key: Option<Key32>, vault: Vault) {
+    fn add_session(
+        &mut self,
+        w: Wallet,
+        file: String,
+        wallet_id: Option<WalletId>,
+        encrypted: bool,
+    ) {
         let g = self.ui.global::<WalletUi>();
         if let Some(s) = self.sessions.get_mut(self.active) {
             s.ui = UiState::save(&g);
@@ -761,7 +792,14 @@ impl App {
                 self.chain.borrow_mut().adopt(txs, w.tip());
             }
         }
-        let mut s = Session::new(w, self.chain.clone(), self.unit.clone(), path, key, vault);
+        let mut s = Session::new(
+            w,
+            self.chain.clone(),
+            self.unit.clone(),
+            file,
+            wallet_id,
+            encrypted,
+        );
         s.saved_version = s.wallet.borrow().version();
         self.sessions.push(s);
         self.active = self.sessions.len() - 1;
@@ -770,60 +808,116 @@ impl App {
         self.remember_open_wallets();
         self.refresh();
         self.demo_follow_active();
-    }
-
-    /// A new demo wallet (random seed) and its vault. Slow with a password
-    /// (Argon2 twice: file key and vault key), so it runs off the UI thread.
-    fn new_wallet(
-        name: String,
-        dust: u64,
-        password: Option<&str>,
-        keep_unlocked: bool,
-    ) -> Opened<Wallet> {
-        let (mut w, secrets) = Wallet::demo(Chain::Mainnet);
-        w.name = name;
-        w.dust_threshold = Amount::from_sat(dust);
-        let file_key = match password {
-            Some(pw) => Some(Key32::new(pw, KdfParams::STRONG).map_err(|e| e.to_string())?),
-            None => None,
-        };
-        let vault = Vault::for_new(&secrets, w.network(), password, keep_unlocked)?;
-        Ok((w, file_key, vault))
-    }
-
-    /// Saves and opens a newly created wallet.
-    fn finish_create(&mut self, w: Wallet, key: Option<Key32>, vault: Vault) {
-        let path = new_wallet_path(&w.name);
-        let mut data = w.snapshot(BACKEND);
-        let saved = vault.file_data().and_then(|v| {
-            data.vault = Some(v);
-            illidium_store::save(&path, &data, key.as_ref()).map_err(|e| e.to_string())
-        });
-        if let Err(e) = saved {
-            if let Some(d) = &self.new_dialog {
-                d.set_busy(false);
-                d.set_message(format!("Could not save the wallet: {e}").into());
-            }
-            return;
+        // Wallets now open after the signer answers (and its window comes
+        // to the front for passwords): bring the demo controls back up.
+        if self.demo_mode {
+            self.open_demo();
         }
-        if let Some(d) = self.new_dialog.take() {
-            let _ = d.hide();
-        }
-        self.add_session(w, path, key, vault);
     }
 
-    /// Creates an unencrypted wallet right away.
+    /// A wallet the signer created or opened: rebuilt from its public data.
+    fn add_opened(
+        &mut self,
+        wallet: WalletId,
+        file: String,
+        encrypted: bool,
+        data: &WalletData,
+    ) -> Result<(), String> {
+        let (w, _) = Wallet::restore(data, BACKEND).map_err(|e| e.to_string())?;
+        self.add_session(w, file, Some(wallet), encrypted);
+        Ok(())
+    }
+
+    /// Screenshots only: a wallet made here, without the signer; never saved.
     fn create_wallet(&mut self, name: String) {
-        match App::new_wallet(name, self.settings.dust_threshold, None, true) {
-            Ok((w, k, v)) => self.finish_create(w, k, v),
-            Err(e) => eprintln!("illidium: {e}"),
+        let (mut w, _secrets) = Wallet::demo(Chain::Mainnet);
+        w.name = name;
+        w.dust_threshold = Amount::from_sat(self.settings.dust_threshold);
+        self.add_session(w, String::new(), None, false);
+    }
+
+    fn set_note(&mut self, text: impl Into<String>) {
+        self.note = Some((text.into(), Instant::now()));
+        self.refresh_status();
+    }
+
+    /// Calls the signer about the wallet of tab `idx`; false (with a note)
+    /// if the wallet is not open in the signer.
+    /// Calls the signer about the wallet of tab `idx`. If the wallet is
+    /// not open in the signer (it was restarted, or is not running), the
+    /// signer is started, the wallet opened there again, and the call sent
+    /// after that. False only for wallets that have no file.
+    fn wallet_call(
+        &mut self,
+        idx: usize,
+        req: impl FnOnce(WalletId) -> Request + 'static,
+        purpose: impl FnOnce(String) -> Purpose,
+    ) -> bool {
+        let Some(s) = self.sessions.get(idx) else {
+            return false;
+        };
+        if s.file.is_empty() {
+            self.set_note("This wallet is not saved in the signer.");
+            return false;
         }
+        let file = s.file.clone();
+        let p = purpose(file.clone());
+        if let Some(id) = s.wallet_id {
+            self.signer.call(req(id), p);
+            return true;
+        }
+        self.deferred.push(Deferred {
+            file: file.clone(),
+            req: Box::new(req),
+            purpose: p,
+        });
+        if self.signer.ready() {
+            self.reattach(file);
+        } else {
+            // A new session reopens every wallet (fresh_session).
+            self.signer.ensure_started();
+            self.set_note("Starting the signer…");
+        }
+        true
+    }
+
+    /// Opens a wallet of an existing tab in the current signer session.
+    fn reattach(&mut self, file: String) {
+        if self.reattaching.insert(file.clone()) {
+            self.signer.call(
+                Request::OpenWallet { file: file.clone() },
+                Purpose::Reattach { file },
+            );
+        }
+    }
+
+    /// Sends (or, on `Err`, fails) the calls waiting for `file`.
+    fn run_deferred(&mut self, file: &str, wallet: Result<WalletId, String>) {
+        let (now, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred)
+            .into_iter()
+            .partition(|d| d.file == file);
+        self.deferred = keep;
+        for d in now {
+            match &wallet {
+                Ok(id) => self.signer.call((d.req)(*id), d.purpose),
+                Err(e) => self.answer(
+                    d.purpose,
+                    Response::Error {
+                        code: illidium_pipe::ErrorCode::Failed,
+                        message: e.clone(),
+                    },
+                ),
+            }
+        }
+    }
+
+    fn session_by_file(&mut self, file: &str) -> Option<&mut Session> {
+        self.sessions.iter_mut().find(|s| s.file == file)
     }
 
     fn open_new_dialog(&mut self) {
         let d = NewWalletDialog::new().expect("dialog");
-        let n = illidium_store::list(&crate::settings::wallets_dir()).len() + 1;
-        d.set_name(format!("Demo wallet {n}").into());
+        d.set_name(format!("Demo wallet {}", self.sessions.len() + 1).into());
         d.on_create(with_app!(self.me, |a| a.new_dialog_create()));
         let weak = d.as_weak();
         d.on_dismiss(move || {
@@ -835,59 +929,24 @@ impl App {
         self.new_dialog = Some(d);
     }
 
+    /// Asks the signer for a new wallet; its password is set there.
     fn new_dialog_create(&mut self) {
         let Some(d) = &self.new_dialog else { return };
-        if self.job.is_some() {
-            return;
-        }
         let name = d.get_name().trim().to_string();
-        let pw = zeroize::Zeroizing::new(d.get_password().to_string());
-        if name.is_empty() || pw.as_str() != d.get_confirm().as_str() {
-            return;
-        }
-        if pw.is_empty() {
-            self.create_wallet(name);
+        if d.get_busy() || name.is_empty() {
             return;
         }
         d.set_busy(true);
         d.set_message("".into());
-        let (tx, rx) = channel();
         let dust = self.settings.dust_threshold;
-        let keep = self.settings.unlock_mode == 1;
-        std::thread::spawn(move || {
-            let _ = tx.send(App::new_wallet(name, dust, Some(pw.as_str()), keep));
-        });
-        self.job = Some(Job::Create { rx });
+        self.signer
+            .call(Request::CreateWallet { name, dust }, Purpose::Create);
     }
 
-    fn open_open_dialog(&mut self, preselect: Option<&PathBuf>, message: &str) {
-        let dir = crate::settings::wallets_dir();
-        let files = illidium_store::list(&dir);
-        let rows: Vec<WalletFileRow> = files
-            .iter()
-            .map(|(p, h, t)| WalletFileRow {
-                name: h.name.as_str().into(),
-                network: h.network.as_str().into(),
-                demo: h.demo,
-                encrypted: h.encryption.is_some(),
-                modified: t
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| fmt::date(d.as_secs()))
-                    .unwrap_or_default()
-                    .into(),
-                file: p.display().to_string().into(),
-                is_open: self.sessions.iter().any(|s| &s.path == p),
-            })
-            .collect();
-        let paths: Vec<PathBuf> = files.into_iter().map(|(p, _, _)| p).collect();
+    fn open_open_dialog(&mut self, message: &str) {
         let d = OpenWalletDialog::new().expect("dialog");
-        d.set_wallets(vm(rows));
-        d.set_folder(dir.display().to_string().into());
         d.set_message(message.into());
-        let sel = preselect
-            .and_then(|p| paths.iter().position(|q| q == p))
-            .or_else(|| (!paths.is_empty()).then_some(0));
-        d.set_selected(sel.map(|i| i as i32).unwrap_or(-1));
+        d.set_folder("(asking the signer…)".into());
         d.on_open(with_app!(self.me, |a| a.open_dialog_open()));
         let weak = d.as_weak();
         d.on_dismiss(move || {
@@ -896,394 +955,425 @@ impl App {
             }
         });
         let _ = d.show();
-        self.open_dialog = Some((d, paths));
+        self.open_dialog = Some((d, Vec::new()));
+        self.signer.call(Request::ListWallets, Purpose::List);
+    }
+
+    /// The signer's list of wallet files, into the Open dialog.
+    fn fill_open_dialog(&mut self, dir: String, files: Vec<WalletFile>) {
+        let Some((d, list)) = &mut self.open_dialog else {
+            return;
+        };
+        let rows: Vec<WalletFileRow> = files
+            .iter()
+            .map(|f| WalletFileRow {
+                name: f.name.as_str().into(),
+                network: f.network.as_str().into(),
+                demo: f.demo,
+                encrypted: f.encrypted,
+                modified: fmt::date(f.modified).into(),
+                file: f.file.as_str().into(),
+                is_open: self.sessions.iter().any(|s| s.file == f.file),
+            })
+            .collect();
+        let first = rows.iter().position(|r| !r.is_open);
+        d.set_wallets(vm(rows));
+        d.set_folder(dir.into());
+        d.set_selected(first.map(|i| i as i32).unwrap_or(-1));
+        *list = files.into_iter().map(|f| f.file).collect();
     }
 
     fn open_dialog_open(&mut self) {
-        let Some((d, paths)) = &self.open_dialog else {
+        let Some((d, files)) = &self.open_dialog else {
             return;
         };
-        if self.job.is_some() {
+        if d.get_busy() {
             return;
         }
-        let Some(path) = paths.get(d.get_selected().max(0) as usize).cloned() else {
+        let Some(file) = files.get(d.get_selected().max(0) as usize).cloned() else {
             return;
         };
-        if self.sessions.iter().any(|s| s.path == path) {
+        if self.sessions.iter().any(|s| s.file == file) {
             return;
         }
-        let pw = zeroize::Zeroizing::new(d.get_password().to_string());
         d.set_busy(true);
         d.set_message("".into());
-        let (tx, rx) = channel();
-        let file = path.clone();
-        let keep = self.settings.unlock_mode == 1;
-        std::thread::spawn(move || {
-            let pw = (!pw.is_empty()).then_some(pw.as_str());
-            let r = illidium_store::load(&file, pw)
-                .map_err(|e| e.to_string())
-                .and_then(|(mut d, k)| {
-                    let v = Vault::from_file(&mut d, pw, keep)?;
-                    Ok((d, k, v))
-                });
-            let _ = tx.send(r);
-        });
-        self.job = Some(Job::Open { path, rx });
+        self.signer.call(
+            Request::OpenWallet { file: file.clone() },
+            Purpose::Open {
+                file,
+                queued: false,
+            },
+        );
     }
 
-    /// Opens a loaded wallet file.
-    fn finish_open(
-        &mut self,
-        path: PathBuf,
-        data: WalletData,
-        key: Option<Key32>,
-        vault: Vault,
-    ) -> Result<(), String> {
-        let (w, _migrated) = Wallet::restore(&data, BACKEND).map_err(|e| e.to_string())?;
-        self.add_session(w, path, key, vault);
-        Ok(())
-    }
-
-    /// Reopens the wallets that were open when the app was last closed.
-    /// Encrypted ones wait for their password in the Open dialog.
+    /// Reopens the wallets that were open when the app was last closed,
+    /// one after the other: encrypted ones ask for their password on the
+    /// signer.
     fn reopen_last(&mut self) {
-        let mut locked = Vec::new();
-        for p in self.settings.open_wallets.clone() {
-            let path = PathBuf::from(&p);
-            let r = illidium_store::peek(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|h| {
-                    if h.encryption.is_some() {
-                        locked.push((path.clone(), h.name));
-                        return Ok(());
-                    }
-                    let (mut d, k) =
-                        illidium_store::load(&path, None).map_err(|e| e.to_string())?;
-                    let v = Vault::from_file(&mut d, None, false)?;
-                    self.finish_open(path.clone(), d, k, v)
-                });
-            if let Err(e) = r {
-                eprintln!("illidium: cannot reopen {p}: {e}");
-            }
-        }
-        // Keep locked wallets in the list until they are unlocked or the app closes.
-        let mut remembered: Vec<String> = self
-            .sessions
+        // Older settings kept full paths; the signer takes file names.
+        self.open_queue = self
+            .settings
+            .open_wallets
             .iter()
-            .map(|s| s.path.display().to_string())
+            .filter_map(|p| {
+                std::path::Path::new(p)
+                    .file_name()?
+                    .to_str()
+                    .map(String::from)
+            })
+            .rev()
             .collect();
-        remembered.extend(locked.iter().map(|(p, _)| p.display().to_string()));
-        self.settings.open_wallets = remembered;
-        if let Some((path, name)) = locked.first() {
-            let more = match locked.len() {
-                1 => String::new(),
-                n => format!(" {n} encrypted wallets were open; unlock them one by one."),
-            };
-            let msg = format!("Enter the password for \"{name}\".{more}");
-            self.open_open_dialog(Some(&path.clone()), &msg);
-        } else if self.sessions.is_empty() {
+        self.open_next();
+    }
+
+    fn open_next(&mut self) {
+        while let Some(file) = self.open_queue.pop() {
+            if self.sessions.iter().any(|s| s.file == file) {
+                continue;
+            }
+            self.signer.call(
+                Request::OpenWallet { file: file.clone() },
+                Purpose::Open { file, queued: true },
+            );
+            return;
+        }
+        if self.sessions.is_empty() && self.new_dialog.is_none() && self.open_dialog.is_none() {
             self.open_new_dialog();
         }
     }
 
     fn remember_open_wallets(&mut self) {
-        self.settings.open_wallets = self
+        let mut files: Vec<String> = self
             .sessions
             .iter()
-            .map(|s| s.path.display().to_string())
+            .filter(|s| !s.file.is_empty())
+            .map(|s| s.file.clone())
             .collect();
+        // Still waiting to be reopened: keep them for next time too.
+        files.extend(self.open_queue.iter().rev().cloned());
+        self.settings.open_wallets = files;
         let _ = self.settings.save();
     }
 
+    /// Saves every changed wallet and waits (a few seconds at most) for the
+    /// signer to write them. For closing the app.
     fn save_all(&mut self) {
-        for s in &mut self.sessions {
-            if s.dirty()
-                && let Err(e) = s.save()
-            {
-                eprintln!("illidium: saving {}: {e}", s.path.display());
+        for _ in 0..3 {
+            let mut sent = false;
+            for i in 0..self.sessions.len() {
+                let s = &mut self.sessions[i];
+                if s.dirty()
+                    && !self.signer.saving(&s.file)
+                    && let Some((req, p)) = s.save_call()
+                {
+                    self.signer.call(req, p);
+                    sent = true;
+                }
+            }
+            for (p, r) in self.signer.finish_saves(Duration::from_secs(10)) {
+                self.answer(p, r);
+            }
+            if !sent {
+                break;
             }
         }
     }
 
-    fn open_password_dialog(&mut self) {
-        let Some(s) = self.session() else { return };
-        let d = PasswordDialog::new().expect("dialog");
-        d.set_wallet_name(s.wallet.borrow().name.as_str().into());
-        d.set_encrypted(s.key.is_some());
-        d.on_apply(with_app!(self.me, |a| a.password_apply()));
-        let weak = d.as_weak();
-        d.on_dismiss(move || {
-            if let Some(d) = weak.upgrade() {
-                let _ = d.hide();
-            }
-        });
-        let _ = d.show();
-        self.password_dialog = Some(d);
+    /// Opens every wallet again in a new signer session (after a restart),
+    /// keeping what this app has in memory.
+    fn reattach_all(&mut self) {
+        self.reattaching.clear();
+        let files: Vec<String> = self
+            .sessions
+            .iter_mut()
+            .filter(|s| !s.file.is_empty())
+            .map(|s| {
+                s.wallet_id = None;
+                s.file.clone()
+            })
+            .collect();
+        for file in files {
+            self.reattach(file);
+        }
     }
 
-    fn password_apply(&mut self) {
-        let (Some(d), Some(s)) = (&self.password_dialog, self.sessions.get(self.active)) else {
-            return;
-        };
-        if self.job.is_some() {
-            return;
-        }
-        let new = zeroize::Zeroizing::new(d.get_password().to_string());
-        if new.as_str() != d.get_confirm().as_str() {
-            return;
-        }
-        let current = zeroize::Zeroizing::new(d.get_current().to_string());
-        let encrypted = s.key.is_some();
-        // The secrets: from memory if open, else from the vault with the
-        // current password (in the thread).
-        let open_secrets = match s.vault.unlocked() {
-            Some(Ok(x)) => Some(x.to_data(s.wallet.borrow().network())),
+    // ------------------------------------------------------------ signer answers
+
+    /// Applies the signer's answer to a call.
+    fn answer(&mut self, purpose: Purpose, res: Response) {
+        let error = match &res {
+            Response::Error { message, .. } => Some(message.clone()),
             _ => None,
         };
-        let sealed = s.vault.sealed_form().cloned();
-        let net = s.wallet.borrow().network();
-        let keep = self.settings.unlock_mode == 1;
-        let path = s.path.clone();
-        d.set_busy(true);
-        d.set_message("".into());
-        let (tx, rx) = channel();
-        let file = path.clone();
-        std::thread::spawn(move || {
-            let r = (|| {
-                // The current password must open the file as it is on disk.
-                if encrypted {
-                    illidium_store::load(&file, Some(current.as_str()))
-                        .map_err(|e| format!("Current password: {e}"))?;
-                }
-                let sd = match (open_secrets, sealed) {
-                    (Some(sd), _) => sd,
-                    (None, Some(sv)) => illidium_store::open_vault(&sv, &current)
-                        .map_err(|e| format!("Current password: {e}"))?
-                        .0
-                        .to_data(net),
-                    (None, None) => return Err("no secrets to protect".to_string()),
-                };
-                let secrets = Secrets::from_data(&sd)?;
-                if new.is_empty() {
-                    Ok((None, Vault::for_new(&secrets, net, None, true)?))
-                } else {
-                    let file_key =
-                        Key32::new(&new, KdfParams::STRONG).map_err(|e| e.to_string())?;
-                    Ok((
-                        Some(file_key),
-                        Vault::for_new(&secrets, net, Some(new.as_str()), keep)?,
-                    ))
-                }
-            })();
-            let _ = tx.send(r);
-        });
-        self.job = Some(Job::Rekey { session: path, rx });
-    }
-
-    // ------------------------------------------------------------ secrets
-
-    /// Runs `op` with the secrets of session `idx`: right away if its vault
-    /// is open, else after asking for the password.
-    fn with_secrets(&mut self, idx: usize, op: Op) {
-        let Some(s) = self.sessions.get(idx) else {
-            return;
-        };
-        match s.vault.unlocked() {
-            Some(Ok(secrets)) => self.run_op(idx, op, secrets, None),
-            Some(Err(e)) => eprintln!("illidium: vault: {e}"),
-            None => self.open_unlock_dialog(idx, op),
-        }
-    }
-
-    fn open_unlock_dialog(&mut self, idx: usize, op: Op) {
-        let Some(s) = self.sessions.get(idx) else {
-            return;
-        };
-        let d = UnlockDialog::new().expect("dialog");
-        d.set_wallet_name(s.wallet.borrow().name.as_str().into());
-        d.set_reason(op.reason().into());
-        let path = s.path.clone();
-        d.on_unlock(with_app!(self.me, |a| a.unlock_submit(op, path.clone())));
-        let weak = d.as_weak();
-        d.on_dismiss(move || {
-            if let Some(d) = weak.upgrade() {
-                let _ = d.hide();
+        match (purpose, res) {
+            (Purpose::List, Response::Wallets { dir, wallets }) => {
+                self.fill_open_dialog(dir, wallets);
             }
-        });
-        let _ = d.show();
-        self.unlock_dialog = Some(d);
-    }
-
-    fn unlock_submit(&mut self, op: Op, path: PathBuf) {
-        let Some(d) = &self.unlock_dialog else { return };
-        if self.job.is_some() {
-            return;
-        }
-        let Some(sealed) = self
-            .sessions
-            .iter()
-            .find(|s| s.path == path)
-            .and_then(|s| s.vault.sealed_form().cloned())
-        else {
-            return;
-        };
-        let pw = zeroize::Zeroizing::new(d.get_password().to_string());
-        d.set_busy(true);
-        d.set_message("".into());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let r = illidium_store::open_vault(&sealed, &pw).map_err(|e| e.to_string());
-            let _ = tx.send(r);
-        });
-        self.job = Some(Job::Unlock {
-            op,
-            session: path,
-            rx,
-        });
-    }
-
-    /// Performs an operation with unlocked secrets; they are dropped (wiped)
-    /// when this returns. `key`: the vault key if it was just derived.
-    fn run_op(&mut self, idx: usize, op: Op, mut secrets: Secrets, key: Option<Key32>) {
-        match op {
-            Op::SignReview => self.do_review_sign(&secrets),
-            Op::SignMessage => self.do_message_sign(&secrets),
-            Op::ShowSeed => {
-                if let Some(d) = &self.info {
-                    let words: Vec<SharedString> = secrets
-                        .mnemonic
-                        .as_ref()
-                        .map(|m| m.split_whitespace().map(SharedString::from).collect())
-                        .unwrap_or_default();
-                    d.set_seed_words(vm(words));
-                    d.set_seed_shown(true);
+            (
+                Purpose::Create,
+                Response::Opened {
+                    wallet,
+                    file,
+                    encrypted,
+                    data,
+                },
+            ) => {
+                if let Some(d) = self.new_dialog.take() {
+                    let _ = d.hide();
+                }
+                if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
+                    self.set_note(format!("Could not open the new wallet: {e}"));
                 }
             }
-            Op::AddAccount { custom } => self.do_info_add(custom, &secrets),
-            Op::ImportKeys => {
-                if self.do_import_keys(&mut secrets)
-                    && let Some(s) = self.sessions.get_mut(idx)
-                {
-                    let sd = secrets.to_data(s.wallet.borrow().network());
-                    if let Err(e) = s.vault.update(&sd, key.as_ref()).and_then(|_| s.save()) {
-                        eprintln!("illidium: storing imported keys: {e}");
+            (
+                Purpose::Open { queued, .. },
+                Response::Opened {
+                    wallet,
+                    file,
+                    encrypted,
+                    data,
+                },
+            ) => {
+                let r = self.add_opened(wallet, file, encrypted, &data);
+                if queued {
+                    if let Err(e) = r {
+                        self.set_note(e);
                     }
-                }
-            }
-        }
-    }
-
-    /// Finishes background jobs.
-    fn poll_job(&mut self) {
-        let Some(job) = self.job.take() else { return };
-        match job {
-            Job::Create { rx } => match rx.try_recv() {
-                Ok(Ok((w, key, vault))) => self.finish_create(w, key, vault),
-                Ok(Err(e)) => {
-                    if let Some(d) = &self.new_dialog {
-                        d.set_busy(false);
-                        d.set_message(e.into());
-                    }
-                }
-                Err(TryRecvError::Empty) => self.job = Some(Job::Create { rx }),
-                Err(TryRecvError::Disconnected) => {}
-            },
-            Job::Open { path, rx } => match rx.try_recv() {
-                Ok(r) => {
-                    let r = r.and_then(|(d, k, v)| self.finish_open(path.clone(), d, k, v));
-                    let Some((d, _)) = &self.open_dialog else {
-                        return;
-                    };
+                    self.open_next();
+                } else if let Some((d, _)) = &self.open_dialog {
                     d.set_busy(false);
                     match r {
                         Ok(()) => {
                             let _ = d.hide();
                             self.open_dialog = None;
-                            // Encrypted wallets from last time still locked: next one.
-                            let next = self
-                                .settings
-                                .open_wallets
-                                .iter()
-                                .map(PathBuf::from)
-                                .find(|p| !self.sessions.iter().any(|s| &s.path == p));
-                            if let Some(p) = next
-                                && let Ok(h) = illidium_store::peek(&p)
-                            {
-                                let msg = format!("Enter the password for \"{}\".", h.name);
-                                self.open_open_dialog(Some(&p), &msg);
-                            }
                         }
                         Err(e) => d.set_message(e.into()),
                     }
                 }
-                Err(TryRecvError::Empty) => self.job = Some(Job::Open { path, rx }),
-                Err(TryRecvError::Disconnected) => {}
-            },
-            Job::Rekey { session, rx } => match rx.try_recv() {
-                Ok(r) => {
-                    let msg = match r {
-                        Ok((key, vault)) => {
-                            match self.sessions.iter_mut().find(|s| s.path == session) {
-                                Some(s) => {
-                                    s.key = key;
-                                    s.vault = vault;
-                                    s.save().err()
-                                }
-                                None => None,
-                            }
-                        }
-                        Err(e) => Some(e),
-                    };
-                    if let Some(d) = &self.password_dialog {
-                        d.set_busy(false);
-                        match msg {
-                            None => {
-                                let _ = d.hide();
-                            }
-                            Some(e) => d.set_message(e.into()),
-                        }
-                    }
-                    self.refresh();
+            }
+            (Purpose::Open { file, queued, .. }, _) => {
+                let e = error.unwrap_or_else(|| "unexpected answer".into());
+                if queued {
+                    eprintln!("illidium: reopening {file}: {e}");
+                    self.open_next();
+                    self.remember_open_wallets();
+                } else if let Some((d, _)) = &self.open_dialog {
+                    d.set_busy(false);
+                    d.set_message(e.into());
                 }
-                Err(TryRecvError::Empty) => self.job = Some(Job::Rekey { session, rx }),
-                Err(TryRecvError::Disconnected) => {}
-            },
-            Job::Unlock { op, session, rx } => match rx.try_recv() {
-                Ok(Ok((secrets, key))) => {
-                    if let Some(d) = self.unlock_dialog.take() {
-                        let _ = d.hide();
-                    }
-                    let Some(idx) = self.sessions.iter().position(|s| s.path == session) else {
-                        return;
-                    };
-                    if self.settings.unlock_mode == 1 {
-                        let s = &mut self.sessions[idx];
-                        let net = s.wallet.borrow().network();
-                        if let Err(e) = s.vault.keep_unlocked(&secrets, key.clone(), net) {
-                            eprintln!("illidium: {e}");
+            }
+            (
+                Purpose::Reattach { file },
+                Response::Opened {
+                    wallet, encrypted, ..
+                },
+            ) => {
+                self.reattaching.remove(&file);
+                if let Some(s) = self.session_by_file(&file) {
+                    s.wallet_id = Some(wallet);
+                    s.encrypted = encrypted;
+                }
+                self.run_deferred(&file, Ok(wallet));
+            }
+            (Purpose::Save { file, version }, Response::Saved) => {
+                if let Some(s) = self.session_by_file(&file) {
+                    s.saved_version = s.saved_version.max(version);
+                }
+            }
+            (Purpose::Password { file }, Response::PasswordChanged { encrypted }) => {
+                if let Some(s) = self.session_by_file(&file) {
+                    s.encrypted = encrypted;
+                }
+                self.set_note(if encrypted {
+                    "Password set."
+                } else {
+                    "Encryption removed."
+                });
+                self.refresh();
+                self.refresh_info();
+            }
+            (Purpose::Seed, Response::SeedShown) => {
+                self.info_message("Seed words hidden again.", true)
+            }
+            (
+                Purpose::Account { file },
+                Response::Account {
+                    name,
+                    xpub,
+                    path,
+                    fingerprint,
+                    script_type,
+                },
+            ) => {
+                let r = self.add_account(&file, &name, &xpub, &path, &fingerprint, &script_type);
+                match r {
+                    Ok(()) => self.info_message("Account added.", true),
+                    Err(e) => self.info_message(&e, false),
+                }
+                self.refresh_info();
+                self.refresh_receive();
+            }
+            (
+                Purpose::Import {
+                    file,
+                    types,
+                    compartment,
+                },
+                Response::Imported { keys },
+            ) => self.imported(&file, &types, compartment, keys),
+            (Purpose::Message, Response::MessageSigned { signature }) => {
+                if let Some(d) = &self.message {
+                    d.set_signature(signature.into());
+                    d.set_result("Signed.".into());
+                    d.set_ok(true);
+                }
+            }
+            (Purpose::Psbt { file }, Response::PsbtSigned { psbt }) => {
+                self.finish_sign(&file, &psbt)
+            }
+            (purpose, _) => {
+                let Some(e) = error else { return };
+                match purpose {
+                    Purpose::Create => {
+                        if let Some(d) = &self.new_dialog {
+                            d.set_busy(false);
+                            d.set_message(e.into());
                         }
                     }
-                    self.run_op(idx, op, secrets, Some(key));
-                    self.refresh();
-                }
-                Ok(Err(e)) => {
-                    if let Some(d) = &self.unlock_dialog {
-                        d.set_busy(false);
-                        d.set_message(e.into());
+                    Purpose::Seed | Purpose::Account { .. } => self.info_message(&e, false),
+                    Purpose::Address => self.set_note(format!("Signer: {e}")),
+                    Purpose::Import { .. } => {
+                        if let Some(d) = &self.import {
+                            d.set_message(e.into());
+                            d.set_ok(false);
+                        }
+                    }
+                    Purpose::Message => {
+                        if let Some(d) = &self.message {
+                            d.set_result(e.into());
+                            d.set_ok(false);
+                        }
+                    }
+                    Purpose::Psbt { .. } => {
+                        if let Some(r) = &self.review {
+                            r.dialog.set_busy(false);
+                            r.dialog.set_error(format!("Not signed: {e}").into());
+                        }
+                    }
+                    Purpose::Save { file, .. } => {
+                        eprintln!("illidium: saving {file}: {e}");
+                        self.set_note(format!("Saving failed: {e}"));
+                    }
+                    Purpose::Reattach { file } => {
+                        eprintln!("illidium: reopening {file} in the signer: {e}");
+                        self.reattaching.remove(&file);
+                        self.set_note(format!("Not open in the signer: {e}"));
+                        self.run_deferred(&file, Err(e));
+                    }
+                    Purpose::Password { .. }
+                    | Purpose::Ignore
+                    | Purpose::List
+                    | Purpose::Open { .. } => {
+                        self.set_note(e);
                     }
                 }
-                Err(TryRecvError::Empty) => self.job = Some(Job::Unlock { op, session, rx }),
-                Err(TryRecvError::Disconnected) => {}
-            },
+            }
         }
+    }
+
+    fn info_message(&self, text: &str, ok: bool) {
+        if let Some(d) = &self.info {
+            d.set_message(text.into());
+            d.set_ok(ok);
+        }
+    }
+
+    /// An account the signer derived: watched here by its xpub.
+    fn add_account(
+        &mut self,
+        file: &str,
+        name: &str,
+        xpub: &str,
+        path: &str,
+        fingerprint: &str,
+        script_type: &str,
+    ) -> Result<(), String> {
+        use bitcoin::bip32::{Fingerprint, Xpub};
+        let xpub = Xpub::from_str(xpub).map_err(|e| e.to_string())?;
+        let path = DerivationPath::from_str(path).map_err(|e| e.to_string())?;
+        let fp = Fingerprint::from_str(fingerprint).map_err(|e| e.to_string())?;
+        let st = ScriptType::parse(script_type).ok_or("unknown script type")?;
+        let s = self.session_by_file(file).ok_or("the wallet was closed")?;
+        let kc = s
+            .wallet
+            .borrow_mut()
+            .add_account_xpub(name, xpub, path, fp, st);
+        s.wallet.borrow_mut().recompute();
+        s.recv_kcs.push(kc);
+        Ok(())
+    }
+
+    /// Keys the signer stored in the vault: watched here by public key.
+    fn imported(
+        &mut self,
+        file: &str,
+        types: &[ScriptType],
+        compartment: CompartmentId,
+        keys: Vec<illidium_pipe::Imported>,
+    ) {
+        let mut ok = 0;
+        let mut errors = Vec::new();
+        if let Some(s) = self.sessions.iter().find(|s| s.file == file) {
+            let mut w = s.wallet.borrow_mut();
+            for (i, k) in keys.iter().enumerate() {
+                let r = match (&k.pubkey, &k.error) {
+                    (Some(pk), _) => bitcoin::PublicKey::from_str(pk)
+                        .map_err(|e| e.to_string())
+                        .and_then(|pk| {
+                            w.import_pubkey(pk, types, compartment)
+                                .map_err(|e| e.to_string())
+                        }),
+                    (None, e) => Err(e.clone().unwrap_or_else(|| "not imported".into())),
+                };
+                match r {
+                    Ok(_) => ok += 1,
+                    Err(e) => errors.push(format!("key {}: {e}", i + 1)),
+                }
+            }
+            w.recompute();
+        }
+        if let Some(d) = &self.import {
+            if errors.is_empty() {
+                d.set_keys("".into());
+            }
+            d.set_message(
+                format!(
+                    "Imported {ok} key{}.{}{}",
+                    if ok == 1 { "" } else { "s" },
+                    if errors.is_empty() { "" } else { " " },
+                    errors.join("; ")
+                )
+                .into(),
+            );
+            d.set_ok(errors.is_empty());
+        }
+        self.refresh();
     }
 
     fn close_session(&mut self, i: usize) {
         if i >= self.sessions.len() {
             return;
         }
-        if let Err(e) = self.sessions[i].save() {
-            eprintln!("illidium: saving before close: {e}");
+        let s = &mut self.sessions[i];
+        if s.dirty()
+            && let Some((req, p)) = s.save_call()
+        {
+            self.signer.call(req, p);
+        }
+        if let Some(wallet) = s.wallet_id {
+            self.signer
+                .call(Request::CloseWallet { wallet }, Purpose::Ignore);
         }
         self.sessions.remove(i);
         self.remember_open_wallets();
@@ -1306,6 +1396,23 @@ impl App {
     }
 
     fn tick(&mut self) {
+        let (changed, answers) = self.signer.poll();
+        if std::mem::take(&mut self.signer.session_ended) {
+            // Its wallet ids are void: a new session numbers from 1 again.
+            for s in &mut self.sessions {
+                s.wallet_id = None;
+            }
+            self.reattaching.clear();
+        }
+        if std::mem::take(&mut self.signer.fresh_session) {
+            self.reattach_all();
+        }
+        for (p, r) in answers {
+            self.answer(p, r);
+        }
+        if changed {
+            self.refresh_status();
+        }
         if let Some(g) = &self.generation {
             match g.rx.try_recv() {
                 Ok(txs) => {
@@ -1341,15 +1448,15 @@ impl App {
                 }
             }
         }
-        self.poll_job();
-        for s in &mut self.sessions {
+        for i in 0..self.sessions.len() {
+            let s = &mut self.sessions[i];
             s.sync();
-            if s.dirty() && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS) {
-                if let Err(e) = s.save() {
-                    eprintln!("illidium: autosave {}: {e}", s.path.display());
-                }
-                // Retry later even after an error, not on every tick.
-                s.last_save = Instant::now();
+            if s.dirty()
+                && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS)
+                && !self.signer.saving(&s.file)
+                && let Some((req, p)) = s.save_call()
+            {
+                self.signer.call(req, p);
             }
         }
         if let Some(s) = self.session()
@@ -1374,13 +1481,7 @@ impl App {
                     name: w.name.as_str().into(),
                     network: w.chain.name().into(),
                     demo: w.demo,
-                    lock: if !s.vault.encrypted() {
-                        "".into()
-                    } else if s.vault.locked() {
-                        "🔒".into()
-                    } else {
-                        "🔓".into()
-                    },
+                    lock: if s.encrypted { "🔒" } else { "" }.into(),
                 }
             })
             .collect();
@@ -1495,6 +1596,73 @@ impl App {
             s.history.clone() as Rc<dyn slint::Model<Data = _>>
         ));
         g.set_history_count(format!("{} transactions", s.history.len()).into());
+        self.refresh_dashboard();
+    }
+
+    /// The summary and balance chart on top of History (whole wallet).
+    fn refresh_dashboard(&self) {
+        let Some(s) = self.session() else { return };
+        let g = self.ui.global::<WalletUi>();
+        let unit = self.unit.get();
+        let w = s.wallet.borrow();
+        let b = w.total_balance();
+        g.set_dash_balance(fmt::amount(b.total(), unit).into());
+        let pending: Vec<_> = w.history().iter().filter(|t| t.height.is_none()).collect();
+        let pending_sum: i64 = pending.iter().map(|t| t.delta).sum();
+        g.set_dash_unconfirmed(
+            if pending.is_empty() {
+                "none".to_string()
+            } else {
+                format!(
+                    "{}  ({} transaction{})",
+                    fmt::signed(pending_sum, unit),
+                    pending.len(),
+                    if pending.len() == 1 { "" } else { "s" }
+                )
+            }
+            .into(),
+        );
+        g.set_dash_frozen(if b.frozen > 0 {
+            fmt::amount(b.frozen, unit).into()
+        } else {
+            SharedString::new()
+        });
+        g.set_dash_txs(fmt::count(w.history().len() as u64).into());
+        let now = self.chain.borrow().tip_time();
+        match crate::chart::build(w.history(), now, unit) {
+            Some(c) => {
+                g.set_chart_path(c.path.into());
+                g.set_chart_y_ticks(vm(c
+                    .y_ticks
+                    .into_iter()
+                    .map(|t| ChartTick {
+                        pos: t.pos,
+                        label: t.label.into(),
+                    })
+                    .collect()));
+                g.set_chart_x_ticks(vm(c
+                    .x_ticks
+                    .into_iter()
+                    .map(|t| ChartTick {
+                        pos: t.pos,
+                        label: t.label.into(),
+                    })
+                    .collect()));
+                g.set_chart_points(vm(c
+                    .points
+                    .into_iter()
+                    .map(|p| ChartPoint {
+                        x: p.x,
+                        y: p.y,
+                        tip: p.tip.into(),
+                    })
+                    .collect()));
+            }
+            None => {
+                g.set_chart_path(SharedString::new());
+                g.set_chart_points(vm(Vec::new()));
+            }
+        }
     }
 
     fn refresh_coins(&self) {
@@ -1565,6 +1733,7 @@ impl App {
     fn refresh_addr_selection(&self, load_label: bool) {
         let Some(s) = self.session() else { return };
         let g = self.ui.global::<WalletUi>();
+        g.set_addr_selected_count(s.addrs.selected.borrow().len() as i32);
         let id = g.get_addr_selected_id();
         let w = s.wallet.borrow();
         if id < 0 || id as usize >= w.addresses().len() {
@@ -1759,12 +1928,7 @@ impl App {
         let unit = self.unit.get();
         let w = s.wallet.borrow();
         let comp = self.comp_at(g.get_send_comp());
-        let b = w.balance(comp);
-        let mut spendable = format!("spendable {}", fmt::amount(b.spendable(), unit));
-        if b.frozen > 0 {
-            spendable += &format!(" (+{} frozen)", fmt::amount(b.frozen, unit));
-        }
-        g.set_send_spendable(spendable.into());
+        g.set_send_spendable(spendable_text(&w, comp, &s.send_coins, &self.policy(), unit).into());
 
         let manual = !s.send_coins.is_empty();
         g.set_send_manual(manual);
@@ -1901,6 +2065,7 @@ impl App {
         let g = self.ui.global::<WalletUi>();
         *self.uri_note.borrow_mut() = None;
         g.set_send_rbf(self.settings.rbf);
+        g.set_send_change_outputs(self.settings.change_outputs as i32);
         g.set_send_fee_rate(self.preset_fee_rate());
         g.set_send_to("".into());
         g.set_send_desc("".into());
@@ -1937,7 +2102,10 @@ impl App {
                     fee_rate: g.get_send_fee_rate() as f64,
                     rbf: g.get_send_rbf(),
                     allow_mixing,
-                    policy: self.policy(),
+                    policy: SendPolicy {
+                        change_outputs: g.get_send_change_outputs().clamp(1, 8) as u32,
+                        ..self.policy()
+                    },
                 };
                 w.build(&req).map_err(|e| e.to_string())
             })
@@ -1978,11 +2146,21 @@ impl App {
                     ),
                 ),
             ];
-            if let Some((vout, _)) = draft.change {
-                let v = draft.psbt.unsigned_tx.output[vout].value.to_sat();
+            if !draft.change.is_empty() {
+                let v: u64 = draft
+                    .change
+                    .iter()
+                    .map(|(vout, _)| draft.psbt.unsigned_tx.output[*vout].value.to_sat())
+                    .sum();
+                let n = draft.change.len();
+                let split = if n > 1 {
+                    format!("  ·  split into {n} outputs")
+                } else {
+                    String::new()
+                };
                 fields.push(field(
                     "Change back to",
-                    format!("{comp}  ·  {}", fmt::amount(v, unit)),
+                    format!("{comp}  ·  {}{split}", fmt::amount(v, unit)),
                 ));
             }
             fields.push(field(
@@ -1995,7 +2173,7 @@ impl App {
             ));
             fields.push(field(
                 "Signer",
-                "this computer (keys from the wallet's vault)",
+                "Illidium Signer: check it there, then hold ✓ to sign",
             ));
             d.set_fields(vm(fields));
             d.set_warnings(vm(draft
@@ -2019,57 +2197,116 @@ impl App {
             }
         }));
         d.on_sign(with_app!(self.me, |a| a.review_sign()));
+        d.on_broadcast(with_app!(self.me, |a| a.review_broadcast()));
+        d.on_copy_signed(with_app!(self.me, |a| {
+            let hex = a
+                .review
+                .as_ref()
+                .and_then(|r| r.signed.as_ref())
+                .map(bitcoin::consensus::encode::serialize_hex);
+            if let Some(hex) = hex {
+                a.copy(&hex);
+            }
+        }));
         let _ = d.show();
         self.review = Some(Review {
             dialog: d,
             draft,
             session: self.active,
+            signed: None,
         });
     }
 
+    /// Sends the PSBT to the signer, which shows its own review of it.
     fn review_sign(&mut self) {
-        if let Some(idx) = self.review.as_ref().map(|r| r.session) {
-            self.with_secrets(idx, Op::SignReview);
+        let Some(r) = &self.review else { return };
+        if r.signed.is_some() {
+            return;
+        }
+        let Some(s) = self.sessions.get(r.session) else {
+            return;
+        };
+        if let Err(e) = s.wallet.borrow().check_change(&r.draft) {
+            r.dialog.set_error(format!("Not signing: {e}").into());
+            return;
+        }
+        r.dialog.set_error("".into());
+        r.dialog.set_busy(true);
+        let psbt = r.draft.psbt.to_string();
+        let idx = r.session;
+        if !self.wallet_call(
+            idx,
+            move |wallet| Request::SignPsbt { wallet, psbt },
+            |file| Purpose::Psbt { file },
+        ) && let Some(r) = &self.review
+        {
+            r.dialog.set_busy(false);
+            r.dialog
+                .set_error("This wallet is not saved in the signer.".into());
         }
     }
 
-    fn do_review_sign(&mut self, secrets: &Secrets) {
+    /// The signer's signed PSBT, checked against the draft. Not sent yet:
+    /// the dialog now offers Broadcast.
+    fn finish_sign(&mut self, file: &str, psbt: &str) {
+        let Some(r) = &mut self.review else { return };
+        r.dialog.set_busy(false);
+        let Some(s) = self.sessions.get(r.session) else {
+            return;
+        };
+        if s.file != file {
+            return;
+        }
+        let signed = bitcoin::Psbt::from_str(psbt)
+            .map_err(|e| e.to_string())
+            .and_then(|p| {
+                s.wallet
+                    .borrow_mut()
+                    .finish_signed(&r.draft, p)
+                    .map_err(|e| e.to_string())
+            });
+        match signed {
+            Ok(tx) => {
+                r.signed = Some(tx);
+                r.dialog.set_error("".into());
+                r.dialog.set_signed(true);
+            }
+            Err(e) => r.dialog.set_error(format!("Signing failed: {e}").into()),
+        }
+    }
+
+    /// Sends the signed transaction and records it as our own.
+    fn review_broadcast(&mut self) {
         let Some(r) = &self.review else { return };
+        let Some(tx) = r.signed.clone() else { return };
         let Some(s) = self.sessions.get_mut(r.session) else {
             return;
         };
-        let signed = s
-            .wallet
-            .borrow_mut()
-            .sign_draft(&r.draft, &SoftwareSigner { secrets });
-        match signed {
-            Ok(tx) => match s.client.broadcast(&tx) {
-                Ok(server_txid) => {
-                    // Keep our own copy: nothing the server says later can
-                    // make the wallet forget or swap this transaction.
-                    let txid = tx.compute_txid();
-                    if server_txid != txid {
-                        r.dialog.set_error(
-                            format!("The server answered with a different transaction ID ({server_txid}). Not trusting it.").into(),
-                        );
-                    }
-                    s.wallet.borrow_mut().record_own(
-                        &tx,
-                        &r.draft.prevouts,
-                        illidium_chain::demo::now(),
+        match s.client.broadcast(&tx) {
+            Ok(server_txid) => {
+                // Keep our own copy: nothing the server says later can
+                // make the wallet forget or swap this transaction.
+                let txid = tx.compute_txid();
+                if server_txid != txid {
+                    r.dialog.set_error(
+                        format!("The server answered with a different transaction ID ({server_txid}). Not trusting it.").into(),
                     );
-                    let label = r.dialog.get_label();
-                    if !label.trim().is_empty() {
-                        s.wallet.borrow_mut().set_tx_label(txid, label.trim());
-                    }
-                    let _ = r.dialog.hide();
-                    self.review = None;
-                    self.send_clear();
-                    self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
                 }
-                Err(e) => r.dialog.set_error(format!("Broadcast failed: {e}").into()),
-            },
-            Err(e) => r.dialog.set_error(format!("Signing failed: {e}").into()),
+                s.wallet.borrow_mut().record_own(
+                    &tx,
+                    &r.draft.prevouts,
+                    illidium_chain::demo::now(),
+                );
+                let label = r.dialog.get_label();
+                if !label.trim().is_empty() {
+                    s.wallet.borrow_mut().set_tx_label(txid, label.trim());
+                }
+                let _ = r.dialog.hide();
+                self.review = None;
+                self.send_clear();
+                self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
+            }
+            Err(e) => r.dialog.set_error(format!("Broadcast failed: {e}").into()),
         }
     }
 
@@ -2142,7 +2379,42 @@ impl App {
             (a.address.to_string(), a.compartment)
         };
         match action {
+            "txs" => self.open_addr_txs(id),
             "sign" => self.open_message(Some(address)),
+            "show" => {
+                if self.wallet_call(
+                    self.active,
+                    move |wallet| Request::ShowAddress { wallet, address },
+                    |_| Purpose::Address,
+                ) {
+                    self.set_note("Check the address on the signer's screen.");
+                }
+            }
+            "spend" | "spend-selected" => {
+                // Every spendable coin on the address (or on all selected
+                // addresses), as a manual coin selection.
+                let mut from: std::collections::BTreeSet<AddrId> = if action == "spend" {
+                    Default::default()
+                } else {
+                    s.addrs.selected.borrow().clone()
+                };
+                if from.is_empty() {
+                    from.insert(id);
+                }
+                let coins: Vec<OutPoint> = s
+                    .wallet
+                    .borrow()
+                    .utxos()
+                    .filter(|u| from.contains(&u.addr) && !u.frozen)
+                    .map(|u| u.outpoint)
+                    .collect();
+                if coins.is_empty() {
+                    self.set_note("No spendable coins on this address.");
+                } else {
+                    s.send_coins = coins;
+                    self.go_send(Some(comp));
+                }
+            }
             "freeze" | "unfreeze" => s
                 .wallet
                 .borrow_mut()
@@ -2186,6 +2458,105 @@ impl App {
     }
 
     // ------------------------------------------------------------ dialogs
+
+    /// Lists the transactions that paid to or spent from address `id`,
+    /// with this address's share of each.
+    fn open_addr_txs(&mut self, id: AddrId) {
+        let Some(s) = self.session() else { return };
+        let unit = self.unit.get();
+        let w = s.wallet.borrow();
+        let a = w.addr(id);
+        let spk = a.spk.clone();
+        let mut rows = Vec::new();
+        let (mut received, mut spent) = (0u64, 0u64);
+        for t in w.history().iter().rev() {
+            let Some(wt) = w.tx(&t.txid) else { continue };
+            let inn: u64 = wt
+                .tx
+                .output
+                .iter()
+                .filter(|o| o.script_pubkey == spk)
+                .map(|o| o.value.to_sat())
+                .sum();
+            let out: u64 = wt
+                .prevouts
+                .iter()
+                .flatten()
+                .filter(|o| o.script_pubkey == spk)
+                .map(|o| o.value.to_sat())
+                .sum();
+            let touches = wt.tx.output.iter().any(|o| o.script_pubkey == spk)
+                || wt.prevouts.iter().flatten().any(|o| o.script_pubkey == spk);
+            if !touches {
+                continue;
+            }
+            if !t.conflicted {
+                received += inn;
+                spent += out;
+            }
+            let delta = inn as i64 - out as i64;
+            let (status, state) = crate::models::status(&w, t);
+            let description = if !t.label.is_empty() {
+                t.label.clone()
+            } else {
+                match (inn > 0, out > 0) {
+                    (true, true) => "received and spent".into(),
+                    (true, false) => "received".into(),
+                    _ => "spent".into(),
+                }
+            };
+            let (compartment, color) = (SharedString::new(), slint::Color::default());
+            rows.push(crate::HistoryRow {
+                txid: t.txid.to_string().into(),
+                date: fmt::date(t.time).into(),
+                status: status.into(),
+                state,
+                compartment,
+                color,
+                mixed: false,
+                description: description.into(),
+                amount: fmt::plain_signed(delta, unit).into(),
+                negative: delta < 0,
+                balance: SharedString::new(),
+            });
+        }
+        let n = rows.len();
+        let kc = &w.keychains()[a.keychain as usize];
+        let info = format!(
+            "{} · {} · path {}{}",
+            a.script_type.label(),
+            kc.origin(),
+            a.path_string(),
+            if a.label.is_empty() {
+                String::new()
+            } else {
+                format!(" · “{}”", a.label)
+            }
+        );
+        let summary = format!(
+            "{n} transaction{} · received {} · spent {} · now {}",
+            if n == 1 { "" } else { "s" },
+            fmt::amount(received, unit),
+            fmt::amount(spent, unit),
+            fmt::amount(received.saturating_sub(spent), unit)
+        );
+        let address = a.address.to_string();
+        drop(w);
+        let d = self.addr_txs.get_or_insert_with(|| {
+            let d = AddressTxDialog::new().expect("dialog");
+            d.on_open_tx(with_app!(self.me, |a, txid: SharedString| a.open_tx(txid.as_str())));
+            d.on_copy(with_app!(self.me, |a, t: SharedString| a.copy(t.as_str())));
+            d
+        });
+        d.set_window_title(format!("Transactions of {}", fmt::short(&address)).into());
+        d.set_address(address.into());
+        d.set_info(info.into());
+        d.set_summary(summary.into());
+        d.set_unit(fmt::unit_name(unit).into());
+        d.set_selected(-1);
+        d.set_rows(vm(rows));
+        let _ = d.show();
+    }
 
     fn open_tx(&mut self, txid: &str) {
         let Ok(txid) = Txid::from_str(txid) else {
@@ -2291,38 +2662,23 @@ impl App {
         let _ = d.show();
     }
 
+    /// Asks the signer to sign: it shows the message and address first.
     fn message_sign(&mut self) {
-        self.with_secrets(self.active, Op::SignMessage);
-    }
-
-    fn do_message_sign(&mut self, secrets: &Secrets) {
-        let (Some(d), Some(s)) = (&self.message, self.sessions.get(self.active)) else {
-            return;
-        };
-        let w = s.wallet.borrow();
-        let res = Address::from_str(d.get_address().trim())
-            .map_err(|e| e.to_string())
-            .and_then(|a| a.require_network(w.network()).map_err(|e| e.to_string()))
-            .and_then(|a| {
-                w.addr_by_spk(&a.script_pubkey())
-                    .map(|i| i.id)
-                    .ok_or_else(|| "not an address of this wallet".to_string())
-            })
-            .and_then(|id| {
-                w.sign_message(id, d.get_message().as_str(), secrets)
-                    .map_err(|e| e.to_string())
-            });
-        match res {
-            Ok(sig) => {
-                d.set_signature(sig.into());
-                d.set_result("Signed.".into());
-                d.set_ok(true);
-            }
-            Err(e) => {
-                d.set_result(e.into());
-                d.set_ok(false);
-            }
-        }
+        let Some(d) = &self.message else { return };
+        let address = d.get_address().trim().to_string();
+        let message = d.get_message().to_string();
+        d.set_signature("".into());
+        d.set_result("Confirm on the signer…".into());
+        d.set_ok(true);
+        self.wallet_call(
+            self.active,
+            move |wallet| Request::SignMessage {
+                wallet,
+                address,
+                message,
+            },
+            |_| Purpose::Message,
+        );
     }
 
     fn message_verify(&mut self) {
@@ -2367,12 +2723,13 @@ impl App {
             .iter()
             .map(|t| SharedString::from(t.label()))
             .collect()));
-        d.on_show_seed(with_app!(self.me, |a, show: bool| {
-            if show {
-                a.with_secrets(a.active, Op::ShowSeed);
-            } else if let Some(d) = &a.info {
-                d.set_seed_words(vm(Vec::new()));
-                d.set_seed_shown(false);
+        d.on_show_seed(with_app!(self.me, |a| {
+            if a.wallet_call(
+                a.active,
+                move |wallet| Request::ShowSeed { wallet },
+                |_| Purpose::Seed,
+            ) {
+                a.info_message("The seed words are on the signer's screen.", true);
             }
         }));
         d.on_add_standard(with_app!(self.me, |a| a.info_add(false)));
@@ -2399,10 +2756,17 @@ impl App {
                     "BIP39 seed"
                 },
             ),
-            field("File", s.path.display().to_string()),
+            field(
+                "File",
+                if s.file.is_empty() {
+                    "(not saved)".to_string()
+                } else {
+                    s.file.clone()
+                },
+            ),
             field(
                 "Encryption",
-                if s.key.is_some() {
+                if s.encrypted {
                     "Argon2id (256 MiB, 3 passes) + XChaCha20-Poly1305"
                 } else {
                     "none: anyone with the file can spend (Wallet → Password…)"
@@ -2410,13 +2774,8 @@ impl App {
             ),
             field(
                 "Keys",
-                if s.vault.locked() {
-                    "sealed: the password is asked for each use"
-                } else if s.vault.encrypted() {
-                    "unlocked for this session (kept encrypted in memory); Wallet → Lock keys now"
-                } else {
-                    "kept encrypted in memory; stored unencrypted on disk"
-                },
+                "only in Illidium Signer, which opens and saves the file; \
+                 this app never sees them (Wallet → Lock keys now)",
             ),
             field("Gap limit", w.gap_limit.to_string()),
             field("Auto-freeze below", fmt::sats(w.dust_threshold.to_sat())),
@@ -2439,47 +2798,22 @@ impl App {
         d.set_has_seed(w.has_seed());
     }
 
+    /// Asks the signer for a new account's xpub.
     fn info_add(&mut self, custom: bool) {
-        self.with_secrets(self.active, Op::AddAccount { custom });
-    }
-
-    fn do_info_add(&mut self, custom: bool, secrets: &Secrets) {
-        let (Some(d), Some(s)) = (&self.info, self.sessions.get_mut(self.active)) else {
-            return;
-        };
+        let Some(d) = &self.info else { return };
         let t = ScriptType::ALL[d.get_acct_type().clamp(0, 3) as usize];
-        let res = if custom {
-            let p = d.get_custom_path();
-            let p = p.trim().trim_start_matches("m/");
-            DerivationPath::from_str(&format!("m/{p}"))
-                .map_err(|e| format!("invalid path: {e}"))
-                .and_then(|path| {
-                    let name = format!("{} m/{p}", t.short());
-                    s.wallet
-                        .borrow_mut()
-                        .add_account_path(&name, path, t, secrets)
-                        .map_err(|e| e.to_string())
-                })
-        } else {
-            s.wallet
-                .borrow_mut()
-                .add_account(t, d.get_acct_number().max(0) as u32, secrets)
-                .map_err(|e| e.to_string())
-        };
-        match res {
-            Ok(kc) => {
-                s.wallet.borrow_mut().recompute();
-                s.recv_kcs.push(kc);
-                d.set_message("Account added.".into());
-                d.set_ok(true);
-            }
-            Err(e) => {
-                d.set_message(e.into());
-                d.set_ok(false);
-            }
-        }
-        self.refresh_info();
-        self.refresh_receive();
+        let path = custom.then(|| d.get_custom_path().trim().to_string());
+        let account = d.get_acct_number().max(0) as u32;
+        self.wallet_call(
+            self.active,
+            move |wallet| Request::AddAccount {
+                wallet,
+                script_type: t.short().into(),
+                account,
+                path,
+            },
+            |file| Purpose::Account { file },
+        );
     }
 
     fn open_import(&mut self) {
@@ -2503,18 +2837,10 @@ impl App {
         self.import = Some(d);
     }
 
+    /// Sends the keys to the signer, which asks to confirm and keeps them.
     fn import_keys(&mut self) {
-        self.with_secrets(self.active, Op::ImportKeys);
-    }
-
-    /// Imports the keys from the dialog into the wallet and `secrets`.
-    /// Returns whether any key was added.
-    fn do_import_keys(&mut self, secrets: &mut Secrets) -> bool {
-        let Some(d) = &self.import else { return false };
-        let comp = self.comp_at(d.get_compartment());
-        let Some(s) = self.session() else {
-            return false;
-        };
+        let Some(d) = &self.import else { return };
+        let compartment = self.comp_at(d.get_compartment());
         let mut types = Vec::new();
         for (on, t) in [
             (d.get_legacy(), ScriptType::P2pkh),
@@ -2526,38 +2852,32 @@ impl App {
                 types.push(t);
             }
         }
-        let text = d.get_keys();
-        let mut ok = 0;
-        let mut errors = Vec::new();
-        for (i, line) in text
+        let keys: Vec<String> = d
+            .get_keys()
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .enumerate()
-        {
-            match s
-                .wallet
-                .borrow_mut()
-                .import_wif(line, &types, comp, secrets)
-            {
-                Ok(_) => ok += 1,
-                Err(e) => errors.push(format!("key {}: {e}", i + 1)),
-            }
+            .map(String::from)
+            .collect();
+        if keys.is_empty() {
+            return;
         }
-        if errors.is_empty() {
-            d.set_keys("".into());
-        }
-        d.set_message(
-            format!(
-                "Imported {ok} key{}.{}{}",
-                if ok == 1 { "" } else { "s" },
-                if errors.is_empty() { "" } else { " " },
-                errors.join("; ")
-            )
-            .into(),
+        d.set_message("Confirm on the signer…".into());
+        d.set_ok(true);
+        let script_types = types.iter().map(|t| t.short().to_string()).collect();
+        self.wallet_call(
+            self.active,
+            move |wallet| Request::ImportKeys {
+                wallet,
+                keys,
+                script_types,
+            },
+            |file| Purpose::Import {
+                file,
+                types,
+                compartment,
+            },
         );
-        d.set_ok(errors.is_empty());
-        ok > 0
     }
 
     // ------------------------------------------------------------ settings
@@ -2567,6 +2887,7 @@ impl App {
         let st = &self.settings;
         d.set_unit(st.unit_sat as i32);
         d.set_rbf(st.rbf);
+        d.set_change_outputs(st.change_outputs as i32);
         d.set_fee_preset(st.fee_preset as i32);
         d.set_spend_unconfirmed(st.spend_unconfirmed);
         d.set_warn_fee_rate(st.warn_fee_rate as i32);
@@ -2574,7 +2895,6 @@ impl App {
         d.set_dust(st.dust_threshold.min(i32::MAX as u64) as i32);
         d.set_tor_proxy(st.tor_proxy.as_str().into());
         d.set_min_servers(st.min_servers as i32);
-        d.set_unlock_mode(st.unlock_mode as i32);
         let servers = Rc::new(VecModel::from(
             st.servers
                 .iter()
@@ -2645,6 +2965,7 @@ impl App {
         let st = Settings {
             unit_sat: d.get_unit() == 1,
             rbf: d.get_rbf(),
+            change_outputs: d.get_change_outputs().clamp(1, 8) as u32,
             fee_preset: d.get_fee_preset().clamp(0, 2) as u8,
             spend_unconfirmed: d.get_spend_unconfirmed(),
             warn_fee_rate: d.get_warn_fee_rate().max(1) as f64,
@@ -2654,7 +2975,6 @@ impl App {
             tor_proxy: d.get_tor_proxy().trim().to_string(),
             min_servers: d.get_min_servers().max(1) as u32,
             open_wallets: self.settings.open_wallets.clone(),
-            unlock_mode: d.get_unlock_mode().clamp(0, 1) as u8,
         };
         match st.save() {
             Ok(_) => {
@@ -2664,11 +2984,6 @@ impl App {
             Err(e) => {
                 d.set_ok(false);
                 d.set_message(format!("Could not save: {e}").into());
-            }
-        }
-        if st.unlock_mode == 0 {
-            for s in &mut self.sessions {
-                s.vault.lock();
             }
         }
         self.unit
@@ -2966,12 +3281,68 @@ impl App {
             }
         }
         self.ui.set_connected(!c.offline);
+        let (ok, mut text) = self.signer.status();
+        if let Some((note, at)) = &self.note
+            && at.elapsed() < Duration::from_secs(NOTE_SECS)
+        {
+            text = format!("{text}  ·  {note}");
+        }
+        self.ui.set_signer_ok(ok);
+        self.ui.set_signer_text(text.into());
         let alerts = self
             .session()
             .map(|s| s.wallet.borrow().alerts().len())
             .unwrap_or(0);
         self.ui.set_alerts(alerts as i32);
     }
+}
+
+/// What the Send form can spend right now, by the builder's rules: the
+/// chosen coins if any, else the compartment's coins; frozen coins and
+/// (unless allowed in Settings) unconfirmed payments from others are
+/// counted apart.
+fn spendable_text(
+    w: &Wallet,
+    comp: CompartmentId,
+    chosen: &[OutPoint],
+    policy: &SendPolicy,
+    unit: Unit,
+) -> String {
+    let coins: Vec<&illidium_core::wallet::Utxo> = if chosen.is_empty() {
+        w.utxos().filter(|u| u.compartment == comp).collect()
+    } else {
+        chosen.iter().filter_map(|op| w.utxo(op)).collect()
+    };
+    let (mut ok, mut frozen, mut waiting) = (0u64, 0u64, 0u64);
+    for u in &coins {
+        let v = u.txout.value.to_sat();
+        if u.frozen {
+            frozen += v;
+        } else if u.height.is_none() && u.external && !policy.spend_unconfirmed {
+            waiting += v;
+        } else {
+            ok += v;
+        }
+    }
+    let mut text = format!("spendable {}", fmt::amount(ok, unit));
+    if !chosen.is_empty() {
+        let n = coins.len();
+        text += &format!(" from {n} chosen coin{}", if n == 1 { "" } else { "s" });
+    }
+    let mut extra = Vec::new();
+    if waiting > 0 {
+        extra.push(format!(
+            "{} unconfirmed, waiting",
+            fmt::amount(waiting, unit)
+        ));
+    }
+    if frozen > 0 {
+        extra.push(format!("{} frozen", fmt::amount(frozen, unit)));
+    }
+    if !extra.is_empty() {
+        text += &format!(" (+{})", extra.join(", "));
+    }
+    text
 }
 
 /// Flow cards for the flow view: inputs, then outputs with the fee last.
@@ -3171,22 +3542,38 @@ impl App {
 
     pub fn shot_new_wallet(&mut self) {
         self.open_new_dialog();
-        if let Some(d) = &self.new_dialog {
-            d.set_password("correct horse".into());
-            d.set_confirm("correct horse".into());
-        }
     }
 
     pub fn shot_open_wallet(&mut self) {
-        self.open_open_dialog(None, "");
+        self.open_open_dialog("");
+        let files = (1..=3)
+            .map(|i| WalletFile {
+                file: format!("demo-wallet-{i}-a1b2c{i}.illidium"),
+                name: format!("Demo wallet {i}"),
+                network: "mainnet".into(),
+                demo: true,
+                encrypted: i != 2,
+                modified: 1_765_000_000 + i * 86_400,
+            })
+            .collect();
+        self.fill_open_dialog(
+            "~/Library/Application Support/Illidium/wallets".into(),
+            files,
+        );
     }
 
-    pub fn shot_unlock(&mut self) {
-        self.open_unlock_dialog(0, Op::SignReview);
-    }
-
-    pub fn shot_password(&mut self) {
-        self.open_password_dialog();
+    /// The busiest address's transactions.
+    pub fn shot_addr_txs(&mut self) {
+        let id = self.sessions[0]
+            .wallet
+            .borrow()
+            .addresses()
+            .iter()
+            .max_by_key(|a| a.tx_count)
+            .map(|a| a.id);
+        if let Some(id) = id {
+            self.open_addr_txs(id);
+        }
     }
 
     pub fn shot_alerts(&mut self) {
@@ -3212,8 +3599,8 @@ impl App {
     }
 
     pub fn shot_many_wallets(&mut self) {
-        for _ in 0..7 {
-            self.menu("new-demo");
+        for i in 2..=8 {
+            self.create_wallet(format!("Demo wallet {i}"));
         }
         self.switch_to(0);
         self.ui.global::<WalletUi>().set_tab(2);
@@ -3223,35 +3610,4 @@ impl App {
         self.open_info();
         self.open_message(None);
     }
-}
-
-/// A new file name in the wallets folder: `<name>-<random>.illidium`.
-fn new_wallet_path(name: &str) -> PathBuf {
-    use bitcoin::secp256k1::rand::RngCore;
-    let slug = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .split('-')
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("-");
-    let mut r = [0u8; 3];
-    bitcoin::secp256k1::rand::thread_rng().fill_bytes(&mut r);
-    let tag: String = r.iter().map(|b| format!("{b:02x}")).collect();
-    crate::settings::wallets_dir().join(format!(
-        "{}-{tag}.{}",
-        if slug.is_empty() {
-            "wallet"
-        } else {
-            slug.as_str()
-        },
-        illidium_store::EXTENSION
-    ))
 }

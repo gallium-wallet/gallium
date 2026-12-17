@@ -1,0 +1,585 @@
+//! The pipe protocol between Illidium (the main app) and Illidium Signer.
+//!
+//! The main app starts the signer as a child process and talks to it over
+//! the child's stdin (calls) and stdout (replies and events): length-prefixed
+//! JSON frames ([`frame`]), identical on macOS, Linux and Windows. There is
+//! no socket, file or other rendezvous point another process could connect
+//! to; the signer's stderr stays free for diagnostics.
+//!
+//! Session rules, enforced on the signer side by [`Gate`] before the signer
+//! sees a call:
+//! - the first call is [`Request::Hello`] with this crate's [`VERSION`];
+//! - call ids strictly increase;
+//! - any violation, malformed frame or oversized frame ends the session (the
+//!   signer answers with an error if it can tell which call it was, then
+//!   stops reading). There is no recovery inside a session: the main app
+//!   starts a new signer.
+//!
+//! When the main app closes the signer's stdin (on exit, or because it
+//! died), the signer quits; when the user switches the device off, the
+//! signer sends [`Event::Closing`] and exits.
+
+pub mod frame;
+
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub use illidium_core::persist::WalletData;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// Protocol version; both sides must use the same one.
+pub const VERSION: u32 = 2;
+
+/// Longest accepted name in [`Request::Hello`].
+pub const MAX_NAME: usize = 64;
+
+/// An open wallet on the signer, numbered by the signer for this session.
+pub type WalletId = u32;
+
+/// A call from the main app to the signer.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Call {
+    pub id: u64,
+    pub req: Request,
+}
+
+/// Calls marked *device* wait for the user on the signer (password,
+/// review); the signer takes one of them at a time and answers others
+/// with [`ErrorCode::Busy`]. The rest are answered right away.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// The first call: protocol version and the app's name and version.
+    Hello {
+        version: u32,
+        app: String,
+    },
+    /// Answered with the same nonce by the signer's UI thread (it is alive).
+    Ping {
+        nonce: u64,
+    },
+    /// Bring the device window to the front.
+    Show,
+    /// The wallet files in the signer's wallets folder.
+    ListWallets,
+    /// *Device*: a new demo wallet; its password is set on the device.
+    CreateWallet {
+        name: String,
+        dust: u64,
+    },
+    /// *Device* if encrypted: opens a wallet file (a name from
+    /// [`Response::Wallets`], never a path).
+    OpenWallet {
+        file: String,
+    },
+    /// Writes the wallet's public data. Its keys must be the ones the signer
+    /// knows; the signer adds the vault. The chain cache is stored as is.
+    SaveWallet {
+        wallet: WalletId,
+        data: Box<WalletData>,
+    },
+    CloseWallet {
+        wallet: WalletId,
+    },
+    /// Forgets the unlocked keys; the next use asks for the password.
+    LockWallet {
+        wallet: WalletId,
+    },
+    /// *Device*: set, change or remove the password.
+    ChangePassword {
+        wallet: WalletId,
+    },
+    /// *Device*: the seed words, on the device's screen only.
+    ShowSeed {
+        wallet: WalletId,
+    },
+    /// *Device* if locked: a new account (standard `account` number, or a
+    /// custom `path`); answers with its xpub.
+    AddAccount {
+        wallet: WalletId,
+        script_type: String,
+        account: u32,
+        path: Option<String>,
+    },
+    /// *Device*: WIF keys to keep in the vault (until the new-wallet
+    /// wizard takes them on the device, they are typed in the main app).
+    ImportKeys {
+        wallet: WalletId,
+        keys: Vec<String>,
+        script_types: Vec<String>,
+    },
+    /// *Device*: signs a message with the key of one of the wallet's
+    /// addresses, after showing both.
+    SignMessage {
+        wallet: WalletId,
+        address: String,
+        message: String,
+    },
+    /// *Device*: reviews a PSBT (base64) from its own data and signs it
+    /// after hold-to-sign.
+    SignPsbt {
+        wallet: WalletId,
+        psbt: String,
+    },
+    /// *Device*: shows one of the wallet's addresses (groups of four, its
+    /// path, compartment and a QR code). The signer derives it itself and
+    /// refuses addresses that are not the wallet's.
+    ShowAddress {
+        wallet: WalletId,
+        address: String,
+    },
+}
+
+/// What the signer sends: the answer to a call, or something that happened
+/// on the device.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reply {
+    Response { id: u64, res: Response },
+    Event { event: Event },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WalletFile {
+    /// File name inside the wallets folder.
+    pub file: String,
+    pub name: String,
+    pub network: String,
+    pub demo: bool,
+    pub encrypted: bool,
+    /// Last modified, Unix seconds.
+    pub modified: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Imported {
+    /// The key's public key (hex), or why it was not imported.
+    pub pubkey: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Response {
+    Hello {
+        version: u32,
+        signer: String,
+    },
+    Pong {
+        nonce: u64,
+    },
+    Shown,
+    Wallets {
+        /// The folder, for display.
+        dir: String,
+        wallets: Vec<WalletFile>,
+    },
+    /// A wallet was created or opened: its public data (no vault).
+    Opened {
+        wallet: WalletId,
+        file: String,
+        encrypted: bool,
+        data: Box<WalletData>,
+    },
+    Saved,
+    Closed,
+    Locked,
+    PasswordChanged {
+        encrypted: bool,
+    },
+    SeedShown,
+    Account {
+        name: String,
+        xpub: String,
+        path: String,
+        fingerprint: String,
+        script_type: String,
+    },
+    Imported {
+        keys: Vec<Imported>,
+    },
+    MessageSigned {
+        signature: String,
+    },
+    PsbtSigned {
+        psbt: String,
+    },
+    AddressShown,
+    Error {
+        code: ErrorCode,
+        message: String,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// The call broke the session rules; the session ends.
+    Protocol,
+    /// Different protocol versions; the session ends.
+    Version,
+    /// The user said no on the device.
+    Rejected,
+    /// Another device call is waiting for the user.
+    Busy,
+    /// The call was understood but could not be done (unknown wallet,
+    /// refused data, file error…).
+    Failed,
+    /// Something failed inside the signer.
+    Internal,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    /// The user switched the device off; the signer exits after this.
+    Closing,
+}
+
+/// What a reader thread delivers.
+#[derive(Debug)]
+pub enum Incoming<T> {
+    Msg(T),
+    /// The stream ended: `None` cleanly (the other side closed it), or why
+    /// it was abandoned. Nothing follows.
+    End(Option<String>),
+}
+
+fn name_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= MAX_NAME && s.chars().all(|c| !c.is_control())
+}
+
+/// The signer side's session rules (see the crate docs).
+#[derive(Default)]
+pub struct Gate {
+    greeted: bool,
+    last_id: Option<u64>,
+}
+
+/// Why a call was not admitted: the reply to send. The session ends.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub id: u64,
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl Refusal {
+    pub fn reply(&self) -> Reply {
+        Reply::Response {
+            id: self.id,
+            res: Response::Error {
+                code: self.code,
+                message: self.message.clone(),
+            },
+        }
+    }
+}
+
+impl Gate {
+    pub fn admit(&mut self, call: &Call) -> Result<(), Refusal> {
+        let refuse = |code, message: &str| {
+            Err(Refusal {
+                id: call.id,
+                code,
+                message: message.into(),
+            })
+        };
+        if self.last_id.is_some_and(|last| call.id <= last) {
+            return refuse(ErrorCode::Protocol, "call ids must increase");
+        }
+        self.last_id = Some(call.id);
+        match (&call.req, self.greeted) {
+            (Request::Hello { version, app }, false) => {
+                if *version != VERSION {
+                    return Err(Refusal {
+                        id: call.id,
+                        code: ErrorCode::Version,
+                        message: format!(
+                            "protocol version {version} is not supported (signer: {VERSION})"
+                        ),
+                    });
+                }
+                if !name_ok(app) {
+                    return refuse(ErrorCode::Protocol, "bad app name");
+                }
+                self.greeted = true;
+                Ok(())
+            }
+            (Request::Hello { .. }, true) => refuse(ErrorCode::Protocol, "hello was already sent"),
+            (_, false) => refuse(ErrorCode::Protocol, "the first call must be hello"),
+            (_, true) => Ok(()),
+        }
+    }
+}
+
+/// Reads frames of `T` on a new thread and hands each to `deliver`, then
+/// one final [`Incoming::End`].
+fn spawn_reader<R, T, F>(mut r: R, mut deliver: F)
+where
+    R: Read + Send + 'static,
+    T: DeserializeOwned,
+    F: FnMut(Incoming<T>) -> bool + Send + 'static,
+{
+    thread::Builder::new()
+        .name("pipe-reader".into())
+        .spawn(move || {
+            loop {
+                match frame::read_frame::<_, T>(&mut r) {
+                    Ok(Some(m)) => {
+                        if !deliver(Incoming::Msg(m)) {
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        deliver(Incoming::End(None));
+                        return;
+                    }
+                    Err(e) => {
+                        deliver(Incoming::End(Some(e.to_string())));
+                        return;
+                    }
+                }
+            }
+        })
+        .expect("spawn pipe reader");
+}
+
+enum Out<T> {
+    Msg(T),
+    Flush(Sender<()>),
+}
+
+/// The sending half of a pipe: messages are written as frames by a writer
+/// thread, so senders never block on a full pipe. When every clone is
+/// dropped (or a write fails) the thread ends and drops the writer, which
+/// closes the pipe.
+pub struct Outbox<T> {
+    tx: Sender<Out<T>>,
+}
+
+impl<T> Clone for Outbox<T> {
+    fn clone(&self) -> Self {
+        Outbox {
+            tx: self.tx.clone(),
+        }
+    }
+}
+
+impl<T> Outbox<T> {
+    /// Queues `m`; false if the pipe is closed.
+    pub fn send(&self, m: T) -> bool {
+        self.tx.send(Out::Msg(m)).is_ok()
+    }
+
+    /// Waits until everything queued so far is written (at most `d`).
+    pub fn flush(&self, d: Duration) -> bool {
+        let (tx, rx) = channel();
+        self.tx.send(Out::Flush(tx)).is_ok() && rx.recv_timeout(d).is_ok()
+    }
+}
+
+fn spawn_writer<W, T>(mut w: W) -> Outbox<T>
+where
+    W: Write + Send + 'static,
+    T: Serialize + Send + 'static,
+{
+    let (tx, rx) = channel::<Out<T>>();
+    thread::Builder::new()
+        .name("pipe-writer".into())
+        .spawn(move || {
+            for m in rx {
+                match m {
+                    Out::Msg(m) => {
+                        if frame::write_frame(&mut w, &m).is_err() {
+                            return;
+                        }
+                    }
+                    Out::Flush(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        })
+        .expect("spawn pipe writer");
+    Outbox { tx }
+}
+
+// ------------------------------------------------------------ signer side
+
+/// The signer's end: reads calls from `r` and answers through the returned
+/// sender (written to `w`). Every call has passed the [`Gate`] before it
+/// reaches `on_call`; a refused call is answered here and ends the session
+/// with `Incoming::End(Some(reason))`. `on_call` runs on the reader thread:
+/// forward to the UI thread from there. Flush the outbox before exiting,
+/// or the last replies may be lost.
+pub fn serve<R, W, F>(r: R, w: W, mut on_call: F) -> Outbox<Reply>
+where
+    R: Read + Send + 'static,
+    W: Write + Send + 'static,
+    F: FnMut(Incoming<Call>) + Send + 'static,
+{
+    let tx = spawn_writer::<W, Reply>(w);
+    let refusals = tx.clone();
+    let mut gate = Gate::default();
+    spawn_reader::<R, Call, _>(r, move |m| match m {
+        Incoming::Msg(call) => match gate.admit(&call) {
+            Ok(()) => {
+                on_call(Incoming::Msg(call));
+                true
+            }
+            Err(refusal) => {
+                refusals.send(refusal.reply());
+                on_call(Incoming::End(Some(refusal.message)));
+                false
+            }
+        },
+        end => {
+            on_call(end);
+            false
+        }
+    });
+    tx
+}
+
+/// [`serve`] on this process's stdin and stdout. Nothing else may write to
+/// stdout in this process: a stray byte breaks the session.
+pub fn serve_stdio<F>(on_call: F) -> Outbox<Reply>
+where
+    F: FnMut(Incoming<Call>) + Send + 'static,
+{
+    serve(io::stdin(), io::stdout(), on_call)
+}
+
+// ------------------------------------------------------------ app side
+
+/// The main app's end of a session.
+pub struct Client {
+    tx: Option<Outbox<Call>>,
+    rx: Receiver<Incoming<Reply>>,
+    next: u64,
+}
+
+impl Client {
+    /// A session over `r` (the signer's stdout) and `w` (its stdin).
+    /// Nothing is sent yet; the first call must be [`Client::hello`].
+    pub fn new<R, W>(r: R, w: W) -> Client
+    where
+        R: Read + Send + 'static,
+        W: Write + Send + 'static,
+    {
+        let (itx, rx) = channel();
+        spawn_reader::<R, Reply, _>(r, move |m| itx.send(m).is_ok());
+        Client {
+            tx: Some(spawn_writer(w)),
+            rx,
+            next: 1,
+        }
+    }
+
+    /// Sends a call; returns its id, or `None` if the pipe is closed.
+    pub fn send(&mut self, req: Request) -> Option<u64> {
+        let id = self.next;
+        if !self.tx.as_ref()?.send(Call { id, req }) {
+            return None;
+        }
+        self.next += 1;
+        Some(id)
+    }
+
+    pub fn hello(&mut self, app: &str) -> Option<u64> {
+        self.send(Request::Hello {
+            version: VERSION,
+            app: app.into(),
+        })
+    }
+
+    /// The next reply or event, without waiting.
+    pub fn try_recv(&self) -> Option<Incoming<Reply>> {
+        match self.rx.try_recv() {
+            Ok(m) => Some(m),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Incoming::End(None)),
+        }
+    }
+
+    /// The next reply or event, waiting at most `d`.
+    pub fn recv_timeout(&self, d: Duration) -> Option<Incoming<Reply>> {
+        match self.rx.recv_timeout(d) {
+            Ok(m) => Some(m),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Incoming::End(None)),
+        }
+    }
+
+    /// Closes the signer's input; the signer quits when it sees that.
+    pub fn close(&mut self) {
+        self.tx = None;
+    }
+}
+
+/// A running signer process and its session.
+pub struct SignerProcess {
+    pub client: Client,
+    child: Child,
+}
+
+/// How long [`SignerProcess`] waits for the signer to quit before killing it.
+const QUIT_GRACE: Duration = Duration::from_secs(3);
+
+impl SignerProcess {
+    /// Starts the signer at `exe` in pipe mode and sends hello. Its stderr
+    /// goes to ours.
+    pub fn spawn(exe: &Path, app: &str) -> io::Result<SignerProcess> {
+        let mut child = Command::new(exe)
+            .arg("--pipe")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            return Err(io::Error::other("no pipes to the signer"));
+        };
+        let mut client = Client::new(stdout, stdin);
+        client.hello(app);
+        Ok(SignerProcess { client, child })
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Whether the process has exited.
+    pub fn exited(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for SignerProcess {
+    /// Closes the signer's input, gives it [`QUIT_GRACE`] to quit, then
+    /// kills it: a signer never outlives the app that started it.
+    fn drop(&mut self) {
+        self.client.close();
+        let until = Instant::now() + QUIT_GRACE;
+        while Instant::now() < until {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests;

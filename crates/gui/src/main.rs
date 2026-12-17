@@ -3,13 +3,14 @@
 slint::include_modules!();
 
 mod app;
+mod chart;
 mod fmt;
 mod models;
 mod qr;
 mod settings;
 #[cfg(feature = "screenshot")]
 mod shot;
-mod vault;
+mod signer;
 
 const USAGE: &str = "\
 Illidium — Bitcoin wallet (milestone 0)

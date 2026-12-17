@@ -32,7 +32,7 @@ export struct Skin {
 
 // One screen of a request. `kind`:
 // 0 text, 1 amount, 2 address, 3 seed word, 4 hold-to-confirm,
-// 5 password, 6 result.
+// 5 password, 6 result, 7 QR code.
 export struct Page {
     kind: int,
     title: string,
@@ -42,6 +42,7 @@ export struct Page {
     body: string,
     verified: bool,
     tone: int, // 0 normal, 1 good, 2 bad
+    qr: image,
 }
 
 global Mono {
@@ -58,6 +59,8 @@ component Screen inherits Rectangle {
     in property <bool> last;
     in-out property <string> password;
     in property <string> phrase;
+    // The wallet this request is about ("" when idle).
+    in property <string> wallet;
     callback submit-password(string);
 
     background: skin.screen;
@@ -90,6 +93,13 @@ component Screen inherits Rectangle {
         Rectangle {
             height: 1px;
             background: root.skin.dim.transparentize(0.6);
+        }
+        if root.wallet != "": Text {
+            text: "▸ " + root.wallet;
+            color: root.skin.accent;
+            font-family: Mono.family;
+            font-size: 11px;
+            overflow: elide;
         }
 
         // Body.
@@ -310,6 +320,35 @@ component Screen inherits Rectangle {
                 }
             }
 
+            // 7: QR code on a white quiet zone, so phones read it on any skin.
+            if root.page.kind == 7: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 146px;
+                        height: 146px;
+                        background: white;
+                        border-radius: 4px;
+                        Image {
+                            width: 132px;
+                            height: 132px;
+                            source: root.page.qr;
+                            image-rendering: pixelated;
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
             // 6: result
             if root.page.kind == 6: VerticalLayout {
                 alignment: center;
@@ -342,7 +381,7 @@ component Screen inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 ? "✓ unlock" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
@@ -368,6 +407,8 @@ component HwButton inherits Rectangle {
     in property <float> progress;
     out property <bool> pressed: ta.pressed;
     callback clicked();
+    // The button went down (before any `clicked`, which comes on release).
+    callback pressed-down();
     width: 62px;
     height: 62px;
     border-radius: self.width / 2;
@@ -403,6 +444,11 @@ component HwButton inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed-down();
+            }
+        }
     }
 }
 
@@ -514,6 +560,7 @@ component Device inherits Rectangle {
     in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error
     in-out property <string> password;
     in property <string> phrase;
+    in property <string> wallet;
     // Slide out the keyboard on password pages.
     in property <bool> keyboard: true;
     callback confirmed();
@@ -526,6 +573,14 @@ component Device inherits Rectangle {
     // Only for screenshots on a solid background.
     in property <bool> drawn-shadow;
     property <Page> current: root.pages[root.page];
+    // Keyboard shortcuts work on every page but the password one (whose
+    // text field has the keyboard).
+    changed current => {
+        if self.current.kind != 5 {
+            keys.focus();
+        }
+    }
+    init => { keys.focus(); }
     out property <bool> drawer: root.keyboard && root.current.kind == 5;
     property <length> base-height: 560px;
     property <length> drawer-height: 220px;
@@ -533,6 +588,9 @@ component Device inherits Rectangle {
     property <bool> holding: (ok.pressed || key-hold) && root.current.kind == 4;
     property <bool> key-hold;
     in-out property <float> hold: 0;
+    // A hold-to-sign just completed: the release of that same press (or
+    // key) must not also act on the next screen.
+    property <bool> hold-fired;
 
     width: 340px;
     height: root.base-height + (root.drawer ? root.drawer-height : 0px);
@@ -568,11 +626,40 @@ component Device inherits Rectangle {
                 if root.hold >= 1 {
                     root.hold = 0;
                     root.key-hold = false;
+                    root.hold-fired = true;
                     root.confirmed();
                 }
             } else {
                 root.hold = Math.max(0, root.hold - 0.08);
             }
+        }
+    }
+
+    // Keyboard: → / Enter = ✓ (hold Enter to sign), ← / Esc = ✕.
+    // Lowest in the stack, so it never takes a click meant for a button
+    // (a FocusScope uses a press to grab focus, which would swallow the
+    // first ✓ after typing a password). It takes focus back itself.
+    keys := FocusScope {
+        key-pressed(e) => {
+            // Auto-repeat of a key still held (e.g. after hold-to-sign)
+            // must not act on the next screen.
+            if e.repeat { return accept; }
+            if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
+                if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 { root.next(); }
+                return accept;
+            }
+            if e.text == Key.Escape || e.text == Key.LeftArrow {
+                root.back();
+                return accept;
+            }
+            reject
+        }
+        key-released(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.key-hold = false;
+                return accept;
+            }
+            reject
         }
     }
 
@@ -666,6 +753,7 @@ component Device inherits Rectangle {
             last: root.last;
             password <=> root.password;
             phrase: root.phrase;
+            wallet: root.wallet;
             submit-password(p) => { root.submit-password(p); }
         }
     }
@@ -698,7 +786,14 @@ component Device inherits Rectangle {
         icon: "check";
         ring: root.current.kind == 4;
         progress: root.hold;
-        clicked => { root.next(); }
+        pressed-down => { root.hold-fired = false; }
+        clicked => {
+            if root.hold-fired {
+                root.hold-fired = false;
+                return;
+            }
+            root.next();
+        }
     }
 
     // Bottom engraving and a port.
@@ -719,27 +814,6 @@ component Device inherits Rectangle {
         background: root.skin.bezel;
     }
 
-    // Keyboard: → / Enter = ✓ (hold Enter to sign), ← / Esc = ✕.
-    FocusScope {
-        key-pressed(e) => {
-            if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
-                if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 { root.next(); }
-                return accept;
-            }
-            if e.text == Key.Escape || e.text == Key.LeftArrow {
-                root.back();
-                return accept;
-            }
-            reject
-        }
-        key-released(e) => {
-            if e.text == Key.Return || e.text == " " {
-                root.key-hold = false;
-                return accept;
-            }
-            reject
-        }
-    }
 }
 
 component Chip inherits Rectangle {
@@ -777,6 +851,8 @@ export component SignerWindow inherits Window {
     in property <int> led;
     in-out property <string> password;
     in property <string> phrase;
+    // The wallet the current request is about.
+    in property <string> wallet;
     in property <bool> on-top;
     in property <bool> drawn-shadow;
     callback confirmed();
@@ -795,6 +871,7 @@ export component SignerWindow inherits Window {
         led: root.led;
         password <=> root.password;
         phrase: root.phrase;
+        wallet: root.wallet;
         drawn-shadow: root.drawn-shadow;
         confirmed => { root.confirmed(); }
         rejected => { root.rejected(); }

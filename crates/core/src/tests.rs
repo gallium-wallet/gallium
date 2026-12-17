@@ -159,7 +159,7 @@ fn spend_signs_every_script_type() {
             policy: Default::default(),
         })
         .unwrap();
-    assert!(draft.change.is_some());
+    assert_eq!(draft.change.len(), 1);
     let tx = w
         .sign_draft(&draft, &SoftwareSigner { secrets: &sec() })
         .unwrap();
@@ -251,7 +251,7 @@ fn compartments_are_enforced() {
         status: TxStatus::Mempool,
         seen: 10,
     }]);
-    let (vout, _) = d.change.unwrap();
+    let (vout, _) = d.change[0];
     let change = w.utxo(&OutPoint::new(txid, vout as u32)).unwrap();
     assert_eq!(change.compartment, savings);
     assert_eq!(w.balance(savings).unconfirmed, change.txout.value.to_sat());
@@ -576,15 +576,16 @@ fn device_review_works_from_the_psbt_alone() {
     assert_eq!(r.fee, d.fee, "fee from the parents in the PSBT");
     assert!(r.inputs.iter().all(|i| i.ours.is_some()));
     assert_eq!(r.sending(), 70_000, "only the recipient leaves");
-    let change: Vec<_> = r.outputs.iter().filter(|o| o.change.is_some()).collect();
+    let change: Vec<_> = r.outputs.iter().filter(|o| o.change).collect();
     assert_eq!(change.len(), 1);
-    assert!(change[0].change.as_ref().unwrap().starts_with("m/"));
+    assert!(change[0].ours.as_ref().unwrap().starts_with("m/"));
+    assert_eq!(r.to_self(), 0);
 
     // Another seed does not own these inputs and sees no change.
     let (_, other) = Wallet::demo(Chain::Mainnet);
     let r2 = crate::device::review(&d.psbt, &other, w.network()).unwrap();
     assert!(r2.inputs.iter().all(|i| i.ours.is_none()));
-    assert!(r2.outputs.iter().all(|o| o.change.is_none()));
+    assert!(r2.outputs.iter().all(|o| o.ours.is_none() && !o.change));
 
     // A change path that does not derive to the output is not change.
     let mut lie = d.psbt.clone();
@@ -597,7 +598,37 @@ fn device_review_works_from_the_psbt_alone() {
         }
     }
     let r3 = crate::device::review(&lie, &s, w.network()).unwrap();
-    assert!(r3.outputs.iter().all(|o| o.change.is_none()));
+    assert!(r3.outputs.iter().all(|o| o.ours.is_none()));
+
+    // A payment to one of our own receive addresses is proven ours, and
+    // is not change: nothing leaves the wallet but the fee.
+    let own = w
+        .addr(first_receive(&w, ScriptType::P2wpkh))
+        .address
+        .clone();
+    let d4 = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(vec![op, op2]),
+            recipients: vec![Recipient {
+                address: own.clone(),
+                amount: Some(Amount::from_sat(70_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let r4 = crate::device::review(&d4.psbt, &s, w.network()).unwrap();
+    assert_eq!(r4.sending(), 0);
+    assert_eq!(r4.to_self(), 70_000);
+    let to_own = r4
+        .outputs
+        .iter()
+        .find(|o| o.address == own.to_string())
+        .unwrap();
+    assert!(!to_own.change && to_own.ours.as_ref().unwrap().contains("/0/"));
 
     // Faked amounts: a parent that is not the real one is refused.
     let mut fake = d.psbt.clone();
@@ -619,4 +650,114 @@ fn device_review_works_from_the_psbt_alone() {
         crate::device::review(&bare, &s, w.network()),
         Err(crate::device::DeviceError::MissingParent(_))
     ));
+}
+
+#[test]
+fn change_can_be_split_into_several_outputs() {
+    let (mut w, op, _) = funded();
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let req = |n: u32, amount: u64| SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins: CoinChoice::Manual(vec![op]),
+        recipients: vec![Recipient {
+            address: dest.clone(),
+            amount: Some(Amount::from_sat(amount)),
+        }],
+        fee_rate: 2.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: crate::builder::SendPolicy {
+            change_outputs: n,
+            ..Default::default()
+        },
+    };
+    let one = w.build(&req(1, 30_000)).unwrap();
+    let three = w.build(&req(3, 30_000)).unwrap();
+    assert_eq!(one.change.len(), 1);
+    assert_eq!(three.change.len(), 3);
+    // Three distinct fresh change addresses, each above dust.
+    let mut addrs: Vec<_> = three.change.iter().map(|(_, a)| *a).collect();
+    addrs.sort();
+    addrs.dedup();
+    assert_eq!(addrs.len(), 3);
+    let outs = &three.psbt.unsigned_tx.output;
+    let parts: Vec<u64> = three
+        .change
+        .iter()
+        .map(|(v, _)| outs[*v].value.to_sat())
+        .collect();
+    assert!(parts.iter().all(|&p| p >= 294), "{parts:?}");
+    // Same money in and out: the two extra outputs only cost fee.
+    let total = |d: &crate::builder::Draft| -> u64 {
+        d.psbt
+            .unsigned_tx
+            .output
+            .iter()
+            .map(|o| o.value.to_sat())
+            .sum::<u64>()
+            + d.fee
+    };
+    assert_eq!(total(&one), 100_000);
+    assert_eq!(total(&three), 100_000);
+    assert!(three.fee > one.fee);
+    assert!(three.warnings.iter().all(|w| !w.contains("split")));
+    // The signer proves every change output is ours.
+    let r = crate::device::review(&three.psbt, &sec(), w.network()).unwrap();
+    assert_eq!(r.outputs.iter().filter(|o| o.change).count(), 3);
+    assert_eq!(r.sending(), 30_000);
+    // Signing hands out all three change addresses.
+    w.sign_draft(&three, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    assert!(addrs.iter().all(|&a| w.addr(a).revealed));
+
+    // Too little change for three parts: fewer, with a warning.
+    let tight = w
+        .build(&req(3, 100_000 - 900))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(tight.change.len() < 3);
+    assert!(tight.change.is_empty() || tight.warnings.iter().any(|w| w.contains("split")));
+}
+
+#[test]
+fn own_receive_outputs_are_never_change() {
+    let (mut w, op, _) = funded();
+    for t in ScriptType::ALL {
+        for _ in 0..3 {
+            let kc = w
+                .keychains()
+                .iter()
+                .find(|k| k.script_type() == Some(t))
+                .unwrap()
+                .id;
+            let id = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+            let own = w.addr(id).address.clone();
+            let d = w
+                .build(&SendRequest {
+                    compartment: DEFAULT_COMPARTMENT,
+                    coins: CoinChoice::Manual(vec![op]),
+                    recipients: vec![Recipient {
+                        address: own.clone(),
+                        amount: Some(Amount::from_sat(30_000)),
+                    }],
+                    fee_rate: 2.0,
+                    rbf: true,
+                    allow_mixing: false,
+                    policy: Default::default(),
+                })
+                .unwrap();
+            let r = crate::device::review(&d.psbt, &sec(), w.network()).unwrap();
+            for o in &r.outputs {
+                eprintln!("{t:?} {} ours={:?} change={}", o.address, o.ours, o.change);
+            }
+            let to_own = r
+                .outputs
+                .iter()
+                .find(|o| o.address == own.to_string())
+                .unwrap();
+            assert!(!to_own.change, "{t:?}: {:?}", to_own.ours);
+            assert!(to_own.ours.is_some());
+        }
+    }
 }

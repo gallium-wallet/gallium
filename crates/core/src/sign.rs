@@ -21,6 +21,8 @@ pub enum SignError {
     BadChange,
     #[error("PSBT is not fully signed")]
     Incomplete,
+    #[error("the signer returned a different transaction")]
+    Different,
 }
 
 pub trait Signer {
@@ -49,15 +51,10 @@ impl Signer for SoftwareSigner<'_> {
 }
 
 impl Wallet {
-    /// Verifies the draft's change really is ours, signs it with `signer`,
-    /// and hands out the change address to the draft's compartment.
-    pub fn sign_draft(
-        &mut self,
-        draft: &Draft,
-        signer: &dyn Signer,
-    ) -> Result<Transaction, SignError> {
-        if let Some((vout, addr)) = draft.change {
-            // Re-derive the change key from the keychain: proves we can spend it.
+    /// Verifies the draft's change really is ours, by re-deriving its key
+    /// from the keychain. Needs no secrets: run it before asking a signer.
+    pub fn check_change(&self, draft: &Draft) -> Result<(), SignError> {
+        for &(vout, addr) in &draft.change {
             let info = &self.addrs[addr];
             let kc = &self.keychains[info.keychain as usize];
             let pk = kc
@@ -72,8 +69,16 @@ impl Wallet {
                 return Err(SignError::BadChange);
             }
         }
-        let mut psbt = draft.psbt.clone();
-        signer.sign(self, &mut psbt, &draft.prevouts)?;
+        Ok(())
+    }
+
+    /// Takes a PSBT signed by a signer for `draft`: it must be the same
+    /// transaction, fully signed. Hands out the change address to the
+    /// draft's compartment and returns the transaction.
+    pub fn finish_signed(&mut self, draft: &Draft, psbt: Psbt) -> Result<Transaction, SignError> {
+        if psbt.unsigned_tx != draft.psbt.unsigned_tx {
+            return Err(SignError::Different);
+        }
         if psbt
             .inputs
             .iter()
@@ -82,12 +87,26 @@ impl Wallet {
             return Err(SignError::Incomplete);
         }
         let tx = psbt.extract_tx_unchecked_fee_rate();
-        if let Some((_, addr)) = draft.change {
+        for &(_, addr) in &draft.change {
             if !self.addrs[addr].revealed {
                 self.mark_revealed(addr, draft.compartment);
             }
+        }
+        if !draft.change.is_empty() {
             self.recompute();
         }
         Ok(tx)
+    }
+
+    /// Checks the change, signs with `signer` and finishes (see above).
+    pub fn sign_draft(
+        &mut self,
+        draft: &Draft,
+        signer: &dyn Signer,
+    ) -> Result<Transaction, SignError> {
+        self.check_change(draft)?;
+        let mut psbt = draft.psbt.clone();
+        signer.sign(self, &mut psbt, &draft.prevouts)?;
+        self.finish_signed(draft, psbt)
     }
 }

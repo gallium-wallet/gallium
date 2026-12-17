@@ -1,7 +1,7 @@
 // Secondary windows. Each is a real OS window.
 import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Field, FlowCard } from "types.slint";
+import { Field, FlowCard, HistoryRow } from "types.slint";
 import { Cell, FieldLabel, FlowView, HeaderCell, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
 
 component FieldRow inherits HorizontalLayout {
@@ -29,6 +29,107 @@ component FlowScroll inherits ScrollView {
         width: root.visible-width;
         inputs: root.inputs;
         outputs: root.outputs;
+    }
+}
+
+// The transactions that paid to or spent from one address. Amounts are
+// this address's share; double-click a row for the transaction itself.
+export component AddressTxDialog inherits Window {
+    in property <string> window-title: "Address transactions";
+    title: root.window-title;
+    preferred-width: 860px;
+    preferred-height: 460px;
+    in property <string> address;
+    in property <string> info;
+    in property <string> summary;
+    in property <[HistoryRow]> rows;
+    in property <string> unit;
+    in-out property <int> selected: -1;
+    callback open-tx(string);
+    callback copy(string);
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            LineEdit {
+                text: root.address;
+                read-only: true;
+                font-family: Theme.mono;
+            }
+            Button {
+                text: "Copy";
+                clicked => { root.copy(root.address); }
+            }
+        }
+        Muted { text: root.info; }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Status"; width: 86px; }
+                        HeaderCell { text: "Date (UTC)"; width: 130px; }
+                        HeaderCell { text: "Description"; horizontal-stretch: 1; }
+                        HeaderCell { text: "This address (" + root.unit + ")"; width: 160px; numeric: true; }
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for row[i] in root.rows: RowBase {
+                        index: i;
+                        selected: root.selected == i;
+                        clicked => { root.selected = i; }
+                        double-clicked => { root.open-tx(row.txid); }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            Cell {
+                                width: 86px;
+                                text: row.status;
+                                color: row.state == 0 || row.state == 1 ? Theme.pending : row.state == 3 ? Theme.negative : Theme.muted;
+                            }
+                            Cell { width: 130px; text: row.date; font-family: Theme.mono; }
+                            Cell { text: row.description; horizontal-stretch: 1; }
+                            Cell {
+                                width: 160px;
+                                text: row.amount;
+                                numeric: true;
+                                font-family: Theme.mono;
+                                color: row.negative ? Theme.negative : Theme.positive;
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Muted {
+                    text: "No transactions for this address yet.";
+                    horizontal-alignment: center;
+                    height: 80px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            Muted {
+                text: root.summary;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Button {
+                text: "Open transaction";
+                enabled: root.selected >= 0 && root.selected < root.rows.length;
+                clicked => { root.open-tx(root.rows[root.selected].txid); }
+            }
+        }
     }
 }
 
@@ -98,9 +199,15 @@ export component ReviewDialog inherits Window {
     in property <[FlowCard]> outputs;
     in property <string> error;
     in-out property <string> label;
+    // Waiting for the signer's review and hold-to-sign.
+    in property <bool> busy;
+    // Signed by the signer, not broadcast yet.
+    in property <bool> signed;
     callback sign();
+    callback broadcast();
     callback cancel();
     callback copy-psbt();
+    callback copy-signed();
 
     VerticalLayout {
         padding: Theme.s4;
@@ -128,21 +235,41 @@ export component ReviewDialog inherits Window {
             color: Theme.negative;
             wrap: word-wrap;
         }
+        if root.busy: Text {
+            text: "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign (✕ cancels).";
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        if root.signed: Text {
+            text: "✓ Signed on the signer. Not sent yet: Broadcast sends it to the network.";
+            color: Theme.positive;
+            wrap: word-wrap;
+        }
         HorizontalLayout {
             spacing: Theme.s2;
-            Button {
+            if !root.signed: Button {
                 text: "Copy unsigned PSBT";
                 clicked => { root.copy-psbt(); }
             }
+            if root.signed: Button {
+                text: "Copy signed transaction";
+                clicked => { root.copy-signed(); }
+            }
             Rectangle { }
             Button {
-                text: "Cancel";
+                text: root.signed ? "Discard" : "Cancel";
                 clicked => { root.cancel(); }
             }
-            Button {
-                text: "Sign & broadcast";
+            if !root.signed: Button {
+                text: "Sign";
                 primary: true;
+                enabled: !root.busy;
                 clicked => { root.sign(); }
+            }
+            if root.signed: Button {
+                text: "Broadcast";
+                primary: true;
+                clicked => { root.broadcast(); }
             }
         }
     }
@@ -230,15 +357,13 @@ export component WalletInfoDialog inherits Window {
     in property <[Field]> fields;
     in property <[Field]> keychains;
     in property <bool> has-seed;
-    in property <bool> seed-shown;
-    in property <[string]> seed-words;
     in property <[string]> types;
     in-out property <int> acct-type: 0;
     in-out property <int> acct-number: 1;
     in-out property <string> custom-path;
     in property <string> message;
     in property <bool> ok;
-    callback show-seed(bool);
+    callback show-seed();
     callback add-standard();
     callback add-custom();
 
@@ -252,35 +377,16 @@ export component WalletInfoDialog inherits Window {
             Rectangle { height: Theme.s3; }
             SectionTitle { text: "Seed words"; }
             if !root.has-seed: Muted { text: "This wallet has no seed."; }
-            if root.has-seed && !root.seed-shown: HorizontalLayout {
+            if root.has-seed: HorizontalLayout {
                 alignment: start;
+                spacing: Theme.s3;
                 Button {
-                    text: "Show seed words…";
-                    clicked => { root.show-seed(true); }
+                    text: "Show seed words on the signer…";
+                    clicked => { root.show-seed(); }
                 }
-            }
-            if root.has-seed && root.seed-shown: VerticalLayout {
-                spacing: Theme.s2;
-                Text {
-                    text: "⚠ Anyone who sees these words can take the funds.";
-                    color: Theme.warning;
-                }
-                GridLayout {
-                    spacing: Theme.s2;
-                    for w[i] in root.seed-words: Text {
-                        col: Math.mod(i, 4);
-                        row: i / 4;
-                        text: (i + 1) + ". " + w;
-                        font-family: Theme.mono;
-                        font-size: Theme.font-large;
-                    }
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    Button {
-                        text: "Hide";
-                        clicked => { root.show-seed(false); }
-                    }
+                Muted {
+                    text: "They appear only on the signer's screen, one word at a time.";
+                    vertical-alignment: center;
                 }
             }
 
@@ -433,12 +539,12 @@ export component SettingsDialog inherits Window {
     preferred-height: 720px;
     in-out property <int> unit: 0;
     in-out property <bool> rbf: true;
+    in-out property <int> change-outputs: 1;
     in-out property <int> fee-preset: 1;
     in-out property <bool> spend-unconfirmed;
     in-out property <int> warn-fee-rate: 200;
     in-out property <int> warn-fee-percent: 10;
     in-out property <int> dust: 1000;
-    in-out property <int> unlock-mode: 0;
     in property <[ServerRow]> servers;
     in-out property <int> server-selected: -1;
     in-out property <string> new-host;
@@ -495,6 +601,20 @@ export component SettingsDialog inherits Window {
                 }
                 HorizontalLayout {
                     spacing: Theme.s3;
+                    FieldLabel { text: "Change outputs"; width: 200px; }
+                    SpinBox {
+                        width: 90px;
+                        minimum: 1;
+                        maximum: 8;
+                        value <=> root.change-outputs;
+                    }
+                    Muted {
+                        horizontal-stretch: 1;
+                        text: "Split the change across this many fresh addresses, in uneven amounts, so it is not one obvious output. Costs a little more fee per output. Can be changed for each transaction.";
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
                     Rectangle { width: 200px; }
                     VerticalLayout {
                         CheckBox {
@@ -540,33 +660,8 @@ export component SettingsDialog inherits Window {
 
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Security"; }
-                HorizontalLayout {
-                    spacing: Theme.s3;
-                    FieldLabel { text: "Encrypted wallets"; width: 200px; }
-                    ComboBox {
-                        width: 340px;
-                        model: ["Ask for the password when signing", "Unlock once when opening the wallet"];
-                        current-index <=> root.unlock-mode;
-                    }
-                    Rectangle { }
-                }
-                HorizontalLayout {
-                    spacing: Theme.s3;
-                    Rectangle { width: 200px; }
-                    Muted {
-                        horizontal-stretch: 1;
-                        text: root.unlock-mode == 0
-                            ? "Safest. Keys exist in memory only during a signature, adding an account or showing the seed, then are wiped. You type the password each time."
-                            : "Convenient. After the password is entered once, the keys stay available until the wallet is closed or locked (Wallet → Lock keys now). Malware that can read this app's memory could extract them while unlocked.";
-                    }
-                }
-                HorizontalLayout {
-                    spacing: Theme.s3;
-                    Rectangle { width: 200px; }
-                    Muted {
-                        horizontal-stretch: 1;
-                        text: "Either way, keys not in use are kept encrypted in memory with a random per-session key, so seed words and keys never sit in memory, swap or crash dumps as plain text. This stops casual scanning, not a determined attacker with full access to this process.";
-                    }
+                Muted {
+                    text: "Keys, passwords and wallet files are handled only by Illidium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
                 }
 
                 Rectangle { height: Theme.s3; }
@@ -735,47 +830,10 @@ export struct WalletFileRow {
 }
 
 // Shared by New wallet and Change password.
-component PasswordFields inherits VerticalLayout {
-    in-out property <string> password;
-    in-out property <string> confirm;
-    in property <string> label: "Password";
-    spacing: Theme.s2;
-    HorizontalLayout {
-        spacing: Theme.s3;
-        FieldLabel { text: root.label; width: 150px; }
-        LineEdit {
-            input-type: InputType.password;
-            text <=> root.password;
-        }
-    }
-    HorizontalLayout {
-        spacing: Theme.s3;
-        FieldLabel { text: "Repeat"; width: 150px; }
-        LineEdit {
-            input-type: InputType.password;
-            text <=> root.confirm;
-        }
-    }
-    HorizontalLayout {
-        spacing: Theme.s3;
-        Rectangle { width: 150px; }
-        Muted {
-            text: root.password == "" ? "No password: anyone who gets this file can spend the coins."
-                : root.password != root.confirm ? "The passwords differ."
-                : root.password.character-count < 12 ? "Short password. Longer passphrases are much stronger."
-                : "Encrypted with Argon2id + XChaCha20-Poly1305.";
-            color: root.password == "" || root.password != root.confirm ? Theme.warning : Theme.muted;
-            horizontal-stretch: 1;
-        }
-    }
-}
-
 export component NewWalletDialog inherits Window {
     title: "New demo wallet";
     preferred-width: 560px;
     in-out property <string> name;
-    in-out property <string> password;
-    in-out property <string> confirm;
     in property <bool> busy;
     in property <string> message;
     callback create();
@@ -789,9 +847,13 @@ export component NewWalletDialog inherits Window {
             FieldLabel { text: "Name"; width: 150px; }
             LineEdit { text <=> root.name; }
         }
-        PasswordFields {
-            password <=> root.password;
-            confirm <=> root.confirm;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: 150px; }
+            Muted {
+                horizontal-stretch: 1;
+                text: "Illidium Signer makes the seed and asks for the wallet's password on its own screen.";
+            }
         }
         Text {
             text: root.message;
@@ -803,8 +865,8 @@ export component NewWalletDialog inherits Window {
             spacing: Theme.s2;
             alignment: end;
             if root.busy: Text {
-                text: "Deriving the encryption key…";
-                color: Theme.muted;
+                text: "Continue on the signer…";
+                color: Theme.warning;
                 vertical-alignment: center;
             }
             Button {
@@ -814,7 +876,7 @@ export component NewWalletDialog inherits Window {
             Button {
                 text: "Create";
                 primary: true;
-                enabled: !root.busy && root.name != "" && root.password == root.confirm;
+                enabled: !root.busy && root.name != "";
                 clicked => { root.create(); }
             }
         }
@@ -827,13 +889,11 @@ export component OpenWalletDialog inherits Window {
     preferred-height: 460px;
     in property <[WalletFileRow]> wallets;
     in-out property <int> selected: -1;
-    in-out property <string> password;
     in property <string> folder;
     in property <bool> busy;
     in property <string> message;
     callback open();
     callback dismiss();
-    property <bool> needs-password: root.selected >= 0 && root.selected < root.wallets.length && root.wallets[root.selected].encrypted;
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
@@ -860,13 +920,10 @@ export component OpenWalletDialog inherits Window {
                     for w[i] in root.wallets: RowBase {
                         index: i;
                         selected: root.selected == i;
-                        clicked => {
-                            root.selected = i;
-                            root.password = "";
-                        }
+                        clicked => { root.selected = i; }
                         double-clicked => {
                             root.selected = i;
-                            if !w.encrypted { root.open(); }
+                            if !w.is-open { root.open(); }
                         }
                         HorizontalLayout {
                             padding-left: Theme.s2;
@@ -892,15 +949,7 @@ export component OpenWalletDialog inherits Window {
             }
         }
         Muted { text: "Folder: " + root.folder; }
-        if root.needs-password: HorizontalLayout {
-            spacing: Theme.s3;
-            FieldLabel { text: "Password"; }
-            LineEdit {
-                input-type: InputType.password;
-                text <=> root.password;
-                accepted => { root.open(); }
-            }
-        }
+        Muted { text: "Encrypted wallets (🔒) ask for their password on the signer."; }
         Text {
             text: root.message;
             color: Theme.negative;
@@ -910,8 +959,8 @@ export component OpenWalletDialog inherits Window {
             spacing: Theme.s2;
             alignment: end;
             if root.busy: Text {
-                text: "Decrypting…";
-                color: Theme.muted;
+                text: "Continue on the signer…";
+                color: Theme.warning;
                 vertical-alignment: center;
             }
             Button {
@@ -923,122 +972,6 @@ export component OpenWalletDialog inherits Window {
                 primary: true;
                 enabled: !root.busy && root.selected >= 0 && root.selected < root.wallets.length && !root.wallets[root.selected].is-open;
                 clicked => { root.open(); }
-            }
-        }
-    }
-}
-
-export component PasswordDialog inherits Window {
-    title: "Wallet password";
-    preferred-width: 560px;
-    in property <string> wallet-name;
-    in property <bool> encrypted;
-    in-out property <string> current;
-    in-out property <string> password;
-    in-out property <string> confirm;
-    in property <bool> busy;
-    in property <string> message;
-    callback apply();
-    callback dismiss();
-    VerticalLayout {
-        padding: Theme.s4;
-        spacing: Theme.s3;
-        Text {
-            text: root.wallet-name + (root.encrypted ? " is encrypted." : " is not encrypted.");
-            font-weight: 600;
-        }
-        if root.encrypted: HorizontalLayout {
-            spacing: Theme.s3;
-            FieldLabel { text: "Current password"; width: 150px; }
-            LineEdit {
-                input-type: InputType.password;
-                text <=> root.current;
-            }
-        }
-        PasswordFields {
-            label: "New password";
-            password <=> root.password;
-            confirm <=> root.confirm;
-        }
-        Text {
-            text: root.message;
-            color: Theme.negative;
-            wrap: word-wrap;
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: Theme.s2;
-            alignment: end;
-            if root.busy: Text {
-                text: "Deriving the encryption key…";
-                color: Theme.muted;
-                vertical-alignment: center;
-            }
-            Button {
-                text: "Cancel";
-                clicked => { root.dismiss(); }
-            }
-            Button {
-                text: root.encrypted && root.password == "" ? "Remove password" : (root.encrypted ? "Change password" : "Set password");
-                primary: true;
-                enabled: !root.busy && root.password == root.confirm && (root.password != "" || root.encrypted);
-                clicked => { root.apply(); }
-            }
-        }
-    }
-}
-
-export component UnlockDialog inherits Window {
-    title: "Password needed";
-    preferred-width: 520px;
-    in property <string> wallet-name;
-    in property <string> reason;
-    in-out property <string> password;
-    in property <bool> busy;
-    in property <string> message;
-    callback unlock();
-    callback dismiss();
-    VerticalLayout {
-        padding: Theme.s4;
-        spacing: Theme.s3;
-        Text {
-            text: root.reason;
-            font-weight: 600;
-            wrap: word-wrap;
-        }
-        Muted { text: "\"" + root.wallet-name + "\" keeps its keys sealed until needed. They are unlocked for this operation only, then wiped from memory."; }
-        HorizontalLayout {
-            spacing: Theme.s3;
-            FieldLabel { text: "Password"; }
-            LineEdit {
-                input-type: InputType.password;
-                text <=> root.password;
-                accepted => { root.unlock(); }
-            }
-        }
-        Text {
-            text: root.message;
-            color: Theme.negative;
-            wrap: word-wrap;
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: Theme.s2;
-            alignment: end;
-            if root.busy: Text {
-                text: "Unlocking…";
-                color: Theme.muted;
-                vertical-alignment: center;
-            }
-            Button {
-                text: "Cancel";
-                clicked => { root.dismiss(); }
-            }
-            Button {
-                text: "Unlock";
-                primary: true;
-                enabled: !root.busy && root.password != "";
-                clicked => { root.unlock(); }
             }
         }
     }

@@ -93,6 +93,10 @@ export component ReceiveTab inherits VerticalLayout {
                         text: "Sign message…";
                         clicked => { WalletUi.recv-sign(); }
                     }
+                    Button {
+                        text: "Show on signer";
+                        clicked => { WalletUi.recv-show(); }
+                    }
                 }
             }
         }

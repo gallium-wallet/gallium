@@ -18,6 +18,9 @@ pub struct Settings {
     pub unit_sat: bool,
     /// New transactions are replaceable (RBF) by default.
     pub rbf: bool,
+    /// Default number of change outputs (the change split across fresh
+    /// addresses); each transaction can change it in the Send form.
+    pub change_outputs: u32,
     /// Default fee preset for new transactions: 0 slow, 1 normal, 2 fast.
     pub fee_preset: u8,
     /// Let automatic coin selection use unconfirmed payments from others.
@@ -32,11 +35,9 @@ pub struct Settings {
     pub tor_proxy: String,
     /// Compare the chain tip across this many servers before trusting it.
     pub min_servers: u32,
-    /// Wallet files open when the app was last closed.
+    /// Wallet files (names in the signer's wallets folder) open when the
+    /// app was last closed.
     pub open_wallets: Vec<String>,
-    /// Encrypted wallets: 0 ask for the password for each use of the keys,
-    /// 1 unlock once when opening.
-    pub unlock_mode: u8,
 }
 
 impl Default for Settings {
@@ -44,6 +45,7 @@ impl Default for Settings {
         Settings {
             unit_sat: false,
             rbf: true,
+            change_outputs: 1,
             fee_preset: 1,
             spend_unconfirmed: false,
             warn_fee_rate: 200.0,
@@ -53,7 +55,6 @@ impl Default for Settings {
             tor_proxy: String::new(),
             min_servers: 1,
             open_wallets: Vec::new(),
-            unlock_mode: 0,
         }
     }
 }
@@ -73,13 +74,6 @@ pub fn path() -> Option<PathBuf> {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
     }?;
     Some(base.join("Illidium").join("settings.json"))
-}
-
-/// `<config dir>/Illidium/wallets`.
-pub fn wallets_dir() -> PathBuf {
-    path()
-        .and_then(|p| p.parent().map(|d| d.join("wallets")))
-        .unwrap_or_else(|| PathBuf::from("wallets"))
 }
 
 impl Settings {

@@ -1,0 +1,490 @@
+//! The signer's wallets: files, keys, and what the main app may change.
+//! No UI here. Functions marked *slow* derive keys with Argon2: run them
+//! off the UI thread.
+//!
+//! The main app only ever sees a wallet's public data. When it saves, the
+//! signer checks that the data names the same keys (accounts by xpub,
+//! imported keys by public key) as the file, plus keys the signer itself
+//! added in this session. So a compromised main app cannot slip its own
+//! xpub into a wallet; the vault is always the signer's own.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use illidium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
+use illidium_core::secrets::Secrets;
+use illidium_core::types::Chain;
+use illidium_core::wallet::Wallet;
+use illidium_pipe::{WalletFile, WalletId};
+use illidium_store::{KdfParams, Key32};
+
+use crate::vault::Vault;
+
+/// Chain-cache tag for wallets restored inside the signer; the signer
+/// never restores a cache (server data stays out of its parsers).
+const NO_CACHE: &str = "signer";
+
+pub const MAX_NAME: usize = 64;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Wallet names: 1 to 64 characters, no control characters.
+pub fn check_name(name: &str) -> Result<(), String> {
+    let n = name.chars().count();
+    if n == 0 || n > MAX_NAME || name.chars().any(char::is_control) || name.trim() != name {
+        return Err("invalid wallet name".into());
+    }
+    Ok(())
+}
+
+/// What makes a keychain's keys: changing any of it changes the addresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyId {
+    Account {
+        path: String,
+        xpub: String,
+        fingerprint: String,
+        script_type: String,
+    },
+    Imported {
+        pubkey: String,
+    },
+}
+
+fn key_id(k: &KeychainData) -> Result<KeyId, String> {
+    let s = |v: &Option<String>| {
+        v.clone()
+            .ok_or_else(|| format!("keychain {}: incomplete", k.name))
+    };
+    match k.kind.as_str() {
+        "account" => Ok(KeyId::Account {
+            path: s(&k.path)?,
+            xpub: s(&k.xpub)?,
+            fingerprint: s(&k.fingerprint)?,
+            script_type: s(&k.script_type)?,
+        }),
+        "imported" => Ok(KeyId::Imported {
+            pubkey: s(&k.pubkey)?,
+        }),
+        other => Err(format!("unknown keychain kind {other}")),
+    }
+}
+
+pub fn key_ids(d: &WalletData) -> Result<Vec<KeyId>, String> {
+    d.keychains.iter().map(key_id).collect()
+}
+
+pub struct OpenWallet {
+    pub file: String,
+    pub path: PathBuf,
+    /// File key, if encrypted (wiped on drop).
+    pub key: Option<Key32>,
+    pub vault: Vault,
+    /// Public data as last saved: no vault; the chain cache as received.
+    public: WalletData,
+    /// Keys in the file, in order.
+    file_keys: Vec<KeyId>,
+    /// Keys the main app may list: those in the file plus those the
+    /// signer added in this session.
+    allowed: Vec<KeyId>,
+}
+
+impl OpenWallet {
+    fn new(
+        file: String,
+        path: PathBuf,
+        key: Option<Key32>,
+        vault: Vault,
+        public: WalletData,
+    ) -> Result<OpenWallet, String> {
+        let file_keys = key_ids(&public)?;
+        Ok(OpenWallet {
+            file,
+            path,
+            key,
+            vault,
+            allowed: file_keys.clone(),
+            file_keys,
+            public,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.public.name
+    }
+
+    pub fn encrypted(&self) -> bool {
+        self.key.is_some()
+    }
+
+    pub fn network(&self) -> bitcoin::Network {
+        Chain::parse(&self.public.chain)
+            .unwrap_or(Chain::Mainnet)
+            .network()
+    }
+
+    /// The public data, as sent to the main app.
+    pub fn public(&self) -> &WalletData {
+        &self.public
+    }
+
+    /// Accepts new public data from the main app after checking it (see
+    /// the module docs).
+    pub fn update(&mut self, d: WalletData) -> Result<(), String> {
+        if d.version != DATA_VERSION {
+            return Err(format!("data version {} (want {DATA_VERSION})", d.version));
+        }
+        if d.vault.is_some()
+            || d.mnemonic.is_some()
+            || d.master.is_some()
+            || d.keychains.iter().any(|k| k.wif.is_some())
+        {
+            return Err("secrets are kept by the signer, not sent to it".into());
+        }
+        if d.name != self.public.name
+            || d.chain != self.public.chain
+            || d.demo != self.public.demo
+            || d.has_seed != self.public.has_seed
+        {
+            return Err("name, network and kind of a wallet cannot change".into());
+        }
+        let keys = key_ids(&d)?;
+        if !keys.starts_with(&self.file_keys) {
+            return Err("the wallet's keys cannot be changed or removed".into());
+        }
+        if let Some(k) = keys.iter().find(|k| !self.allowed.contains(k)) {
+            return Err(format!("unknown key {k:?}: keys are added by the signer"));
+        }
+        self.file_keys = keys;
+        self.public = d;
+        Ok(())
+    }
+
+    /// The whole file: public data plus the vault.
+    pub fn file_data(&self) -> Result<WalletData, String> {
+        let mut d = self.public.clone();
+        d.vault = Some(self.vault.file_data()?);
+        Ok(d)
+    }
+
+    /// The wallet rebuilt from its public data, without the chain cache.
+    pub fn wallet(&self) -> Result<Wallet, String> {
+        let mut d = self.public.clone();
+        d.cache = None;
+        // Keys added since the last save are not in `public` yet.
+        Wallet::restore(&d, NO_CACHE).map(|(w, _)| w).map_err(err)
+    }
+
+    /// Keys the signer just added (accounts, imported keys).
+    pub fn allow(&mut self, ids: impl IntoIterator<Item = KeyId>) {
+        self.allowed.extend(ids);
+    }
+
+    pub fn secrets(&self) -> Option<Result<Secrets, String>> {
+        self.vault.unlocked()
+    }
+}
+
+/// The open wallets and the folder they live in.
+pub struct Wallets {
+    dir: PathBuf,
+    kdf: KdfParams,
+    open: BTreeMap<WalletId, OpenWallet>,
+    next: WalletId,
+}
+
+impl Wallets {
+    pub fn new(dir: PathBuf, kdf: KdfParams) -> Wallets {
+        Wallets {
+            dir,
+            kdf,
+            open: BTreeMap::new(),
+            next: 1,
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn kdf(&self) -> KdfParams {
+        self.kdf
+    }
+
+    pub fn list(&self) -> Vec<WalletFile> {
+        illidium_store::list(&self.dir)
+            .into_iter()
+            .filter_map(|(p, h, t)| {
+                Some(WalletFile {
+                    file: p.file_name()?.to_str()?.to_string(),
+                    name: h.name,
+                    network: h.network,
+                    demo: h.demo,
+                    encrypted: h.encryption.is_some(),
+                    modified: t
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0),
+                })
+            })
+            .collect()
+    }
+
+    /// The path of an existing wallet file named `file`, and its header.
+    pub fn find(&self, file: &str) -> Result<(PathBuf, illidium_store::Header), String> {
+        if !illidium_store::is_file_name(file) {
+            return Err("not a wallet file name".into());
+        }
+        let path = self.dir.join(file);
+        let h = illidium_store::peek(&path).map_err(err)?;
+        Ok((path, h))
+    }
+
+    pub fn is_open(&self, file: &str) -> bool {
+        self.open.values().any(|w| w.file == file)
+    }
+
+    pub fn insert(&mut self, w: OpenWallet) -> WalletId {
+        let id = self.next;
+        self.next += 1;
+        self.open.insert(id, w);
+        id
+    }
+
+    pub fn get(&self, id: WalletId) -> Result<&OpenWallet, String> {
+        self.open
+            .get(&id)
+            .ok_or_else(|| "no such open wallet".into())
+    }
+
+    pub fn get_mut(&mut self, id: WalletId) -> Result<&mut OpenWallet, String> {
+        self.open
+            .get_mut(&id)
+            .ok_or_else(|| "no such open wallet".into())
+    }
+
+    pub fn close(&mut self, id: WalletId) -> Result<(), String> {
+        self.open
+            .remove(&id)
+            .map(|_| ())
+            .ok_or_else(|| "no such open wallet".into())
+    }
+
+    /// Names of the open wallets, in the order they were opened.
+    pub fn names(&self) -> Vec<String> {
+        self.open.values().map(|w| w.name().to_string()).collect()
+    }
+}
+
+/// *Slow*: a new demo wallet with a random seed, written to a new file in
+/// `dir`. With a password, encrypted (file and vault); its keys stay
+/// unlocked for this session.
+pub fn create(
+    dir: &Path,
+    kdf: KdfParams,
+    name: &str,
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
+    check_name(name)?;
+    let (mut w, secrets) = Wallet::demo(Chain::Mainnet);
+    w.name = name.into();
+    w.dust_threshold = bitcoin::Amount::from_sat(dust);
+    let key = password
+        .map(|pw| Key32::new(pw, kdf).map_err(err))
+        .transpose()?;
+    let vault = Vault::for_new(&secrets, w.network(), password, true, kdf)?;
+    let file = illidium_store::new_file_name(name).map_err(err)?;
+    let path = dir.join(&file);
+    let public = w.snapshot(NO_CACHE);
+    let ow = OpenWallet::new(file, path, key, vault, public)?;
+    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    Ok(ow)
+}
+
+/// *Slow* with a password: opens a wallet file; its keys stay unlocked for
+/// this session. Version-1 files (secrets in the wallet data, no xpubs)
+/// are migrated here and written back.
+pub fn open(
+    path: &Path,
+    file: &str,
+    password: Option<&str>,
+    kdf: KdfParams,
+) -> Result<OpenWallet, String> {
+    let (mut d, key) = illidium_store::load(path, password).map_err(err)?;
+    check_name(&d.name)?;
+    let legacy = legacy_secrets(&d).is_some();
+    let vault = Vault::from_file(&mut d, password, true, kdf)?;
+    if legacy {
+        // Derive the xpubs from the old secrets once; keep the cache as is.
+        let cache = d.cache.take();
+        let (w, _) = Wallet::restore(&d, NO_CACHE).map_err(err)?;
+        d = w.snapshot(NO_CACHE);
+        d.cache = cache;
+    }
+    d.vault = None;
+    let ow = OpenWallet::new(file.into(), path.into(), key, vault, d)?;
+    if legacy {
+        illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    }
+    Ok(ow)
+}
+
+/// *Slow*: checks `password` against the file as it is on disk and returns
+/// the wallet's secrets (for changing the password of a locked wallet).
+pub fn check_password(
+    path: &Path,
+    vault: Option<illidium_core::persist::SealedVault>,
+    password: &str,
+) -> Result<Option<Secrets>, String> {
+    illidium_store::load(path, Some(password)).map_err(err)?;
+    vault
+        .map(|v| illidium_store::open_vault(&v, password).map(|(s, _)| s))
+        .transpose()
+        .map_err(err)
+}
+
+/// *Slow*: a new file key and vault for `secrets` under `password` (none:
+/// unencrypted).
+pub fn rekey(
+    secrets: &Secrets,
+    net: bitcoin::Network,
+    password: Option<&str>,
+    kdf: KdfParams,
+) -> Result<(Option<Key32>, Vault), String> {
+    let key = password
+        .map(|pw| Key32::new(pw, kdf).map_err(err))
+        .transpose()?;
+    Ok((key, Vault::for_new(secrets, net, password, true, kdf)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use illidium_core::types::ScriptType;
+
+    use super::*;
+
+    fn tmp() -> PathBuf {
+        let mut b = [0u8; 8];
+        getrandom::fill(&mut b).unwrap();
+        let d = std::env::temp_dir().join(format!(
+            "illidium-signer-test-{}",
+            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn create_list_open_encrypted() {
+        let dir = tmp();
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let w = create(&dir, ws.kdf(), "My wallet", 546, Some("pw")).unwrap();
+        assert!(w.encrypted());
+        let words = w
+            .secrets()
+            .unwrap()
+            .unwrap()
+            .mnemonic
+            .as_deref()
+            .unwrap()
+            .to_string();
+        let list = ws.list();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "My wallet");
+        assert!(list[0].encrypted && list[0].demo);
+        // Nothing secret in the file or in what the main app gets.
+        let raw = std::fs::read_to_string(&w.path).unwrap();
+        assert!(!raw.contains(&words) && !raw.contains("xprv"));
+        let public = serde_json::to_string(w.public()).unwrap();
+        assert!(public.contains("xpub") && !public.contains("xprv") && !public.contains(&words));
+        assert!(w.public().vault.is_none());
+
+        let (path, h) = ws.find(&list[0].file).unwrap();
+        assert!(h.encryption.is_some());
+        assert!(open(&path, &list[0].file, Some("wrong"), ws.kdf()).is_err());
+        assert!(open(&path, &list[0].file, None, ws.kdf()).is_err());
+        let back = open(&path, &list[0].file, Some("pw"), ws.kdf()).unwrap();
+        assert_eq!(back.name(), "My wallet");
+        let words2 = back
+            .secrets()
+            .unwrap()
+            .unwrap()
+            .mnemonic
+            .as_deref()
+            .unwrap()
+            .to_string();
+        assert_eq!(words, words2);
+        assert!(ws.find("../x.illidium").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn updates_cannot_change_keys() {
+        let dir = tmp();
+        let mut w = create(&dir, KdfParams::TEST, "W", 546, None).unwrap();
+        let good = w.public().clone();
+        // Labels and other public data: fine.
+        let mut d = good.clone();
+        d.tx_labels.push(("00".repeat(32), "rent".into()));
+        w.update(d).unwrap();
+
+        // Another xpub in place of ours.
+        let other = create(&dir, KdfParams::TEST, "W", 546, None).unwrap();
+        let mut d = good.clone();
+        d.keychains[0].xpub = other.public().keychains[0].xpub.clone();
+        assert!(w.update(d).is_err());
+        // A key the signer did not add.
+        let mut d = good.clone();
+        d.keychains.push(other.public().keychains[0].clone());
+        assert!(w.update(d).is_err());
+        // Removing a key.
+        let mut d = good.clone();
+        d.keychains.pop();
+        assert!(w.update(d).is_err());
+        // Secrets or a vault from the main app.
+        let mut d = good.clone();
+        d.vault = Some(Default::default());
+        assert!(w.update(d).is_err());
+        // Renaming or another network.
+        let mut d = good.clone();
+        d.chain = "testnet4".into();
+        assert!(w.update(d).is_err());
+
+        // A key the signer added is accepted.
+        let secrets = w.secrets().unwrap().unwrap();
+        let mut wallet = w.wallet().unwrap();
+        wallet.add_account(ScriptType::P2wpkh, 7, &secrets).unwrap();
+        let d = wallet.snapshot("demo");
+        assert!(w.update(d.clone()).is_err());
+        w.allow(key_ids(&d).unwrap().into_iter().skip(good.keychains.len()));
+        w.update(d).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saved_file_reopens_with_its_vault() {
+        let dir = tmp();
+        let mut w = create(&dir, KdfParams::TEST, "W", 546, Some("pw")).unwrap();
+        let mut d = w.public().clone();
+        d.tx_labels.push(("11".repeat(32), "label".into()));
+        w.update(d).unwrap();
+        illidium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
+        let back = open(&w.path, &w.file, Some("pw"), KdfParams::TEST).unwrap();
+        assert_eq!(back.public().tx_labels.len(), 1);
+        assert!(back.secrets().unwrap().is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn names() {
+        for ok in ["A", "Demo wallet 1", "Ünïcødé ☃"] {
+            check_name(ok).unwrap();
+        }
+        for bad in ["", " x", "x ", "a\nb", &"x".repeat(65)] {
+            assert!(check_name(bad).is_err(), "{bad:?}");
+        }
+    }
+}

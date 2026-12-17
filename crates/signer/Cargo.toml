@@ -13,12 +13,23 @@ path = "src/main.rs"
 
 # Deliberately small: no networking crates, ever.
 [dependencies]
+illidium-core.workspace = true
+illidium-store.workspace = true
+illidium-pipe.workspace = true
+bitcoin.workspace = true
+bip39.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+qrcode.workspace = true
 slint = { workspace = true, features = ["unstable-winit-030"] }
 serde.workspace = true
 png = { version = "0.18", optional = true }
 
 [features]
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

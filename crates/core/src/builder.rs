@@ -50,7 +50,13 @@ pub struct SendPolicy {
     pub warn_fee_rate: f64,
     /// Warn when the fee is above this percentage of the amount sent.
     pub warn_fee_percent: f64,
+    /// Split the change into this many outputs (fresh change addresses,
+    /// uneven random amounts), so it is not one obvious output. Fewer are
+    /// used when the change is too small. 1 to [`MAX_CHANGE_OUTPUTS`].
+    pub change_outputs: u32,
 }
+
+pub const MAX_CHANGE_OUTPUTS: u32 = 8;
 
 impl Default for SendPolicy {
     fn default() -> Self {
@@ -58,6 +64,7 @@ impl Default for SendPolicy {
             spend_unconfirmed: false,
             warn_fee_rate: 200.0,
             warn_fee_percent: 10.0,
+            change_outputs: 1,
         }
     }
 }
@@ -71,8 +78,9 @@ pub struct Draft {
     pub vsize: f64,
     pub fee_rate: f64,
     pub compartment: CompartmentId,
-    /// Change output index and address, if any.
-    pub change: Option<(usize, AddrId)>,
+    /// Change outputs: index and address (none, one, or several when the
+    /// change is split).
+    pub change: Vec<(usize, AddrId)>,
     /// Sum paid to addresses outside this wallet.
     pub external_amount: u64,
     pub mixed: bool,
@@ -185,31 +193,39 @@ impl Wallet {
             .sum();
         let send_max = req.recipients.iter().position(|r| r.amount.is_none());
 
-        // Change goes to a fresh change address of the same script type as the
-        // (first) input where possible, owned by the source compartment.
+        // Change goes to fresh change addresses of the same script type as
+        // the (first) input where possible, owned by the source compartment.
+        let wanted = req.policy.change_outputs.clamp(1, MAX_CHANGE_OUTPUTS) as usize;
         let change_kc = self.change_keychain(coins[0]);
-        let change_addr = change_kc.and_then(|kc| self.peek_fresh(kc, true));
+        let change_addrs: Vec<AddrId> = change_kc
+            .map(|kc| self.peek_fresh_n(kc, true, wanted))
+            .unwrap_or_default();
         let mut warnings = Vec::new();
-        let change_spk: ScriptBuf = match change_addr {
-            Some(id) => self.addrs[id].spk.clone(),
-            None => {
-                warnings.push(
-                    "No HD account in this wallet: change goes back to the first input's address (address reuse)."
-                        .into(),
-                );
-                self.addrs[coins[0].addr].spk.clone()
-            }
+        // (address, script) of each possible change output.
+        let change_slots: Vec<(AddrId, ScriptBuf)> = if change_addrs.is_empty() {
+            warnings.push(
+                "No HD account in this wallet: change goes back to the first input's address (address reuse)."
+                    .into(),
+            );
+            vec![(coins[0].addr, self.addrs[coins[0].addr].spk.clone())]
+        } else {
+            change_addrs
+                .iter()
+                .map(|&id| (id, self.addrs[id].spk.clone()))
+                .collect()
         };
-        let change_vb = output_vbytes(&change_spk);
+        let change_vb = output_vbytes(&change_slots[0].1);
+        let change_dust = change_slots[0].1.minimal_non_dust().to_sat();
 
-        let vsize_of = |inputs: &[&Utxo], with_change: bool| -> f64 {
+        // Size with `k` change outputs.
+        let vsize_of = |inputs: &[&Utxo], k: usize| -> f64 {
             tx_overhead_vbytes(segwit_any)
                 + inputs
                     .iter()
                     .map(|u| self.addrs[u.addr].script_type.input_vbytes())
                     .sum::<f64>()
                 + fixed_out_vb
-                + if with_change { change_vb } else { 0.0 }
+                + change_vb * k as f64
         };
         let fee_for = |vb: f64| (vb * req.fee_rate).ceil() as u64;
 
@@ -223,7 +239,7 @@ impl Wallet {
                 for u in coins.drain(..) {
                     sel.push(u);
                     total += u.txout.value.to_sat();
-                    if total >= fixed_amount + fee_for(vsize_of(&sel, true)) {
+                    if total >= fixed_amount + fee_for(vsize_of(&sel, change_slots.len())) {
                         break;
                     }
                 }
@@ -237,8 +253,8 @@ impl Wallet {
             .iter()
             .map(|r| r.amount.map(|a| a.to_sat()).unwrap_or(0))
             .collect();
-        let (fee, change_amount, vsize) = if let Some(i) = send_max {
-            let vb = vsize_of(&selected, false);
+        let (fee, change_amounts, vsize) = if let Some(i) = send_max {
+            let vb = vsize_of(&selected, 0);
             let fee = fee_for(vb);
             let rest = total_in as i64 - fixed_amount as i64 - fee as i64;
             let dust = req.recipients[i]
@@ -253,21 +269,37 @@ impl Wallet {
                 });
             }
             amounts[i] = rest as u64;
-            (fee, None, vb)
+            (fee, Vec::new(), vb)
         } else {
-            let vb_nc = vsize_of(&selected, false);
-            let vb_c = vsize_of(&selected, true);
+            let vb_nc = vsize_of(&selected, 0);
             let fee_nc = fee_for(vb_nc);
-            let fee_c = fee_for(vb_c);
             if total_in < fixed_amount + fee_nc {
                 return Err(BuildError::Insufficient {
                     needed: fixed_amount + fee_nc,
                     available: total_in,
                 });
             }
-            let change = total_in as i64 - fixed_amount as i64 - fee_c as i64;
-            if change >= change_spk.minimal_non_dust().to_sat() as i64 {
-                (fee_c, Some(change as u64), vb_c)
+            // As many change outputs as wanted and affordable: each must
+            // stay above the dust limit once the fee for all of them is paid.
+            let fits = (1..=change_slots.len()).rev().find_map(|k| {
+                let vb = vsize_of(&selected, k);
+                let fee = fee_for(vb);
+                let change = total_in as i64 - fixed_amount as i64 - fee as i64;
+                (change >= (change_dust * k as u64) as i64).then_some((k, fee, change as u64, vb))
+            });
+            if let Some((k, fee, change, vb)) = fits {
+                if k < wanted {
+                    warnings.push(format!(
+                        "The change is split into {k} output{} instead of {wanted}: {}.",
+                        if k == 1 { "" } else { "s" },
+                        if k < change_slots.len() {
+                            "too little change for more"
+                        } else {
+                            "not enough fresh change addresses"
+                        }
+                    ));
+                }
+                (fee, split_change(change, k, change_dust), vb)
             } else {
                 let fee = total_in - fixed_amount;
                 if fee > fee_nc {
@@ -276,7 +308,7 @@ impl Wallet {
                         fee - fee_nc
                     ));
                 }
-                (fee, None, vb_nc)
+                (fee, Vec::new(), vb_nc)
             }
         };
 
@@ -296,8 +328,8 @@ impl Wallet {
             .enumerate()
             .map(|(i, (r, &a))| (r.address.script_pubkey(), a, Some(i)))
             .collect();
-        if let Some(c) = change_amount {
-            outs.push((change_spk.clone(), c, None));
+        for (slot, &c) in change_slots.iter().zip(&change_amounts) {
+            outs.push((slot.1.clone(), c, None));
         }
         outs.shuffle(&mut thread_rng());
 
@@ -347,21 +379,23 @@ impl Wallet {
             }
         }
 
-        // Change: its derivation path lets the signer prove it is ours.
-        if let Some(addr) = change_addr {
-            let a = &self.addrs[addr];
-            if let (Some(vout), Some(origin)) = (
-                outs.iter().position(|(_, _, rec)| rec.is_none()),
-                self.keychains[a.keychain as usize].full_path(a.path),
-            ) {
-                let pout = &mut psbt.outputs[vout];
-                if a.script_type == ScriptType::P2tr {
-                    let xonly = a.pubkey.inner.x_only_public_key().0;
-                    pout.tap_internal_key = Some(xonly);
-                    pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
-                } else {
-                    pout.bip32_derivation.insert(a.pubkey.inner, origin);
-                }
+        // Every output paying this wallet (change, or a payment to one of
+        // our own addresses) carries its derivation path, so the signer can
+        // prove it is ours instead of calling it someone else's.
+        for (vout, txout) in psbt.unsigned_tx.output.clone().iter().enumerate() {
+            let Some(a) = self.addr_by_spk(&txout.script_pubkey) else {
+                continue;
+            };
+            let Some(origin) = self.keychains[a.keychain as usize].full_path(a.path) else {
+                continue;
+            };
+            let pout = &mut psbt.outputs[vout];
+            if a.script_type == ScriptType::P2tr {
+                let xonly = a.pubkey.inner.x_only_public_key().0;
+                pout.tap_internal_key = Some(xonly);
+                pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
+            } else {
+                pout.bip32_derivation.insert(a.pubkey.inner, origin);
             }
         }
 
@@ -386,7 +420,7 @@ impl Wallet {
                 label: self.addrs[u.addr].label.clone(),
             })
             .collect();
-        let mut change = None;
+        let mut change = Vec::new();
         let mut external_amount = 0;
         let flow_outputs = outs
             .iter()
@@ -394,8 +428,12 @@ impl Wallet {
             .map(|(vout, (spk, a, rec))| {
                 let owner = match rec {
                     None => {
-                        let addr = change_addr.unwrap_or(inputs[0].addr);
-                        change = Some((vout, addr));
+                        let addr = change_slots
+                            .iter()
+                            .find(|(_, s)| s == spk)
+                            .map(|(a, _)| *a)
+                            .unwrap_or(inputs[0].addr);
+                        change.push((vout, addr));
                         Owner::Mine {
                             addr,
                             compartment: req.compartment,
@@ -482,6 +520,20 @@ impl Wallet {
         })
     }
 
+    /// Up to `n` fresh addresses on a chain, in order.
+    fn peek_fresh_n(&self, kc: KeychainId, change: bool, n: usize) -> Vec<AddrId> {
+        self.chains
+            .get(&(kc, change))
+            .map(|ids| {
+                ids.iter()
+                    .copied()
+                    .filter(|&id| !self.addrs[id].revealed && self.addrs[id].tx_count == 0)
+                    .take(n)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The account that receives change for a spend starting with `coin`:
     /// the coin's own account, else the first native segwit account, else any.
     fn change_keychain(&self, coin: &Utxo) -> Option<KeychainId> {
@@ -496,4 +548,24 @@ impl Wallet {
             .or_else(|| accounts.clone().next())
             .map(|k| k.id)
     }
+}
+
+/// `total` split into `k` uneven random parts, each at least `dust`.
+fn split_change(total: u64, k: usize, dust: u64) -> Vec<u64> {
+    use bitcoin::secp256k1::rand::Rng;
+    if k <= 1 {
+        return vec![total];
+    }
+    let mut rng = thread_rng();
+    // Every part gets the dust minimum; the rest is shared by random weights.
+    let spare = total - dust * k as u64;
+    let weights: Vec<u64> = (0..k).map(|_| rng.gen_range(100..=300)).collect();
+    let sum: u64 = weights.iter().sum();
+    let mut parts: Vec<u64> = weights
+        .iter()
+        .map(|w| dust + (spare as u128 * *w as u128 / sum as u128) as u64)
+        .collect();
+    let given: u64 = parts.iter().sum();
+    parts[k - 1] += total - given;
+    parts
 }

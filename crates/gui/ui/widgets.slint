@@ -52,16 +52,67 @@ export component HeaderCell inherits Text {
     overflow: elide;
 }
 
-// A clickable column header showing the sort direction.
+// A drag handle on the right edge of a column header: dragging it
+// changes `size` (the column's width).
+export component ColumnResizer inherits Rectangle {
+    in-out property <length> size;
+    in property <length> min: 32px;
+    property <length> start;
+    width: 7px;
+    Rectangle {
+        x: parent.width - 2px;
+        y: 5px;
+        width: 1px;
+        height: parent.height - 10px;
+        background: ta.has-hover || ta.pressed ? Theme.muted : Theme.line;
+    }
+    ta := TouchArea {
+        mouse-cursor: col-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start = root.size;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.size = Math.max(root.min, root.start + self.mouse-x - self.pressed-x);
+            }
+        }
+    }
+}
+
+// A column header whose width can be dragged.
+export component ResizableHeader inherits Rectangle {
+    in property <string> text;
+    in property <bool> numeric;
+    in-out property <length> size;
+    width: root.size;
+    HeaderCell {
+        width: parent.width - 8px;
+        height: 100%;
+        text: root.text;
+        numeric: root.numeric;
+    }
+    ColumnResizer {
+        x: parent.width - self.width;
+        height: parent.height;
+        size <=> root.size;
+    }
+}
+
+// A clickable column header showing the sort direction; with `resizable`,
+// its width (`size`) can be dragged.
 export component SortHeader inherits Rectangle {
     in property <string> text;
     in property <bool> numeric;
     in property <int> column;
     in property <int> sort-column: -1;
     in property <bool> ascending: true;
+    in property <bool> resizable;
+    in-out property <length> size;
     callback sort(int);
     HeaderCell {
-        width: 100%;
+        width: root.resizable ? parent.width - 8px : parent.width;
         height: 100%;
         numeric: root.numeric;
         text: root.sort-column == root.column ? (root.numeric ? (root.ascending ? "▲ " : "▼ ") + root.text : root.text + (root.ascending ? " ▲" : " ▼")) : root.text;
@@ -71,19 +122,36 @@ export component SortHeader inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.sort(root.column); }
     }
+    if root.resizable: ColumnResizer {
+        x: parent.width - self.width;
+        height: parent.height;
+        size <=> root.size;
+    }
 }
 
 // Row background for list views: stripes, hover, selection.
+// `picked(mods)` reports a press for list selection: 1 = Ctrl/⌘ (toggle),
+// 2 = Shift (range), 4 = right button (context menu).
 export component RowBase inherits Rectangle {
     in property <int> index;
     in property <bool> selected;
     callback clicked();
     callback double-clicked();
+    callback picked(int);
     height: Theme.row-height;
     background: root.selected ? Theme.selection : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
     TouchArea {
         clicked => { root.clicked(); }
         double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                if e.button == PointerEventButton.right {
+                    root.picked(4);
+                } else if e.button == PointerEventButton.left {
+                    root.picked((e.modifiers.control || e.modifiers.meta ? 1 : 0) + (e.modifiers.shift ? 2 : 0));
+                }
+            }
+        }
     }
     @children
 }

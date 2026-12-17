@@ -2457,7 +2457,7 @@ dependencies = [
  "bitcoin",
  "illidium-chain",
  "illidium-core",
- "illidium-store",
+ "illidium-pipe",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "png",
@@ -2470,13 +2470,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "illidium-pipe"
+version = "0.0.1"
+dependencies = [
+ "illidium-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "illidium-signer"
 version = "0.0.1"
 dependencies = [
+ "bip39",
+ "bitcoin",
+ "getrandom 0.4.4",
+ "illidium-core",
+ "illidium-pipe",
+ "illidium-store",
  "png",
+ "qrcode",
  "serde",
+ "serde_json",
  "slint",
  "slint-build",
+ "zeroize",
 ]
 
 [[package]]

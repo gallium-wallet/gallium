@@ -14,7 +14,7 @@ import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
-export { TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, PasswordDialog, WalletFileRow, UnlockDialog } from "dialogs.slint";
+export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
 
 component WalletTabButton inherits Rectangle {
@@ -112,6 +112,8 @@ export component MainWindow inherits Window {
     in property <string> balance-extra;
     in property <string> connection;
     in property <bool> connected: true;
+    in property <string> signer-text;
+    in property <bool> signer-ok;
     in property <bool> demo;
     in property <int> alerts;
     callback select-wallet(int);
@@ -185,6 +187,10 @@ export component MainWindow inherits Window {
                 activated => { root.menu("unit-sat"); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: "Signer";
+                activated => { root.menu("signer"); }
+            }
             MenuItem {
                 title: "Demo controls";
                 activated => { root.menu("demo"); }
@@ -387,6 +393,27 @@ export component MainWindow inherits Window {
                     Badge {
                         text: "DEMO · nothing is broadcast";
                         tint: Theme.demo;
+                    }
+                }
+                // The signer's state; click: show (or restart) the signer.
+                Rectangle {
+                    width: signer-row.preferred-width;
+                    signer-row := HorizontalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: "●";
+                            color: root.signer-ok ? Theme.positive : Theme.negative;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.signer-text;
+                            color: signer-ta.has-hover ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                    signer-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.menu("signer"); }
                     }
                 }
                 Text {

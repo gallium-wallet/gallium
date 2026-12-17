@@ -65,6 +65,11 @@ pub fn signed(v: i64, unit: Unit) -> String {
     format!("{sign}{}", amount(v.unsigned_abs(), unit))
 }
 
+/// "12 345".
+pub fn count(v: u64) -> String {
+    group3(v)
+}
+
 pub fn sats(v: u64) -> String {
     format!("{} sat", group3(v))
 }
@@ -123,8 +128,52 @@ pub fn short(s: &str) -> String {
 
 /// UTC "YYYY-MM-DD HH:MM".
 pub fn date(ts: u64) -> String {
-    let days = (ts / 86_400) as i64;
+    let (y, m, d) = civil(ts);
     let secs = ts % 86_400;
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        secs / 3600,
+        (secs / 60) % 60
+    )
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// UTC "26 Oct".
+pub fn day(ts: u64) -> String {
+    let (_, m, d) = civil(ts);
+    format!("{d} {}", MONTHS[(m - 1) as usize])
+}
+
+/// UTC "Oct 2026".
+pub fn month(ts: u64) -> String {
+    let (y, m, _) = civil(ts);
+    format!("{} {y}", MONTHS[(m - 1) as usize])
+}
+
+/// UTC "14:05".
+pub fn time(ts: u64) -> String {
+    let secs = ts % 86_400;
+    format!("{:02}:{:02}", secs / 3600, (secs / 60) % 60)
+}
+
+/// Short amount for chart axes: "1.25" BTC (no trailing zeros), or
+/// "200 000" sat.
+pub fn axis(v: u64, unit: Unit) -> String {
+    match unit {
+        Unit::Sat => group3(v),
+        Unit::Btc => {
+            let s = format!("{}.{:08}", v / 100_000_000, v % 100_000_000);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+    }
+}
+
+/// UTC (year, month, day) of a Unix time.
+fn civil(ts: u64) -> (i64, i64, i64) {
+    let days = (ts / 86_400) as i64;
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -135,11 +184,7 @@ pub fn date(ts: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + (m <= 2) as i64;
-    format!(
-        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
-        secs / 3600,
-        (secs / 60) % 60
-    )
+    (y, m, d)
 }
 
 pub fn rgb(c: [u8; 3]) -> slint::Color {

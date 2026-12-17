@@ -82,4 +82,8 @@ pub fn run(dir: &str) {
     p.set_scenario(3);
     p.ui.set_page(5);
     save(&window, &dir.join("signer-hold.png"));
+    // An address shown on request: its QR page.
+    p.set_scenario(5);
+    p.ui.set_page(1);
+    save(&window, &dir.join("signer-qr.png"));
 }

@@ -1,4 +1,4 @@
-import { Button, CheckBox, ComboBox, LineEdit, Slider, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
 import { FieldLabel, Muted } from "widgets.slint";
@@ -159,6 +159,28 @@ export component SendTab inherits VerticalLayout {
             CheckBox {
                 text: "Replaceable (RBF): allows bumping the fee later";
                 checked <=> WalletUi.send-rbf;
+            }
+        }
+        Row {
+            Rectangle { }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                alignment: start;
+                Text {
+                    text: "Split change into";
+                    vertical-alignment: center;
+                }
+                SpinBox {
+                    width: 90px;
+                    minimum: 1;
+                    maximum: 8;
+                    value <=> WalletUi.send-change-outputs;
+                }
+                Text {
+                    text: WalletUi.send-change-outputs == 1 ? "output (fresh address)" : "outputs (fresh addresses, uneven amounts)";
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
             }
         }
         Row {

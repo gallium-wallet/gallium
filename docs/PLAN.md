@@ -40,11 +40,18 @@ crates/
            tx summaries, coin selection, tx builder (PSBT), signing,
            message signing, chain event types
   chain/   ChainSource trait; DemoChain (simulated chain); ElectrumSource (M2)
+  pipe/    the app ↔ signer protocol: framing, messages, session rules,
+           both endpoints (no networking crates; the signer uses it)
+  store/   wallet files (Argon2id + XChaCha20-Poly1305), keys vault,
+           wallets folder; SQLite and BIP-329 labels later
   gui/     Slint app (binary `illidium`): ui/*.slint + Rust controller;
-           `--screenshot DIR` renders every window headlessly (./build.sh shots)
+           no keys, no wallet files: everything secret goes through the
+           signer (`signer.rs`). `--screenshot DIR` renders every window
+           headlessly (./build.sh shots)
+  signer/  Illidium Signer (binary `illidium-signer`): `--pipe` is the
+           trusted side (wallets.rs: files and key checks; device.rs:
+           screens and flows; vault.rs; phrase.rs), `--preview` the look
 later:
-  store/   SQLite persistence, encrypted secrets, BIP-329 labels
-  signer/  hardware & air-gapped signers behind a `Signer` trait
   ln/      Lightning
   cli/     scripting/debug CLI
 ```
@@ -75,7 +82,9 @@ Rules:
 - The builder refuses inputs from more than one compartment unless the user
   explicitly overrides (typed confirmation; recorded with the transaction).
 - Change goes to a fresh change address owned by the source compartment, with
-  the same script type as the inputs where possible.
+  the same script type as the inputs where possible. Optionally split into
+  N outputs (fresh addresses, uneven random amounts; default in Settings,
+  per transaction in Send) so the change is not one obvious output.
 - Coin control is the default send flow. Automatic selection never crosses a
   compartment boundary.
 - Freeze coins/addresses; unsolicited tiny UTXOs (dust attacks) are frozen
@@ -145,14 +154,26 @@ Illidium runs as two processes with no overlap:
 - **Limits**: the signer has no network, so it cannot watch the chain
   itself; it can only catch contradictions. Its inputs are treated as
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
+- **Open questions for hardening**: the signer finds its folder from
+  `$HOME`/`%APPDATA%`, which the main app (its parent) sets; resolve it
+  from the OS account instead. Imported WIF keys are still typed in the
+  main app until the wizard takes them on the device. Opening an
+  encrypted file still runs Argon2 twice (file and vault salts) until
+  the file-format step derives both keys from one run.
 - **Same-user isolation**: both processes non-dumpable on Linux (closes
   `/proc/<pid>/fd` and `/mem` to other same-user processes), hardened
   runtime on macOS, protected process settings on Windows (weakest; the
   self-check says so). The signer's self-check screen shows what is
   actually enforced (network blocked, memory protections, encryption).
-- **Communication**: stdin/stdout pipes of the child process, length-
-  prefixed JSON; identical on macOS, Linux and Windows; no rendezvous
-  point other processes could connect to.
+- **Communication** (`crates/pipe`): stdin/stdout pipes of the child
+  process (`illidium-signer --pipe`), length-prefixed JSON (4-byte
+  big-endian length, at most 16 MiB, unknown fields rejected); identical
+  on macOS, Linux and Windows; no rendezvous point other processes could
+  connect to. The first call is `hello` with the protocol version; call ids
+  strictly increase; any rule break or malformed frame ends the session
+  (the app starts a new signer). The signer quits when its stdin closes,
+  so it never outlives the app; the app kills it after 3 s otherwise. The
+  status bar shows the signer's state (click: show or restart it).
 - **Look**: a virtual hardware device in a frameless window (skins are
   data: Graphite, Titanium, Signal Orange, Paper), physical ✕/✓ buttons,
   hold-to-sign, keyboard drawer for passwords. Packaged as
@@ -162,8 +183,16 @@ Illidium runs as two processes with no overlap:
   offline cracking of a stolen file; Touch ID); multisig 2-of-2 / 2-of-3
   with the virtual signer as one cosigner (recommended for large amounts).
 
-Build order: pipe protocol → signer does file work (open/save) → review
-and signing for the virtual signer, PSBT export for watch-only → file
+Build order: **1. pipe protocol** (done) → **2. signer does file work**
+(done: list/create/open/save/close; passwords set, changed and entered
+only on the device; security phrase; saves checked so the main app cannot
+change a wallet's keys; and, since the main app no longer has keys, a
+first device review + hold-to-sign for PSBTs and messages, seed words,
+accounts, key import and "show address (with QR)" through the signer; the
+app starts the signer on demand and reopens wallets after a restart) →
+**3. review and signing**: policy (compartment mixing, fee and spending
+limits) and an approval log in the signer, PSBT export for watch-only →
+file
 format and migration → new-wallet wizard (who signs: virtual signer /
 Passport / BitBox02 / Trezor / Tangem / watch-only; what keys: new seed,
 restore BIP39/Electrum, paper wallet WIF/BIP38, collection of keys,
@@ -177,7 +206,15 @@ wallets through the signer.
   receive) and fee (sats, sat/vB, % of amount).
 - Addresses grouped in 4s, first and last group emphasised (the same way
   hardware wallets display them).
-- Change is re-derived and proven ours before signing.
+- Change is re-derived and proven ours before signing. Every output paying
+  this wallet carries its derivation path in the PSBT, so the signer tells
+  payments to others, payments to yourself and change apart by itself.
+- History opens with a dashboard (balance, unconfirmed, frozen, count) and
+  a balance-over-time step chart (downsampled to 240 columns, min/max per
+  column, hover tooltip). Double-clicking an address lists its
+  transactions (its share of each); coin and address lists select like
+  any desktop list (click, Ctrl/⌘, Shift, right-click) with resizable
+  columns; "spend from" works on selected coins and addresses.
 - Clipboard: pasted addresses are shown back for confirmation.
 - BIP21 `bitcoin:` links pasted into Send fill in address, amount and label;
   unknown `req-` parameters are refused. Registering as the OS handler for

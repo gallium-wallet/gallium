@@ -416,6 +416,70 @@ pub fn save(path: &Path, d: &WalletData, key: Option<&Key32>) -> Result<(), Stor
     write(path, &seal(d, key)?)
 }
 
+/// `<config dir>/Illidium`: `~/Library/Application Support` on macOS,
+/// `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
+pub fn config_dir() -> Option<PathBuf> {
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else if cfg!(windows) {
+        env("APPDATA")
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
+    }?;
+    Some(base.join("Illidium"))
+}
+
+/// `<config dir>/Illidium/wallets`.
+pub fn wallets_dir() -> PathBuf {
+    config_dir()
+        .map(|d| d.join("wallets"))
+        .unwrap_or_else(|| PathBuf::from("wallets"))
+}
+
+/// A new file name for a wallet: `<name>-<random>.illidium`, lowercase
+/// letters, digits and dashes only.
+pub fn new_file_name(name: &str) -> Result<String, StoreError> {
+    let slug = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .take(8)
+        .collect::<Vec<_>>()
+        .join("-");
+    let tag: String = random::<3>()?.iter().map(|b| format!("{b:02x}")).collect();
+    let slug = if slug.is_empty() {
+        "wallet".into()
+    } else {
+        slug
+    };
+    Ok(format!("{slug}-{tag}.{EXTENSION}"))
+}
+
+/// Whether `file` is a plain wallet file name (no directories, no `..`),
+/// so a name from elsewhere can only point inside the wallets folder.
+pub fn is_file_name(file: &str) -> bool {
+    !file.is_empty()
+        && file.len() <= 200
+        && file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !file.starts_with('.')
+        && file.ends_with(&format!(".{EXTENSION}"))
+}
+
 /// All wallet files in a directory, newest first.
 pub fn list(dir: &Path) -> Vec<(PathBuf, Header, std::time::SystemTime)> {
     let mut out: Vec<_> = fs::read_dir(dir)
@@ -481,6 +545,28 @@ mod tests {
         let sv = SessionVault::new(&sd).unwrap();
         assert!(!String::from_utf8_lossy(&sv.ct).contains(&words));
         assert_eq!(sv.unlock().unwrap().imported.len(), 2);
+    }
+
+    #[test]
+    fn file_names() {
+        let f = new_file_name("Demo wallet 1 / ../../etc").unwrap();
+        assert!(
+            f.starts_with("demo-wallet-1-etc-") && is_file_name(&f),
+            "{f}"
+        );
+        assert!(is_file_name(&new_file_name("☃").unwrap()));
+        for bad in [
+            "",
+            "../x.illidium",
+            "a/b.illidium",
+            "a\\b.illidium",
+            ".hidden.illidium",
+            "x.json",
+            "/etc/passwd",
+            "c:x.illidium",
+        ] {
+            assert!(!is_file_name(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 // Everything the main window shows for the active wallet, and every action
 // it can request. Rust fills the properties and handles the callbacks.
-import { Choice, CompRow, HistoryRow, CoinRow, AddrRow, RecvRow, AddrLine } from "types.slint";
+import { Choice, CompRow, HistoryRow, CoinRow, AddrRow, RecvRow, AddrLine, ChartTick, ChartPoint } from "types.slint";
 
 export global WalletUi {
     in property <string> unit: "BTC";
@@ -21,6 +21,17 @@ export global WalletUi {
     // History.
     in property <[HistoryRow]> history;
     in property <string> history-count;
+    // Dashboard on top of History (the whole wallet).
+    in property <string> dash-balance;
+    in property <string> dash-unconfirmed;
+    in property <string> dash-frozen;
+    in property <string> dash-txs;
+    // Balance over time: path in a 1000 × 100 viewbox, axis ticks, and one
+    // hover point per column ("" path: no transactions yet).
+    in property <string> chart-path;
+    in property <[ChartTick]> chart-y-ticks;
+    in property <[ChartTick]> chart-x-ticks;
+    in property <[ChartPoint]> chart-points;
     in-out property <int> history-filter: 0;
     in-out property <string> history-search;
     in-out property <int> history-selected: -1;
@@ -37,7 +48,8 @@ export global WalletUi {
     in-out property <bool> coins-hide-frozen;
     in-out property <int> coins-move-to: 0;
     callback coins-filter-changed();
-    callback coin-toggle(string);
+    // A press on row (index, modifier bits: 1 Ctrl/⌘, 2 Shift, 4 right).
+    callback coin-pick(int, int);
     callback coins-select-all();
     callback coins-clear();
     callback coins-freeze(bool);
@@ -61,7 +73,8 @@ export global WalletUi {
     in-out property <bool> addr-sort-asc: true;
     callback addr-sort(int);
     callback addr-filter-changed();
-    callback addr-select(int);
+    callback addr-pick(int, int);
+    in property <int> addr-selected-count;
     callback addr-action(int, string);
     callback addr-move(int, int);
     callback addr-save-label();
@@ -84,6 +97,8 @@ export global WalletUi {
     callback recv-pick(int);
     callback recv-save-label();
     callback recv-sign();
+    // Show the current receive address on the signer's screen.
+    callback recv-show();
 
     // Send.
     in-out property <string> send-to;
@@ -103,6 +118,8 @@ export global WalletUi {
     in property <float> fee-fast: 12;
     in property <string> send-fee-text;
     in-out property <bool> send-rbf: true;
+    // Split the change into this many outputs (1 = one change output).
+    in-out property <int> send-change-outputs: 1;
     in property <string> send-check;
     in property <bool> send-check-ok;
     in property <bool> send-pay-many;

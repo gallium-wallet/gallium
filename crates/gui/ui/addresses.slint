@@ -10,6 +10,7 @@ export component AddressesTab inherits VerticalLayout {
     property <length> w-comp: 140px;
     property <length> w-txs: 40px;
     property <length> w-label: 140px;
+    property <length> w-balance: Theme.amount-width;
     padding: Theme.s3;
     spacing: Theme.s2;
 
@@ -55,6 +56,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Keychain";
                     width: root.w-keychain;
+                    resizable: true;
+                    size <=> root.w-keychain;
                     column: 0;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -63,6 +66,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Path";
                     width: root.w-path;
+                    resizable: true;
+                    size <=> root.w-path;
                     column: 1;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -71,6 +76,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Type";
                     width: root.w-type;
+                    resizable: true;
+                    size <=> root.w-type;
                     column: 2;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -87,6 +94,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Compartment";
                     width: root.w-comp;
+                    resizable: true;
+                    size <=> root.w-comp;
                     column: 4;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -95,6 +104,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Txs";
                     width: root.w-txs;
+                    resizable: true;
+                    size <=> root.w-txs;
                     column: 5;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -103,7 +114,9 @@ export component AddressesTab inherits VerticalLayout {
                 }
                 SortHeader {
                     text: "Balance";
-                    width: Theme.amount-width;
+                    width: root.w-balance;
+                    resizable: true;
+                    size <=> root.w-balance;
                     column: 6;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -113,6 +126,8 @@ export component AddressesTab inherits VerticalLayout {
                 SortHeader {
                     text: "Label";
                     width: root.w-label;
+                    resizable: true;
+                    size <=> root.w-label;
                     column: 7;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -125,6 +140,23 @@ export component AddressesTab inherits VerticalLayout {
             for row[i] in WalletUi.addresses: ContextMenuArea {
                 height: Theme.row-height;
                 Menu {
+                    MenuItem {
+                        title: "Show on the signer (with QR)";
+                        activated => { WalletUi.addr-action(row.id, "show"); }
+                    }
+                    if WalletUi.addr-selected-count <= 1: MenuItem {
+                        title: "Spend from this address…";
+                        activated => { WalletUi.addr-action(row.id, "spend"); }
+                    }
+                    if WalletUi.addr-selected-count > 1: MenuItem {
+                        title: "Spend from the " + WalletUi.addr-selected-count + " selected addresses…";
+                        activated => { WalletUi.addr-action(row.id, "spend-selected"); }
+                    }
+                    MenuItem {
+                        title: "Transactions…";
+                        activated => { WalletUi.addr-action(row.id, "txs"); }
+                    }
+                    MenuSeparator { }
                     MenuItem {
                         title: "Copy address";
                         activated => { WalletUi.copy(row.address); }
@@ -151,8 +183,9 @@ export component AddressesTab inherits VerticalLayout {
                 }
                 RowBase {
                     index: i;
-                    selected: WalletUi.addr-selected-id == row.id;
-                    clicked => { WalletUi.addr-select(row.id); }
+                    selected: row.selected;
+                    picked(m) => { WalletUi.addr-pick(i, m); }
+                    double-clicked => { WalletUi.addr-action(row.id, "txs"); }
                     HorizontalLayout {
                         padding-left: Theme.s2;
                         padding-right: Theme.s2;
@@ -181,7 +214,7 @@ export component AddressesTab inherits VerticalLayout {
                             numeric: true;
                             color: row.txs > 1 ? Theme.warning : Theme.text;
                         }
-                        Cell { width: Theme.amount-width; text: row.balance; numeric: true; }
+                        Cell { width: root.w-balance; text: row.balance; numeric: true; }
                         Cell {
                             width: root.w-label;
                             text: (row.frozen ? "❄ frozen  " : "") + row.label;
@@ -203,7 +236,11 @@ export component AddressesTab inherits VerticalLayout {
                 font-family: Theme.mono;
                 font-size: Theme.font-large;
             }
-            Muted { text: WalletUi.addr-selected-info; }
+            Muted {
+                text: WalletUi.addr-selected-count > 1
+                    ? WalletUi.addr-selected-count + " addresses selected (Ctrl/⌘-click, Shift-click)"
+                    : WalletUi.addr-selected-info;
+            }
         }
         LineEdit {
             width: 240px;
@@ -214,6 +251,15 @@ export component AddressesTab inherits VerticalLayout {
         Button {
             text: "Save label";
             clicked => { WalletUi.addr-save-label(); }
+        }
+        Button {
+            text: "Show on signer";
+            clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "show"); }
+        }
+        Button {
+            text: WalletUi.addr-selected-count > 1 ? "Spend from " + WalletUi.addr-selected-count + " addresses…" : "Spend from…";
+            primary: true;
+            clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
         }
     }
 }

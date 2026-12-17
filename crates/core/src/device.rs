@@ -10,8 +10,9 @@
 //! - input amounts come from the full parent transaction, whose txid must
 //!   match (required for every non-taproot input; taproot signatures commit
 //!   to all amounts);
-//! - an output is "change" only if its derivation path derives, with our
-//!   keys, to exactly that output's script.
+//! - an output is ours only if its derivation path derives, with our keys,
+//!   to exactly that output's script; it is change if that path is on the
+//!   internal (`…/1/n`) chain, else a payment to one of our own addresses.
 
 use bitcoin::bip32::{DerivationPath, Fingerprint};
 use bitcoin::hashes::Hash;
@@ -54,8 +55,10 @@ pub struct ReviewInput {
 pub struct ReviewOutput {
     pub address: String,
     pub amount: u64,
-    /// Derivation path, if this output is proven to be our own change.
-    pub change: Option<String>,
+    /// Derivation path, if this output is proven to pay our own keys.
+    pub ours: Option<String>,
+    /// Proven ours and on the internal (change) chain.
+    pub change: bool,
 }
 
 /// What the device shows before signing.
@@ -70,11 +73,20 @@ pub struct Review {
 }
 
 impl Review {
-    /// Amount leaving this signer's keys (outputs that are not change).
+    /// Amount leaving this signer's keys (outputs not proven ours).
     pub fn sending(&self) -> u64 {
         self.outputs
             .iter()
-            .filter(|o| o.change.is_none())
+            .filter(|o| o.ours.is_none())
+            .map(|o| o.amount)
+            .sum()
+    }
+
+    /// Amount paid to our own addresses other than change.
+    pub fn to_self(&self) -> u64 {
+        self.outputs
+            .iter()
+            .filter(|o| o.ours.is_some() && !o.change)
             .map(|o| o.amount)
             .sum()
     }
@@ -248,24 +260,29 @@ pub fn review(psbt: &Psbt, s: &Secrets, net: Network) -> Result<Review, DeviceEr
         .iter()
         .zip(&psbt.outputs)
         .map(|(o, meta)| {
-            let change = key_for(
+            let ours = key_for(
                 &secp,
                 s,
                 &paths(&meta.bip32_derivation, &meta.tap_key_origins),
                 &o.script_pubkey,
                 net,
             )
-            // Only derived keys count as change, not imported ones.
-            .filter(|(_, _, origin)| origin.starts_with("m/"))
             .map(|(mut k, _, origin)| {
                 k.inner.non_secure_erase();
                 origin
+            });
+            // Change: a derived key on the internal chain (…/1/n). Imported
+            // keys are ours but never change.
+            let change = ours.as_deref().is_some_and(|p| {
+                let parts: Vec<&str> = p.split('/').collect();
+                p.starts_with("m/") && parts.len() >= 2 && parts[parts.len() - 2] == "1"
             });
             ReviewOutput {
                 address: Address::from_script(&o.script_pubkey, net)
                     .map(|a| a.to_string())
                     .unwrap_or_else(|_| format!("script {}", o.script_pubkey)),
                 amount: o.value.to_sat(),
+                ours,
                 change,
             }
         })

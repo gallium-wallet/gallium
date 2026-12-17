@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 illidium-core.workspace = true
 illidium-chain.workspace = true
-illidium-store.workspace = true
+illidium-pipe.workspace = true
 zeroize.workspace = true
 bitcoin.workspace = true
 qrcode.workspace = true

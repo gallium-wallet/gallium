@@ -25,6 +25,8 @@ export global Theme {
     // Colours.
     property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <color> text: Palette.foreground;
+    // Data marks (the balance line).
+    out property <color> accent: Palette.accent-background;
     out property <color> muted: Palette.foreground.transparentize(0.45);
     out property <color> faint: Palette.foreground.transparentize(0.7);
     out property <color> stripe: Palette.foreground.transparentize(0.965);

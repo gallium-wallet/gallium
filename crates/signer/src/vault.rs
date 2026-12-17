@@ -1,10 +1,10 @@
-//! Where a wallet's secrets are while it is open.
+//! Where a wallet's secrets are while it is open in the signer.
 //!
 //! - `Open`: available without a password, encrypted in memory with a random
 //!   session key (`SessionVault`). Unencrypted wallets, and encrypted ones
-//!   in "unlock once" mode. Encrypted ones also keep the sealed form and the
-//!   vault key, so changes (imported keys) can be re-sealed.
-//! - `Locked`: only the sealed form; the password is needed for every use.
+//!   after their password was entered. Encrypted ones also keep the sealed
+//!   form and the vault key, so changes (imported keys) can be re-sealed.
+//! - `Locked`: only the sealed form; the next use asks for the password.
 
 use illidium_core::persist::{SealedVault, VaultData, WalletData, legacy_secrets};
 use illidium_core::secrets::{Secrets, SecretsData};
@@ -38,8 +38,13 @@ impl Vault {
     }
 
     /// Seals `sd` under the password (new salt); keeps it unlocked or not.
-    fn sealed(sd: &SecretsData, password: &str, keep_unlocked: bool) -> Result<Vault, String> {
-        let key = Key32::new(password, KdfParams::STRONG).map_err(err)?;
+    fn sealed(
+        sd: &SecretsData,
+        password: &str,
+        keep_unlocked: bool,
+        kdf: KdfParams,
+    ) -> Result<Vault, String> {
+        let key = Key32::new(password, kdf).map_err(err)?;
         let sealed = illidium_store::seal_vault_with(sd, &key).map_err(err)?;
         Ok(if keep_unlocked {
             Vault::Open {
@@ -57,11 +62,12 @@ impl Vault {
         net: bitcoin::Network,
         password: Option<&str>,
         keep_unlocked: bool,
+        kdf: KdfParams,
     ) -> Result<Vault, String> {
         let sd = secrets.to_data(net);
         match password {
             None => Vault::plain(&sd),
-            Some(pw) => Vault::sealed(&sd, pw, keep_unlocked),
+            Some(pw) => Vault::sealed(&sd, pw, keep_unlocked, kdf),
         }
     }
 
@@ -71,12 +77,13 @@ impl Vault {
         d: &mut WalletData,
         password: Option<&str>,
         keep_unlocked: bool,
+        kdf: KdfParams,
     ) -> Result<Vault, String> {
         // The legacy fields stay for `Wallet::restore` (it derives the
         // account xpubs from them once); they are never written again.
         if let Some(sd) = legacy_secrets(d) {
             return match password {
-                Some(pw) => Vault::sealed(&sd, pw, keep_unlocked),
+                Some(pw) => Vault::sealed(&sd, pw, keep_unlocked, kdf),
                 None => Vault::plain(&sd),
             };
         }
@@ -99,17 +106,6 @@ impl Vault {
             }
             _ => Vault::plain(&SecretsData::default()),
         }
-    }
-
-    pub fn encrypted(&self) -> bool {
-        matches!(
-            self,
-            Vault::Locked { .. }
-                | Vault::Open {
-                    sealed: Some(_),
-                    ..
-                }
-        )
     }
 
     pub fn locked(&self) -> bool {
@@ -226,7 +222,7 @@ mod tests {
             }
         }
         let mut d: WalletData = serde_json::from_value(v).unwrap();
-        let vault = Vault::from_file(&mut d, None, false).unwrap();
+        let vault = Vault::from_file(&mut d, None, false, KdfParams::TEST).unwrap();
         let (r, _) = Wallet::restore(&d, "demo").unwrap();
         let addrs = |w: &Wallet| {
             let mut v: Vec<String> = w

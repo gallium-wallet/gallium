@@ -1,0 +1,1476 @@
+//! The device: answers the main app's calls, and walks the user through
+//! the ones that need them (passwords, reviews) on the device's screen.
+//!
+//! Runs on the UI thread. Key derivation (Argon2) runs on worker threads
+//! and comes back through the event loop; file writes go through one
+//! writer thread, in order.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::str::FromStr;
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use bitcoin::Psbt;
+use illidium_core::keys::AddrPath;
+use illidium_core::types::ScriptType;
+use illidium_pipe::{
+    Call, ErrorCode, Imported, Outbox, Reply, Request, Response, VERSION, WalletData, WalletId,
+};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use zeroize::Zeroizing;
+
+use crate::wallets::{self, KeyId, OpenWallet, Wallets, key_ids};
+use crate::{Page, SignerWindow, page};
+
+const SIGNER: &str = concat!("Illidium Signer ", env!("CARGO_PKG_VERSION"));
+
+/// Longest message accepted for signing.
+const MAX_MESSAGE: usize = 4096;
+/// Most keys in one import.
+const MAX_IMPORT: usize = 100;
+
+// ------------------------------------------------------------ pages
+
+const TEXT: i32 = 0;
+const AMOUNT: i32 = 1;
+const ADDRESS: i32 = 2;
+const WORD: i32 = 3;
+const HOLD: i32 = 4;
+const PASSWORD: i32 = 5;
+const RESULT: i32 = 6;
+const QR: i32 = 7;
+
+const LED_IDLE: i32 = 0;
+const LED_WAITING: i32 = 1;
+const LED_ALERT: i32 = 2;
+
+/// An address's full derivation path (`[fingerprint] m/…`), or its origin
+/// for imported keys.
+fn path_of(w: &illidium_core::wallet::Wallet, info: &illidium_core::wallet::AddressInfo) -> String {
+    let kc = &w.keychains()[info.keychain as usize];
+    kc.full_path(info.path)
+        .map(|(fp, p)| format!("[{fp}] m/{p}"))
+        .unwrap_or_else(|| kc.origin())
+}
+
+fn text(title: &str, big: &str, body: &str) -> Page {
+    Page {
+        big: big.into(),
+        body: body.into(),
+        ..page(TEXT, title)
+    }
+}
+
+fn warn(p: Page) -> Page {
+    Page { tone: 2, ..p }
+}
+
+fn groups(addr: &str) -> ModelRc<SharedString> {
+    let g: Vec<SharedString> = addr
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>().into())
+        .collect();
+    ModelRc::new(VecModel::from(g))
+}
+
+fn address(title: &str, big: &str, addr: &str, body: &str, verified: bool) -> Page {
+    Page {
+        big: big.into(),
+        groups: groups(addr),
+        body: body.into(),
+        verified,
+        ..page(ADDRESS, title)
+    }
+}
+
+fn hold(big: &str, body: &str) -> Page {
+    Page {
+        big: big.into(),
+        body: body.into(),
+        ..page(HOLD, "SIGN?")
+    }
+}
+
+fn password(title: &str, body: &str, error: Option<&str>) -> Page {
+    Page {
+        body: body.into(),
+        unit: error.unwrap_or("").into(),
+        ..page(PASSWORD, title)
+    }
+}
+
+fn result(ok: bool, body: &str) -> Page {
+    Page {
+        big: if ok { "✓" } else { "✕" }.into(),
+        body: body.into(),
+        tone: if ok { 1 } else { 2 },
+        ..page(RESULT, "DONE")
+    }
+}
+
+/// `0.12 000 000` (BTC, sats in groups of three).
+fn btc(sats: u64) -> String {
+    let (whole, frac) = (sats / 100_000_000, sats % 100_000_000);
+    format!(
+        "{whole}.{:02} {:03} {:03}",
+        frac / 1_000_000,
+        frac / 1000 % 1000,
+        frac % 1000
+    )
+}
+
+// ------------------------------------------------------------ flows
+
+type Then = Box<dyn FnOnce(&mut Device, u64)>;
+type OnPassword = Box<dyn FnOnce(&mut Device, u64, Zeroizing<String>)>;
+type OnWork = Box<dyn FnOnce(&mut Device, u64, Box<dyn Any + Send>)>;
+
+/// What the device is waiting for in the current device call.
+enum Step {
+    /// Pages shown; ✓ on the last one (or hold-to-sign) continues.
+    Pages(Then),
+    /// A password page; ✓ submits it.
+    Password(OnPassword),
+    /// Key derivation on a worker thread; the buttons do nothing.
+    Working(OnWork),
+}
+
+struct Flow {
+    call: u64,
+    step: Step,
+}
+
+/// A file write, done in order by the writer thread, then answered.
+struct SaveJob {
+    call: u64,
+    path: std::path::PathBuf,
+    data: Box<WalletData>,
+    key: Option<illidium_store::Key32>,
+    ok: Response,
+}
+
+fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
+    let (tx, rx) = std::sync::mpsc::channel::<SaveJob>();
+    std::thread::Builder::new()
+        .name("wallet-writer".into())
+        .spawn(move || {
+            for j in rx {
+                let res = match illidium_store::save(&j.path, &j.data, j.key.as_ref()) {
+                    Ok(()) => j.ok,
+                    Err(e) => failed(format!("writing {}: {e}", j.path.display())),
+                };
+                out.send(Reply::Response { id: j.call, res });
+            }
+        })
+        .expect("spawn writer");
+    tx
+}
+
+fn failed(message: impl Into<String>) -> Response {
+    Response::Error {
+        code: ErrorCode::Failed,
+        message: message.into(),
+    }
+}
+
+thread_local! {
+    static DEVICE: RefCell<Option<Device>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the device, unless it is gone or already in use (a
+/// callback fired from inside another one).
+pub fn with_device(f: impl FnOnce(&mut Device)) {
+    DEVICE.with(|d| {
+        if let Ok(mut g) = d.try_borrow_mut()
+            && let Some(dev) = g.as_mut()
+        {
+            f(dev);
+        }
+    });
+}
+
+pub fn install(d: Device) {
+    DEVICE.with(|cell| *cell.borrow_mut() = Some(d));
+}
+
+pub struct Device {
+    ui: SignerWindow,
+    out: Outbox<Reply>,
+    writer: Sender<SaveJob>,
+    wallets: Wallets,
+    app: String,
+    flow: Option<Flow>,
+    /// The first-run page about the security phrase is still up.
+    phrase_intro: bool,
+}
+
+impl Device {
+    pub fn new(
+        ui: SignerWindow,
+        out: Outbox<Reply>,
+        wallets: Wallets,
+        phrase: &str,
+        new_phrase: bool,
+    ) -> Device {
+        ui.set_phrase(phrase.into());
+        let d = Device {
+            writer: spawn_writer(out.clone()),
+            ui,
+            out,
+            wallets,
+            app: String::new(),
+            flow: None,
+            phrase_intro: new_phrase,
+        };
+        if new_phrase {
+            d.show(
+                LED_WAITING,
+                vec![text(
+                    "SECURITY PHRASE",
+                    &format!("◆ {phrase} ◆"),
+                    "Your signer's security phrase.\nIt is on every password screen.\nMissing? Don't type.",
+                )],
+            );
+        } else {
+            d.idle();
+        }
+        d
+    }
+
+    fn show(&self, led: i32, pages: Vec<Page>) {
+        self.ui.set_password(SharedString::new());
+        self.ui.set_page(0);
+        self.ui.set_pages(ModelRc::new(VecModel::from(pages)));
+        self.ui.set_led(led);
+    }
+
+    fn idle(&self) {
+        let body = if self.app.is_empty() {
+            "waiting for Illidium".to_string()
+        } else {
+            let names = self.wallets.names();
+            let open = match names.len() {
+                0 => "no wallet open".to_string(),
+                n if n <= 4 => format!("open: {}", names.join(", ")),
+                n => format!("{n} wallets open"),
+            };
+            format!("Connected to\n{}\n\n{open}", self.app)
+        };
+        let big = if self.app.is_empty() {
+            "Starting"
+        } else {
+            "Ready"
+        };
+        self.ui.set_wallet(SharedString::new());
+        self.show(LED_IDLE, vec![text("IDLE", big, &body)]);
+    }
+
+    fn reply(&self, id: u64, res: Response) {
+        self.out.send(Reply::Response { id, res });
+    }
+
+    pub fn flush(&self) {
+        self.out.flush(Duration::from_secs(2));
+    }
+
+    pub fn bring_to_front(&self) {
+        let _ = self.ui.show();
+        use slint::winit_030::WinitWindowAccessor;
+        self.ui.window().with_winit_window(|w| w.focus_window());
+    }
+
+    // -------------------------------------------------------- buttons
+
+    pub fn confirmed(&mut self) {
+        match self.flow.take() {
+            Some(Flow {
+                call,
+                step: Step::Pages(then),
+            }) => then(self, call),
+            Some(f) => self.flow = Some(f),
+            None => {
+                self.phrase_intro = false;
+                self.idle();
+            }
+        }
+    }
+
+    pub fn rejected(&mut self) {
+        match self.flow.take() {
+            Some(Flow {
+                step: Step::Working(f),
+                call,
+            }) => {
+                // Cannot stop key derivation; keep waiting for it.
+                self.flow = Some(Flow {
+                    call,
+                    step: Step::Working(f),
+                });
+            }
+            Some(Flow { call, .. }) => {
+                self.reply(
+                    call,
+                    Response::Error {
+                        code: ErrorCode::Rejected,
+                        message: "rejected on the signer".into(),
+                    },
+                );
+                self.show(
+                    LED_ALERT,
+                    vec![result(false, "Rejected.\nNothing was done.")],
+                );
+            }
+            None if self.phrase_intro => {}
+            None => self.idle(),
+        }
+    }
+
+    pub fn submit_password(&mut self, pw: Zeroizing<String>) {
+        self.ui.set_password(SharedString::new());
+        match self.flow.take() {
+            Some(Flow {
+                call,
+                step: Step::Password(f),
+            }) => f(self, call, pw),
+            other => self.flow = other,
+        }
+    }
+
+    /// Ends a device call: answers it and shows the result.
+    fn finish(&mut self, call: u64, res: Response, page: Option<Page>) {
+        let ok = !matches!(res, Response::Error { .. });
+        let shown = match (&res, page) {
+            (_, Some(p)) => p,
+            (Response::Error { message, .. }, None) => result(false, message),
+            (_, None) => result(true, "Done."),
+        };
+        self.reply(call, res);
+        self.flow = None;
+        self.show(if ok { LED_IDLE } else { LED_ALERT }, vec![shown]);
+    }
+
+    fn pages(
+        &mut self,
+        call: u64,
+        pages: Vec<Page>,
+        then: impl FnOnce(&mut Device, u64) + 'static,
+    ) {
+        self.show(LED_WAITING, pages);
+        self.flow = Some(Flow {
+            call,
+            step: Step::Pages(Box::new(then)),
+        });
+    }
+
+    fn ask_password(
+        &mut self,
+        call: u64,
+        page: Page,
+        then: impl FnOnce(&mut Device, u64, Zeroizing<String>) + 'static,
+    ) {
+        self.show(LED_WAITING, vec![page]);
+        self.flow = Some(Flow {
+            call,
+            step: Step::Password(Box::new(then)),
+        });
+        self.bring_to_front();
+    }
+
+    /// Runs `job` on a worker thread, then `done` with its result here.
+    fn work<T: Send + 'static>(
+        &mut self,
+        call: u64,
+        what: &str,
+        job: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Device, u64, T) + 'static,
+    ) {
+        self.show(LED_WAITING, vec![text("WORKING", "…", what)]);
+        self.flow = Some(Flow {
+            call,
+            step: Step::Working(Box::new(move |d, call, r| {
+                let r = *r.downcast::<T>().expect("work result type");
+                done(d, call, r)
+            })),
+        });
+        std::thread::spawn(move || {
+            let r: Box<dyn Any + Send> = Box::new(job());
+            let _ = slint::invoke_from_event_loop(move || {
+                with_device(|d| match d.flow.take() {
+                    Some(Flow {
+                        call,
+                        step: Step::Working(f),
+                    }) => f(d, call, r),
+                    other => d.flow = other,
+                })
+            });
+        });
+    }
+
+    // -------------------------------------------------------- calls
+
+    pub fn handle(&mut self, call: Call) {
+        let id = call.id;
+        let device_call = matches!(
+            call.req,
+            Request::CreateWallet { .. }
+                | Request::OpenWallet { .. }
+                | Request::ChangePassword { .. }
+                | Request::ShowSeed { .. }
+                | Request::AddAccount { .. }
+                | Request::ImportKeys { .. }
+                | Request::SignMessage { .. }
+                | Request::SignPsbt { .. }
+                | Request::ShowAddress { .. }
+        );
+        let is_lock = matches!(call.req, Request::LockWallet { .. });
+        if device_call {
+            self.phrase_intro = false;
+        }
+        if device_call && self.flow.is_some() {
+            self.reply(
+                id,
+                Response::Error {
+                    code: ErrorCode::Busy,
+                    message: "the signer is waiting for you on another request".into(),
+                },
+            );
+            return;
+        }
+        if device_call {
+            // Every screen of the request names its wallet.
+            let name = match &call.req {
+                Request::CreateWallet { name, .. } => name.clone(),
+                Request::OpenWallet { file } => self
+                    .wallets
+                    .find(file)
+                    .map(|(_, h)| h.name)
+                    .unwrap_or_default(),
+                Request::ChangePassword { wallet }
+                | Request::ShowSeed { wallet }
+                | Request::AddAccount { wallet, .. }
+                | Request::ImportKeys { wallet, .. }
+                | Request::SignMessage { wallet, .. }
+                | Request::SignPsbt { wallet, .. }
+                | Request::ShowAddress { wallet, .. } => self
+                    .wallets
+                    .get(*wallet)
+                    .map(|w| w.name().to_string())
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            self.ui.set_wallet(name.into());
+        }
+        let r: Result<(), String> = match call.req {
+            Request::Hello { app, .. } => {
+                self.app = app;
+                if !self.phrase_intro {
+                    self.idle();
+                }
+                self.reply(
+                    id,
+                    Response::Hello {
+                        version: VERSION,
+                        signer: SIGNER.into(),
+                    },
+                );
+                Ok(())
+            }
+            Request::Ping { nonce } => {
+                self.reply(id, Response::Pong { nonce });
+                Ok(())
+            }
+            Request::Show => {
+                self.bring_to_front();
+                self.reply(id, Response::Shown);
+                Ok(())
+            }
+            Request::ListWallets => {
+                self.reply(
+                    id,
+                    Response::Wallets {
+                        dir: self.wallets.dir().display().to_string(),
+                        wallets: self.wallets.list(),
+                    },
+                );
+                Ok(())
+            }
+            Request::SaveWallet { wallet, data } => self.save(id, wallet, *data),
+            Request::CloseWallet { wallet } => self.wallets.close(wallet).map(|()| {
+                self.reply(id, Response::Closed);
+                if self.flow.is_none() && !self.phrase_intro {
+                    self.idle();
+                }
+            }),
+            Request::LockWallet { wallet } => self.wallets.get_mut(wallet).map(|w| {
+                w.vault.lock();
+            }),
+            Request::CreateWallet { name, dust } => self.create(id, name, dust),
+            Request::OpenWallet { file } => self.open(id, file),
+            Request::ChangePassword { wallet } => self.change_password(id, wallet),
+            Request::ShowSeed { wallet } => self.show_seed(id, wallet),
+            Request::AddAccount {
+                wallet,
+                script_type,
+                account,
+                path,
+            } => self.add_account(id, wallet, script_type, account, path),
+            Request::ImportKeys {
+                wallet,
+                keys,
+                script_types,
+            } => self.import_keys(id, wallet, keys, script_types),
+            Request::SignMessage {
+                wallet,
+                address,
+                message,
+            } => self.sign_message(id, wallet, address, message),
+            Request::SignPsbt { wallet, psbt } => self.sign_psbt(id, wallet, psbt),
+            Request::ShowAddress { wallet, address } => self.show_address(id, wallet, address),
+        };
+        match r {
+            Err(e) => {
+                self.reply(id, failed(e));
+                if device_call && self.flow.is_none() && !self.phrase_intro {
+                    self.idle();
+                }
+            }
+            Ok(()) if is_lock => self.reply(id, Response::Locked),
+            Ok(()) => {}
+        }
+    }
+
+    fn save(&mut self, call: u64, wallet: WalletId, data: WalletData) -> Result<(), String> {
+        let w = self.wallets.get_mut(wallet)?;
+        w.update(data)?;
+        let job = SaveJob {
+            call,
+            path: w.path.clone(),
+            data: Box::new(w.file_data()?),
+            key: w.key.clone(),
+            ok: Response::Saved,
+        };
+        self.writer
+            .send(job)
+            .map_err(|_| "writer stopped".to_string())
+    }
+
+    fn opened(&mut self, call: u64, w: OpenWallet, done: &str) {
+        let (file, encrypted, name) = (w.file.clone(), w.encrypted(), w.name().to_string());
+        let data = Box::new(w.public().clone());
+        let wallet = self.wallets.insert(w);
+        let res = Response::Opened {
+            wallet,
+            file,
+            encrypted,
+            data,
+        };
+        self.finish(call, res, Some(result(true, &format!("{done}\n{name}"))));
+    }
+
+    // ---- create
+
+    fn create(&mut self, call: u64, name: String, dust: u64) -> Result<(), String> {
+        wallets::check_name(&name)?;
+        let intro = text(
+            "NEW WALLET",
+            &name,
+            "A new random seed.\nChoose its password next.\nEmpty: not encrypted.",
+        );
+        self.bring_to_front();
+        self.pages(call, vec![intro], move |d, call| {
+            d.new_password(call, name, dust, None)
+        });
+        Ok(())
+    }
+
+    /// New password, twice; then creates the wallet.
+    fn new_password(&mut self, call: u64, name: String, dust: u64, error: Option<&str>) {
+        let body = format!("New password for\n{name}");
+        self.ask_password(
+            call,
+            password("NEW PASSWORD", &body, error),
+            move |d, call, pw1| {
+                let body = format!("Repeat the password for\n{name}");
+                d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
+                if pw1 != pw2 {
+                    return d.new_password(call, name, dust, Some("the passwords differ"));
+                }
+                let go = move |d: &mut Device, call: u64| {
+                    let (dir, kdf) = (d.wallets.dir().to_path_buf(), d.wallets.kdf());
+                    d.work(
+                        call,
+                        "Creating the wallet\nand deriving its keys…",
+                        move || {
+                            let pw = (!pw1.is_empty()).then_some(pw1.as_str());
+                            wallets::create(&dir, kdf, &name, dust, pw)
+                        },
+                        |d, call, r| match r {
+                            Ok(w) => d.opened(call, w, "Created"),
+                            Err(e) => d.finish(call, failed(e), None),
+                        },
+                    );
+                };
+                if pw2.is_empty() {
+                    let p = warn(text(
+                        "NO PASSWORD",
+                        "Not encrypted",
+                        "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway.",
+                    ));
+                    d.pages(call, vec![p], go);
+                } else {
+                    go(d, call);
+                }
+            });
+            },
+        );
+    }
+
+    // ---- open
+
+    fn open(&mut self, call: u64, file: String) -> Result<(), String> {
+        if self.wallets.is_open(&file) {
+            return Err("already open".into());
+        }
+        let (path, header) = self.wallets.find(&file)?;
+        if header.encryption.is_none() {
+            let kdf = self.wallets.kdf();
+            self.work(
+                call,
+                "Opening…",
+                move || wallets::open(&path, &file, None, kdf),
+                |d, call, r| match r {
+                    Ok(w) => d.opened(call, w, "Opened"),
+                    Err(e) => d.finish(call, failed(e), None),
+                },
+            );
+            return Ok(());
+        }
+        self.open_encrypted(call, path, file, header.name, None);
+        Ok(())
+    }
+
+    fn open_encrypted(
+        &mut self,
+        call: u64,
+        path: std::path::PathBuf,
+        file: String,
+        name: String,
+        error: Option<&str>,
+    ) {
+        let body = format!("Open\n{name}");
+        self.ask_password(
+            call,
+            password("UNLOCK", &body, error),
+            move |d, call, pw| {
+                let kdf = d.wallets.kdf();
+                let (p2, f2) = (path.clone(), file.clone());
+                d.work(
+                    call,
+                    "Unlocking…",
+                    move || wallets::open(&p2, &f2, Some(&pw), kdf),
+                    move |d, call, r| match r {
+                        Ok(w) => d.opened(call, w, "Opened"),
+                        Err(e) if e.contains("wrong password") => {
+                            d.open_encrypted(call, path, file, name, Some("wrong password"))
+                        }
+                        Err(e) => d.finish(call, failed(e), None),
+                    },
+                );
+            },
+        );
+    }
+
+    // ---- keys
+
+    /// Continues with `then` once the wallet's keys are unlocked, asking
+    /// for the password on the device if needed.
+    fn unlocked(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        reason: &str,
+        then: impl FnOnce(&mut Device, u64) + 'static,
+    ) -> Result<(), String> {
+        let w = self.wallets.get(wallet)?;
+        if !w.vault.locked() {
+            then(self, call);
+            return Ok(());
+        }
+        let sealed = w.vault.sealed_form().cloned().ok_or("no sealed keys")?;
+        let body = format!("{reason}\n{}", w.name());
+        self.unlock_page(call, wallet, sealed, body, None, Box::new(then));
+        Ok(())
+    }
+
+    fn unlock_page(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        sealed: illidium_core::persist::SealedVault,
+        body: String,
+        error: Option<&str>,
+        then: Then,
+    ) {
+        self.ask_password(
+            call,
+            password("UNLOCK", &body, error),
+            move |d, call, pw| {
+                let s2 = sealed.clone();
+                d.work(
+                    call,
+                    "Unlocking the keys…",
+                    move || illidium_store::open_vault(&s2, &pw).map_err(|e| e.to_string()),
+                    move |d, call, r| match r {
+                        Ok((secrets, key)) => {
+                            let kept = d.wallets.get_mut(wallet).and_then(|w| {
+                                let net = w.network();
+                                w.vault.keep_unlocked(&secrets, key, net)
+                            });
+                            match kept {
+                                Ok(()) => then(d, call),
+                                Err(e) => d.finish(call, failed(e), None),
+                            }
+                        }
+                        Err(e) if e.contains("wrong password") => {
+                            d.unlock_page(call, wallet, sealed, body, Some("wrong password"), then)
+                        }
+                        Err(e) => d.finish(call, failed(e), None),
+                    },
+                );
+            },
+        );
+    }
+
+    fn secrets(&self, wallet: WalletId) -> Result<illidium_core::secrets::Secrets, String> {
+        self.wallets
+            .get(wallet)?
+            .secrets()
+            .ok_or("the keys are locked")?
+    }
+
+    // ---- password
+
+    fn change_password(&mut self, call: u64, wallet: WalletId) -> Result<(), String> {
+        let w = self.wallets.get(wallet)?;
+        self.bring_to_front();
+        if !w.encrypted() {
+            self.set_password(call, wallet, None);
+            return Ok(());
+        }
+        let body = format!("Current password of\n{}", w.name());
+        self.current_password(call, wallet, body, None);
+        Ok(())
+    }
+
+    fn current_password(&mut self, call: u64, wallet: WalletId, body: String, error: Option<&str>) {
+        self.ask_password(
+            call,
+            password("CURRENT PASSWORD", &body, error),
+            move |d, call, pw| {
+                let Ok(w) = d.wallets.get(wallet) else {
+                    return d.finish(call, failed("the wallet was closed"), None);
+                };
+                let (path, sealed) = (w.path.clone(), w.vault.sealed_form().cloned());
+                d.work(
+                    call,
+                    "Checking the password…",
+                    move || wallets::check_password(&path, sealed, &pw),
+                    move |d, call, r| match r {
+                        Ok(_) => d.set_password(call, wallet, None),
+                        Err(e) if e.contains("wrong password") => {
+                            d.current_password(call, wallet, body, Some("wrong password"))
+                        }
+                        Err(e) => d.finish(call, failed(e), None),
+                    },
+                );
+            },
+        );
+    }
+
+    /// The new password, twice, then re-encrypts. The current one was
+    /// checked (or there was none); a locked vault is opened with it.
+    fn set_password(&mut self, call: u64, wallet: WalletId, error: Option<&str>) {
+        let name = self
+            .wallets
+            .get(wallet)
+            .map(|w| w.name().to_string())
+            .unwrap_or_default();
+        let body = format!("New password for\n{name}\nEmpty: no encryption");
+        self.ask_password(
+            call,
+            password("NEW PASSWORD", &body, error),
+            move |d, call, pw1| {
+                let body = format!("Repeat the new password for\n{name}");
+                d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
+                if pw1 != pw2 {
+                    return d.set_password(call, wallet, Some("the passwords differ"));
+                }
+                let go = move |d: &mut Device, call: u64| {
+                    let r = d.unlocked(call, wallet, "Unlock to re-encrypt", move |d, call| {
+                        d.rekey(call, wallet, pw1)
+                    });
+                    if let Err(e) = r {
+                        d.finish(call, failed(e), None);
+                    }
+                };
+                if pw2.is_empty() {
+                    let p = warn(text(
+                        "NO PASSWORD",
+                        "Remove encryption?",
+                        "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway.",
+                    ));
+                    d.pages(call, vec![p], go);
+                } else {
+                    go(d, call);
+                }
+            });
+            },
+        );
+    }
+
+    fn rekey(&mut self, call: u64, wallet: WalletId, pw: Zeroizing<String>) {
+        let (secrets, net) = match self
+            .secrets(wallet)
+            .and_then(|s| Ok((s, self.wallets.get(wallet)?.network())))
+        {
+            Ok(x) => x,
+            Err(e) => return self.finish(call, failed(e), None),
+        };
+        let kdf = self.wallets.kdf();
+        self.work(
+            call,
+            "Deriving the new keys…",
+            move || {
+                let p = (!pw.is_empty()).then_some(pw.as_str());
+                wallets::rekey(&secrets, net, p, kdf)
+            },
+            move |d, call, r| {
+                let res = r.and_then(|(key, vault)| {
+                    let w = d.wallets.get_mut(wallet)?;
+                    w.key = key;
+                    w.vault = vault;
+                    Ok(SaveJob {
+                        call,
+                        path: w.path.clone(),
+                        data: Box::new(w.file_data()?),
+                        key: w.key.clone(),
+                        ok: Response::PasswordChanged {
+                            encrypted: w.encrypted(),
+                        },
+                    })
+                });
+                match res {
+                    Ok(job) => {
+                        let encrypted =
+                            matches!(job.ok, Response::PasswordChanged { encrypted: true });
+                        // The writer answers once the file is written.
+                        let _ = d.writer.send(job);
+                        d.flow = None;
+                        let msg = if encrypted {
+                            "Password set."
+                        } else {
+                            "Encryption removed."
+                        };
+                        d.show(LED_IDLE, vec![result(true, msg)]);
+                    }
+                    Err(e) => d.finish(call, failed(e), None),
+                }
+            },
+        );
+    }
+
+    // ---- seed
+
+    fn show_seed(&mut self, call: u64, wallet: WalletId) -> Result<(), String> {
+        self.bring_to_front();
+        self.unlocked(
+            call,
+            wallet,
+            "Unlock to show the seed of",
+            move |d, call| {
+                let words = match d.secrets(wallet).and_then(|s| {
+                    s.mnemonic
+                        .as_ref()
+                        .map(|m| m.split_whitespace().map(String::from).collect::<Vec<_>>())
+                        .ok_or_else(|| "this wallet has no seed".to_string())
+                }) {
+                    Ok(w) => Zeroizing::new(w),
+                    Err(e) => return d.finish(call, failed(e), None),
+                };
+                let n = words.len();
+                let mut pages = vec![warn(text(
+                    "BACKUP",
+                    "Seed words",
+                    "Make sure nobody can see the screen.\nWrite each word down on paper.",
+                ))];
+                for (i, w) in words.iter().enumerate() {
+                    pages.push(Page {
+                        big: w.as_str().into(),
+                        body: "never type these into a computer".into(),
+                        ..page(WORD, &format!("WORD {} OF {n}", i + 1))
+                    });
+                }
+                d.pages(call, pages, |d, call| {
+                    d.finish(
+                        call,
+                        Response::SeedShown,
+                        Some(result(true, "Seed hidden.")),
+                    )
+                });
+            },
+        )
+    }
+
+    // ---- accounts and keys
+
+    fn add_account(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        script_type: String,
+        account: u32,
+        path: Option<String>,
+    ) -> Result<(), String> {
+        let t = ScriptType::parse(&script_type).ok_or("unknown script type")?;
+        let path = path
+            .map(|p| {
+                let p = p.trim().trim_start_matches("m/").to_string();
+                bitcoin::bip32::DerivationPath::from_str(&format!("m/{p}"))
+                    .map(|d| (p, d))
+                    .map_err(|e| format!("invalid path: {e}"))
+            })
+            .transpose()?;
+        self.unlocked(
+            call,
+            wallet,
+            "Unlock to add an account to",
+            move |d, call| {
+                let r = (|| {
+                    let secrets = d.secrets(wallet)?;
+                    let w = d.wallets.get_mut(wallet)?;
+                    let mut wallet = w.wallet()?;
+                    let kc = match path {
+                        Some((p, dp)) => wallet.add_account_path(
+                            &format!("{} m/{p}", t.short()),
+                            dp,
+                            t,
+                            &secrets,
+                        ),
+                        None => wallet.add_account(t, account, &secrets),
+                    }
+                    .map_err(|e| e.to_string())?;
+                    let snap = wallet.snapshot("signer");
+                    let k = snap
+                        .keychains
+                        .get(kc as usize)
+                        .ok_or("account not created")?
+                        .clone();
+                    let ids = key_ids(&WalletData {
+                        keychains: vec![k.clone()],
+                        ..snap
+                    })?;
+                    w.allow(ids);
+                    let s = |v: Option<String>| v.ok_or("incomplete account");
+                    Ok::<_, String>(Response::Account {
+                        name: k.name,
+                        xpub: s(k.xpub)?,
+                        path: s(k.path)?,
+                        fingerprint: s(k.fingerprint)?,
+                        script_type: s(k.script_type)?,
+                    })
+                })();
+                match r {
+                    Ok(res) => d.finish(call, res, Some(result(true, "Account added."))),
+                    Err(e) => d.finish(call, failed(e), None),
+                }
+            },
+        )
+    }
+
+    fn import_keys(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        keys: Vec<String>,
+        script_types: Vec<String>,
+    ) -> Result<(), String> {
+        if keys.is_empty() || keys.len() > MAX_IMPORT {
+            return Err(format!("import 1 to {MAX_IMPORT} keys at a time"));
+        }
+        let types = script_types
+            .iter()
+            .map(|s| ScriptType::parse(s).ok_or("unknown script type"))
+            .collect::<Result<Vec<_>, _>>()?;
+        if types.is_empty() {
+            return Err("choose at least one address type".into());
+        }
+        let name = self.wallets.get(wallet)?.name().to_string();
+        let n = keys.len();
+        let confirm = warn(text(
+            "IMPORT KEYS",
+            &format!("{n} key{}", if n == 1 { "" } else { "s" }),
+            &format!(
+                "into {name}\n\nOnly import keys you made\nyourself: whoever else knows\nthem can take these coins."
+            ),
+        ));
+        self.bring_to_front();
+        self.pages(call, vec![confirm], move |d, call| {
+            let r = d.unlocked(
+                call,
+                wallet,
+                "Unlock to import keys into",
+                move |d, call| match d.do_import(wallet, &keys, &types) {
+                    Ok((list, job)) => {
+                        let ok = list.iter().filter(|k| k.pubkey.is_some()).count();
+                        let _ = d.writer.send(SaveJob {
+                            call,
+                            ok: Response::Imported { keys: list },
+                            ..job
+                        });
+                        d.flow = None;
+                        let msg = format!("Imported {ok} of {} keys.", keys.len());
+                        d.show(LED_IDLE, vec![result(ok > 0, &msg)]);
+                    }
+                    Err(e) => d.finish(call, failed(e), None),
+                },
+            );
+            if let Err(e) = r {
+                d.finish(call, failed(e), None);
+            }
+        });
+        Ok(())
+    }
+
+    /// Adds the keys to the vault; returns each key's outcome and the file
+    /// write that stores the vault.
+    fn do_import(
+        &mut self,
+        wallet: WalletId,
+        keys: &[String],
+        types: &[ScriptType],
+    ) -> Result<(Vec<Imported>, SaveJob), String> {
+        let mut secrets = self.secrets(wallet)?;
+        let w = self.wallets.get_mut(wallet)?;
+        let mut wallet = w.wallet()?;
+        let before = wallet.keychains().len();
+        let mut list = Vec::new();
+        for k in keys {
+            list.push(match wallet.import_wif(k, types, 0, &mut secrets) {
+                Ok(id) => Imported {
+                    pubkey: match &wallet.keychains()[id as usize].kind {
+                        illidium_core::keys::KeychainKind::Imported { pubkey, .. } => {
+                            Some(pubkey.to_string())
+                        }
+                        _ => None,
+                    },
+                    error: None,
+                },
+                Err(e) => Imported {
+                    pubkey: None,
+                    error: Some(e.to_string()),
+                },
+            });
+        }
+        let snap = wallet.snapshot("signer");
+        let added: Vec<KeyId> = key_ids(&snap)?.into_iter().skip(before).collect();
+        w.allow(added);
+        let sd = secrets.to_data(w.network());
+        w.vault.update(&sd, None)?;
+        let job = SaveJob {
+            call: 0,
+            path: w.path.clone(),
+            data: Box::new(w.file_data()?),
+            key: w.key.clone(),
+            ok: Response::Saved,
+        };
+        Ok((list, job))
+    }
+
+    // ---- signing
+
+    fn sign_message(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        addr: String,
+        message: String,
+    ) -> Result<(), String> {
+        if message.len() > MAX_MESSAGE {
+            return Err(format!("messages are limited to {MAX_MESSAGE} bytes"));
+        }
+        let w = self.wallets.get(wallet)?;
+        let a = bitcoin::Address::from_str(addr.trim())
+            .map_err(|e| e.to_string())?
+            .require_network(w.network())
+            .map_err(|e| e.to_string())?;
+        let restored = w.wallet()?;
+        let info = restored
+            .addr_by_spk(&a.script_pubkey())
+            .ok_or("not an address of this wallet (or not saved yet)")?;
+        let (id, origin) = (info.id, path_of(&restored, info));
+        let pages = vec![
+            text("SIGN MESSAGE", "", &message),
+            address("WITH ADDRESS", "", &a.to_string(), &origin, true),
+            hold("Sign message", "BIP-137 signature"),
+        ];
+        self.bring_to_front();
+        self.unlocked(
+            call,
+            wallet,
+            "Unlock to sign a message with",
+            move |d, call| {
+                d.pages(call, pages, move |d, call| {
+                    let r = d.secrets(wallet).and_then(|s| {
+                        restored
+                            .sign_message(id, &message, &s)
+                            .map_err(|e| e.to_string())
+                    });
+                    match r {
+                        Ok(signature) => d.finish(
+                            call,
+                            Response::MessageSigned { signature },
+                            Some(result(true, "Signed.\nSent back to the wallet.")),
+                        ),
+                        Err(e) => d.finish(call, failed(e), None),
+                    }
+                });
+            },
+        )
+    }
+
+    /// Shows an address the signer derives itself, with a QR code. With
+    /// the keys unlocked it also proves the address is spendable by them.
+    fn show_address(&mut self, call: u64, wallet: WalletId, addr: String) -> Result<(), String> {
+        let w = self.wallets.get(wallet)?;
+        let a = bitcoin::Address::from_str(addr.trim())
+            .map_err(|e| e.to_string())?
+            .require_network(w.network())
+            .map_err(|e| e.to_string())?;
+        let restored = w.wallet()?;
+        let info = restored
+            .addr_by_spk(&a.script_pubkey())
+            .ok_or("not an address of this wallet (or not saved yet)")?;
+        let kc = &restored.keychains()[info.keychain as usize];
+        let proven = match w.secrets() {
+            Some(Ok(secrets)) => {
+                let secp = bitcoin::secp256k1::Secp256k1::new();
+                kc.private_key(&secp, info.path, &secrets)
+                    .map(|mut k| {
+                        let ok = k.public_key(&secp) == info.pubkey;
+                        k.inner.non_secure_erase();
+                        ok
+                    })
+                    .unwrap_or(false)
+            }
+            _ => false,
+        };
+        let title = match info.path {
+            AddrPath::Derived { change: true, .. } => "CHANGE ADDRESS",
+            AddrPath::Derived { .. } => "RECEIVE ADDRESS",
+            AddrPath::Imported => "IMPORTED KEY",
+        };
+        let comp = restored
+            .compartment(info.compartment)
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        let mut body = format!(
+            "{} · {}\ncompartment {comp}",
+            info.script_type.label(),
+            path_of(&restored, info)
+        );
+        if !info.label.is_empty() {
+            body.push_str(&format!("\n“{}”", info.label));
+        }
+        if !proven {
+            body.push_str("\nfrom the xpub; unlock to prove");
+        }
+        let s = a.to_string();
+        let pages = vec![
+            address(title, "", &s, &body, proven),
+            Page {
+                qr: crate::qr::image(&s),
+                body: "scan to pay this address".into(),
+                ..page(QR, "QR")
+            },
+        ];
+        self.bring_to_front();
+        self.pages(call, pages, |d, call| {
+            d.reply(call, Response::AddressShown);
+            d.flow = None;
+            d.idle();
+        });
+        Ok(())
+    }
+
+    fn sign_psbt(&mut self, call: u64, wallet: WalletId, psbt: String) -> Result<(), String> {
+        let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
+        self.bring_to_front();
+        self.unlocked(call, wallet, "Unlock to sign with", move |d, call| match d
+            .review(wallet, &psbt)
+        {
+            Ok(pages) => d.pages(call, pages, move |d, call| {
+                let mut psbt = psbt;
+                let r = d.secrets(wallet).and_then(|s| {
+                    let net = d.wallets.get(wallet)?.network();
+                    illidium_core::device::sign(&mut psbt, &s, net).map_err(|e| e.to_string())
+                });
+                match r {
+                    Ok(0) => d.finish(call, failed("no input of this wallet to sign"), None),
+                    Ok(_) => d.finish(
+                        call,
+                        Response::PsbtSigned {
+                            psbt: psbt.to_string(),
+                        },
+                        Some(result(true, "Signed.\nSent back to the wallet.")),
+                    ),
+                    Err(e) => d.finish(call, failed(e), None),
+                }
+            }),
+            Err(e) => d.finish(call, failed(e), None),
+        })
+    }
+
+    /// The review, worked out from the PSBT and the signer's own keys.
+    fn review(&self, wallet: WalletId, psbt: &Psbt) -> Result<Vec<Page>, String> {
+        let w = self.wallets.get(wallet)?;
+        let secrets = self.secrets(wallet)?;
+        let r = illidium_core::device::review(psbt, &secrets, w.network())
+            .map_err(|e| e.to_string())?;
+        if r.inputs.iter().all(|i| i.ours.is_none()) {
+            return Err("no input of this wallet to sign".into());
+        }
+        Ok(review_pages(&r))
+    }
+}
+
+/// The review screens for a transaction, from the signer's own analysis
+/// of the PSBT: payments to others, payments to ourselves, change, fee.
+fn review_pages(r: &illidium_core::device::Review) -> Vec<Page> {
+    // Payments (someone else's address), payments to ourselves (our
+    // own receive addresses, proven by derivation), and change.
+    let payments: Vec<_> = r.outputs.iter().filter(|o| o.ours.is_none()).collect();
+    let to_self: Vec<_> = r
+        .outputs
+        .iter()
+        .filter(|o| o.ours.is_some() && !o.change)
+        .collect();
+    let changes: Vec<_> = r.outputs.iter().filter(|o| o.change).collect();
+    let mut parts = Vec::new();
+    if !payments.is_empty() {
+        let n = payments.len();
+        parts.push(format!("{n} recipient{}", if n == 1 { "" } else { "s" }));
+    }
+    if !to_self.is_empty() {
+        parts.push("to yourself".to_string());
+    }
+    if !changes.is_empty() {
+        parts.push("change".to_string());
+    }
+    parts.push("fee".to_string());
+    let mut pages = vec![text("REQUEST", "Sign transaction", &parts.join(" · "))];
+    if r.foreign_inputs() > 0 {
+        pages.push(warn(text(
+            "OTHER INPUTS",
+            &format!("{} not ours", r.foreign_inputs()),
+            "Some inputs belong to someone else.\nThey are not signed here.",
+        )));
+    }
+    let outs: Vec<_> = payments
+        .iter()
+        .map(|o| (o, false))
+        .chain(to_self.iter().map(|o| (o, true)))
+        .collect();
+    let n = outs.len();
+    for (i, (o, own)) in outs.iter().enumerate() {
+        let tag = if n > 1 {
+            format!(" {}/{n}", i + 1)
+        } else {
+            String::new()
+        };
+        let (send, to, note) = if *own {
+            (
+                format!("TO YOURSELF{tag}"),
+                format!("TO (YOURS){tag}"),
+                format!("yours: {}", o.ours.as_deref().unwrap_or("")),
+            )
+        } else {
+            (
+                format!("SEND{tag}"),
+                format!("TO{tag}"),
+                "someone else's address".to_string(),
+            )
+        };
+        pages.push(Page {
+            big: btc(o.amount).into(),
+            unit: "BTC".into(),
+            body: format!("{} sat", o.amount).into(),
+            ..page(AMOUNT, &send)
+        });
+        pages.push(address(&to, "", &o.address, &note, *own));
+    }
+    for o in &changes {
+        pages.push(address(
+            "CHANGE",
+            &format!("{} BTC", btc(o.amount)),
+            &o.address,
+            &format!("yours: {}", o.ours.as_deref().unwrap_or("")),
+            true,
+        ));
+    }
+    let sending = r.sending();
+    let pct = if sending > 0 {
+        format!(
+            "\n{:.2} % of the amount",
+            r.fee as f64 * 100.0 / sending as f64
+        )
+    } else {
+        String::new()
+    };
+    pages.push(Page {
+        big: r.fee.to_string().into(),
+        unit: "sat".into(),
+        body: format!(
+            "{:.1} sat/vB · {:.0} vB{pct}",
+            r.fee as f64 / r.vsize.max(1.0),
+            r.vsize
+        )
+        .into(),
+        ..page(AMOUNT, "FEE")
+    });
+    let action = if sending > 0 {
+        format!("Send {} BTC", btc(sending))
+    } else {
+        format!("Move {} BTC to yourself", btc(r.to_self()))
+    };
+    pages.push(hold(
+        &action,
+        &format!(
+            "fee {} sat · {}",
+            r.fee,
+            if r.rbf { "replaceable" } else { "final" }
+        ),
+    ));
+    pages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bitcoin::hashes::Hash;
+    use bitcoin::{Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness};
+    use illidium_core::builder::{CoinChoice, Recipient, SendPolicy, SendRequest};
+    use illidium_core::events::{ChainEvent, TxStatus};
+    use illidium_core::types::Chain;
+    use illidium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+
+    fn fund(w: &mut Wallet, spk: &ScriptBuf, sats: u64) -> OutPoint {
+        let tx = Transaction {
+            version: bitcoin::transaction::Version::TWO,
+            lock_time: bitcoin::absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(bitcoin::Txid::from_byte_array([7; 32]), 0),
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(sats),
+                script_pubkey: spk.clone(),
+            }],
+        };
+        let txid = tx.compute_txid();
+        w.apply(vec![
+            ChainEvent::Tip {
+                height: 900_010,
+                time: 1_700_000_000,
+            },
+            ChainEvent::Tx {
+                tx,
+                parents: vec![],
+                status: TxStatus::Confirmed {
+                    height: 900_000,
+                    time: 1_700_000_000,
+                },
+                seen: 1,
+            },
+        ]);
+        OutPoint::new(txid, 0)
+    }
+
+    /// Titles of the review screens for a send of 30 000 sat to `to`.
+    fn titles(to: impl Fn(&mut Wallet) -> bitcoin::Address, change_outputs: u32) -> Vec<String> {
+        let (mut w, secrets) = Wallet::demo(Chain::Mainnet);
+        let kc = w.keychains().iter().find(|k| k.is_account()).unwrap().id;
+        let src = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+        let spk = w.addr(src).spk.clone();
+        let op = fund(&mut w, &spk, 100_000);
+        let address = to(&mut w);
+        let d = w
+            .build(&SendRequest {
+                compartment: DEFAULT_COMPARTMENT,
+                coins: CoinChoice::Manual(vec![op]),
+                recipients: vec![Recipient {
+                    address,
+                    amount: Some(Amount::from_sat(30_000)),
+                }],
+                fee_rate: 2.0,
+                rbf: true,
+                allow_mixing: false,
+                policy: SendPolicy {
+                    change_outputs,
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        // Through base64, as it travels over the pipe.
+        let psbt = Psbt::from_str(&d.psbt.to_string()).unwrap();
+        let r = illidium_core::device::review(&psbt, &secrets, w.network()).unwrap();
+        review_pages(&r)
+            .iter()
+            .map(|p| p.title.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn review_names_own_receive_addresses_not_change() {
+        let own = |w: &mut Wallet| {
+            let kc = w.keychains().iter().find(|k| k.is_account()).unwrap().id;
+            let id = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+            w.addr(id).address.clone()
+        };
+        let t = titles(own, 1);
+        assert_eq!(
+            t,
+            [
+                "REQUEST",
+                "TO YOURSELF",
+                "TO (YOURS)",
+                "CHANGE",
+                "FEE",
+                "SIGN?"
+            ],
+            "{t:?}"
+        );
+        let other = |_: &mut Wallet| {
+            bitcoin::Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+                .unwrap()
+                .assume_checked()
+        };
+        let t = titles(other, 2);
+        assert_eq!(
+            t,
+            ["REQUEST", "SEND", "TO", "CHANGE", "CHANGE", "FEE", "SIGN?"],
+            "{t:?}"
+        );
+    }
+
+    #[test]
+    fn amounts() {
+        assert_eq!(btc(12_000_000), "0.12 000 000");
+        assert_eq!(btc(1), "0.00 000 001");
+        assert_eq!(btc(2_100_000_000_000_000), "21000000.00 000 000");
+    }
+}

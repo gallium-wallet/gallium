@@ -3,12 +3,183 @@ import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
 import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
 
+component Stat inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> big;
+    in property <color> color: Theme.text;
+    spacing: Theme.s3;
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        width: 110px;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.value;
+        color: root.color;
+        font-size: root.big ? Theme.font-large : Theme.font;
+        font-weight: root.big ? 600 : 400;
+        vertical-alignment: center;
+    }
+}
+
+// Balance over time, with axes and a hover crosshair.
+component BalanceChart inherits Rectangle {
+    property <length> axis-w: 86px;
+    property <length> axis-h: 18px;
+    property <length> plot-x: root.axis-w;
+    property <length> plot-y: 6px;
+    property <length> plot-w: root.width - root.axis-w;
+    property <length> plot-h: root.height - root.axis-h - 6px;
+    property <bool> has-data: WalletUi.chart-path != "" && WalletUi.chart-points.length > 0;
+    property <int> hover: ta.has-hover && root.has-data
+        ? Math.clamp(Math.floor(ta.mouse-x / root.plot-w * WalletUi.chart-points.length), 0, WalletUi.chart-points.length - 1)
+        : -1;
+
+    if !root.has-data: Text {
+        text: "No transactions yet.";
+        color: Theme.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // Horizontal grid lines and amount labels.
+    for t in WalletUi.chart-y-ticks: Rectangle {
+        visible: root.has-data;
+        x: 0;
+        y: root.plot-y + root.plot-h * (1 - t.pos) - 7px;
+        width: root.width;
+        height: 14px;
+        Text {
+            x: 0;
+            width: root.axis-w - 8px;
+            text: t.label;
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: root.axis-w;
+            y: 7px;
+            width: root.plot-w;
+            height: 1px;
+            background: t.pos == 0 ? Theme.faint : Theme.line;
+        }
+    }
+    // Date labels.
+    for t in WalletUi.chart-x-ticks: Text {
+        visible: root.has-data;
+        x: root.plot-x + root.plot-w * t.pos - (t.pos == 0 ? 0 : t.pos == 1 ? 80px : 40px);
+        y: root.height - root.axis-h;
+        width: 80px;
+        text: t.label;
+        color: Theme.muted;
+        font-size: Theme.font-small;
+        horizontal-alignment: t.pos == 0 ? left : t.pos == 1 ? right : center;
+    }
+    if root.has-data: Path {
+        x: root.plot-x;
+        y: root.plot-y;
+        width: root.plot-w;
+        height: root.plot-h;
+        viewbox-width: 1000;
+        viewbox-height: 100;
+        commands: WalletUi.chart-path;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+    if root.hover >= 0: Rectangle {
+        x: root.plot-x + WalletUi.chart-points[root.hover].x * root.plot-w;
+        y: root.plot-y;
+        width: 1px;
+        height: root.plot-h;
+        background: Theme.muted;
+    }
+    if root.hover >= 0: Rectangle {
+        x: root.plot-x + WalletUi.chart-points[root.hover].x * root.plot-w - 4px;
+        y: root.plot-y + WalletUi.chart-points[root.hover].y * root.plot-h - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.accent;
+        border-width: 2px;
+        border-color: Theme.card;
+    }
+    if root.hover >= 0: Rectangle {
+        property <length> px: root.plot-x + WalletUi.chart-points[root.hover].x * root.plot-w;
+        x: self.px + 12px + self.width > root.width ? self.px - 12px - self.width : self.px + 12px;
+        y: root.plot-y;
+        width: tip.preferred-width + 16px;
+        height: tip.preferred-height + 10px;
+        background: Theme.card;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000030;
+        tip := Text {
+            text: WalletUi.chart-points[root.hover].tip;
+            color: Theme.text;
+            font-size: Theme.font-small;
+        }
+    }
+    ta := TouchArea {
+        x: root.plot-x;
+        y: root.plot-y;
+        width: root.plot-w;
+        height: root.plot-h;
+    }
+}
+
+// Sparrow-style summary of the whole wallet.
+component Dashboard inherits HorizontalLayout {
+    spacing: Theme.s6;
+    height: 150px;
+    VerticalLayout {
+        width: 360px;
+        spacing: Theme.s2;
+        alignment: center;
+        Stat {
+            label: "Balance";
+            value: WalletUi.dash-balance;
+            big: true;
+        }
+        Stat {
+            label: "Unconfirmed";
+            value: WalletUi.dash-unconfirmed;
+            color: WalletUi.dash-unconfirmed == "none" ? Theme.muted : Theme.pending;
+        }
+        if WalletUi.dash-frozen != "": Stat {
+            label: "Frozen";
+            value: WalletUi.dash-frozen;
+            color: Theme.frozen;
+        }
+        Stat {
+            label: "Transactions";
+            value: WalletUi.dash-txs;
+        }
+    }
+    BalanceChart {
+        horizontal-stretch: 1;
+    }
+}
+
 export component HistoryTab inherits VerticalLayout {
-    property <length> w-status: 70px;
+    property <length> w-status: 86px;
+    // Amount columns sized for "+0.48 000 000" in mono, so a whole taproot
+    // address fits in Description at the default window width.
+    property <length> w-amount: 132px;
     property <length> w-date: 130px;
     property <length> w-comp: 150px;
     padding: Theme.s3;
     spacing: Theme.s2;
+
+    Dashboard { }
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
 
     HorizontalLayout {
         spacing: Theme.s2;
@@ -41,8 +212,8 @@ export component HistoryTab inherits VerticalLayout {
                 HeaderCell { text: "Date (UTC)"; width: root.w-date; }
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
                 HeaderCell { text: "Description"; horizontal-stretch: 1; }
-                HeaderCell { text: "Amount"; width: Theme.amount-width; numeric: true; }
-                HeaderCell { text: "Balance"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Amount"; width: root.w-amount; numeric: true; }
+                HeaderCell { text: "Balance"; width: root.w-amount; numeric: true; }
             }
         }
         ListView {
@@ -89,12 +260,12 @@ export component HistoryTab inherits VerticalLayout {
                         }
                         Cell { text: row.description; horizontal-stretch: 1; }
                         Cell {
-                            width: Theme.amount-width;
+                            width: root.w-amount;
                             text: row.amount;
                             numeric: true;
                             color: row.negative ? Theme.negative : Theme.positive;
                         }
-                        Cell { width: Theme.amount-width; text: row.balance; numeric: true; dim: true; }
+                        Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
                     }
                 }
             }

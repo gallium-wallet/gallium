@@ -4,6 +4,8 @@ export struct WalletTab {
     name: string,
     network: string,
     demo: bool,
+    // "", "🔒" (keys sealed) or "🔓" (unlocked for this session)
+    lock: string,
 }
 
 export struct Choice {

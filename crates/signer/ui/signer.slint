@@ -1,0 +1,851 @@
+// Illidium Signer: a virtual hardware wallet. The device body, screen and
+// buttons are drawn entirely from a `Skin`, so new skins are data only.
+import "../../gui/ui/fonts/DejaVuSansMono.ttf";
+import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
+
+export struct Skin {
+    name: string,
+    model: string,
+    // Room behind the device.
+    desk: color,
+    // Body: gradient top to bottom, outline, inner rim light.
+    body-top: color,
+    body-bottom: color,
+    edge: color,
+    rim: color,
+    radius: length,
+    // Engraved text and the status light.
+    label: color,
+    // Screen: glass background, text, secondary text, accent, warning.
+    bezel: color,
+    screen: color,
+    ink: color,
+    dim: color,
+    accent: color,
+    warn: color,
+    // Physical buttons.
+    button-top: color,
+    button-bottom: color,
+    button-edge: color,
+    button-ink: color,
+}
+
+// One screen of a request. `kind`:
+// 0 text, 1 amount, 2 address, 3 seed word, 4 hold-to-confirm,
+// 5 password, 6 result.
+export struct Page {
+    kind: int,
+    title: string,
+    big: string,
+    unit: string,
+    groups: [string],
+    body: string,
+    verified: bool,
+    tone: int, // 0 normal, 1 good, 2 bad
+}
+
+global Mono {
+    out property <string> family: "DejaVu Sans Mono";
+}
+
+// The OLED/e-ink screen content for one page.
+component Screen inherits Rectangle {
+    in property <Skin> skin;
+    in property <Page> page;
+    in property <int> index;
+    in property <int> count;
+    in property <float> hold;
+    in property <bool> last;
+    in-out property <string> password;
+    in property <string> phrase;
+    callback submit-password(string);
+
+    background: skin.screen;
+    border-radius: 8px;
+    clip: true;
+
+    VerticalLayout {
+        padding: 14px;
+        padding-bottom: 10px;
+        spacing: 8px;
+
+        // Header.
+        HorizontalLayout {
+            height: 14px;
+            Text {
+                text: root.page.title;
+                color: root.page.tone == 2 ? root.skin.warn : root.skin.dim;
+                font-family: Mono.family;
+                font-size: 11px;
+                letter-spacing: 1.5px;
+                horizontal-stretch: 1;
+            }
+            if root.count > 1: Text {
+                text: (root.index + 1) + "/" + root.count;
+                color: root.skin.dim;
+                font-family: Mono.family;
+                font-size: 11px;
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: root.skin.dim.transparentize(0.6);
+        }
+
+        // Body.
+        Rectangle {
+            vertical-stretch: 1;
+
+            // 0: text
+            if root.page.kind == 0: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                if root.page.big != "": Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.page.big == "" ? root.skin.ink : root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 1: amount
+            if root.page.kind == 1: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 26px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.page.unit;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+                if root.page.body != "": Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 2: address in groups of four, three per line; first and last
+            // group bold, as on hardware wallets.
+            if root.page.kind == 2: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                if root.page.big != "": Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                GridLayout {
+                    spacing-horizontal: 12px;
+                    spacing-vertical: 4px;
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    for g[i] in root.page.groups: Text {
+                        col: Math.mod(i, 4);
+                        row: i / 4;
+                        text: g;
+                        color: i == 0 || i == root.page.groups.length - 1 ? root.skin.ink : root.skin.ink.transparentize(0.25);
+                        font-family: Mono.family;
+                        font-size: 17px;
+                        font-weight: i == 0 || i == root.page.groups.length - 1 ? 700 : 400;
+                        horizontal-alignment: center;
+                    }
+                }
+                if root.page.verified: Text {
+                    text: "✓ " + root.page.body;
+                    color: root.skin.accent;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if !root.page.verified && root.page.body != "": Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 3: one seed word
+            if root.page.kind == 3: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 32px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.warn;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 4: hold to confirm
+            if root.page.kind == 4: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 18px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: root.skin.accent;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.hold;
+                        border-radius: 4px;
+                        background: root.skin.accent;
+                    }
+                }
+            }
+
+            // 5: password, under the security phrase
+            if root.page.kind == 5: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "◆ " + root.phrase + " ◆";
+                        color: root.skin.accent;
+                        font-family: Mono.family;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "your security phrase · missing? don't type";
+                        color: root.skin.dim;
+                        font-family: Mono.family;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                    }
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 30px;
+                    border-width: 1px;
+                    border-color: root.skin.dim;
+                    border-radius: 4px;
+                    pw := TextInput {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        vertical-alignment: center;
+                        input-type: InputType.password;
+                        text <=> root.password;
+                        color: root.skin.ink;
+                        font-family: Mono.family;
+                        font-size: 15px;
+                        selection-background-color: root.skin.accent.transparentize(0.6);
+                        accepted => { root.submit-password(self.text); }
+                        init => { self.focus(); }
+                    }
+                }
+                if root.page.unit != "": Text {
+                    text: root.page.unit;
+                    color: root.skin.warn;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // 6: result
+            if root.page.kind == 6: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: root.page.big;
+                    color: root.page.tone == 2 ? root.skin.warn : root.skin.accent;
+                    font-size: 44px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Button hints.
+        HorizontalLayout {
+            height: 14px;
+            Text {
+                text: root.page.kind == 6 ? "" : (root.index == 0 ? "✕ reject" : "✕ back");
+                color: root.skin.dim;
+                font-family: Mono.family;
+                font-size: 11px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 ? "✓ unlock" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
+                font-family: Mono.family;
+                font-size: 11px;
+                horizontal-alignment: right;
+            }
+        }
+    }
+
+    // Glass: a faint reflection across the top.
+    Rectangle {
+        y: 0;
+        height: parent.height * 0.45;
+        border-radius: 8px;
+        background: @linear-gradient(180deg, #ffffff10 0%, #ffffff00 100%);
+    }
+}
+
+// A round physical button.
+component HwButton inherits Rectangle {
+    in property <Skin> skin;
+    in property <string> icon;
+    in property <bool> ring;
+    in property <float> progress;
+    out property <bool> pressed: ta.pressed;
+    callback clicked();
+    width: 62px;
+    height: 62px;
+    border-radius: self.width / 2;
+    background: ta.pressed
+        ? @linear-gradient(180deg, root.skin.button-bottom 0%, root.skin.button-top 100%)
+        : @linear-gradient(180deg, root.skin.button-top 0%, root.skin.button-bottom 100%);
+    border-width: 1px;
+    border-color: root.skin.button-edge;
+    drop-shadow-blur: ta.pressed ? 2px : 6px;
+    drop-shadow-offset-y: ta.pressed ? 1px : 3px;
+    drop-shadow-color: #00000066;
+    // Accent ring (confirm button while a signature waits).
+    if root.ring: Rectangle {
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        x: -4px;
+        y: -4px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.skin.accent.transparentize(0.6 - 0.6 * root.progress);
+    }
+    Path {
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (ta.pressed ? 1px : 0px);
+        viewbox-width: 20;
+        viewbox-height: 20;
+        stroke: root.skin.button-ink;
+        stroke-width: 2.6px;
+        commands: root.icon == "x" ? "M 3 3 L 17 17 M 17 3 L 3 17" : "M 2 11 L 8 17 L 18 4";
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One rubber key.
+component Key inherits Rectangle {
+    in property <Skin> skin;
+    in property <string> label;
+    in property <bool> accent;
+    callback tapped();
+    height: 30px;
+    border-radius: 6px;
+    background: ta.pressed
+        ? @linear-gradient(180deg, root.skin.button-bottom 0%, root.skin.button-top 100%)
+        : @linear-gradient(180deg, root.skin.button-top 0%, root.skin.button-bottom 100%);
+    border-width: 1px;
+    border-color: root.accent ? root.skin.accent : root.skin.button-edge;
+    drop-shadow-blur: ta.pressed ? 0px : 2px;
+    drop-shadow-offset-y: ta.pressed ? 0px : 1px;
+    drop-shadow-color: #00000055;
+    Text {
+        text: root.label;
+        color: root.skin.button-ink;
+        font-family: Mono.family;
+        font-size: 13px;
+        y: ta.pressed ? (parent.height - self.height) / 2 + 1px : (parent.height - self.height) / 2;
+    }
+    ta := TouchArea {
+        clicked => { root.tapped(); }
+    }
+}
+
+// A small keyboard that slides out of the device for passwords. Clicking
+// it produces no keystrokes, so ordinary keyloggers see nothing.
+component Keyboard inherits VerticalLayout {
+    in property <Skin> skin;
+    callback key(string);
+    property <bool> symbols;
+    property <bool> shift;
+    property <[[string]]> letters: [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "-"],
+        ["z", "x", "c", "v", "b", "n", "m", ",", ".", "/"],
+    ];
+    property <[[string]]> signs: [
+        ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"],
+        ["_", "=", "+", "[", "]", "{", "}", ";", ":", "?"],
+        ["'", "\"", "`", "~", "<", ">", "|", "\\", "€", "£"],
+        ["°", "§", "¥", "¢", "¿", "¡", "«", "»", "…", "·"],
+    ];
+    spacing: 5px;
+    for row in (root.symbols ? root.signs : root.letters): HorizontalLayout {
+        spacing: 4px;
+        for k in row: Key {
+            skin: root.skin;
+            label: root.shift && !root.symbols ? k.to-uppercase() : k;
+            horizontal-stretch: 1;
+            tapped => {
+                root.key(root.shift && !root.symbols ? k.to-uppercase() : k);
+                root.shift = false;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        Key {
+            skin: root.skin;
+            label: "⇧";
+            accent: root.shift;
+            width: 40px;
+            tapped => { root.shift = !root.shift; }
+        }
+        Key {
+            skin: root.skin;
+            label: root.symbols ? "abc" : "#+=";
+            width: 44px;
+            tapped => {
+                root.symbols = !root.symbols;
+                root.shift = false;
+            }
+        }
+        Key {
+            skin: root.skin;
+            label: "space";
+            horizontal-stretch: 1;
+            tapped => { root.key(" "); }
+        }
+        Key {
+            skin: root.skin;
+            label: "del";
+            width: 40px;
+            tapped => { root.key("⌫"); }
+        }
+        Key {
+            skin: root.skin;
+            label: "ok";
+            accent: true;
+            width: 44px;
+            tapped => { root.key("⏎"); }
+        }
+    }
+}
+
+// The whole device.
+component Device inherits Rectangle {
+    in property <Skin> skin;
+    in property <[Page]> pages;
+    in-out property <int> page: 0;
+    in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error
+    in-out property <string> password;
+    in property <string> phrase;
+    // Slide out the keyboard on password pages.
+    in property <bool> keyboard: true;
+    callback confirmed();
+    callback rejected();
+    callback submit-password(string);
+    callback key(string);
+    callback start-drag();
+    callback power();
+
+    // Only for screenshots on a solid background.
+    in property <bool> drawn-shadow;
+    property <Page> current: root.pages[root.page];
+    out property <bool> drawer: root.keyboard && root.current.kind == 5;
+    property <length> base-height: 560px;
+    property <length> drawer-height: 220px;
+    property <bool> last: root.page >= root.pages.length - 1;
+    property <bool> holding: (ok.pressed || key-hold) && root.current.kind == 4;
+    property <bool> key-hold;
+    in-out property <float> hold: 0;
+
+    width: 340px;
+    height: root.base-height + (root.drawer ? root.drawer-height : 0px);
+    animate height { duration: 260ms; easing: ease-out; }
+    border-radius: root.skin.radius;
+    background: @linear-gradient(180deg, root.skin.body-top 0%, root.skin.body-bottom 100%);
+    border-width: 1px;
+    border-color: root.skin.edge;
+    // No drawn shadow: in a transparent window the system shadows the
+    // device's own shape (a drawn one would get its own outline on macOS).
+    drop-shadow-blur: root.drawn-shadow ? 28px : 0px;
+    drop-shadow-offset-y: root.drawn-shadow ? 14px : 0px;
+    drop-shadow-color: #0000005a;
+
+    function next() {
+        if root.current.kind == 4 { return; }
+        if root.current.kind == 5 {
+            root.submit-password(root.password);
+            return;
+        }
+        if root.last { root.confirmed(); } else { root.page += 1; }
+    }
+    function back() {
+        if root.page > 0 && root.current.kind != 6 { root.page -= 1; } else { root.rejected(); }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.holding || root.hold > 0;
+        triggered => {
+            if root.holding {
+                root.hold = Math.min(1, root.hold + 0.016 / 1.2);
+                if root.hold >= 1 {
+                    root.hold = 0;
+                    root.key-hold = false;
+                    root.confirmed();
+                }
+            } else {
+                root.hold = Math.max(0, root.hold - 0.08);
+            }
+        }
+    }
+
+    // Drag the device by its body.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.start-drag();
+            }
+        }
+    }
+
+    // Inner rim light.
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: root.skin.radius - 2px;
+        border-width: 1px;
+        border-color: root.skin.rim;
+    }
+
+    // Top: status light and engraved model.
+    Rectangle {
+        x: 26px;
+        y: 24px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: root.led == 2 ? #e5484d : root.led == 1 ? #f5a524 : #3dd68c;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: self.background;
+    }
+    Text {
+        x: 44px;
+        y: 20px;
+        text: "ILLIDIUM";
+        color: root.skin.label;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 4px;
+    }
+    Text {
+        x: parent.width - self.width - 52px;
+        y: 20px;
+        text: root.skin.model;
+        color: root.skin.label;
+        font-size: 12px;
+        letter-spacing: 1px;
+    }
+    // Power: hides the device (closes the preview).
+    Rectangle {
+        x: parent.width - 40px;
+        y: 17px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: power-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
+        border-width: 1px;
+        border-color: root.skin.button-edge;
+        Text {
+            text: "⏻";
+            color: root.skin.button-ink;
+            font-size: 11px;
+        }
+        power-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.power(); }
+        }
+    }
+
+    // Screen behind its bezel.
+    Rectangle {
+        x: 22px;
+        y: 48px;
+        width: parent.width - 44px;
+        height: 300px;
+        border-radius: 14px;
+        background: root.skin.bezel;
+        Screen {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            skin: root.skin;
+            page: root.current;
+            index: root.page;
+            count: root.pages.length;
+            hold: root.hold;
+            last: root.last;
+            password <=> root.password;
+            phrase: root.phrase;
+            submit-password(p) => { root.submit-password(p); }
+        }
+    }
+
+    // The keyboard drawer, between the buttons and the engraving.
+    Keyboard {
+        x: 18px;
+        y: 476px;
+        width: parent.width - 36px;
+        height: root.drawer-height - 24px;
+        skin: root.skin;
+        opacity: root.drawer ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+        key(k) => { root.key(k); }
+    }
+
+    // Buttons.
+    HwButton {
+        x: 58px;
+        y: 384px;
+        skin: root.skin;
+        icon: "x";
+        clicked => { root.back(); }
+    }
+    ok := HwButton {
+        x: parent.width - self.width - 58px;
+        y: 384px;
+        skin: root.skin;
+        icon: "check";
+        ring: root.current.kind == 4;
+        progress: root.hold;
+        clicked => { root.next(); }
+    }
+
+    // Bottom engraving and a port.
+    Text {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 74px;
+        text: "OFFLINE SIGNER · NO NETWORK";
+        color: root.skin.label;
+        font-size: 9px;
+        letter-spacing: 2px;
+    }
+    Rectangle {
+        x: (parent.width - 44px) / 2;
+        y: parent.height - 14px;
+        width: 44px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: root.skin.bezel;
+    }
+
+    // Keyboard: → / Enter = ✓ (hold Enter to sign), ← / Esc = ✕.
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
+                if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 { root.next(); }
+                return accept;
+            }
+            if e.text == Key.Escape || e.text == Key.LeftArrow {
+                root.back();
+                return accept;
+            }
+            reject
+        }
+        key-released(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.key-hold = false;
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <color> ink;
+    callback clicked();
+    height: 26px;
+    width: label.preferred-width + 20px;
+    border-radius: 13px;
+    background: root.active ? root.ink.transparentize(0.8) : ta.has-hover ? root.ink.transparentize(0.9) : transparent;
+    border-width: 1px;
+    border-color: root.ink.transparentize(0.6);
+    label := Text {
+        text: root.text;
+        color: root.ink;
+        font-size: 12px;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SignerWindow inherits Window {
+    title: "Illidium Signer";
+    no-frame: true;
+    background: transparent;
+    always-on-top: root.on-top;
+    // Room for the device with its keyboard drawer and its shadow.
+    width: 400px;
+    height: 840px;
+    in property <Skin> skin;
+    in property <[Page]> pages;
+    in-out property <int> page;
+    in property <int> led;
+    in-out property <string> password;
+    in property <string> phrase;
+    in property <bool> on-top;
+    in property <bool> drawn-shadow;
+    callback confirmed();
+    callback rejected();
+    callback submit-password(string);
+    callback key(string);
+    callback start-drag();
+    callback power();
+
+    Device {
+        x: (parent.width - self.width) / 2;
+        y: 20px;
+        skin: root.skin;
+        pages: root.pages;
+        page <=> root.page;
+        led: root.led;
+        password <=> root.password;
+        phrase: root.phrase;
+        drawn-shadow: root.drawn-shadow;
+        confirmed => { root.confirmed(); }
+        rejected => { root.rejected(); }
+        submit-password(p) => { root.submit-password(p); }
+        key(k) => { root.key(k); }
+        start-drag => { root.start-drag(); }
+        power => { root.power(); }
+    }
+}
+
+// Preview only: pick a screen and a skin.
+export component PreviewControls inherits Window {
+    title: "Signer preview";
+    background: #1c1d20;
+    in property <[string]> skins;
+    in property <int> skin-index;
+    in property <[string]> scenarios;
+    in property <int> scenario;
+    callback pick-skin(int);
+    callback pick-scenario(int);
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        Text {
+            text: "Screens";
+            color: #9a9a9a;
+            font-size: 11px;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for s[i] in root.scenarios: Chip {
+                text: s;
+                ink: #e8e8e8;
+                active: i == root.scenario;
+                clicked => { root.pick-scenario(i); }
+            }
+        }
+        Text {
+            text: "Skins";
+            color: #9a9a9a;
+            font-size: 11px;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            for s[i] in root.skins: Chip {
+                text: s;
+                ink: #e8e8e8;
+                active: i == root.skin-index;
+                clicked => { root.pick-skin(i); }
+            }
+        }
+    }
+}

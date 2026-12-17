@@ -1,0 +1,85 @@
+//! `--screenshot DIR`: every scenario in the first skin, and the transaction
+//! review in every skin, rendered headlessly to PNG.
+
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::{PhysicalSize, Rgb8Pixel};
+
+use crate::Preview;
+
+struct ShotPlatform {
+    window: Rc<MinimalSoftwareWindow>,
+    start: Instant,
+}
+
+impl Platform for ShotPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+    fn duration_since_start(&self) -> Duration {
+        self.start.elapsed()
+    }
+}
+
+const SCALE: f32 = 2.0;
+
+fn save(win: &MinimalSoftwareWindow, path: &Path) {
+    let (w, h) = ((400.0 * SCALE) as u32, (840.0 * SCALE) as u32);
+    win.dispatch_event(WindowEvent::ScaleFactorChanged {
+        scale_factor: SCALE,
+    });
+    win.set_size(PhysicalSize::new(w, h));
+    let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
+    for _ in 0..3 {
+        slint::platform::update_timers_and_animations();
+        win.request_redraw();
+        win.draw_if_needed(|r| {
+            r.render(&mut buf, w as usize);
+        });
+    }
+    let file = std::fs::File::create(path).expect("png");
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let bytes: Vec<u8> = buf.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+    enc.write_header()
+        .expect("header")
+        .write_image_data(&bytes)
+        .expect("data");
+    eprintln!("wrote {}", path.display());
+}
+
+pub fn run(dir: &str) {
+    let dir = Path::new(dir);
+    std::fs::create_dir_all(dir).expect("dir");
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(ShotPlatform {
+        window: window.clone(),
+        start: Instant::now(),
+    }))
+    .expect("platform");
+    let p = Preview::new(false).expect("window");
+    p.ui.set_drawn_shadow(true);
+    let _ = slint::ComponentHandle::show(&p.ui);
+    for sc in 0..p.scenario_count() {
+        p.set_scenario(sc);
+        save(&window, &dir.join(format!("signer-{sc}.png")));
+    }
+    // The transaction: destination page and hold page in every skin.
+    for sk in 0..p.skin_count() {
+        p.set_skin(sk);
+        p.set_scenario(3);
+        p.ui.set_page(2);
+        save(&window, &dir.join(format!("skin-{sk}-to.png")));
+        p.ui.set_page(3);
+        save(&window, &dir.join(format!("skin-{sk}-change.png")));
+    }
+    p.set_skin(0);
+    p.set_scenario(3);
+    p.ui.set_page(5);
+    save(&window, &dir.join("signer-hold.png"));
+}

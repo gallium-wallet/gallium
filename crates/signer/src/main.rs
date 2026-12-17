@@ -1,0 +1,314 @@
+//! Illidium Signer: the only process that ever sees private keys. It never
+//! uses the network. This first version is the device's look (`--preview`):
+//! skins and every screen, with sample data.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+slint::include_modules!();
+
+#[cfg(feature = "screenshot")]
+mod shot;
+mod skins;
+
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+const USAGE: &str = "\
+Illidium Signer — offline signing device for Illidium
+
+USAGE:
+    illidium-signer --preview      show the device with sample screens and skins
+";
+
+fn page(kind: i32, title: &str) -> Page {
+    Page {
+        kind,
+        title: title.into(),
+        big: SharedString::new(),
+        unit: SharedString::new(),
+        groups: ModelRc::default(),
+        body: SharedString::new(),
+        verified: false,
+        tone: 0,
+    }
+}
+
+fn groups(addr: &str) -> ModelRc<SharedString> {
+    let g: Vec<SharedString> = addr
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(4)
+        .map(|c| c.iter().collect::<String>().into())
+        .collect();
+    ModelRc::new(VecModel::from(g))
+}
+
+/// Sample requests, as the wallet will send them.
+pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
+    let tx = vec![
+        Page {
+            big: "Sign transaction".into(),
+            body: "Demo wallet 1\nfrom compartment Savings\n1 recipient · change · fee".into(),
+            ..page(0, "REQUEST")
+        },
+        Page {
+            big: "0.12 000 000".into(),
+            unit: "BTC".into(),
+            body: "≈ 12 000 000 sat".into(),
+            ..page(1, "SEND")
+        },
+        Page {
+            groups: groups("bc1pekgrkpdnjp3aylpnnvxmh90s9uhy0qn5yszplp37tuwv6ngqt3kqnqx9eq"),
+            body: "taproot · not in this wallet".into(),
+            ..page(2, "TO")
+        },
+        Page {
+            big: "0.35 999 076 BTC".into(),
+            groups: groups("bc1pxdkms072ckqs22z7gzzm4rdx3rnvcf6asuy8m97nvq9n70kgqq3s0kfm"),
+            body: "yours: m/86'/0'/0'/1/7".into(),
+            verified: true,
+            ..page(2, "CHANGE → SAVINGS")
+        },
+        Page {
+            big: "924".into(),
+            unit: "sat".into(),
+            body: "6.0 sat/vB · 154 vB\n0.77 % of the amount".into(),
+            ..page(1, "FEE")
+        },
+        Page {
+            big: "Send 0.12 BTC".into(),
+            body: "fee 924 sat · replaceable".into(),
+            ..page(4, "SIGN?")
+        },
+    ];
+    let message = vec![
+        Page {
+            body: "I control this address.\nIllidium, 2026-12-17".into(),
+            ..page(0, "SIGN MESSAGE")
+        },
+        Page {
+            groups: groups("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"),
+            body: "native segwit · m/84'/0'/0'/0/0".into(),
+            ..page(2, "WITH ADDRESS")
+        },
+        Page {
+            big: "Sign message".into(),
+            body: "BIP-137 signature".into(),
+            ..page(4, "SIGN?")
+        },
+    ];
+    let words = [
+        "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract", "absurd",
+        "abuse", "access", "accident",
+    ];
+    let mut seed = vec![Page {
+        big: "Seed words".into(),
+        body: "Make sure nobody can see the screen.\nWrite each word down on paper.".into(),
+        tone: 2,
+        ..page(0, "BACKUP")
+    }];
+    for (i, w) in words.iter().enumerate() {
+        seed.push(Page {
+            big: (*w).into(),
+            body: "never type these into a computer".into(),
+            ..page(3, &format!("WORD {} OF 12", i + 1))
+        });
+    }
+    let locked = vec![Page {
+        body: "Demo wallet 1 is locked.\nEnter its password.".into(),
+        ..page(5, "LOCKED")
+    }];
+    let locked_wrong = vec![Page {
+        body: "Demo wallet 1 is locked.\nEnter its password.".into(),
+        unit: "wrong password".into(),
+        ..page(5, "LOCKED")
+    }];
+    let ready = vec![Page {
+        big: "Ready".into(),
+        body: "Demo wallet 1\n[9cea1104] · Mainnet\nwaiting for a request".into(),
+        ..page(0, "IDLE")
+    }];
+    let signed = vec![Page {
+        big: "✓".into(),
+        body: "Signed.\nSent back to the wallet.".into(),
+        tone: 1,
+        ..page(6, "DONE")
+    }];
+    let rejected = vec![Page {
+        big: "✕".into(),
+        body: "Rejected.\nNothing was signed.".into(),
+        tone: 2,
+        ..page(6, "DONE")
+    }];
+    vec![
+        ("Ready", 0, ready),
+        ("Locked", 2, locked),
+        ("Wrong password", 2, locked_wrong),
+        ("Transaction", 1, tx),
+        ("Message", 1, message),
+        ("Seed", 1, seed),
+        ("Signed", 0, signed),
+        ("Rejected", 2, rejected),
+    ]
+}
+
+pub struct Preview {
+    pub ui: SignerWindow,
+    /// Screen and skin pickers (not in headless screenshots).
+    controls: Option<PreviewControls>,
+    skins: Vec<skins::SkinFile>,
+    scenarios: Vec<(&'static str, i32, Vec<Page>)>,
+    scenario: std::cell::Cell<usize>,
+}
+
+impl Preview {
+    pub fn new(with_controls: bool) -> Result<Rc<Preview>, slint::PlatformError> {
+        let ui = SignerWindow::new()?;
+        let controls = if with_controls {
+            Some(PreviewControls::new()?)
+        } else {
+            None
+        };
+        let p = Rc::new(Preview {
+            ui,
+            controls,
+            skins: skins::builtin(),
+            scenarios: scenarios(),
+            scenario: std::cell::Cell::new(0),
+        });
+        if let Some(c) = &p.controls {
+            c.set_skins(ModelRc::new(VecModel::from(
+                p.skins
+                    .iter()
+                    .map(|s| SharedString::from(s.name.as_str()))
+                    .collect::<Vec<_>>(),
+            )));
+            c.set_scenarios(ModelRc::new(VecModel::from(
+                p.scenarios
+                    .iter()
+                    .map(|s| SharedString::from(s.0))
+                    .collect::<Vec<_>>(),
+            )));
+            let w = Rc::downgrade(&p);
+            c.on_pick_skin(move |i| {
+                if let Some(p) = w.upgrade() {
+                    p.set_skin(i as usize);
+                }
+            });
+            let w = Rc::downgrade(&p);
+            c.on_pick_scenario(move |i| {
+                if let Some(p) = w.upgrade() {
+                    p.set_scenario(i as usize);
+                }
+            });
+        }
+        p.ui.set_phrase("amber falcon".into());
+        p.set_skin(0);
+        p.set_scenario(3);
+        // Keys from the device keyboard (no OS keystrokes).
+        let w = Rc::downgrade(&p);
+        p.ui.on_key(move |k| {
+            let Some(p) = w.upgrade() else { return };
+            let mut pw = p.ui.get_password().to_string();
+            match k.as_str() {
+                "⌫" => {
+                    pw.pop();
+                }
+                "⏎" => {
+                    p.ui.invoke_submit_password(pw.as_str().into());
+                    return;
+                }
+                c => pw.push_str(c),
+            }
+            p.ui.set_password(pw.into());
+        });
+        let w = Rc::downgrade(&p);
+        p.ui.on_start_drag(move || {
+            if let Some(p) = w.upgrade() {
+                use slint::winit_030::WinitWindowAccessor;
+                p.ui.window().with_winit_window(|win| {
+                    let _ = win.drag_window();
+                });
+            }
+        });
+        p.ui.on_power(|| {
+            let _ = slint::quit_event_loop();
+        });
+        // In the preview, buttons move between the sample screens.
+        let w = Rc::downgrade(&p);
+        p.ui.on_confirmed(move || {
+            if let Some(p) = w.upgrade() {
+                let next = match p.scenario.get() {
+                    3..=5 => 6, // signed
+                    1 | 2 => 0, // unlocked → ready
+                    _ => 0,
+                };
+                p.set_scenario(next);
+            }
+        });
+        let w = Rc::downgrade(&p);
+        p.ui.on_rejected(move || {
+            if let Some(p) = w.upgrade() {
+                p.set_scenario(7);
+            }
+        });
+        let w = Rc::downgrade(&p);
+        p.ui.on_submit_password(move |pw| {
+            if let Some(p) = w.upgrade() {
+                p.ui.set_password("".into());
+                p.set_scenario(if pw.is_empty() { 2 } else { 0 });
+            }
+        });
+        Ok(p)
+    }
+
+    pub fn set_skin(&self, i: usize) {
+        if let Some(s) = self.skins.get(i) {
+            self.ui.set_skin(s.to_skin());
+            if let Some(c) = &self.controls {
+                c.set_skin_index(i as i32);
+            }
+        }
+    }
+
+    pub fn set_scenario(&self, i: usize) {
+        if let Some((_, led, pages)) = self.scenarios.get(i) {
+            self.ui.set_page(0);
+            self.ui
+                .set_pages(ModelRc::new(VecModel::from(pages.clone())));
+            self.ui.set_led(*led);
+            self.scenario.set(i);
+            if let Some(c) = &self.controls {
+                c.set_scenario(i as i32);
+            }
+        }
+    }
+
+    pub fn skin_count(&self) -> usize {
+        self.skins.len()
+    }
+
+    pub fn scenario_count(&self) -> usize {
+        self.scenarios.len()
+    }
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("--preview") => {
+            let p = Preview::new(true).expect("window");
+            p.ui.show().expect("show");
+            if let Some(c) = &p.controls {
+                c.show().expect("show");
+            }
+            slint::run_event_loop().expect("event loop");
+        }
+        #[cfg(feature = "screenshot")]
+        Some("--screenshot") => shot::run(&args.next().unwrap_or_else(|| "shots".into())),
+        _ => {
+            print!("{USAGE}");
+        }
+    }
+}

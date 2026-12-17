@@ -1,9 +1,11 @@
-//! Keychains: where addresses and their private keys come from.
+//! Keychains: where addresses come from. They hold public keys only; the
+//! matching private keys are looked up in `Secrets` when signing.
 
-use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpriv};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::secp256k1::{All, Secp256k1};
 use bitcoin::{PrivateKey, PublicKey};
 
+use crate::secrets::Secrets;
 use crate::types::ScriptType;
 
 pub type KeychainId = u32;
@@ -12,15 +14,15 @@ pub type KeychainId = u32;
 pub enum KeychainKind {
     /// An HD account (e.g. m/84'/0'/0') with a receive (0) and change (1) chain.
     Account {
-        account_xprv: Xpriv,
+        xpub: Xpub,
         /// Full path of the account from the master key.
         path: DerivationPath,
         master_fingerprint: Fingerprint,
         script_type: ScriptType,
     },
-    /// A single imported private key, watched in one or more script types.
+    /// A single imported key, watched in one or more script types.
     Imported {
-        key: PrivateKey,
+        pubkey: PublicKey,
         script_types: Vec<ScriptType>,
     },
 }
@@ -39,6 +41,13 @@ pub struct Keychain {
 pub enum AddrPath {
     Derived { change: bool, index: u32 },
     Imported,
+}
+
+fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
+    Some([
+        ChildNumber::from_normal_idx(change as u32).ok()?,
+        ChildNumber::from_normal_idx(index).ok()?,
+    ])
 }
 
 impl Keychain {
@@ -61,8 +70,8 @@ impl Keychain {
                 master_fingerprint,
                 ..
             } => format!("[{master_fingerprint}] m/{path}"),
-            KeychainKind::Imported { key, .. } => {
-                if key.compressed {
+            KeychainKind::Imported { pubkey, .. } => {
+                if pubkey.compressed {
                     "imported key".into()
                 } else {
                     "imported key (uncompressed)".into()
@@ -81,35 +90,45 @@ impl Keychain {
                     ..
                 },
                 AddrPath::Derived { change, index },
-            ) => {
-                let p = acct.extend([
-                    ChildNumber::from_normal_idx(change as u32).ok()?,
-                    ChildNumber::from_normal_idx(index).ok()?,
-                ]);
-                Some((*master_fingerprint, p))
-            }
+            ) => Some((*master_fingerprint, acct.extend(rel(change, index)?))),
             _ => None,
         }
     }
 
-    /// The private key for an address of this keychain. Only called while
-    /// signing; the result must not be kept.
-    pub fn private_key(&self, secp: &Secp256k1<All>, path: AddrPath) -> Option<PrivateKey> {
-        match (&self.kind, path) {
-            (KeychainKind::Account { account_xprv, .. }, AddrPath::Derived { change, index }) => {
-                let rel = [
-                    ChildNumber::from_normal_idx(change as u32).ok()?,
-                    ChildNumber::from_normal_idx(index).ok()?,
-                ];
-                let x = account_xprv.derive_priv(secp, &rel).ok()?;
-                Some(x.to_priv())
-            }
-            (KeychainKind::Imported { key, .. }, AddrPath::Imported) => Some(*key),
-            _ => None,
-        }
-    }
-
+    /// The public key of an address: no secrets needed.
     pub fn public_key(&self, secp: &Secp256k1<All>, path: AddrPath) -> Option<PublicKey> {
-        self.private_key(secp, path).map(|k| k.public_key(secp))
+        match (&self.kind, path) {
+            (KeychainKind::Account { xpub, .. }, AddrPath::Derived { change, index }) => {
+                let x = xpub.derive_pub(secp, &rel(change, index)?).ok()?;
+                Some(PublicKey::new(x.public_key))
+            }
+            (KeychainKind::Imported { pubkey, .. }, AddrPath::Imported) => Some(*pubkey),
+            _ => None,
+        }
+    }
+
+    /// The private key for an address, from `secrets`. Only called while
+    /// signing; the caller wipes the result after use.
+    pub fn private_key(
+        &self,
+        secp: &Secp256k1<All>,
+        path: AddrPath,
+        secrets: &Secrets,
+    ) -> Option<PrivateKey> {
+        match (&self.kind, path) {
+            (KeychainKind::Account { .. }, AddrPath::Derived { .. }) => {
+                let (_, full) = self.full_path(path)?;
+                let mut x = secrets.master.as_ref()?.derive_priv(secp, &full).ok()?;
+                let k = x.to_priv();
+                x.private_key.non_secure_erase();
+                Some(k)
+            }
+            (KeychainKind::Imported { pubkey, .. }, AddrPath::Imported) => secrets
+                .imported
+                .iter()
+                .find(|k| k.public_key(secp) == *pubkey)
+                .copied(),
+            _ => None,
+        }
     }
 }

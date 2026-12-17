@@ -14,7 +14,7 @@ import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
-export { TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow } from "dialogs.slint";
+export { TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, PasswordDialog, WalletFileRow, UnlockDialog } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
 
 component WalletTabButton inherits Rectangle {
@@ -41,6 +41,11 @@ component WalletTabButton inherits Rectangle {
                 text: "DEMO";
                 tint: Theme.demo;
             }
+        }
+        if root.tab.lock != "": Text {
+            text: root.tab.lock;
+            vertical-alignment: center;
+            font-size: Theme.font-small;
         }
         Text {
             text: root.tab.name;
@@ -127,8 +132,12 @@ export component MainWindow inherits Window {
         Menu {
             title: "File";
             MenuItem {
-                title: "New demo wallet";
+                title: "New demo wallet…";
                 activated => { root.menu("new-demo"); }
+            }
+            MenuItem {
+                title: "Open wallet…";
+                activated => { root.menu("open"); }
             }
             MenuItem {
                 title: "Close wallet";
@@ -151,6 +160,14 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: "Information…";
                 activated => { root.menu("info"); }
+            }
+            MenuItem {
+                title: "Password…";
+                activated => { root.menu("password"); }
+            }
+            MenuItem {
+                title: "Lock keys now";
+                activated => { root.menu("lock"); }
             }
             MenuItem {
                 title: "Import private keys…";
@@ -240,13 +257,18 @@ export component MainWindow inherits Window {
                 horizontal-alignment: center;
             }
             Muted {
-                text: "Milestone 0 supports demo wallets only.";
+                text: "Demo wallets have real random seeds and are saved; they run on the simulated chain for now.";
                 horizontal-alignment: center;
             }
             HorizontalLayout {
                 alignment: center;
+                spacing: Theme.s2;
                 Button {
-                    text: "New demo wallet";
+                    text: "Open wallet…";
+                    clicked => { root.menu("open"); }
+                }
+                Button {
+                    text: "New demo wallet…";
                     primary: true;
                     clicked => { root.menu("new-demo"); }
                 }

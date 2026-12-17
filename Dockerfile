@@ -8,9 +8,10 @@ FROM ghcr.io/rust-cross/cargo-zigbuild@sha256:ea4ead607c097ff56803a672b2c6516ae2
 COPY rust-toolchain.toml /tmp/toolchain/
 RUN cd /tmp/toolchain && rustup toolchain install && rustup show active-toolchain
 
-# Fonts for headless screenshots (./build.sh shots).
+# Fonts for headless screenshots (./build.sh shots); rsvg-convert and
+# png2icns for the macOS icons.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig librsvg2-bin icnsutils \
  && rm -rf /var/lib/apt/lists/*
 
 ENV SDKROOT=/opt/MacOSX11.3.sdk \

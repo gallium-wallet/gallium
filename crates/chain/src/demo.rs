@@ -235,6 +235,32 @@ impl DemoChain {
         self.add(tx(vec![txin(coin)], outs), None, now(), true)
     }
 
+    /// Takes over the history of a reopened wallet, so its coins exist on
+    /// this chain and can be spent. Known transactions are skipped.
+    pub fn adopt(&mut self, mut txs: Vec<(Transaction, Option<u32>)>, tip: u32) {
+        if tip > self.height {
+            self.height = tip;
+            self.tip_time = now().max(self.tip_time);
+            self.log.push(ChainEvent::Tip {
+                height: self.height,
+                time: self.tip_time,
+            });
+        }
+        txs.sort_by_key(|(_, h)| h.unwrap_or(u32::MAX));
+        for (tx, height) in txs {
+            if self.txs.contains_key(&tx.compute_txid()) {
+                continue;
+            }
+            let time = match height {
+                Some(h) => self
+                    .tip_time
+                    .saturating_sub((self.height.saturating_sub(h)) as u64 * 600),
+                None => now(),
+            };
+            self.add(tx, height, time, true);
+        }
+    }
+
     // ---------------------------------------------------------- lying server
     // These only change what the server *says*; the chain itself is honest.
 
@@ -623,7 +649,7 @@ mod tests {
 
     #[test]
     fn receive_mine_spend_replace() {
-        let mut w = Wallet::demo(Chain::Mainnet);
+        let (mut w, w_secrets) = Wallet::demo(Chain::Mainnet);
         let chain = Rc::new(RefCell::new(DemoChain::new()));
         let mut client = DemoClient::new(chain.clone());
         client.watch(&w.watched_scripts());
@@ -655,7 +681,14 @@ mod tests {
             policy: Default::default(),
         };
         let d = w.build(&req).unwrap();
-        let tx = w.sign_draft(&d, &SoftwareSigner).unwrap();
+        let tx = w
+            .sign_draft(
+                &d,
+                &SoftwareSigner {
+                    secrets: &w_secrets,
+                },
+            )
+            .unwrap();
         client.broadcast(&tx).unwrap();
         w.apply(client.poll());
         let after_first = w.total_balance().total();
@@ -672,7 +705,7 @@ mod tests {
 
     #[test]
     fn generated_history_is_consistent() {
-        let mut w = Wallet::demo(Chain::Mainnet);
+        let (mut w, _w_secrets) = Wallet::demo(Chain::Mainnet);
         let ours = w.demo_addresses(20);
         let chain = Rc::new(RefCell::new(DemoChain::new()));
         let mut client = DemoClient::new(chain.clone());
@@ -698,8 +731,8 @@ mod tests {
     #[test]
     fn two_wallets_share_the_chain() {
         let chain = Rc::new(RefCell::new(DemoChain::new()));
-        let mut a = Wallet::demo(Chain::Mainnet);
-        let mut b = Wallet::demo(Chain::Mainnet);
+        let (mut a, a_secrets) = Wallet::demo(Chain::Mainnet);
+        let (mut b, _b_secrets) = Wallet::demo(Chain::Mainnet);
         let mut ca = DemoClient::new(chain.clone());
         let mut cb = DemoClient::new(chain.clone());
         ca.watch(&a.watched_scripts());
@@ -734,11 +767,76 @@ mod tests {
                 policy: Default::default(),
             })
             .unwrap();
-        let tx = a.sign_draft(&d, &SoftwareSigner).unwrap();
+        let tx = a
+            .sign_draft(
+                &d,
+                &SoftwareSigner {
+                    secrets: &a_secrets,
+                },
+            )
+            .unwrap();
         ca.broadcast(&tx).unwrap();
         a.apply(ca.poll());
         b.apply(cb.poll());
         assert_eq!(b.total_balance().unconfirmed, 100_000);
         assert_eq!(a.total_balance().total(), 400_000 - d.fee);
+    }
+
+    #[test]
+    fn reopened_wallet_can_spend_on_a_new_chain() {
+        // Session 1: receive and confirm, then save.
+        let chain = Rc::new(RefCell::new(DemoChain::new()));
+        let (mut w, w_secrets) = Wallet::demo(Chain::Mainnet);
+        let mut c = DemoClient::new(chain.clone());
+        c.watch(&w.watched_scripts());
+        let kc = w.keychains()[0].id;
+        let id = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+        let spk = w.addr(id).spk.clone();
+        chain
+            .borrow_mut()
+            .incoming(&spk, Amount::from_sat(800_000), ScriptType::P2tr);
+        chain.borrow_mut().mine(3);
+        w.apply(c.poll());
+        let saved = w.snapshot("demo");
+
+        // Session 2: a fresh chain adopts the reopened wallet's history.
+        let chain = Rc::new(RefCell::new(DemoChain::new()));
+        let (mut w, _) = Wallet::restore(&saved, "demo").unwrap();
+        let txs: Vec<_> = w.transactions().map(|(t, h)| (t.clone(), h)).collect();
+        chain.borrow_mut().adopt(txs, w.tip());
+        let mut c = DemoClient::new(chain.clone());
+        c.watch(&w.watched_scripts());
+        w.apply(c.poll());
+        assert_eq!(w.total_balance().confirmed, 800_000);
+        assert!(w.alerts().is_empty(), "{:?}", w.alerts());
+
+        let dest =
+            Address::from_script(&random_external_spk(ScriptType::P2wpkh), w.network()).unwrap();
+        let d = w
+            .build(&SendRequest {
+                compartment: DEFAULT_COMPARTMENT,
+                coins: CoinChoice::Auto,
+                recipients: vec![Recipient {
+                    address: dest,
+                    amount: Some(Amount::from_sat(100_000)),
+                }],
+                fee_rate: 3.0,
+                rbf: true,
+                allow_mixing: false,
+                policy: Default::default(),
+            })
+            .unwrap();
+        let tx = w
+            .sign_draft(
+                &d,
+                &SoftwareSigner {
+                    secrets: &w_secrets,
+                },
+            )
+            .unwrap();
+        c.broadcast(&tx).expect("the new chain knows the coin");
+        chain.borrow_mut().mine(1);
+        w.apply(c.poll());
+        assert_eq!(w.total_balance().confirmed, 700_000 - d.fee);
     }
 }

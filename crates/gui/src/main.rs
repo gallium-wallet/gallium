@@ -9,6 +9,7 @@ mod qr;
 mod settings;
 #[cfg(feature = "screenshot")]
 mod shot;
+mod vault;
 
 const USAGE: &str = "\
 Illidium — Bitcoin wallet (milestone 0)

@@ -32,6 +32,11 @@ pub struct Settings {
     pub tor_proxy: String,
     /// Compare the chain tip across this many servers before trusting it.
     pub min_servers: u32,
+    /// Wallet files open when the app was last closed.
+    pub open_wallets: Vec<String>,
+    /// Encrypted wallets: 0 ask for the password for each use of the keys,
+    /// 1 unlock once when opening.
+    pub unlock_mode: u8,
 }
 
 impl Default for Settings {
@@ -47,6 +52,8 @@ impl Default for Settings {
             servers: Vec::new(),
             tor_proxy: String::new(),
             min_servers: 1,
+            open_wallets: Vec::new(),
+            unlock_mode: 0,
         }
     }
 }
@@ -66,6 +73,13 @@ pub fn path() -> Option<PathBuf> {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
     }?;
     Some(base.join("Illidium").join("settings.json"))
+}
+
+/// `<config dir>/Illidium/wallets`.
+pub fn wallets_dir() -> PathBuf {
+    path()
+        .and_then(|p| p.parent().map(|d| d.join("wallets")))
+        .unwrap_or_else(|| PathBuf::from("wallets"))
 }
 
 impl Settings {

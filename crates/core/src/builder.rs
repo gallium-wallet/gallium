@@ -330,10 +330,37 @@ impl Wallet {
             if a.script_type.is_segwit() {
                 pin.witness_utxo = Some(u.txout.clone());
             }
+            // Everything a signer without the wallet needs (like a hardware
+            // wallet): full parents for amounts, and where each key comes from.
+            let origin = self.keychains[a.keychain as usize].full_path(a.path);
             if a.script_type != ScriptType::P2tr {
                 pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
-                if let Some(origin) = self.keychains[a.keychain as usize].full_path(a.path) {
+                if let Some(origin) = origin {
                     pin.bip32_derivation.insert(a.pubkey.inner, origin);
+                }
+            } else {
+                let xonly = a.pubkey.inner.x_only_public_key().0;
+                pin.tap_internal_key = Some(xonly);
+                if let Some(origin) = origin {
+                    pin.tap_key_origins.insert(xonly, (Vec::new(), origin));
+                }
+            }
+        }
+
+        // Change: its derivation path lets the signer prove it is ours.
+        if let Some(addr) = change_addr {
+            let a = &self.addrs[addr];
+            if let (Some(vout), Some(origin)) = (
+                outs.iter().position(|(_, _, rec)| rec.is_none()),
+                self.keychains[a.keychain as usize].full_path(a.path),
+            ) {
+                let pout = &mut psbt.outputs[vout];
+                if a.script_type == ScriptType::P2tr {
+                    let xonly = a.pubkey.inner.x_only_public_key().0;
+                    pout.tap_internal_key = Some(xonly);
+                    pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
+                } else {
+                    pout.bip32_derivation.insert(a.pubkey.inner, origin);
                 }
             }
         }

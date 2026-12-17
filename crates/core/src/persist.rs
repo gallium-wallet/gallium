@@ -1,0 +1,530 @@
+//! Wallet state as plain data, for saving and loading.
+//!
+//! Two parts: what defines the wallet (keys, accounts, compartments, labels,
+//! freezes) and a cache of chain data tagged with the backend it came from.
+//! A cache from another backend (e.g. the demo chain, when the wallet is
+//! later opened on mainnet) is dropped and resynced, never mixed in.
+
+use std::collections::HashMap;
+use std::str::FromStr;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
+use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use bitcoin::consensus::{deserialize, serialize};
+use bitcoin::{Amount, OutPoint, PrivateKey, PublicKey, Transaction, TxOut, Txid};
+use serde::{Deserialize, Serialize};
+
+use crate::events::TxStatus;
+use crate::keys::{AddrPath, KeychainKind};
+use crate::secrets::{Secrets, SecretsData};
+use crate::types::{Chain, Compartment, ScriptType};
+use crate::wallet::{Alert, Wallet, WalletTx};
+
+pub const DATA_VERSION: u32 = 2;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WalletData {
+    pub version: u32,
+    pub name: String,
+    pub chain: String,
+    pub demo: bool,
+    #[serde(default)]
+    pub has_seed: bool,
+    /// Version 1 kept secrets here; read for migration, never written.
+    #[serde(default, skip_serializing)]
+    pub mnemonic: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub master: Option<String>,
+    pub keychains: Vec<KeychainData>,
+    pub compartments: Vec<CompartmentData>,
+    /// Addresses that differ from a freshly derived one.
+    pub addresses: Vec<AddressMeta>,
+    pub frozen_coins: Vec<String>,
+    pub coin_compartments: Vec<(String, u32)>,
+    pub tx_labels: Vec<(String, String)>,
+    pub seen_coins: Vec<String>,
+    pub alerts: Vec<AlertData>,
+    pub dust_threshold: u64,
+    pub gap_limit: u32,
+    pub reveal_counter: u64,
+    pub cache: Option<ChainCache>,
+    /// Secrets: in the clear (unencrypted wallets) or sealed with their own
+    /// password-derived key (encrypted wallets). Filled in by the caller.
+    #[serde(default)]
+    pub vault: Option<VaultData>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VaultData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plain: Option<SecretsData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<SealedVault>,
+}
+
+/// Secrets encrypted with a key derived from the password (separate salt,
+/// so the file key kept in memory for autosave cannot open it).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SealedVault {
+    pub kdf: String,
+    pub m_kib: u32,
+    pub t: u32,
+    pub p: u32,
+    pub salt: String,
+    pub cipher: String,
+    pub nonce: String,
+    pub ct: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KeychainData {
+    pub name: String,
+    /// "account" or "imported".
+    pub kind: String,
+    pub path: Option<String>,
+    pub script_type: Option<String>,
+    #[serde(default)]
+    pub xpub: Option<String>,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+    #[serde(default)]
+    pub pubkey: Option<String>,
+    /// Version 1 only (migration).
+    #[serde(default, skip_serializing)]
+    pub wif: Option<String>,
+    pub script_types: Vec<String>,
+    pub derived: [u32; 2],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CompartmentData {
+    pub id: u32,
+    pub name: String,
+    pub color: [u8; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AddressMeta {
+    pub keychain: u32,
+    /// None for imported keys.
+    pub change: Option<bool>,
+    pub index: Option<u32>,
+    pub script_type: String,
+    pub compartment: u32,
+    pub label: String,
+    pub revealed: bool,
+    pub revealed_seq: u64,
+    pub frozen: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AlertData {
+    pub time: u64,
+    pub text: String,
+    pub txid: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChainCache {
+    /// Where the data came from, e.g. "demo" or "electrum:host:port".
+    pub backend: String,
+    pub tip_height: u32,
+    pub tip_time: u64,
+    /// Transactions, binary-encoded (see `encode_txs`), base64.
+    pub txs: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RestoreError {
+    #[error("unsupported wallet data version {0}")]
+    Version(u32),
+    #[error("corrupt wallet data: {0}")]
+    Corrupt(String),
+}
+
+fn corrupt(e: impl std::fmt::Display) -> RestoreError {
+    RestoreError::Corrupt(e.to_string())
+}
+
+// Binary transaction records: [len u32][tx][n u32]{[0] | [1][len u32][txout]}*
+// [status u8][height u32][time u64][seen u64][flags u8]
+fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
+    out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+    out.extend_from_slice(b);
+}
+
+fn encode_txs<'a>(txs: impl Iterator<Item = &'a WalletTx>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for t in txs {
+        put_bytes(&mut out, &serialize(&t.tx));
+        out.extend_from_slice(&(t.prevouts.len() as u32).to_le_bytes());
+        for p in &t.prevouts {
+            match p {
+                Some(p) => {
+                    out.push(1);
+                    put_bytes(&mut out, &serialize(p));
+                }
+                None => out.push(0),
+            }
+        }
+        let (st, h, time) = match t.status {
+            TxStatus::Mempool => (0u8, 0u32, 0u64),
+            TxStatus::Confirmed { height, time } => (1, height, time),
+        };
+        out.push(st);
+        out.extend_from_slice(&h.to_le_bytes());
+        out.extend_from_slice(&time.to_le_bytes());
+        out.extend_from_slice(&t.seen.to_le_bytes());
+        out.push(t.ours as u8 | (t.server_dropped as u8) << 1);
+    }
+    out
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], RestoreError> {
+        if self.0.len() < n {
+            return Err(corrupt("truncated transaction cache"));
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Ok(a)
+    }
+    fn u8(&mut self) -> Result<u8, RestoreError> {
+        Ok(self.take(1)?[0])
+    }
+    fn u32(&mut self) -> Result<u32, RestoreError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("4 bytes"),
+        ))
+    }
+    fn u64(&mut self) -> Result<u64, RestoreError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
+    }
+    fn bytes(&mut self) -> Result<&'a [u8], RestoreError> {
+        let n = self.u32()? as usize;
+        self.take(n)
+    }
+}
+
+fn decode_txs(b: &[u8]) -> Result<Vec<WalletTx>, RestoreError> {
+    let mut r = Reader(b);
+    let mut out = Vec::new();
+    while !r.0.is_empty() {
+        let tx: Transaction = deserialize(r.bytes()?).map_err(corrupt)?;
+        let n = r.u32()? as usize;
+        let mut prevouts = Vec::with_capacity(n.min(10_000));
+        for _ in 0..n {
+            prevouts.push(match r.u8()? {
+                0 => None,
+                _ => Some(deserialize::<TxOut>(r.bytes()?).map_err(corrupt)?),
+            });
+        }
+        let st = r.u8()?;
+        let height = r.u32()?;
+        let time = r.u64()?;
+        let seen = r.u64()?;
+        let flags = r.u8()?;
+        out.push(WalletTx {
+            txid: tx.compute_txid(),
+            tx,
+            prevouts,
+            status: if st == 1 {
+                TxStatus::Confirmed { height, time }
+            } else {
+                TxStatus::Mempool
+            },
+            seen,
+            ours: flags & 1 != 0,
+            server_dropped: flags & 2 != 0,
+            conflicted: false,
+        });
+    }
+    Ok(out)
+}
+
+impl Wallet {
+    /// Everything needed to reopen this wallet. `backend` tags the chain
+    /// cache (e.g. "demo").
+    pub fn snapshot(&self, backend: &str) -> WalletData {
+        let keychains = self
+            .keychains
+            .iter()
+            .map(|k| match &k.kind {
+                KeychainKind::Account {
+                    xpub,
+                    path,
+                    master_fingerprint,
+                    script_type,
+                } => KeychainData {
+                    name: k.name.clone(),
+                    kind: "account".into(),
+                    path: Some(format!("m/{path}")),
+                    script_type: Some(script_type.short().into()),
+                    xpub: Some(xpub.to_string()),
+                    fingerprint: Some(master_fingerprint.to_string()),
+                    pubkey: None,
+                    wif: None,
+                    script_types: Vec::new(),
+                    derived: k.derived,
+                },
+                KeychainKind::Imported {
+                    pubkey,
+                    script_types,
+                } => KeychainData {
+                    name: k.name.clone(),
+                    kind: "imported".into(),
+                    path: None,
+                    script_type: None,
+                    xpub: None,
+                    fingerprint: None,
+                    pubkey: Some(pubkey.to_string()),
+                    wif: None,
+                    script_types: script_types.iter().map(|t| t.short().into()).collect(),
+                    derived: k.derived,
+                },
+            })
+            .collect();
+        let addresses = self
+            .addrs
+            .iter()
+            .filter(|a| a.revealed || a.frozen || !a.label.is_empty() || a.compartment != 0)
+            .map(|a| {
+                let (change, index) = match a.path {
+                    AddrPath::Derived { change, index } => (Some(change), Some(index)),
+                    AddrPath::Imported => (None, None),
+                };
+                AddressMeta {
+                    keychain: a.keychain,
+                    change,
+                    index,
+                    script_type: a.script_type.short().into(),
+                    compartment: a.compartment,
+                    label: a.label.clone(),
+                    revealed: a.revealed,
+                    revealed_seq: a.revealed_seq,
+                    frozen: a.frozen,
+                }
+            })
+            .collect();
+        let mut txs: Vec<&WalletTx> = self.txs.values().collect();
+        txs.sort_by_key(|t| (t.status.height().unwrap_or(u32::MAX), t.seen, t.txid));
+        WalletData {
+            version: DATA_VERSION,
+            name: self.name.clone(),
+            chain: self.chain.name().into(),
+            demo: self.demo,
+            has_seed: self.has_seed,
+            mnemonic: None,
+            master: None,
+            keychains,
+            compartments: self
+                .compartments
+                .iter()
+                .map(|c| CompartmentData {
+                    id: c.id,
+                    name: c.name.clone(),
+                    color: c.color,
+                })
+                .collect(),
+            addresses,
+            frozen_coins: self.frozen.iter().map(|o| o.to_string()).collect(),
+            coin_compartments: self
+                .utxo_compartment
+                .iter()
+                .map(|(o, c)| (o.to_string(), *c))
+                .collect(),
+            tx_labels: self
+                .tx_labels
+                .iter()
+                .map(|(t, l)| (t.to_string(), l.clone()))
+                .collect(),
+            seen_coins: self.seen_utxos.iter().map(|o| o.to_string()).collect(),
+            alerts: self
+                .alerts
+                .iter()
+                .map(|a| AlertData {
+                    time: a.time,
+                    text: a.text.clone(),
+                    txid: a.txid.map(|t| t.to_string()),
+                })
+                .collect(),
+            dust_threshold: self.dust_threshold.to_sat(),
+            gap_limit: self.gap_limit,
+            reveal_counter: self.reveal_counter,
+            cache: Some(ChainCache {
+                backend: backend.into(),
+                tip_height: self.tip.0,
+                tip_time: self.tip.1,
+                txs: B64.encode(encode_txs(txs.into_iter())),
+            }),
+            vault: None,
+        }
+    }
+
+    /// Rebuilds a wallet (public data only). The chain cache is used only if
+    /// it came from `backend`; otherwise the wallet starts empty and resyncs.
+    /// For a version-1 file, also returns the secrets it contained, to be
+    /// moved into a vault.
+    pub fn restore(
+        d: &WalletData,
+        backend: &str,
+    ) -> Result<(Wallet, Option<Secrets>), RestoreError> {
+        if d.version != DATA_VERSION && d.version != 1 {
+            return Err(RestoreError::Version(d.version));
+        }
+        let chain =
+            Chain::parse(&d.chain).ok_or_else(|| corrupt(format!("network {}", d.chain)))?;
+        let legacy = match legacy_secrets(d) {
+            Some(sd) => Some(Secrets::from_data(&sd).map_err(corrupt)?),
+            None => None,
+        };
+        let mut w = Wallet::empty(&d.name, chain);
+        w.demo = d.demo;
+        w.has_seed = d.has_seed || d.mnemonic.is_some();
+        w.gap_limit = d.gap_limit.max(1);
+        w.dust_threshold = Amount::from_sat(d.dust_threshold);
+        w.compartments = d
+            .compartments
+            .iter()
+            .map(|c| Compartment {
+                id: c.id,
+                name: c.name.clone(),
+                color: c.color,
+            })
+            .collect();
+        if w.compartments.is_empty() {
+            return Err(corrupt("no compartments"));
+        }
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        for k in &d.keychains {
+            let st =
+                |s: &str| ScriptType::parse(s).ok_or_else(|| corrupt(format!("script type {s}")));
+            match k.kind.as_str() {
+                "account" => {
+                    let path = DerivationPath::from_str(k.path.as_deref().unwrap_or(""))
+                        .map_err(corrupt)?;
+                    let t = st(k.script_type.as_deref().unwrap_or(""))?;
+                    let (xpub, fp) = match (&k.xpub, &k.fingerprint) {
+                        (Some(x), Some(f)) => (
+                            Xpub::from_str(x).map_err(corrupt)?,
+                            Fingerprint::from_str(f).map_err(corrupt)?,
+                        ),
+                        // Version 1: derive from the master key.
+                        _ => {
+                            let master = legacy
+                                .as_ref()
+                                .and_then(|s| s.master.as_ref())
+                                .ok_or_else(|| corrupt("account without xpub"))?;
+                            let mut acct = master.derive_priv(&secp, &path).map_err(corrupt)?;
+                            let x = Xpub::from_priv(&secp, &acct);
+                            acct.private_key.non_secure_erase();
+                            (x, master.fingerprint(&secp))
+                        }
+                    };
+                    let id = w.add_account_xpub(&k.name, xpub, path, fp, t);
+                    w.derive_to(id, false, k.derived[0]);
+                    w.derive_to(id, true, k.derived[1]);
+                }
+                "imported" => {
+                    let pk = match (&k.pubkey, &k.wif) {
+                        (Some(p), _) => PublicKey::from_str(p).map_err(corrupt)?,
+                        (None, Some(wif)) => PrivateKey::from_wif(wif)
+                            .map_err(corrupt)?
+                            .public_key(&secp),
+                        _ => return Err(corrupt("imported key without public key")),
+                    };
+                    let types = k
+                        .script_types
+                        .iter()
+                        .map(|s| st(s))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let id = w.import_pubkey(pk, &types, 0).map_err(corrupt)?;
+                    w.keychains[id as usize].name = k.name.clone();
+                }
+                other => return Err(corrupt(format!("keychain kind {other}"))),
+            }
+        }
+        // Address metadata, matched by (keychain, path, type).
+        let index: HashMap<(u32, Option<bool>, Option<u32>, ScriptType), usize> = w
+            .addrs
+            .iter()
+            .map(|a| {
+                let (c, i) = match a.path {
+                    AddrPath::Derived { change, index } => (Some(change), Some(index)),
+                    AddrPath::Imported => (None, None),
+                };
+                ((a.keychain, c, i, a.script_type), a.id)
+            })
+            .collect();
+        for m in &d.addresses {
+            let Some(t) = ScriptType::parse(&m.script_type) else {
+                continue;
+            };
+            if let Some(&id) = index.get(&(m.keychain, m.change, m.index, t)) {
+                let a = &mut w.addrs[id];
+                a.compartment = m.compartment;
+                a.label = m.label.clone();
+                a.revealed = m.revealed;
+                a.revealed_seq = m.revealed_seq;
+                a.frozen = m.frozen;
+            }
+        }
+        w.reveal_counter = d.reveal_counter;
+        let op = |s: &String| OutPoint::from_str(s).map_err(corrupt);
+        w.frozen = d.frozen_coins.iter().map(op).collect::<Result<_, _>>()?;
+        w.seen_utxos = d.seen_coins.iter().map(op).collect::<Result<_, _>>()?;
+        w.utxo_compartment = d
+            .coin_compartments
+            .iter()
+            .map(|(o, c)| Ok((op(o)?, *c)))
+            .collect::<Result<_, RestoreError>>()?;
+        w.tx_labels = d
+            .tx_labels
+            .iter()
+            .map(|(t, l)| Ok((Txid::from_str(t).map_err(corrupt)?, l.clone())))
+            .collect::<Result<_, RestoreError>>()?;
+        w.alerts = d
+            .alerts
+            .iter()
+            .map(|a| Alert {
+                time: a.time,
+                text: a.text.clone(),
+                txid: a.txid.as_deref().and_then(|t| Txid::from_str(t).ok()),
+            })
+            .collect();
+        if let Some(c) = &d.cache
+            && c.backend == backend
+        {
+            let bytes = B64.decode(&c.txs).map_err(corrupt)?;
+            for t in decode_txs(&bytes)? {
+                w.txs.insert(t.txid, t);
+            }
+            w.tip = (c.tip_height, c.tip_time);
+        }
+        w.recompute();
+        Ok((w, legacy))
+    }
+
+    /// This wallet's transactions with their confirmation heights, so a
+    /// demo chain can adopt a reopened wallet's history.
+    pub fn transactions(&self) -> impl Iterator<Item = (&Transaction, Option<u32>)> {
+        self.txs.values().map(|t| (&t.tx, t.status.height()))
+    }
+}
+
+/// Secrets stored by a version-1 file (before the vault existed).
+pub fn legacy_secrets(d: &WalletData) -> Option<SecretsData> {
+    if d.version != 1 {
+        return None;
+    }
+    Some(SecretsData {
+        mnemonic: d.mnemonic.clone(),
+        master: d.master.clone(),
+        imported: d.keychains.iter().filter_map(|k| k.wif.clone()).collect(),
+    })
+}

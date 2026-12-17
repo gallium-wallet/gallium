@@ -106,6 +106,70 @@ What a malicious server can still do: hide transactions (mitigated by
 multiple servers or your own server) and learn your addresses (privacy:
 own server, Tor, per-compartment connections).
 
+## Signer process (trusted side)
+
+Illidium runs as two processes with no overlap:
+
+| | Main app | Signer (`Illidium Signer`) |
+|---|---|---|
+| Network | yes | **never** (no networking crates; OS sandbox denies sockets) |
+| Wallet files | **never** (self-sandboxed out of the wallets folder) | reads and writes them |
+| Passphrase, keys | never | only here |
+| Hardware wallets (USB, camera for QR) | never | yes |
+| Shows | history, balances, Send form | every password prompt, every transaction review, receive addresses, seed words |
+
+- **One passphrase per wallet**, typed only on the signer (device keyboard
+  available; no OS keystrokes), always under the per-installation
+  **security phrase** ("missing? don't type"). Argon2id once, then HKDF into
+  a *file key* and a *vault key*. Neither leaves the signer. Every wallet
+  type is encrypted, including watch-only and hardware-wallet ones.
+- **One file per wallet** (plus seed words on paper): outer layer with the
+  file key, keys vault with the vault key.
+- **Open**: the main app asks; the signer prompts, decrypts and sends only
+  the public view (xpubs, addresses, labels, compartments, cached history).
+- **Save**: the main app sends changes: metadata edits as validated
+  requests, the history cache as an opaque blob the signer encrypts without
+  parsing (server data never reaches the signer's parsers).
+- **Every outgoing transaction is reviewed on the signer**, whatever signs
+  it: virtual signer (signs), Trezor/BitBox (signer review, then the
+  device's own), Passport (signer review, animated QR out and in),
+  watch-only (review, then PSBT export). Review and signing work from the
+  PSBT alone (`core::device`): ownership by derivation, amounts from full
+  parents, change proven by derivation.
+- **Addresses on the trusted screen**: new receive addresses and selected
+  addresses are derived and shown (QR, grouped, path, compartment) by the
+  signer, never taken from the main app; hardware wallets can also show
+  them. Coin amounts/confirmations are shown as "reported by the wallet".
+- **Policy lives in the signer** (compartment mixing, fee and spending
+  limits, later) with a log of everything approved.
+- **Limits**: the signer has no network, so it cannot watch the chain
+  itself; it can only catch contradictions. Its inputs are treated as
+  hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
+- **Same-user isolation**: both processes non-dumpable on Linux (closes
+  `/proc/<pid>/fd` and `/mem` to other same-user processes), hardened
+  runtime on macOS, protected process settings on Windows (weakest; the
+  self-check says so). The signer's self-check screen shows what is
+  actually enforced (network blocked, memory protections, encryption).
+- **Communication**: stdin/stdout pipes of the child process, length-
+  prefixed JSON; identical on macOS, Linux and Windows; no rendezvous
+  point other processes could connect to.
+- **Look**: a virtual hardware device in a frameless window (skins are
+  data: Graphite, Titanium, Signal Orange, Paper), physical ✕/✓ buttons,
+  hold-to-sign, keyboard drawer for passwords. Packaged as
+  `Illidium.app/Contents/Helpers/Illidium Signer.app` (own icon), one
+  download.
+- **Later options**: bind the vault key to the Secure Enclave / TPM (stops
+  offline cracking of a stolen file; Touch ID); multisig 2-of-2 / 2-of-3
+  with the virtual signer as one cosigner (recommended for large amounts).
+
+Build order: pipe protocol → signer does file work (open/save) → review
+and signing for the virtual signer, PSBT export for watch-only → file
+format and migration → new-wallet wizard (who signs: virtual signer /
+Passport / BitBox02 / Trezor / Tangem / watch-only; what keys: new seed,
+restore BIP39/Electrum, paper wallet WIF/BIP38, collection of keys,
+brain-wallet sweep only) → sandbox, non-dumpable, self-check → hardware
+wallets through the signer.
+
 ## Clear display of funds
 
 - Flow view for every transaction and for the pre-sign review: inputs (with

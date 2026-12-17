@@ -32,7 +32,12 @@ pub enum MessageError {
 
 impl Wallet {
     /// Signs `message` with the key of one of our addresses; returns base64.
-    pub fn sign_message(&self, addr: AddrId, message: &str) -> Result<String, MessageError> {
+    pub fn sign_message(
+        &self,
+        addr: AddrId,
+        message: &str,
+        secrets: &crate::secrets::Secrets,
+    ) -> Result<String, MessageError> {
         let info = &self.addrs[addr];
         let base = match info.script_type {
             ScriptType::P2pkh if info.pubkey.compressed => 31,
@@ -41,11 +46,12 @@ impl Wallet {
             ScriptType::P2wpkh => 39,
             ScriptType::P2tr => return Err(MessageError::Taproot),
         };
-        let sk = self.keychains[info.keychain as usize]
-            .private_key(&self.secp, info.path)
+        let mut sk = self.keychains[info.keychain as usize]
+            .private_key(&self.secp, info.path, secrets)
             .ok_or(MessageError::NoKey)?;
         let msg = Message::from_digest(signed_msg_hash(message).to_byte_array());
         let sig = self.secp.sign_ecdsa_recoverable(&msg, &sk.inner);
+        sk.inner.non_secure_erase();
         let (recid, compact) = sig.serialize_compact();
         let mut out = Vec::with_capacity(65);
         out.push(base + recid.to_i32() as u8);

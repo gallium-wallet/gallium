@@ -10,6 +10,8 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{PhysicalSize, Rgb8Pixel};
 
+use crate::app::App;
+
 struct ShotPlatform {
     windows: Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>,
     start: Instant,
@@ -67,7 +69,7 @@ pub fn run(dir: &str) {
     }))
     .expect("platform");
 
-    let (app, _ui, _timer) = crate::app::start(true).expect("start");
+    let (app, _ui, _timer) = crate::app::start(true, true).expect("start");
     // Window 0: main, window 1: demo controls.
     let main = || windows.borrow()[0].clone();
     let main_size = (1240, 780);
@@ -111,7 +113,24 @@ pub fn run(dir: &str) {
     let before = windows.borrow().len();
     app.borrow_mut().shot_settings();
     if let Some(w) = windows.borrow().get(before) {
-        save(w, (680, 720), &dir.join("settings.png"));
+        save(w, (680, 1000), &dir.join("settings.png"));
+    }
+
+    for (f, name, size) in [
+        (
+            App::shot_new_wallet as fn(&mut App),
+            "new-wallet.png",
+            (560, 330),
+        ),
+        (App::shot_open_wallet, "open-wallet.png", (760, 460)),
+        (App::shot_password, "password.png", (560, 300)),
+        (App::shot_unlock, "unlock.png", (520, 260)),
+    ] {
+        let before = windows.borrow().len();
+        f(&mut app.borrow_mut());
+        if let Some(w) = windows.borrow().get(before) {
+            save(w, size, &dir.join(name));
+        }
     }
 
     app.borrow_mut().shot_many_wallets();

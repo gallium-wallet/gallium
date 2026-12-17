@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use bitcoin::bip32::{ChildNumber, DerivationPath, Xpriv};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpriv, Xpub};
 use bitcoin::secp256k1::rand::RngCore;
 use bitcoin::secp256k1::{All, Secp256k1, rand};
 use bitcoin::{
@@ -17,6 +17,7 @@ use bitcoin::{
 
 use crate::events::{ChainEvent, TxStatus};
 use crate::keys::{AddrPath, Keychain, KeychainId, KeychainKind};
+use crate::secrets::Secrets;
 use crate::types::{COMPARTMENT_COLORS, Chain, Compartment, CompartmentId, ScriptType};
 
 pub type AddrId = usize;
@@ -208,9 +209,8 @@ pub struct Wallet {
     pub chain: Chain,
     /// Demo wallets only ever talk to the simulated chain.
     pub demo: bool,
-    /// Seed words. Milestone 0 keeps them in memory; M1 seals them on disk.
-    pub(crate) mnemonic: Option<String>,
-    pub(crate) master: Option<Xpriv>,
+    /// Created from seed words (they live in the vault, not here).
+    pub(crate) has_seed: bool,
     pub(crate) keychains: Vec<Keychain>,
     pub(crate) compartments: Vec<Compartment>,
     pub(crate) addrs: Vec<AddressInfo>,
@@ -219,11 +219,11 @@ pub struct Wallet {
     pub(crate) chains: HashMap<(KeychainId, bool), Vec<AddrId>>,
     pub(crate) txs: HashMap<Txid, WalletTx>,
     pub(crate) frozen: HashSet<OutPoint>,
-    reveal_counter: u64,
+    pub(crate) reveal_counter: u64,
     pub(crate) utxo_compartment: HashMap<OutPoint, CompartmentId>,
     pub(crate) tx_labels: HashMap<Txid, String>,
-    seen_utxos: HashSet<OutPoint>,
-    alerts: Vec<Alert>,
+    pub(crate) seen_utxos: HashSet<OutPoint>,
+    pub(crate) alerts: Vec<Alert>,
     /// Unsolicited incoming coins below this are frozen automatically.
     pub dust_threshold: Amount,
     pub gap_limit: u32,
@@ -241,13 +241,12 @@ pub struct Wallet {
 }
 
 impl Wallet {
-    fn empty(name: &str, chain: Chain) -> Self {
+    pub(crate) fn empty(name: &str, chain: Chain) -> Self {
         Wallet {
             name: name.into(),
             chain,
             demo: false,
-            mnemonic: None,
-            master: None,
+            has_seed: false,
             keychains: Vec::new(),
             compartments: vec![Compartment {
                 id: DEFAULT_COMPARTMENT,
@@ -278,38 +277,44 @@ impl Wallet {
     }
 
     /// A wallet from BIP39 words, with one standard account per script type.
+    /// Returns the wallet (public data only) and its secrets.
     pub fn from_mnemonic(
         name: &str,
         chain: Chain,
         words: &str,
         passphrase: &str,
         types: &[ScriptType],
-    ) -> Result<Self, WalletError> {
+    ) -> Result<(Self, Secrets), WalletError> {
         let m = bip39::Mnemonic::parse_normalized(words)
             .map_err(|e| WalletError::Mnemonic(e.to_string()))?;
-        let seed = m.to_seed_normalized(passphrase);
-        let master = Xpriv::new_master(chain.network(), &seed)
+        let seed = zeroize::Zeroizing::new(m.to_seed_normalized(passphrase));
+        let master = Xpriv::new_master(chain.network(), seed.as_ref())
             .map_err(|e| WalletError::Derivation(e.to_string()))?;
+        let secrets = Secrets {
+            mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
+            master: Some(master),
+            imported: Vec::new(),
+        };
         let mut w = Wallet::empty(name, chain);
-        w.mnemonic = Some(m.to_string());
-        w.master = Some(master);
+        w.has_seed = true;
         for &t in types {
-            w.add_account(t, 0)?;
+            w.add_account(t, 0, &secrets)?;
         }
         w.recompute();
-        Ok(w)
+        Ok((w, secrets))
     }
 
     /// A fresh random wallet for demo mode: all four script types, a few
     /// compartments and two imported keys (one uncompressed).
-    pub fn demo(chain: Chain) -> Self {
-        let mut entropy = [0u8; 16];
-        rand::thread_rng().fill_bytes(&mut entropy);
-        let m = bip39::Mnemonic::from_entropy(&entropy).expect("16 bytes is valid entropy");
-        let mut w = Wallet::from_mnemonic(
+    pub fn demo(chain: Chain) -> (Self, Secrets) {
+        let mut entropy = zeroize::Zeroizing::new([0u8; 16]);
+        rand::thread_rng().fill_bytes(entropy.as_mut());
+        let m = bip39::Mnemonic::from_entropy(entropy.as_ref()).expect("16 bytes is valid entropy");
+        let words = zeroize::Zeroizing::new(m.to_string());
+        let (mut w, mut secrets) = Wallet::from_mnemonic(
             "Demo wallet",
             chain,
-            &m.to_string(),
+            &words,
             "",
             &[
                 ScriptType::P2wpkh,
@@ -333,16 +338,23 @@ impl Wallet {
             net,
         );
         k2.compressed = false;
-        w.import_key(
-            k1,
+        let secp = w.secp.clone();
+        w.import_pubkey(
+            k1.public_key(&secp),
             &[ScriptType::P2pkh, ScriptType::P2wpkh],
             DEFAULT_COMPARTMENT,
         )
         .expect("fresh key");
-        w.import_key(k2, &[ScriptType::P2pkh], DEFAULT_COMPARTMENT)
-            .expect("fresh key");
+        w.import_pubkey(
+            k2.public_key(&secp),
+            &[ScriptType::P2pkh],
+            DEFAULT_COMPARTMENT,
+        )
+        .expect("fresh key");
+        secrets.imported.push(k1);
+        secrets.imported.push(k2);
         w.recompute();
-        w
+        (w, secrets)
     }
 
     // ------------------------------------------------------------ keychains
@@ -352,6 +364,7 @@ impl Wallet {
         &mut self,
         script_type: ScriptType,
         account: u32,
+        secrets: &Secrets,
     ) -> Result<KeychainId, WalletError> {
         let path = DerivationPath::from(vec![
             ChildNumber::from_hardened_idx(script_type.purpose()).expect("valid"),
@@ -360,62 +373,83 @@ impl Wallet {
                 .map_err(|e| WalletError::Derivation(e.to_string()))?,
         ]);
         let name = format!("{} #{}", script_type.label(), account);
-        self.add_account_path(&name, path, script_type)
+        self.add_account_path(&name, path, script_type, secrets)
     }
 
-    /// Adds an account at any derivation path (custom paths).
+    /// Adds an account at any derivation path (custom paths). Needs the
+    /// master key once, to derive the account's xpub.
     pub fn add_account_path(
         &mut self,
         name: &str,
         path: DerivationPath,
         script_type: ScriptType,
+        secrets: &Secrets,
     ) -> Result<KeychainId, WalletError> {
-        let master = self.master.ok_or(WalletError::NoMaster)?;
-        let account_xprv = master
+        let master = secrets.master.as_ref().ok_or(WalletError::NoMaster)?;
+        let mut account = master
             .derive_priv(&self.secp, &path)
             .map_err(|e| WalletError::Derivation(e.to_string()))?;
+        let xpub = Xpub::from_priv(&self.secp, &account);
+        account.private_key.non_secure_erase();
+        let fp = master.fingerprint(&self.secp);
+        Ok(self.add_account_xpub(name, xpub, path, fp, script_type))
+    }
+
+    /// Adds an account from its xpub (also how saved wallets are reopened
+    /// without secrets).
+    pub fn add_account_xpub(
+        &mut self,
+        name: &str,
+        xpub: Xpub,
+        path: DerivationPath,
+        master_fingerprint: Fingerprint,
+        script_type: ScriptType,
+    ) -> KeychainId {
         let id = self.keychains.len() as KeychainId;
         self.keychains.push(Keychain {
             id,
             name: name.into(),
             kind: KeychainKind::Account {
-                account_xprv,
+                xpub,
                 path,
-                master_fingerprint: master.fingerprint(&self.secp),
+                master_fingerprint,
                 script_type,
             },
             derived: [0, 0],
         });
         self.derive_to(id, false, self.gap_limit);
         self.derive_to(id, true, self.gap_limit);
-        Ok(id)
+        id
     }
 
-    /// Imports a WIF private key, watched in the given script types.
+    /// Imports a WIF private key, watched in the given script types. The key
+    /// goes into `secrets` (which the caller saves in the vault).
     pub fn import_wif(
         &mut self,
         wif: &str,
         types: &[ScriptType],
         compartment: CompartmentId,
+        secrets: &mut Secrets,
     ) -> Result<KeychainId, WalletError> {
         let mut key =
             PrivateKey::from_wif(wif.trim()).map_err(|e| WalletError::Key(e.to_string()))?;
         key.network = self.chain.network().into();
-        let id = self.import_key(key, types, compartment)?;
+        let pk = key.public_key(&self.secp);
+        let id = self.import_pubkey(pk, types, compartment)?;
+        secrets.imported.push(key);
         self.recompute();
         Ok(id)
     }
 
-    fn import_key(
+    pub(crate) fn import_pubkey(
         &mut self,
-        key: PrivateKey,
+        pk: PublicKey,
         types: &[ScriptType],
         compartment: CompartmentId,
     ) -> Result<KeychainId, WalletError> {
-        let pk = key.public_key(&self.secp);
         if let Some(t) = types
             .iter()
-            .find(|t| !key.compressed && !t.allows_uncompressed())
+            .find(|t| !pk.compressed && !t.allows_uncompressed())
         {
             return Err(WalletError::Uncompressed(t.label()));
         }
@@ -432,7 +466,7 @@ impl Wallet {
             id,
             name: format!("Imported key #{n}"),
             kind: KeychainKind::Imported {
-                key,
+                pubkey: pk,
                 script_types: types.to_vec(),
             },
             derived: [0, 0],
@@ -485,7 +519,7 @@ impl Wallet {
     }
 
     /// Derives addresses on one chain of an account until `count` exist.
-    fn derive_to(&mut self, kc: KeychainId, change: bool, count: u32) -> bool {
+    pub(crate) fn derive_to(&mut self, kc: KeychainId, change: bool, count: u32) -> bool {
         let k = &self.keychains[kc as usize];
         let Some(script_type) = k.script_type() else {
             return false;
@@ -667,8 +701,9 @@ impl Wallet {
         self.version
     }
 
-    pub fn mnemonic(&self) -> Option<&str> {
-        self.mnemonic.as_deref()
+    /// Whether the wallet was created from seed words (shown from the vault).
+    pub fn has_seed(&self) -> bool {
+        self.has_seed
     }
 
     pub fn keychains(&self) -> &[Keychain] {

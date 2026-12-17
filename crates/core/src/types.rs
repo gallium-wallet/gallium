@@ -39,6 +39,12 @@ impl Chain {
         }
     }
 
+    pub fn parse(s: &str) -> Option<Chain> {
+        Chain::ALL
+            .into_iter()
+            .find(|c| c.name().eq_ignore_ascii_case(s))
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Chain::Mainnet => "Mainnet",
@@ -83,6 +89,10 @@ impl ScriptType {
             ScriptType::P2wpkh => "Native SegWit (P2WPKH)",
             ScriptType::P2tr => "Taproot (P2TR)",
         }
+    }
+
+    pub fn parse(s: &str) -> Option<ScriptType> {
+        ScriptType::ALL.into_iter().find(|t| t.short() == s)
     }
 
     pub fn short(self) -> &'static str {

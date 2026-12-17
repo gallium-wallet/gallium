@@ -10,9 +10,12 @@ bitcoin.workspace = true
 bip39.workspace = true
 base64.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 bitcoin = { workspace = true, features = ["bitcoinconsensus"] }

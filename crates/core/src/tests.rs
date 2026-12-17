@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use bitcoin::bip32::DerivationPath;
 use bitcoin::hashes::Hash;
 use bitcoin::transaction::Version;
 use bitcoin::{
@@ -18,6 +19,15 @@ const ABANDON: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
 fn test_wallet() -> Wallet {
+    test_wallet_full().0
+}
+
+/// The secrets of `test_wallet()` (same seed).
+fn sec() -> crate::secrets::Secrets {
+    test_wallet_full().1
+}
+
+fn test_wallet_full() -> (Wallet, crate::secrets::Secrets) {
     Wallet::from_mnemonic(
         "t",
         Chain::Mainnet,
@@ -107,7 +117,7 @@ fn message_roundtrip_all_types() {
     ] {
         let id = first_receive(&w, t);
         let addr = &w.addr(id).address;
-        let sig = w.sign_message(id, "hello").unwrap();
+        let sig = w.sign_message(id, "hello", &sec()).unwrap();
         assert_eq!(
             verify_message(addr, &sig, "hello", w.network()),
             Ok(true),
@@ -120,7 +130,7 @@ fn message_roundtrip_all_types() {
         );
     }
     let tr = first_receive(&w, ScriptType::P2tr);
-    assert_eq!(w.sign_message(tr, "x"), Err(MessageError::Taproot));
+    assert_eq!(w.sign_message(tr, "x", &sec()), Err(MessageError::Taproot));
 }
 
 #[test]
@@ -150,7 +160,9 @@ fn spend_signs_every_script_type() {
         })
         .unwrap();
     assert!(draft.change.is_some());
-    let tx = w.sign_draft(&draft, &SoftwareSigner).unwrap();
+    let tx = w
+        .sign_draft(&draft, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
 
     // Check every input against the consensus script interpreter.
     let spent = |op: &OutPoint| {
@@ -229,7 +241,9 @@ fn compartments_are_enforced() {
 
     // Change returns to the source compartment.
     let d = w.build(&req(CoinChoice::Auto, 20_000, false)).unwrap();
-    let tx = w.sign_draft(&d, &SoftwareSigner).unwrap();
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
     let txid = tx.compute_txid();
     w.apply(vec![ChainEvent::Tx {
         tx,
@@ -263,11 +277,21 @@ fn uncompressed_import_only_legacy() {
     // Uncompressed WIF (starts with 5).
     let wif = "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ";
     assert!(
-        w.import_wif(wif, &[ScriptType::P2wpkh], DEFAULT_COMPARTMENT)
-            .is_err()
+        w.import_wif(
+            wif,
+            &[ScriptType::P2wpkh],
+            DEFAULT_COMPARTMENT,
+            &mut crate::secrets::Secrets::empty()
+        )
+        .is_err()
     );
     let kc = w
-        .import_wif(wif, &[ScriptType::P2pkh], DEFAULT_COMPARTMENT)
+        .import_wif(
+            wif,
+            &[ScriptType::P2pkh],
+            DEFAULT_COMPARTMENT,
+            &mut crate::secrets::Secrets::empty(),
+        )
         .unwrap();
     let a = w.addresses().iter().find(|a| a.keychain == kc).unwrap();
     assert_eq!(a.address.to_string(), "1GAehh7TsJAHuUAeKZcXf5CnwuGuGgyX2S");
@@ -371,7 +395,9 @@ fn own_transaction_survives_server_drop() {
             policy: Default::default(),
         })
         .unwrap();
-    let tx = w.sign_draft(&d, &SoftwareSigner).unwrap();
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
     w.record_own(&tx, &d.prevouts, 50);
     let txid = tx.compute_txid();
     w.apply(vec![ChainEvent::Dropped { txid }]);
@@ -436,4 +462,161 @@ fn reveal_order_is_recorded() {
     let a = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
     let b = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
     assert!(w.addr(b).revealed_seq > w.addr(a).revealed_seq);
+}
+
+#[test]
+fn snapshot_roundtrip() {
+    let (mut w, secrets) = Wallet::demo(Chain::Mainnet);
+    let savings = w.compartments()[1].id;
+    let kc = w.keychains()[1].id; // taproot
+    let a = w.reveal(kc, false, savings).unwrap();
+    w.set_address_label(a, "from Alice");
+    let spk = w.addr(a).spk.clone();
+    let op = fund(&mut w, &spk, 70_000, 1);
+    let ext = w
+        .addresses()
+        .iter()
+        .find(|x| x.path == crate::keys::AddrPath::Imported)
+        .unwrap()
+        .spk
+        .clone();
+    let op2 = fund(&mut w, &ext, 30_000, 2);
+    w.set_frozen(op2, true);
+    w.set_tx_label(op.txid, "salary");
+    w.add_compartment("Cold");
+
+    let json = serde_json::to_string(&w.snapshot("demo")).unwrap();
+    let d: crate::persist::WalletData = serde_json::from_str(&json).unwrap();
+    let (r, migrated) = Wallet::restore(&d, "demo").unwrap();
+    assert!(migrated.is_none());
+    assert!(r.has_seed());
+    // No secrets in the wallet data.
+    assert!(
+        !json.contains("xprv") && !json.contains(secrets.mnemonic.as_deref().unwrap().as_str())
+    );
+    assert_eq!(r.addresses().len(), w.addresses().len());
+    // Same addresses with the same metadata (internal order may differ).
+    let meta = |w: &Wallet| {
+        let mut v: Vec<_> = w
+            .addresses()
+            .iter()
+            .map(|a| {
+                (
+                    a.address.to_string(),
+                    a.compartment,
+                    a.label.clone(),
+                    a.revealed,
+                    a.revealed_seq,
+                    a.frozen,
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(meta(&r), meta(&w));
+    assert_eq!(r.history().len(), 2);
+    assert_eq!(r.balance(savings).confirmed, 70_000);
+    assert!(r.utxo(&op2).unwrap().frozen);
+    assert_eq!(r.summary(&op.txid).unwrap().label, "salary");
+    assert_eq!(r.compartments().len(), w.compartments().len());
+    // The restored wallet can still sign.
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let mut r = r;
+    let d2 = r
+        .build(&SendRequest {
+            compartment: savings,
+            coins: CoinChoice::Auto,
+            recipients: vec![Recipient {
+                address: dest,
+                amount: Some(Amount::from_sat(20_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    r.sign_draft(&d2, &SoftwareSigner { secrets: &secrets })
+        .unwrap();
+
+    // A cache from another backend is dropped, not mixed in.
+    let (other, _) = Wallet::restore(&d, "electrum:example:50002").unwrap();
+    assert!(other.history().is_empty());
+    assert_eq!(other.addresses().len(), w.addresses().len());
+}
+
+#[test]
+fn device_review_works_from_the_psbt_alone() {
+    let (mut w, op, _) = funded();
+    // A second coin, taproot, so both kinds of derivation info are used.
+    let tr = w.addr(first_receive(&w, ScriptType::P2tr)).spk.clone();
+    let op2 = fund(&mut w, &tr, 60_000, 9);
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let d = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(vec![op, op2]),
+            recipients: vec![Recipient {
+                address: dest.clone(),
+                amount: Some(Amount::from_sat(70_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let s = sec();
+    let r = crate::device::review(&d.psbt, &s, w.network()).unwrap();
+    assert_eq!(r.fee, d.fee, "fee from the parents in the PSBT");
+    assert!(r.inputs.iter().all(|i| i.ours.is_some()));
+    assert_eq!(r.sending(), 70_000, "only the recipient leaves");
+    let change: Vec<_> = r.outputs.iter().filter(|o| o.change.is_some()).collect();
+    assert_eq!(change.len(), 1);
+    assert!(change[0].change.as_ref().unwrap().starts_with("m/"));
+
+    // Another seed does not own these inputs and sees no change.
+    let (_, other) = Wallet::demo(Chain::Mainnet);
+    let r2 = crate::device::review(&d.psbt, &other, w.network()).unwrap();
+    assert!(r2.inputs.iter().all(|i| i.ours.is_none()));
+    assert!(r2.outputs.iter().all(|o| o.change.is_none()));
+
+    // A change path that does not derive to the output is not change.
+    let mut lie = d.psbt.clone();
+    for o in &mut lie.outputs {
+        for (_, path) in o.bip32_derivation.values_mut() {
+            *path = DerivationPath::from_str("m/84'/0'/0'/1/999").unwrap();
+        }
+        for (_, (_, path)) in o.tap_key_origins.values_mut() {
+            *path = DerivationPath::from_str("m/86'/0'/0'/1/999").unwrap();
+        }
+    }
+    let r3 = crate::device::review(&lie, &s, w.network()).unwrap();
+    assert!(r3.outputs.iter().all(|o| o.change.is_none()));
+
+    // Faked amounts: a parent that is not the real one is refused.
+    let mut fake = d.psbt.clone();
+    for i in &mut fake.inputs {
+        if let Some(p) = &mut i.non_witness_utxo {
+            p.output[0].value = Amount::from_sat(1);
+        }
+    }
+    assert!(matches!(
+        crate::device::review(&fake, &s, w.network()),
+        Err(crate::device::DeviceError::ParentMismatch(_))
+    ));
+    // And a missing parent for a non-taproot input too.
+    let mut bare = d.psbt.clone();
+    for i in &mut bare.inputs {
+        i.non_witness_utxo = None;
+    }
+    assert!(matches!(
+        crate::device::review(&bare, &s, w.network()),
+        Err(crate::device::DeviceError::MissingParent(_))
+    ));
 }

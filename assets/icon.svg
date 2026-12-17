@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3340"/>
+      <stop offset="1" stop-color="#14171d"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824px squircle, centred -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="none" stroke="#ffffff22" stroke-width="4"/>
+  <!-- Compartments: coins that never mix -->
+  <rect x="250" y="300" width="524" height="110" rx="55" fill="#4ca3dd"/>
+  <rect x="250" y="457" width="400" height="110" rx="55" fill="#e09f3e"/>
+  <rect x="250" y="614" width="460" height="110" rx="55" fill="#5fb46f"/>
+  <circle cx="742" cy="512" r="30" fill="#e09f3e" opacity="0.5"/>
+</svg>

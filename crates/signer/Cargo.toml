@@ -1,0 +1,27 @@
+[package]
+name = "illidium-signer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+description = "Illidium's separate signing process: the only one that ever sees private keys; never uses the network."
+
+[[bin]]
+name = "illidium-signer"
+path = "src/main.rs"
+
+# Deliberately small: no networking crates, ever.
+[dependencies]
+slint = { workspace = true, features = ["unstable-winit-030"] }
+serde.workspace = true
+png = { version = "0.18", optional = true }
+
+[features]
+screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"

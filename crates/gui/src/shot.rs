@@ -123,7 +123,7 @@ pub fn run(dir: &str) {
     let before = windows.borrow().len();
     app.borrow_mut().shot_alerts();
     if let Some(w) = windows.borrow().get(before) {
-        save(w, (720, 420), &dir.join("alerts.png"));
+        save(w, (900, 520), &dir.join("alerts.png"));
     }
     let before = windows.borrow().len();
     app.borrow_mut().shot_settings();

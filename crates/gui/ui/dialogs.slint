@@ -1056,32 +1056,166 @@ export component SettingsDialog inherits Window {
     }
 }
 
+export struct AlertRow {
+    date: string,
+    wallet: string,
+    // Short transaction ID ("" none) and the whole one.
+    tx: string,
+    txid: string,
+    text: string,
+}
+
+// Security alerts as a list: data from a server that failed verification,
+// and coin movements a wallet did not make. Newest first.
 export component AlertsDialog inherits Window {
     title: "Security alerts";
-    preferred-width: 720px;
-    preferred-height: 420px;
-    in property <[Field]> alerts;
-    VerticalLayout {
-        padding: Theme.s4;
-        spacing: Theme.s3;
-        Muted { text: "Data from the server that failed verification, and coin movements this wallet did not make."; }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
+    preferred-width: 900px;
+    preferred-height: 520px;
+    min-width: 560px;
+    min-height: 320px;
+    // "All open wallets" first, then each wallet.
+    in property <[string]> wallets;
+    in-out property <int> wallet-index;
+    in property <[AlertRow]> rows;
+    in-out property <int> selected: -1;
+    in property <string> empty-text: "No alerts.";
+    callback filter-changed();
+    callback open-tx(int);
+    callback copy(string);
+    property <length> w-date: 150px;
+    property <length> w-wallet: 130px;
+    property <length> w-tx: 150px;
+    property <length> row-h: Theme.row-height;
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow && root.rows.length > 0 {
+                root.selected = max(0, root.selected - 1);
+                list.content-y = min(0px, max(list.content-y, -root.selected * root.row-h));
+                return accept;
+            }
+            if e.text == Key.DownArrow && root.rows.length > 0 {
+                root.selected = min(root.rows.length - 1, root.selected + 1);
+                list.content-y = min(list.content-y, -(root.selected + 1) * root.row-h + list.visible-height);
+                return accept;
+            }
+            if e.text == Key.Return && root.selected >= 0 && root.rows[root.selected].txid != "" {
+                root.open-tx(root.selected);
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s3;
+            HorizontalLayout {
                 spacing: Theme.s3;
-                alignment: start;
-                for a in root.alerts: VerticalLayout {
-                    Text {
-                        text: a.key;
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                    }
-                    Text {
-                        text: a.value;
-                        wrap: word-wrap;
+                Muted {
+                    text: "Data from a server that failed verification, and coin movements this wallet did not make.";
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+                ComboBox {
+                    width: 220px;
+                    model: root.wallets;
+                    current-index <=> root.wallet-index;
+                    selected => {
+                        root.selected = -1;
+                        root.filter-changed();
+                        keys.focus();
                     }
                 }
             }
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Theme.line;
+                border-radius: 4px;
+                clip: true;
+                VerticalLayout {
+                    TableHeader {
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2 + 12px;
+                            spacing: Theme.s3;
+                            HeaderCell { text: "Date"; width: root.w-date; }
+                            HeaderCell { text: "Wallet"; width: root.w-wallet; }
+                            HeaderCell { text: "Transaction"; width: root.w-tx; }
+                            HeaderCell { text: "Alert"; horizontal-stretch: 1; }
+                        }
+                    }
+                    list := ListView {
+                        vertical-stretch: 1;
+                        for r[i] in root.rows: RowBase {
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => {
+                                root.selected = i;
+                                keys.focus();
+                            }
+                            double-clicked => {
+                                if r.txid != "" {
+                                    root.open-tx(i);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell { text: r.date; width: root.w-date; dim: true; }
+                                Cell { text: r.wallet; width: root.w-wallet; }
+                                Cell { text: r.tx; width: root.w-tx; numeric: true; horizontal-alignment: left; }
+                                Cell { text: r.text; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Muted {
+                    text: root.empty-text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // The selected alert in full.
+            Rectangle {
+                height: 120px;
+                border-width: 1px;
+                border-color: Theme.line;
+                border-radius: 4px;
+                if root.selected < 0 || root.selected >= root.rows.length: Muted {
+                    text: "Select an alert to read it in full.";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.selected >= 0 && root.selected < root.rows.length: VerticalLayout {
+                    padding: Theme.s3;
+                    spacing: Theme.s2;
+                    Text {
+                        text: root.rows[root.selected].text;
+                        wrap: word-wrap;
+                        vertical-stretch: 1;
+                    }
+                    if root.rows[root.selected].txid != "": HorizontalLayout {
+                        spacing: Theme.s2;
+                        LineEdit {
+                            read-only: true;
+                            text: root.rows[root.selected].txid;
+                            font-family: Theme.mono;
+                        }
+                        Button {
+                            text: "Copy ID";
+                            clicked => { root.copy(root.rows[root.selected].txid); }
+                        }
+                        Button {
+                            text: "Open transaction";
+                            primary: true;
+                            clicked => { root.open-tx(root.selected); }
+                        }
+                    }
+                }
+            }
+            Muted { text: "Newest first. ↑ ↓ to move; Enter or double-click opens the transaction."; }
         }
     }
 }

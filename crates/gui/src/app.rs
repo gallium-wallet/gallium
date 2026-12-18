@@ -18,18 +18,18 @@ use illidium_core::keys::KeychainId;
 use illidium_core::message::verify_message;
 use illidium_core::types::{Chain, CompartmentId, ScriptType};
 use illidium_core::wallet::{AddrId, Flow, Owner, Wallet};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::fmt::{self, Unit};
 use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
 use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
-    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, BumpDialog, ChartPoint,
-    ChartTick, Choice, CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow,
-    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
-    lookup, qr,
+    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
+    ChartPoint, ChartTick, Choice, CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog,
+    MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow,
+    SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard,
+    WatchDialog, lookup, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -452,6 +452,10 @@ pub struct App {
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
     alerts_dialog: Option<AlertsDialog>,
+    /// The session of each row in the alerts window.
+    alert_sessions: Vec<usize>,
+    /// Alerts in all sessions when the window was last filled.
+    alerts_seen: usize,
     /// A `bitcoin:` link just applied to the Send form: (address, note).
     uri_note: RefCell<Option<(String, String)>>,
     new_dialog: Option<NewWalletDialog>,
@@ -541,6 +545,8 @@ pub fn start(
             settings: settings.clone(),
             settings_dialog: None,
             alerts_dialog: None,
+            alert_sessions: Vec::new(),
+            alerts_seen: 0,
             uri_note: RefCell::new(None),
             new_dialog: None,
             signer: SignerLink::new(),
@@ -1750,6 +1756,14 @@ impl App {
             {
                 self.signer.call(req, p);
             }
+        }
+        if self
+            .alerts_dialog
+            .as_ref()
+            .is_some_and(|d| d.window().is_visible())
+            && self.alert_count() != self.alerts_seen
+        {
+            self.fill_alerts();
         }
         if let Some(s) = self.session()
             && s.wallet.borrow().version() != s.seen_version
@@ -4756,29 +4770,98 @@ impl App {
 
     fn open_alerts(&mut self) {
         if self.alerts_dialog.is_none() {
-            self.alerts_dialog = Some(AlertsDialog::new().expect("dialog"));
+            let d = AlertsDialog::new().expect("dialog");
+            d.on_filter_changed(with_app!(self.me, |a| a.fill_alerts()));
+            d.on_copy(with_app!(self.me, |a, text: SharedString| {
+                a.copy(text.as_str());
+            }));
+            d.on_open_tx(with_app!(self.me, |a, row: i32| a.alert_open_tx(row)));
+            // The active wallet's alerts first ("All open wallets" is 0).
+            d.set_wallet_index(self.active as i32 + 1);
+            self.alerts_dialog = Some(d);
         }
-        let (Some(s), Some(d)) = (self.sessions.get(self.active), &self.alerts_dialog) else {
+        self.fill_alerts();
+        if let Some(d) = &self.alerts_dialog {
+            let _ = d.show();
+        }
+    }
+
+    /// The alerts of the chosen wallet (or every open one), newest first.
+    fn fill_alerts(&mut self) {
+        let Some(d) = &self.alerts_dialog else { return };
+        let mut names: Vec<SharedString> = vec!["All open wallets".into()];
+        names.extend(
+            self.sessions
+                .iter()
+                .map(|s| SharedString::from(s.wallet.borrow().name.as_str())),
+        );
+        let pick = (d.get_wallet_index().max(0) as usize).min(self.sessions.len());
+        d.set_wallets(vm(names));
+        d.set_wallet_index(pick as i32);
+        let mut all: Vec<(u64, usize, AlertRow)> = Vec::new();
+        for (i, s) in self.sessions.iter().enumerate() {
+            if pick != 0 && pick != i + 1 {
+                continue;
+            }
+            let w = s.wallet.borrow();
+            for a in w.alerts() {
+                let txid = a.txid.map(|t| t.to_string()).unwrap_or_default();
+                all.push((
+                    a.time,
+                    i,
+                    AlertRow {
+                        date: fmt::date(a.time).into(),
+                        wallet: w.name.as_str().into(),
+                        tx: fmt::short(&txid).into(),
+                        txid: txid.into(),
+                        text: a.text.as_str().into(),
+                    },
+                ));
+            }
+        }
+        all.sort_by_key(|(t, _, _)| std::cmp::Reverse(*t));
+        self.alert_sessions = all.iter().map(|(_, i, _)| *i).collect();
+        self.alerts_seen = self.alert_count();
+        d.set_empty_text(
+            if pick == 0 {
+                "No alerts in any open wallet."
+            } else {
+                "No alerts for this wallet."
+            }
+            .into(),
+        );
+        if d.get_selected() >= all.len() as i32 {
+            d.set_selected(-1);
+        }
+        d.set_rows(vm(all.into_iter().map(|(_, _, r)| r).collect()));
+    }
+
+    fn alert_count(&self) -> usize {
+        self.sessions
+            .iter()
+            .map(|s| s.wallet.borrow().alerts().len())
+            .sum()
+    }
+
+    /// Opens the transaction of alert `row`, in its wallet's tab.
+    fn alert_open_tx(&mut self, row: i32) {
+        let Some(d) = &self.alerts_dialog else { return };
+        let Some(r) = usize::try_from(row)
+            .ok()
+            .and_then(|i| d.get_rows().row_data(i))
+        else {
             return;
         };
-        let w = s.wallet.borrow();
-        let rows: Vec<Field> = w
-            .alerts()
-            .iter()
-            .rev()
-            .map(|a| {
-                field(
-                    &format!("{} · {}", w.name, fmt::date(a.time)),
-                    a.text.clone(),
-                )
-            })
-            .collect();
-        d.set_alerts(vm(if rows.is_empty() {
-            vec![field("", "No alerts for this wallet.")]
-        } else {
-            rows
-        }));
-        let _ = d.show();
+        let Some(&session) = self.alert_sessions.get(row as usize) else {
+            return;
+        };
+        if r.txid.is_empty() {
+            return;
+        }
+        if session != self.active {
+            self.switch_to(session);
+        }
+        self.open_tx(r.txid.as_str());
     }
 
     // ------------------------------------------------------------ demo
@@ -5597,6 +5680,9 @@ impl App {
 
     pub fn shot_alerts(&mut self) {
         self.open_alerts();
+        if let Some(d) = &self.alerts_dialog {
+            d.set_selected(0);
+        }
     }
 
     /// An unconfirmed transaction of the first wallet that `mode` can

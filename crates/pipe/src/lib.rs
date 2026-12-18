@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -90,6 +90,14 @@ pub enum Request {
         wallet: WalletId,
         items: Vec<String>,
         script_type: String,
+    },
+    /// *Device*: the seed words (and passphrase) are typed on the signer
+    /// and checked; answered with the master key's fingerprint only.
+    /// Nothing is imported yet (testing the entry).
+    EnterSeed {
+        words: u32,
+        passphrase: bool,
+        network: String,
     },
     /// *Device* if encrypted: opens a wallet file (a name from
     /// [`Response::Wallets`], never a path).
@@ -229,6 +237,12 @@ pub enum Response {
     Watched {
         keychains: Vec<illidium_core::persist::KeychainData>,
         errors: Vec<String>,
+    },
+    /// The seed typed for [`Request::EnterSeed`] is valid: its master
+    /// fingerprint (with the passphrase, if one was typed).
+    SeedChecked {
+        fingerprint: String,
+        passphrase: bool,
     },
     MessageSigned {
         signature: String,

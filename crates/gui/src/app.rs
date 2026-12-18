@@ -25,10 +25,9 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
-    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, ImportWalletWizard, MainWindow,
-    MessageDialog, NewWalletDialog, NewWalletWizard, OpenWalletDialog, RecvRow, ReviewDialog,
-    ServerRow, SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
-    WatchDialog, qr,
+    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog,
+    NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{Request, Response, WalletFile, WalletId};
@@ -399,8 +398,7 @@ pub struct App {
     info: Option<WalletInfoDialog>,
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
-    new_wizard: Option<NewWalletWizard>,
-    import_wizard: Option<ImportWalletWizard>,
+    wizard: Option<WalletWizard>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -480,8 +478,7 @@ pub fn start(
             info: None,
             import: None,
             watch: None,
-            new_wizard: None,
-            import_wizard: None,
+            wizard: None,
             about: None,
             settings: settings.clone(),
             settings_dialog: None,
@@ -744,8 +741,8 @@ impl App {
             "info" => self.open_info(),
             "import" => self.open_import(),
             "new-watch" => self.open_watch(true),
-            "new-wallet" => self.open_new_wizard(),
-            "import-wallet" => self.open_import_wizard(),
+            "new-wallet" => self.open_wizard(false),
+            "import-wallet" => self.open_wizard(true),
             "watch" => {
                 if self.session().is_some() {
                     self.open_watch(false)
@@ -1318,8 +1315,30 @@ impl App {
                 if let Some(d) = self.watch.take() {
                     let _ = d.hide();
                 }
+                if let Some(d) = self.wizard.take() {
+                    let _ = d.hide();
+                }
                 if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
                     self.set_note(format!("Could not open the new wallet: {e}"));
+                }
+            }
+            (
+                Purpose::SeedCheck,
+                Response::SeedChecked {
+                    fingerprint,
+                    passphrase,
+                },
+            ) => {
+                if let Some(d) = &self.wizard {
+                    d.set_seed_busy(false);
+                    d.set_seed_ok(true);
+                    d.set_seed_status(
+                        format!(
+                            "Checked: fingerprint {fingerprint}{}",
+                            if passphrase { " (with passphrase)" } else { "" }
+                        )
+                        .into(),
+                    );
                 }
             }
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
@@ -1349,8 +1368,20 @@ impl App {
                     Purpose::CreateWatch | Purpose::Watch { .. } => {
                         if let Some(d) = &self.watch {
                             d.set_busy(false);
+                            d.set_message(e.as_str().into());
+                            d.set_ok(false);
+                        }
+                        if let Some(d) = &self.wizard {
+                            d.set_busy(false);
                             d.set_message(e.into());
                             d.set_ok(false);
+                        }
+                    }
+                    Purpose::SeedCheck => {
+                        if let Some(d) = &self.wizard {
+                            d.set_seed_busy(false);
+                            d.set_seed_ok(false);
+                            d.set_seed_status(e.into());
                         }
                     }
                     Purpose::Import { .. } => {
@@ -3014,46 +3045,28 @@ impl App {
 
     /// The dialog for a new watch-only wallet (`create`) or for more to
     /// watch in the active wallet.
-    /// The New wallet wizard (prototype: finishing creates nothing yet).
-    fn open_new_wizard(&mut self) {
-        if let Some(d) = self.new_wizard.take() {
+    /// New wallet / Import wallet: one wizard, `importing` picks the first
+    /// page. Watch-only wallets are created; seeds are only checked.
+    fn open_wizard(&mut self, importing: bool) {
+        if let Some(d) = self.wizard.take() {
             let _ = d.hide();
         }
-        let d = NewWalletWizard::new().expect("dialog");
-        let weak = d.as_weak();
-        d.on_finish(move || {
-            if let Some(d) = weak.upgrade() {
-                d.set_message(PROTOTYPE.into());
-            }
-        });
-        let weak = d.as_weak();
-        d.on_dismiss(move || {
-            if let Some(d) = weak.upgrade() {
-                let _ = d.hide();
-            }
-        });
-        let _ = d.show();
-        self.new_wizard = Some(d);
-    }
-
-    /// The Import wallet wizard (prototype: finishing imports nothing yet).
-    fn open_import_wizard(&mut self) {
-        if let Some(d) = self.import_wizard.take() {
-            let _ = d.hide();
-        }
-        let d = ImportWalletWizard::new().expect("dialog");
+        let d = WalletWizard::new().expect("dialog");
+        d.set_importing(importing);
         let names: Vec<SharedString> = self
             .sessions
             .iter()
             .map(|s| s.wallet.borrow().name.as_str().into())
             .collect();
         d.set_wallets(ModelRc::new(VecModel::from(names)));
-        let weak = d.as_weak();
-        d.on_finish(move || {
-            if let Some(d) = weak.upgrade() {
-                d.set_message(PROTOTYPE.into());
-            }
-        });
+        d.set_xpub_types(ModelRc::new(VecModel::from(
+            ScriptType::ALL
+                .iter()
+                .map(|t| SharedString::from(t.label()))
+                .collect::<Vec<_>>(),
+        )));
+        d.on_check_seed(with_app!(self.me, |a| a.wizard_check_seed()));
+        d.on_finish(with_app!(self.me, |a| a.wizard_finish()));
         let weak = d.as_weak();
         d.on_dismiss(move || {
             if let Some(d) = weak.upgrade() {
@@ -3061,7 +3074,55 @@ impl App {
             }
         });
         let _ = d.show();
-        self.import_wizard = Some(d);
+        self.wizard = Some(d);
+    }
+
+    /// Seed words typed on the signer: checked there, fingerprint back.
+    fn wizard_check_seed(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let words = [12, 15, 18, 21, 24][d.get_words().clamp(0, 4) as usize];
+        let chain = Chain::ALL[d.get_network().clamp(0, 2) as usize];
+        d.set_seed_busy(true);
+        d.set_seed_status("".into());
+        self.signer.call(
+            Request::EnterSeed {
+                words,
+                passphrase: d.get_passphrase(),
+                network: chain.name().into(),
+            },
+            Purpose::SeedCheck,
+        );
+    }
+
+    fn wizard_finish(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        // Sources as in wizards.slint: 4 is watch-only.
+        if d.get_source() != 4 {
+            d.set_ok(true);
+            d.set_message(PROTOTYPE.into());
+            return;
+        }
+        let chain = Chain::ALL[d.get_network().clamp(0, 2) as usize];
+        match self.send_watch(
+            Some(d.get_name().trim().to_string()),
+            chain,
+            &d.get_items(),
+            d.get_xpub_type(),
+        ) {
+            Ok(()) => {
+                d.set_busy(true);
+                d.set_ok(true);
+                d.set_message("".into());
+            }
+            Err(e) => {
+                d.set_ok(false);
+                d.set_message(e.into());
+            }
+        }
     }
 
     fn open_watch(&mut self, create: bool) {
@@ -3108,19 +3169,41 @@ impl App {
                 None => return,
             }
         };
-        let text = d.get_items().to_string();
-        let (items, errors) = illidium_core::watch::parse_list(&text, chain);
+        let name = create.then(|| d.get_name().trim().to_string());
+        match self.send_watch(name, chain, &d.get_items(), d.get_xpub_type()) {
+            Ok(()) => {
+                d.set_busy(true);
+                d.set_ok(true);
+                d.set_message("Check each item on the signer…".into());
+            }
+            Err(e) if e.is_empty() => {}
+            Err(e) => {
+                d.set_message(e.into());
+                d.set_ok(false);
+            }
+        }
+    }
+
+    /// Checks xpubs, descriptors or addresses here, then asks the signer
+    /// to watch them: in a new wallet named `name`, or (None) in the
+    /// active one. An empty error: nothing to do.
+    fn send_watch(
+        &mut self,
+        name: Option<String>,
+        chain: Chain,
+        text: &str,
+        xpub_type: i32,
+    ) -> Result<(), String> {
+        let (items, errors) = illidium_core::watch::parse_list(text, chain);
         if !errors.is_empty() {
             let e: Vec<String> = errors
                 .iter()
                 .map(|(line, e)| format!("line {line}: {e}"))
                 .collect();
-            d.set_message(e.join("\n").into());
-            d.set_ok(false);
-            return;
+            return Err(e.join("\n"));
         }
         if items.is_empty() {
-            return;
+            return Err(String::new());
         }
         let lines: Vec<String> = text
             .lines()
@@ -3128,34 +3211,36 @@ impl App {
             .filter(|l| !l.is_empty() && !l.starts_with("//"))
             .map(String::from)
             .collect();
-        let script_type = ScriptType::ALL[d.get_xpub_type().clamp(0, 3) as usize]
+        let script_type = ScriptType::ALL[xpub_type.clamp(0, 3) as usize]
             .short()
             .to_string();
-        d.set_busy(true);
-        d.set_ok(true);
-        d.set_message("Check each item on the signer…".into());
-        if create {
-            let name = d.get_name().trim().to_string();
-            self.signer.call(
-                Request::CreateWatchOnly {
-                    name,
-                    network: chain.name().into(),
+        match name {
+            Some(name) => {
+                self.signer.call(
+                    Request::CreateWatchOnly {
+                        name,
+                        network: chain.name().into(),
+                        items: lines,
+                        script_type,
+                        dust: self.settings.dust_threshold,
+                    },
+                    Purpose::CreateWatch,
+                );
+                Ok(())
+            }
+            None if self.wallet_call(
+                self.active,
+                move |wallet| Request::AddWatch {
+                    wallet,
                     items: lines,
                     script_type,
-                    dust: self.settings.dust_threshold,
                 },
-                Purpose::CreateWatch,
-            );
-        } else if !self.wallet_call(
-            self.active,
-            move |wallet| Request::AddWatch {
-                wallet,
-                items: lines,
-                script_type,
-            },
-            |file| Purpose::Watch { file },
-        ) {
-            d.set_busy(false);
+                |file| Purpose::Watch { file },
+            ) =>
+            {
+                Ok(())
+            }
+            None => Err(String::new()),
         }
     }
 
@@ -3920,62 +4005,43 @@ impl App {
         self.open_new_dialog();
     }
 
-    /// Screenshots of the wizards' steps: (file name, wizard, page, choice).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 12] = [
-        ("new-1-device", true, 0, 0),
-        ("new-2-type", true, 1, 1),
-        ("new-3-multisig", true, 2, 1),
-        ("new-4-seed", true, 3, 0),
-        ("new-4-passport", true, 3, 4),
-        ("new-5-finish", true, 4, 1),
-        ("import-1-what", false, 0, 0),
-        ("import-2-seed", false, 1, 0),
-        ("import-2-hardware", false, 1, 1),
-        ("import-2-brain", false, 1, 4),
-        ("import-3-accounts", false, 2, 0),
-        ("import-4-finish", false, 3, 0),
+    /// Screenshots of the wizard: (file, importing, first-page card,
+    /// step position).
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 13] = [
+        ("new-1-start", false, 0, 0),
+        ("new-2-type", false, 0, 1),
+        ("new-3-seed", false, 0, 2),
+        ("new-hw-2-details", false, 2, 1),
+        ("new-hw-3-connect", false, 2, 2),
+        ("new-hw-4-accounts", false, 1, 3),
+        ("new-hw-passport", false, 4, 2),
+        ("import-1-start", true, 0, 0),
+        ("import-2-seed", true, 0, 1),
+        ("import-3-enter", true, 0, 2),
+        ("import-4-accounts", true, 0, 3),
+        ("import-5-finish", true, 0, 4),
+        ("import-brain", true, 4, 1),
     ];
 
     pub fn shot_wizard(&mut self, i: usize) {
-        let (name, new, page, choice) = Self::WIZARD_SHOTS[i];
-        if new {
-            self.open_new_wizard();
-            let Some(d) = &self.new_wizard else { return };
-            d.set_device(choice);
-            d.set_page(page);
-            match name {
-                "new-2-type" => {
-                    d.set_advanced(true);
-                    d.set_custom_path("m/84'/0'/7'".into());
-                }
-                "new-3-multisig" => d.set_kind(4),
-                "new-4-seed" => d.set_passphrase(true),
-                "new-5-finish" => {
-                    d.set_name("BitBox02".into());
-                    d.set_message(PROTOTYPE.into());
-                }
-                _ => {}
+        let (name, importing, choice, position) = Self::WIZARD_SHOTS[i];
+        self.open_wizard(importing);
+        let Some(d) = &self.wizard else { return };
+        d.set_choice(choice);
+        d.set_position(position);
+        match name {
+            "new-2-type" => {
+                d.set_advanced(true);
+                d.set_custom_path("m/84'/0'/7'".into());
             }
-        } else {
-            self.open_import_wizard();
-            let Some(d) = &self.import_wizard else { return };
-            d.set_source(choice);
-            if choice == 1 {
-                d.set_device(2);
+            "import-2-seed" => d.set_passphrase(true),
+            "import-3-enter" | "import-4-accounts" | "import-5-finish" => {
+                d.set_seed_ok(true);
+                d.set_seed_status("Checked: fingerprint 73c5da0a".into());
+                d.set_name("Old Electrum wallet".into());
             }
-            d.set_page(page);
-            match name {
-                "import-2-seed" => {
-                    d.set_words(4);
-                    d.set_passphrase(true);
-                }
-                "import-2-brain" => d.set_brain_understood(true),
-                "import-4-finish" => {
-                    d.set_words(4);
-                    d.set_name("Old Electrum wallet".into());
-                }
-                _ => {}
-            }
+            "import-brain" => d.set_brain_understood(true),
+            _ => {}
         }
     }
 

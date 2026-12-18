@@ -65,6 +65,8 @@ pub enum Purpose {
     },
     /// A new watch-only wallet.
     CreateWatch,
+    /// Seed words typed on the signer, checked only (wizard).
+    SeedCheck,
     /// More to watch in an open wallet.
     Watch {
         file: String,

@@ -8,11 +8,17 @@
 //!   keystrokes at all), whose layout can be shuffled; completions from
 //!   the word list can be clicked too.
 //!
-//! Prototype: the preview uses it; importing a wallet comes next.
+//! Used by the device's "enter seed" request and the preview.
 
 use bip39::Language;
+use slint::{ModelRc, SharedString, VecModel};
+
+use crate::{Page, page};
 use bitcoin::secp256k1::rand::Rng;
 use bitcoin::secp256k1::rand::seq::SliceRandom;
+
+/// The seed word entry page kind (see `Page` in signer.slint).
+pub const ENTRY: i32 = 8;
 
 /// Completions shown at most.
 const SUGGESTIONS: usize = 4;
@@ -116,11 +122,57 @@ impl SeedEntry {
         Ok(())
     }
 
+    /// The screen for the current prompt, with completions of `typed` and
+    /// an error if any; None once every prompt is answered.
+    pub fn page(&self, typed: &str, error: &str) -> Option<Page> {
+        let p = match self.current()? {
+            Prompt::Word(i) => Page {
+                big: format!("Word {} of {}", i + 1, self.count).into(),
+                body: format!(
+                    "type it or pick below · {} of {} in",
+                    self.entered(),
+                    self.count
+                )
+                .into(),
+                ..page(ENTRY, "ENTER SEED")
+            },
+            Prompt::Decoy(w) => Page {
+                big: format!("Type: {w}").into(),
+                body: "a decoy for keyloggers: type it as shown, it is not kept".into(),
+                tone: 2,
+                ..page(ENTRY, "ENTER SEED")
+            },
+        };
+        Some(Page {
+            groups: ModelRc::new(VecModel::from(
+                suggestions(typed)
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>(),
+            )),
+            unit: error.into(),
+            ..p
+        })
+    }
+
     /// The phrase, once complete, if its checksum holds.
     pub fn mnemonic(&self) -> Option<bip39::Mnemonic> {
         let words: Option<Vec<&str>> = self.words.iter().copied().collect();
         bip39::Mnemonic::parse_in(Language::English, words?.join(" ")).ok()
     }
+}
+
+/// The keyboard rows as the UI takes them.
+pub fn layout_model(shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
+    let rows: Vec<ModelRc<SharedString>> = layout(shuffled)
+        .into_iter()
+        .map(|r| {
+            ModelRc::new(VecModel::from(
+                r.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+            ))
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
 }
 
 /// Letters for the signer's keyboard: QWERTY, or shuffled.

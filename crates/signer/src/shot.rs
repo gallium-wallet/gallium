@@ -104,6 +104,17 @@ pub fn run(dir: &str) {
         save(&window, &dir.join("signer-seed-decoy.png"));
         p.entry_key("⇄");
     }
+    // Hardware devices: the Trezor One PIN grid (3 positions clicked) and
+    // waiting for a device.
+    if let Some(i) = p.scenario_index("Trezor PIN") {
+        p.set_scenario(i);
+        p.ui.set_password("745".into());
+        save(&window, &dir.join("signer-trezor-pin.png"));
+    }
+    if let Some(i) = p.scenario_index("On device") {
+        p.set_scenario(i);
+        save(&window, &dir.join("signer-on-device.png"));
+    }
     // Watch-only: an account's first address and a watched address.
     p.set_scenario(p.scenario_count() - 1);
     save(&window, &dir.join("signer-watch-account.png"));

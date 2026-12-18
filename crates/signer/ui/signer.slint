@@ -33,7 +33,9 @@ export struct Skin {
 // One screen of a request. `kind`:
 // 0 text, 1 amount, 2 address, 3 seed word, 4 hold-to-confirm,
 // 5 password, 6 result, 7 QR code, 8 seed word entry (`big`: what to
-// type, `groups`: word-list completions, `unit`: an error, `body`: hint).
+// type, `groups`: word-list completions, `unit`: an error, `body`: hint),
+// 9 Trezor Model One PIN grid (positions, digits are on the Trezor),
+// 10 waiting for a hardware device (`big`: device, `body`: what to do).
 export struct Page {
     kind: int,
     title: string,
@@ -66,6 +68,8 @@ component Screen inherits Rectangle {
     callback submit-password(string);
     callback word-edited(string);
     callback word-entered(string);
+    // A position on the PIN grid, as the numpad digit Trezor expects.
+    callback pin-position(string);
 
     background: skin.screen;
     border-radius: 8px;
@@ -392,6 +396,117 @@ component Screen inherits Rectangle {
                 }
             }
 
+            // 9: PIN grid. The Trezor shows the digits scrambled; the grid
+            // here is blank, so this computer never learns the PIN.
+            if root.page.kind == 9: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    height: 22px;
+                    if root.password == "": Text {
+                        text: "–";
+                        color: root.skin.dim;
+                        font-size: 16px;
+                    }
+                    for i in root.password.character-count: Text {
+                        text: "●";
+                        color: root.skin.ink;
+                        font-size: 16px;
+                    }
+                }
+                for row in [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"]]: HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    for p in row: Rectangle {
+                        width: 56px;
+                        height: 34px;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: root.skin.dim;
+                        background: pin-ta.pressed ? root.skin.accent.transparentize(0.6) : transparent;
+                        Text {
+                            text: "•";
+                            color: root.skin.dim;
+                            font-size: 16px;
+                        }
+                        pin-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pin-position(p); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    Text {
+                        text: root.page.unit;
+                        color: root.skin.warn;
+                        font-family: Mono.family;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "⌫ del";
+                        color: root.skin.dim;
+                        font-family: Mono.family;
+                        font-size: 12px;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pin-position("⌫"); }
+                        }
+                    }
+                }
+            }
+
+            // 10: waiting for a hardware device.
+            if root.page.kind == 10: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                Rectangle {
+                    height: 44px;
+                    Rectangle {
+                        width: 70px;
+                        height: 40px;
+                        border-radius: 8px;
+                        border-width: 2px;
+                        border-color: root.skin.accent;
+                        Rectangle {
+                            width: 46px;
+                            height: 22px;
+                            border-radius: 3px;
+                            background: root.skin.accent.transparentize(0.75);
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 16px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
             // 7: QR code on a white quiet zone, so phones read it on any skin.
             if root.page.kind == 7: VerticalLayout {
                 alignment: center;
@@ -453,7 +568,7 @@ component Screen inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
@@ -709,7 +824,7 @@ component Device inherits Rectangle {
 
     function next() {
         if root.current.kind == 4 { return; }
-        if root.current.kind == 5 {
+        if root.current.kind == 5 || root.current.kind == 9 {
             root.submit-password(root.password);
             return;
         }
@@ -864,6 +979,7 @@ component Device inherits Rectangle {
             submit-password(p) => { root.submit-password(p); }
             word-edited(w) => { root.word-edited(w); }
             word-entered(w) => { root.word-entered(w); }
+            pin-position(p) => { root.key(p); }
         }
     }
 

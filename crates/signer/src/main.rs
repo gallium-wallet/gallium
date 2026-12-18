@@ -62,18 +62,6 @@ fn page(kind: i32, title: &str) -> Page {
     }
 }
 
-fn layout_model(shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
-    let rows: Vec<ModelRc<SharedString>> = seed_entry::layout(shuffled)
-        .into_iter()
-        .map(|r| {
-            ModelRc::new(VecModel::from(
-                r.into_iter().map(SharedString::from).collect::<Vec<_>>(),
-            ))
-        })
-        .collect();
-    ModelRc::new(VecModel::from(rows))
-}
-
 fn groups(addr: &str) -> ModelRc<SharedString> {
     let g: Vec<SharedString> = addr
         .chars()
@@ -223,6 +211,23 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ("Rejected", 2, rejected),
         // Filled in live by `Preview` (see `seed_entry`).
         ("Seed entry", 1, vec![page(8, "ENTER SEED")]),
+        (
+            "Trezor PIN",
+            1,
+            vec![Page {
+                body: "Trezor Model One: click the places\nof your PIN's digits as they are\nshown on the Trezor's screen.".into(),
+                ..page(9, "TREZOR PIN")
+            }],
+        ),
+        (
+            "On device",
+            1,
+            vec![Page {
+                big: "Unlock your BitBox02".into(),
+                body: "Enter its password on the device.\nThen check that both screens\nshow the same pairing code.".into(),
+                ..page(10, "BITBOX02")
+            }],
+        ),
         ("Watch", 1, watch),
     ]
 }
@@ -256,7 +261,7 @@ impl Preview {
             entry: std::cell::RefCell::new(None),
             shuffled: std::cell::Cell::new(false),
         });
-        p.ui.set_layout(layout_model(false));
+        p.ui.set_layout(seed_entry::layout_model(false));
         if let Some(c) = &p.controls {
             c.set_skins(ModelRc::new(VecModel::from(
                 p.skins
@@ -408,48 +413,23 @@ impl Preview {
     pub fn show_entry(&self, typed: &str, error: &str) {
         let entry = self.entry.borrow();
         let Some(e) = entry.as_ref() else { return };
-        let page = match e.current() {
-            Some(seed_entry::Prompt::Word(i)) => Page {
-                big: format!("Word {} of {}", i + 1, e.count()).into(),
-                body: format!(
-                    "type it or pick below · {} of {} in",
-                    e.entered(),
-                    e.count()
-                )
-                .into(),
-                ..page(8, "ENTER SEED")
-            },
-            Some(seed_entry::Prompt::Decoy(w)) => Page {
-                big: format!("Type: {w}").into(),
-                body: "a decoy for keyloggers: type it as shown, it is not kept".into(),
-                tone: 2,
-                ..page(8, "ENTER SEED")
-            },
-            None => {
-                let ok = e.mnemonic().is_some();
-                Page {
-                    big: if ok { "✓" } else { "✕" }.into(),
-                    body: if ok {
-                        "12 words, checksum correct.\n(Prototype: nothing is saved.)"
-                    } else {
-                        "The checksum does not match:\na word is wrong or misplaced."
-                    }
-                    .into(),
-                    tone: if ok { 1 } else { 2 },
-                    ..page(6, "SEED")
+        let page = e.page(typed, error).unwrap_or_else(|| {
+            let ok = e.mnemonic().is_some();
+            Page {
+                big: if ok { "✓" } else { "✕" }.into(),
+                body: if ok {
+                    format!(
+                        "{} words, checksum correct.\n(Preview: nothing is saved.)",
+                        e.count()
+                    )
+                } else {
+                    "The checksum does not match:\na word is wrong or misplaced.".to_string()
                 }
+                .into(),
+                tone: if ok { 1 } else { 2 },
+                ..page(6, "SEED")
             }
-        };
-        let page = Page {
-            groups: ModelRc::new(VecModel::from(
-                seed_entry::suggestions(typed)
-                    .into_iter()
-                    .map(SharedString::from)
-                    .collect::<Vec<_>>(),
-            )),
-            unit: error.into(),
-            ..page
-        };
+        });
         self.ui.set_page(0);
         self.ui.set_pages(ModelRc::new(VecModel::from(vec![page])));
     }
@@ -474,7 +454,8 @@ impl Preview {
         match k {
             "⇄" => {
                 self.shuffled.set(!self.shuffled.get());
-                self.ui.set_layout(layout_model(self.shuffled.get()));
+                self.ui
+                    .set_layout(seed_entry::layout_model(self.shuffled.get()));
                 return;
             }
             "⌫" => {

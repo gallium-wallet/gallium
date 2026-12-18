@@ -87,11 +87,21 @@ pub fn run() {
         let pw = Zeroizing::new(pw.to_string());
         with_device(move |d| d.submit_password(pw));
     });
+    ui.on_word_edited(|t| with_device(|d| d.seed_edited(&t)));
+    ui.on_word_entered(|t| {
+        let t = Zeroizing::new(t.to_string());
+        with_device(move |d| d.seed_entered(&t));
+    });
     // Keys from the device keyboard (no OS keystrokes).
     ui.on_key({
         let weak = ui.as_weak();
         move |k| {
             let Some(ui) = weak.upgrade() else { return };
+            let mut seed = false;
+            with_device(|d| seed = d.seed_key(&k));
+            if seed {
+                return;
+            }
             let mut pw = Zeroizing::new(ui.get_password().to_string());
             match k.as_str() {
                 "⌫" => {

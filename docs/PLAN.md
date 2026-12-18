@@ -278,9 +278,30 @@ distinct accent colour, always shown in the title bar).
 | BitBox02 | USB, Noise pairing | `bitbox-api` | |
 | Trezor | USB | `trezor-client` | own protocol, PSBT translation |
 | Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
+| Ledger | USB HID (APDU) | Ledger's Rust Bitcoin-app client | testable on the Speculos emulator without a device |
 
 The device screen is the trust anchor; for multisig the descriptor is
 registered on-device so it can verify change.
+
+All devices are driven by the signer process (USB, camera, later NFC);
+the main app stays network-only. PINs: BitBox02, Ledger and newer Trezors
+take them on the device (the signer shows "on device"); Trezor Model One
+shows scrambled digits and the signer a blank 3×3 grid (positions only).
+Trezor Safe 7 Bluetooth: documented for Trezor Suite only (THP); USB
+first. Satscard/Tangem wait for an NFC reader (Satscard as Import → sweep).
+
+### Wallet setup wizard (decided 2026-12-18)
+
+New wallet and Import wallet are one wizard; they differ only in the first
+page, and a hardware wallet, watch-only keys or private keys lead to the
+same steps from either. A hardware wallet's accounts are found (all
+standard types looked up, those with history ticked; a fresh device gets
+Native SegWit), not chosen. One wallet holds several accounts (e.g.
+native and nested segwit from one seed). Seed words are typed only on
+the signer: random order, decoy words, its own (shuffleable) keyboard,
+completion from the word list. Also planned: SLIP-39 Shamir shares
+(Trezor, 20/33 words), brain wallets (sweep only). Back buttons only; the
+step bar is not clickable.
 
 ## Lightning (postponed)
 

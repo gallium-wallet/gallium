@@ -21,6 +21,7 @@ use illidium_pipe::{
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use zeroize::Zeroizing;
 
+use crate::seed_entry::{self, SeedEntry};
 use crate::wallets::{self, KeyId, OpenWallet, Wallets, key_ids};
 use crate::{Page, SignerWindow, page};
 
@@ -241,6 +242,15 @@ enum Step {
     Password(OnPassword),
     /// Key derivation on a worker thread; the buttons do nothing.
     Working(OnWork),
+    /// Seed words being typed (see `seed_entry`); done when complete.
+    Seed(Box<SeedStep>),
+}
+
+struct SeedStep {
+    entry: SeedEntry,
+    passphrase: bool,
+    network: bitcoin::Network,
+    shuffled: bool,
 }
 
 struct Flow {
@@ -521,6 +531,7 @@ impl Device {
         let device_call = matches!(
             call.req,
             Request::CreateWallet { .. }
+                | Request::EnterSeed { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
                 | Request::OpenWallet { .. }
@@ -618,6 +629,11 @@ impl Device {
                 w.vault.lock();
             }),
             Request::CreateWallet { name, dust } => self.create(id, name, dust),
+            Request::EnterSeed {
+                words,
+                passphrase,
+                network,
+            } => self.enter_seed(id, words, passphrase, &network),
             Request::CreateWatchOnly {
                 name,
                 network,
@@ -693,6 +709,212 @@ impl Device {
     }
 
     // ---- create
+
+    // ---- seed entry
+
+    /// Typing a seed in: random order, decoys, completions (see
+    /// `seed_entry`). Answers with the fingerprint only; nothing is kept.
+    fn enter_seed(
+        &mut self,
+        call: u64,
+        words: u32,
+        passphrase: bool,
+        network: &str,
+    ) -> Result<(), String> {
+        if ![12, 15, 18, 21, 24].contains(&words) {
+            return Err(format!("{words} words: a seed has 12, 15, 18, 21 or 24"));
+        }
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        let intro = text(
+            "IMPORT SEED",
+            &format!("{words} words"),
+            "Asked in a random order, with decoy\nwords mixed in. Type them, or click\nthem in on the keyboard below.",
+        );
+        self.bring_to_front();
+        self.pages(call, vec![intro], move |d, call| {
+            d.flow = Some(Flow {
+                call,
+                step: Step::Seed(Box::new(SeedStep {
+                    entry: SeedEntry::new(words as usize),
+                    passphrase,
+                    network: chain.network(),
+                    shuffled: false,
+                })),
+            });
+            d.ui.set_layout(seed_entry::layout_model(false));
+            d.show_seed_entry("", "");
+        });
+        Ok(())
+    }
+
+    fn seed_step(&self) -> Option<&SeedStep> {
+        match &self.flow {
+            Some(Flow {
+                step: Step::Seed(s),
+                ..
+            }) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn show_seed_entry(&mut self, typed: &str, error: &str) {
+        let Some(page) = self.seed_step().and_then(|s| s.entry.page(typed, error)) else {
+            return;
+        };
+        self.ui.set_page(0);
+        self.ui.set_pages(ModelRc::new(VecModel::from(vec![page])));
+        self.ui.set_led(LED_WAITING);
+    }
+
+    /// The word field changed: new completions.
+    pub fn seed_edited(&mut self, typed: &str) {
+        self.show_seed_entry(typed, "");
+    }
+
+    /// A word (or a decoy) entered.
+    pub fn seed_entered(&mut self, typed: &str) {
+        let r = match &mut self.flow {
+            Some(Flow {
+                step: Step::Seed(s),
+                ..
+            }) => s.entry.enter(typed),
+            _ => return,
+        };
+        match r {
+            Err(why) => self.show_seed_entry(typed, why),
+            Ok(()) => {
+                self.ui.set_word(SharedString::new());
+                if self
+                    .seed_step()
+                    .is_some_and(|s| s.entry.current().is_some())
+                {
+                    self.show_seed_entry("", "");
+                } else {
+                    self.seed_complete();
+                }
+            }
+        }
+    }
+
+    /// A key of the signer's keyboard while a seed is typed; false when
+    /// no seed is being typed.
+    pub fn seed_key(&mut self, k: &str) -> bool {
+        if self.seed_step().is_none() {
+            return false;
+        }
+        let mut w = Zeroizing::new(self.ui.get_word().to_string());
+        match k {
+            "⇄" => {
+                if let Some(Flow {
+                    step: Step::Seed(s),
+                    ..
+                }) = &mut self.flow
+                {
+                    s.shuffled = !s.shuffled;
+                    self.ui.set_layout(seed_entry::layout_model(s.shuffled));
+                }
+                return true;
+            }
+            "⌫" => {
+                w.pop();
+            }
+            "⏎" => {
+                self.seed_entered(&w);
+                return true;
+            }
+            c => w.push_str(c),
+        }
+        self.ui.set_word(w.as_str().into());
+        self.seed_edited(&w);
+        true
+    }
+
+    /// Every word is in: check the checksum, ask for the passphrase.
+    fn seed_complete(&mut self) {
+        let Some(Flow {
+            call,
+            step: Step::Seed(s),
+        }) = self.flow.take()
+        else {
+            return;
+        };
+        let Some(m) = s.entry.mnemonic() else {
+            self.finish(
+                call,
+                failed("the checksum does not match: a word is wrong or in the wrong place"),
+                Some(result(
+                    false,
+                    "Checksum wrong:\na word is wrong or\nin the wrong place.",
+                )),
+            );
+            return;
+        };
+        let network = s.network;
+        if s.passphrase {
+            self.seed_passphrase(call, m, network, None);
+        } else {
+            self.seed_fingerprint(call, m, Zeroizing::new(String::new()), network);
+        }
+    }
+
+    fn seed_passphrase(
+        &mut self,
+        call: u64,
+        m: bip39::Mnemonic,
+        network: bitcoin::Network,
+        error: Option<&str>,
+    ) {
+        let page = password(
+            "PASSPHRASE",
+            "Type the seed's passphrase.\nA different one opens a\ndifferent, empty wallet.",
+            error,
+        );
+        self.ask_password(call, page, move |d, call, first| {
+            let page = password("PASSPHRASE", "Type it again.", None);
+            d.ask_password(call, page, move |d, call, again| {
+                if *first == *again {
+                    d.seed_fingerprint(call, m, first, network);
+                } else {
+                    d.seed_passphrase(call, m, network, Some("the two did not match"));
+                }
+            });
+        });
+    }
+
+    fn seed_fingerprint(
+        &mut self,
+        call: u64,
+        m: bip39::Mnemonic,
+        passphrase: Zeroizing<String>,
+        network: bitcoin::Network,
+    ) {
+        let with = !passphrase.is_empty();
+        self.work(
+            call,
+            "deriving the master key",
+            move || {
+                let seed = Zeroizing::new(m.to_seed(passphrase.as_str()));
+                let secp = bitcoin::secp256k1::Secp256k1::new();
+                bitcoin::bip32::Xpriv::new_master(network, &seed[..])
+                    .map(|x| x.fingerprint(&secp).to_string())
+                    .map_err(|e| e.to_string())
+            },
+            move |d, call, r| match r {
+                Ok(fp) => d.finish(
+                    call,
+                    Response::SeedChecked {
+                        fingerprint: fp.clone(),
+                        passphrase: with,
+                    },
+                    Some(result(
+                        true,
+                        &format!("Seed checked.\nfingerprint {fp}\nNothing was imported yet."),
+                    )),
+                ),
+                Err(e) => d.finish(call, failed(e), None),
+            },
+        );
+    }
 
     fn create(&mut self, call: u64, name: String, dust: u64) -> Result<(), String> {
         wallets::check_name(&name)?;

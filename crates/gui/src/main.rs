@@ -47,6 +47,7 @@ fn main() {
             }
         }
     }
+    illidium_harden::lock_down(illidium_harden::Role::App);
     if let Err(e) = app::run(demo) {
         eprintln!("illidium: {e}");
         std::process::exit(1);

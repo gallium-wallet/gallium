@@ -1128,31 +1128,3 @@ export component WalletChooser inherits VerticalLayout {
         }
     }
 }
-
-export component OpenWalletDialog inherits Window {
-    title: "Wallets";
-    preferred-width: 760px;
-    preferred-height: 460px;
-    in property <[WalletFileRow]> wallets;
-    in-out property <int> selected: -1;
-    in property <string> folder;
-    in property <bool> busy;
-    in property <string> message;
-    callback open();
-    callback import();
-    callback new();
-    callback dismiss();
-    WalletChooser {
-        padding: Theme.s4;
-        wallets: root.wallets;
-        selected <=> root.selected;
-        folder: root.folder;
-        busy: root.busy;
-        message: root.message;
-        cancel: true;
-        open => { root.open(); }
-        import => { root.import(); }
-        new => { root.new(); }
-        dismiss => { root.dismiss(); }
-    }
-}

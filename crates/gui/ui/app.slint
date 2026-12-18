@@ -15,7 +15,7 @@ import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
-export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
+export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, WalletFileRow } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
 export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
 
@@ -124,14 +124,28 @@ export component MainWindow inherits Window {
     in property <string> files-folder;
     in property <bool> files-busy;
     in property <string> files-message;
+    // "+" opens a start tab (the same screen) next to the wallet tabs;
+    // opening a wallet from it turns it into that wallet's tab.
+    in property <bool> start-tab;
+    in property <bool> start-active;
     callback open-file();
+    callback select-start();
+    callback close-start();
     callback select-wallet(int);
     callback close-wallet(int);
     callback menu(string);
 
     // Keep the active wallet tab scrolled into view.
     changed active => {
-        let left = root.active * (220px + Theme.s1);
+        root.scroll-to(root.active);
+    }
+    changed start-active => {
+        if root.start-active {
+            root.scroll-to(root.wallets.length);
+        }
+    }
+    function scroll-to(i: int) {
+        let left = i * (220px + Theme.s1);
         if left < -flick.content-x {
             flick.content-x = -left;
         } else if left + 220px > -flick.content-x + flick.width {
@@ -251,16 +265,22 @@ export component MainWindow inherits Window {
                 spacing: Theme.s2;
                 flick := Flickable {
                     horizontal-stretch: 1;
-                    content-width: max(self.width, root.wallets.length * (220px + Theme.s1));
+                    content-width: max(self.width, (root.wallets.length + (root.start-tab ? 1 : 0)) * (220px + Theme.s1));
                     content-height: self.height;
                     HorizontalLayout {
                         spacing: Theme.s1;
                         alignment: start;
                         for w[i] in root.wallets: WalletTabButton {
                             tab: w;
-                            active: i == root.active;
+                            active: i == root.active && !root.start-active;
                             clicked => { root.select-wallet(i); }
                             close => { root.close-wallet(i); }
+                        }
+                        if root.start-tab: WalletTabButton {
+                            tab: { name: "Wallets", network: "Mainnet", demo: false, lock: "" };
+                            active: root.start-active;
+                            clicked => { root.select-start(); }
+                            close => { root.close-start(); }
                         }
                     }
                 }
@@ -276,13 +296,29 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.wallets.length == 0: HorizontalLayout {
+        if root.wallets.length == 0 || root.start-active: HorizontalLayout {
             alignment: center;
             VerticalLayout {
                 max-width: 820px;
                 horizontal-stretch: 1;
                 padding: Theme.s4 * 2;
                 spacing: Theme.s3;
+                // The name, with the app icon until there is a logo.
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    alignment: start;
+                    Image {
+                        source: @image-url("../../../assets/icon.svg");
+                        width: 56px;
+                        height: 56px;
+                    }
+                    Text {
+                        text: "Illidium";
+                        font-size: 36px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
                 Text {
                     text: "Wallets";
                     font-size: Theme.font-title;
@@ -300,7 +336,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.wallets.length > 0: VerticalLayout {
+        if root.wallets.length > 0 && !root.start-active: VerticalLayout {
             vertical-stretch: 1;
             Rectangle {
                 height: 35px;
@@ -380,18 +416,19 @@ export component MainWindow inherits Window {
                 padding-left: Theme.s3;
                 padding-right: Theme.s3;
                 spacing: Theme.s3;
+                // The active wallet's: nothing while the start tab is up.
                 Text {
-                    text: root.balance;
+                    text: root.start-active ? "" : root.balance;
                     font-weight: 600;
                     vertical-alignment: center;
                 }
                 Text {
-                    text: root.balance-extra;
+                    text: root.start-active ? "" : root.balance-extra;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
                 Rectangle { }
-                if root.alerts > 0: Rectangle {
+                if root.alerts > 0 && !root.start-active: Rectangle {
                     width: alert-text.preferred-width + 16px;
                     border-radius: 3px;
                     background: alert-ta.has-hover ? Theme.negative : Theme.negative.transparentize(0.15);

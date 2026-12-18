@@ -56,6 +56,10 @@ pub struct WalletData {
     /// password-derived key (encrypted wallets). Filled in by the caller.
     #[serde(default)]
     pub vault: Option<VaultData>,
+    /// The signer's policy and approval log (see `policy`): in the file,
+    /// never sent to the main app, never taken from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer: Option<crate::policy::SignerRecord>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -502,6 +506,7 @@ impl Wallet {
                 txs: B64.encode(encode_txs(txs.into_iter())),
             }),
             vault: None,
+            signer: None,
         }
     }
 

@@ -1,5 +1,6 @@
 // Illidium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
+import { ScrollView, LineEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
 import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
 
@@ -891,10 +892,12 @@ component Device inherits Rectangle {
     callback pick-skin(int);
     callback open-settings();
     property <Page> current: root.pages[root.page];
-    // Keyboard shortcuts work on every page but the password one (whose
-    // text field has the keyboard).
+    // Keyboard shortcuts work on every page but the password and seed word
+    // ones (whose text fields have the keyboard). The seed word page is
+    // sent again on every keystroke (new completions): taking the focus
+    // then would empty the field's keyboard after each letter.
     changed current => {
-        if self.current.kind != 5 {
+        if self.current.kind != 5 && self.current.kind != 8 {
             keys.focus();
         }
     }
@@ -1346,34 +1349,211 @@ export component SignerWindow inherits Window {
     }
 }
 
-// The signer's settings (nothing to set yet).
+export struct CheckRow {
+    name: string,
+    // 0 enforced, 1 partly, 2 not enforced
+    state: int,
+    detail: string,
+}
+
+export struct LogRow {
+    time: string,
+    what: string,
+}
+
+component Heading inherits Text {
+    color: #e8e8e8;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+component Note inherits Text {
+    color: #9a9a9a;
+    font-size: 11px;
+    wrap: word-wrap;
+}
+
+// A limit: a label, a field, its unit.
+component Limit inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> unit;
+    in-out property <string> value <=> field.text;
+    spacing: 8px;
+    Text {
+        text: root.label;
+        color: #d0d0d0;
+        font-size: 12px;
+        vertical-alignment: center;
+        width: 150px;
+    }
+    field := LineEdit {
+        horizontal-stretch: 1;
+        input-type: decimal;
+        placeholder-text: "no limit";
+    }
+    Text {
+        text: root.unit;
+        color: #9a9a9a;
+        font-size: 12px;
+        vertical-alignment: center;
+        width: 44px;
+    }
+}
+
+// The signer's settings: what the OS enforces, each open wallet's policy
+// and approval log. Typed here, on the signer; the main app has no part.
 export component SignerSettings inherits Window {
     title: "Illidium Signer settings";
     background: #1c1d20;
-    preferred-width: 360px;
-    preferred-height: 180px;
+    preferred-width: 520px;
+    preferred-height: 720px;
+    in property <[CheckRow]> checks;
+    in property <[string]> wallets;
+    in-out property <int> wallet-index;
+    in-out property <bool> no-mixing;
+    in-out property <string> max-send;
+    in-out property <string> max-daily;
+    in-out property <string> max-fee-rate;
+    in-out property <string> max-fee-percent;
+    in property <string> status;
+    in property <bool> status-bad;
+    in property <[LogRow]> log;
+    callback pick-wallet(int);
+    callback save-policy();
     callback dismiss();
-    VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        Text {
-            text: "Settings";
-            color: #e8e8e8;
-            font-size: 16px;
-            font-weight: 700;
-        }
-        Text {
-            text: "Nothing to set here yet. The theme is in the device's ≡ menu.";
-            color: #9a9a9a;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-        }
-        HorizontalLayout {
-            alignment: end;
-            Chip {
-                text: "Close";
-                ink: #e8e8e8;
-                clicked => { root.dismiss(); }
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+    ScrollView {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: start;
+            Heading {
+                text: "Self-check";
+            }
+            Note {
+                text: "What the operating system enforces for this signer, tested now.";
+            }
+            for c in root.checks: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: c.state == 0 ? "✓" : c.state == 1 ? "!" : "✕";
+                    color: c.state == 0 ? #5fd38d : c.state == 1 ? #f0b44c : #ff6b6b;
+                    font-size: 14px;
+                    font-weight: 700;
+                    width: 16px;
+                }
+                VerticalLayout {
+                    Text {
+                        text: c.name;
+                        color: #e8e8e8;
+                        font-size: 12px;
+                        font-weight: 700;
+                    }
+                    Note {
+                        text: c.detail;
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: #3a3b40;
+            }
+            Heading {
+                text: "Wallet policy";
+            }
+            if root.wallets.length == 0: Note {
+                text: "Open a wallet in Illidium to set its limits. They are kept in the wallet file, read only by this signer.";
+            }
+            if root.wallets.length > 0: VerticalLayout {
+                spacing: 8px;
+                ComboBox {
+                    model: root.wallets;
+                    current-index <=> root.wallet-index;
+                    selected => { root.pick-wallet(self.current-index); }
+                }
+                Note {
+                    text: "The signer refuses to sign what breaks these rules. Empty or 0: no limit.";
+                }
+                CheckBox {
+                    text: "Keep compartments apart (never spend coins of two together)";
+                    checked <=> root.no-mixing;
+                }
+                Limit {
+                    label: "Most per transaction";
+                    unit: "BTC";
+                    value <=> root.max-send;
+                }
+                Limit {
+                    label: "Most per 24 hours";
+                    unit: "BTC";
+                    value <=> root.max-daily;
+                }
+                Limit {
+                    label: "Highest fee rate";
+                    unit: "sat/vB";
+                    value <=> root.max-fee-rate;
+                }
+                Limit {
+                    label: "Highest fee";
+                    unit: "%";
+                    value <=> root.max-fee-percent;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.status;
+                        color: root.status-bad ? #ff6b6b : #9a9a9a;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                    Button {
+                        text: "Save policy";
+                        primary: true;
+                        clicked => { root.save-policy(); }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: #3a3b40;
+                }
+                Heading {
+                    text: "Approved on this signer";
+                }
+                Note {
+                    text: "Newest first; times in UTC. Kept in the wallet file (the last 1000).";
+                }
+                if root.log.length == 0: Note {
+                    text: "Nothing signed with this wallet yet.";
+                }
+                for e in root.log: HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: e.time;
+                        color: #9a9a9a;
+                        font-family: Mono.family;
+                        font-size: 11px;
+                        width: 110px;
+                    }
+                    Text {
+                        text: e.what;
+                        color: #d0d0d0;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Chip {
+                    text: "Close";
+                    ink: #e8e8e8;
+                    clicked => { root.dismiss(); }
+                }
             }
         }
     }

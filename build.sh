@@ -2,6 +2,9 @@
 # Builds Illidium in Docker; nothing but Docker is needed on the host.
 #
 #   ./build.sh            macOS (Apple Silicon): dist/Illidium.app, signed ad hoc
+#                         with the hardened runtime (SIGN_IDENTITY and
+#                         NOTARY_PROFILE: Developer ID and notarized, see
+#                         sign_macos)
 #   ./build.sh demo       the same, then starts it with --demo
 #   ./build.sh signer     the same, then opens the signer device preview
 #   ./build.sh check      rustfmt check, clippy (deny warnings) and tests
@@ -94,11 +97,40 @@ build_macos() {
     cp /target/aarch64-apple-darwin/release/illidium-signer "$sig/MacOS/"
     icon assets/signer-icon.svg "$sig/Resources/AppIcon.icns"
   '
-  # Apple Silicon only runs signed code: sign ad hoc on the Mac.
   if command -v codesign >/dev/null; then
-    codesign -f -s - "dist/Illidium.app/Contents/Helpers/Illidium Signer.app"
-    codesign -f -s - dist/Illidium.app
+    sign_macos
+  else
+    echo "codesign not found: dist/Illidium.app is unsigned and will not start on Apple Silicon" >&2
   fi
+}
+
+# Signs on the Mac, inside out, both with the hardened runtime and no
+# entitlements (packaging/macos/*.entitlements): other programs cannot
+# attach to, inject into or read the memory of either process.
+#   default             ad hoc: runs on this Mac only
+#   SIGN_IDENTITY=…     a "Developer ID Application: …" identity from the
+#                       keychain, with a secure timestamp: runs on any Mac
+#   NOTARY_PROFILE=…    with SIGN_IDENTITY: also notarize (xcrun notarytool,
+#                       a keychain profile made with `notarytool
+#                       store-credentials`) and staple the ticket
+sign_macos() {
+  id=${SIGN_IDENTITY:--}
+  set -- -f -o runtime -s "$id"
+  [ "$id" = - ] || set -- "$@" --timestamp
+  codesign "$@" --entitlements packaging/macos/signer.entitlements \
+    "dist/Illidium.app/Contents/Helpers/Illidium Signer.app"
+  codesign "$@" --entitlements packaging/macos/app.entitlements dist/Illidium.app
+  codesign --verify --strict --deep dist/Illidium.app
+  if [ -n "${NOTARY_PROFILE:-}" ]; then
+    [ "$id" != - ] || { echo "NOTARY_PROFILE needs SIGN_IDENTITY" >&2; exit 2; }
+    rm -f dist/Illidium.zip
+    ditto -c -k --keepParent dist/Illidium.app dist/Illidium.zip
+    xcrun notarytool submit dist/Illidium.zip --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple dist/Illidium.app
+    rm dist/Illidium.zip
+  fi
+  # The signer checks the result itself: network, programs, debugging.
+  "dist/Illidium.app/Contents/Helpers/Illidium Signer.app/Contents/MacOS/illidium-signer" --self-check
 }
 
 build_linux() {
@@ -109,6 +141,7 @@ build_linux() {
       cargo zigbuild --release --locked -p illidium-gui -p illidium-signer --target $arch-unknown-linux-gnu.2.17
       mkdir -p dist/linux-$arch
       cp /target/$arch-unknown-linux-gnu/release/illidium /target/$arch-unknown-linux-gnu/release/illidium-signer dist/linux-$arch/
+      (cd dist/linux-$arch && sha256sum illidium illidium-signer >SHA256SUMS)
     done
   '
 }
@@ -122,6 +155,7 @@ build_windows() {
       out=dist/windows-${t%%-*}
       mkdir -p $out
       cp /target/$t/release/illidium.exe /target/$t/release/illidium-signer.exe $out/
+      (cd $out && sha256sum illidium.exe illidium-signer.exe >SHA256SUMS)
     done
   '
 }

@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::device::{self, Device, with_device};
 use crate::wallets::Wallets;
-use crate::{SignerSettings, SignerWindow, phrase, skins};
+use crate::{SignerWindow, phrase, skins};
 
 /// Sends the final replies, then leaves the event loop.
 fn quit() {
@@ -98,27 +98,7 @@ pub fn run() {
             }
         }
     });
-    ui.on_open_settings(|| {
-        thread_local! {
-            static SETTINGS: std::cell::RefCell<Option<SignerSettings>> = const { std::cell::RefCell::new(None) };
-        }
-        SETTINGS.with(|cell| {
-            let mut c = cell.borrow_mut();
-            if c.is_none() {
-                let Ok(w) = SignerSettings::new() else { return };
-                let weak = w.as_weak();
-                w.on_dismiss(move || {
-                    if let Some(w) = weak.upgrade() {
-                        let _ = w.hide();
-                    }
-                });
-                *c = Some(w);
-            }
-            if let Some(w) = c.as_ref() {
-                let _ = w.show();
-            }
-        });
-    });
+    ui.on_open_settings(crate::settings::open);
     ui.on_start_drag({
         let weak = ui.as_weak();
         move || {

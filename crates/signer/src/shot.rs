@@ -28,7 +28,11 @@ impl Platform for ShotPlatform {
 const SCALE: f32 = 2.0;
 
 fn save(win: &MinimalSoftwareWindow, path: &Path) {
-    let (w, h) = ((400.0 * SCALE) as u32, (840.0 * SCALE) as u32);
+    save_sized(win, path, 400.0, 840.0)
+}
+
+fn save_sized(win: &MinimalSoftwareWindow, path: &Path, width: f32, height: f32) {
+    let (w, h) = ((width * SCALE) as u32, (height * SCALE) as u32);
     win.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: SCALE,
     });
@@ -116,8 +120,54 @@ pub fn run(dir: &str) {
         save(&window, &dir.join("signer-on-device.png"));
     }
     // Watch-only: an account's first address and a watched address.
-    p.set_scenario(p.scenario_count() - 1);
-    save(&window, &dir.join("signer-watch-account.png"));
-    p.ui.set_page(1);
-    save(&window, &dir.join("signer-watch-address.png"));
+    if let Some(i) = p.scenario_index("Watch") {
+        p.set_scenario(i);
+        save(&window, &dir.join("signer-watch-account.png"));
+        p.ui.set_page(1);
+        save(&window, &dir.join("signer-watch-address.png"));
+    }
+    // A refusal: the broken rule.
+    if let Some(i) = p.scenario_index("Policy refusal") {
+        p.set_scenario(i);
+        p.ui.set_page(1);
+        save(&window, &dir.join("signer-policy-refusal.png"));
+    }
+    // The settings window with sample data.
+    let _ = slint::ComponentHandle::hide(&p.ui);
+    settings(&window, &dir.join("signer-settings.png"));
+}
+
+fn settings(window: &MinimalSoftwareWindow, path: &Path) {
+    use crate::{CheckRow, LogRow, SignerSettings};
+    use slint::{ModelRc, VecModel};
+    let s = SignerSettings::new().expect("settings");
+    let checks = illidium_harden::self_check(illidium_harden::Role::Signer)
+        .into_iter()
+        .map(|c| CheckRow {
+            name: c.name.into(),
+            state: c.state as i32,
+            detail: c.detail.into(),
+        })
+        .collect::<Vec<_>>();
+    s.set_checks(ModelRc::new(VecModel::from(checks)));
+    s.set_wallets(ModelRc::new(VecModel::from(vec!["Savings".into()])));
+    s.set_no_mixing(true);
+    s.set_max_daily("1".into());
+    s.set_max_fee_rate("500".into());
+    s.set_max_fee_percent("10".into());
+    s.set_status("Saved in the wallet file.".into());
+    s.set_log(ModelRc::new(VecModel::from(vec![
+        LogRow {
+            time: "2026-12-18 15:56".into(),
+            what: "0.12 000 000 BTC to bc1pekgr…qnqx9eq; fee 924 sat".into(),
+        },
+        LogRow {
+            time: "2026-12-17 09:12".into(),
+            what:
+                "message “I control this address.” with bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+                    .into(),
+        },
+    ])));
+    let _ = slint::ComponentHandle::show(&s);
+    save_sized(window, path, 520.0, 720.0);
 }

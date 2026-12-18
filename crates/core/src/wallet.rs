@@ -956,6 +956,12 @@ impl Wallet {
             .unwrap_or(self.addrs[addr].compartment)
     }
 
+    /// The compartment of our coin `op` paying `spk`, if `spk` is ours.
+    pub fn compartment_of_coin(&self, op: &OutPoint, spk: &ScriptBuf) -> Option<CompartmentId> {
+        let addr = *self.by_spk.get(spk)?;
+        Some(self.coin_compartment(op, addr))
+    }
+
     pub(crate) fn owner_of_output(&self, op: &OutPoint, spk: &ScriptBuf) -> Owner {
         match self.by_spk.get(spk) {
             Some(&addr) => Owner::Mine {

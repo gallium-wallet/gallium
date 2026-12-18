@@ -1,0 +1,150 @@
+//! macOS: a Seatbelt profile for the signer, `PT_DENY_ATTACH`, and the
+//! code signature's flags (hardened runtime) for the self-check.
+
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+
+use crate::{Check, State, was_applied};
+
+/// Everything a GUI process needs stays allowed; the network and starting
+/// other programs do not. The window server is reached over Mach ports,
+/// not sockets, so `deny network*` leaves the window alone.
+const SIGNER_PROFILE: &str = "\
+(version 1)
+(allow default)
+(deny network*)
+(deny process-exec*)
+(deny process-fork)
+";
+
+unsafe extern "C" {
+    // libsystem_sandbox (part of libSystem). Deprecated as API, still what
+    // browsers use to sandbox their own processes.
+    fn sandbox_init(profile: *const c_char, flags: u64, errorbuf: *mut *mut c_char) -> c_int;
+    fn sandbox_free_error(errorbuf: *mut c_char);
+    // libsystem_kernel: the code-signing status of a process.
+    fn csops(pid: libc::pid_t, ops: u32, useraddr: *mut c_void, usersize: usize) -> c_int;
+}
+
+/// Applies `SIGNER_PROFILE` to this process (and anything it would start).
+pub fn sandbox() -> Result<(), String> {
+    let profile = CString::new(SIGNER_PROFILE).map_err(|e| e.to_string())?;
+    let mut err: *mut c_char = std::ptr::null_mut();
+    // SAFETY: `profile` is NUL-terminated and outlives the call; flags 0
+    // means it is profile source; `err` is a valid out-pointer.
+    let rc = unsafe { sandbox_init(profile.as_ptr(), 0, &mut err) };
+    if rc == 0 {
+        return Ok(());
+    }
+    let why = if err.is_null() {
+        format!("sandbox_init returned {rc}")
+    } else {
+        // SAFETY: on failure `err` is a NUL-terminated string from the
+        // sandbox library, freed right after copying it.
+        let s = unsafe { CStr::from_ptr(err) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { sandbox_free_error(err) };
+        s
+    };
+    Err(why)
+}
+
+/// Debuggers can no longer attach with ptrace (an attached one makes this
+/// fail and the process exit).
+pub fn deny_attach() -> Result<(), String> {
+    // SAFETY: PT_DENY_ATTACH takes no address or data.
+    if unsafe { libc::ptrace(libc::PT_DENY_ATTACH, 0, std::ptr::null_mut(), 0) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().to_string())
+    }
+}
+
+const CS_OPS_STATUS: u32 = 0;
+const CS_VALID: u32 = 0x1;
+const CS_ADHOC: u32 = 0x2;
+const CS_GET_TASK_ALLOW: u32 = 0x4;
+const CS_RUNTIME: u32 = 0x1_0000;
+const CS_DEBUGGED: u32 = 0x1000_0000;
+
+fn code_signing_flags() -> Option<u32> {
+    let mut flags: u32 = 0;
+    // SAFETY: `flags` is a writable u32 and its size is passed along.
+    let rc = unsafe {
+        csops(
+            libc::getpid(),
+            CS_OPS_STATUS,
+            (&mut flags as *mut u32).cast(),
+            std::mem::size_of::<u32>(),
+        )
+    };
+    (rc == 0).then_some(flags)
+}
+
+const CS_OPS_TEAMID: u32 = 14;
+
+/// The signing team, if any (none: ad hoc). The kernel does not keep the
+/// ad hoc flag in the process's status, so the team id tells them apart.
+fn team_id() -> Option<String> {
+    // A blob: 4-byte type, 4-byte big-endian length (header included),
+    // then the NUL-terminated id.
+    let mut buf = [0u8; 128];
+    // SAFETY: `buf` is writable for its whole length, which is passed.
+    let rc = unsafe {
+        csops(
+            libc::getpid(),
+            CS_OPS_TEAMID,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let len = u32::from_be_bytes([buf[4], buf[5], buf[6], buf[7]]) as usize;
+    let id = buf.get(8..len.min(buf.len()))?;
+    let id = id.split(|b| *b == 0).next()?;
+    let id = std::str::from_utf8(id).ok()?;
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+pub fn debug_check(name: &'static str) -> Check {
+    let Some(f) = code_signing_flags() else {
+        return Check::new(name, State::Off, "Could not read the code signature.");
+    };
+    let signed = match team_id() {
+        Some(team) if f & CS_ADHOC == 0 => format!("Developer ID, team {team}"),
+        _ => "signed for this Mac only".to_string(),
+    };
+    let attach = match was_applied("deny-attach") {
+        Some(Ok(())) => "; debuggers refused",
+        _ => "",
+    };
+    if f & CS_VALID == 0 {
+        Check::new(name, State::Off, "The code signature is not valid.")
+    } else if f & CS_DEBUGGED != 0 {
+        Check::new(name, State::Off, "A debugger has been attached.")
+    } else if f & CS_RUNTIME != 0 && f & CS_GET_TASK_ALLOW == 0 {
+        Check::new(
+            name,
+            State::On,
+            format!(
+                "Hardened runtime ({signed}){attach}: other programs cannot read or change this process's memory or inject code."
+            ),
+        )
+    } else if f & CS_GET_TASK_ALLOW != 0 {
+        Check::new(
+            name,
+            State::Off,
+            format!("Debuggable build ({signed}): other programs may read its memory."),
+        )
+    } else {
+        Check::new(
+            name,
+            State::Partial,
+            format!(
+                "No hardened runtime ({signed}){attach}: tools with debugging rights may read its memory."
+            ),
+        )
+    }
+}

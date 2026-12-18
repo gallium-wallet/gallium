@@ -1,0 +1,21 @@
+[package]
+name = "illidium-harden"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Locks down Illidium's processes at start (OS sandbox, no debugging, no core dumps) and reports what the OS actually enforces."
+
+# The only crate besides the OS bindings that needs `unsafe`: every block is
+# one documented OS call. Nothing else in Illidium may use it.
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell"] }
+
+# Not the workspace lints: those forbid `unsafe`.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"

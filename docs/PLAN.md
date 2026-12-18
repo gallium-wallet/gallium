@@ -163,8 +163,20 @@ Illidium runs as two processes with no overlap:
   addresses are derived and shown (QR, grouped, path, compartment) by the
   signer, never taken from the main app; hardware wallets can also show
   them. Coin amounts/confirmations are shown as "reported by the wallet".
-- **Policy lives in the signer** (compartment mixing, fee and spending
-  limits, later) with a log of everything approved.
+- **Policy lives in the signer** (done, `core::policy`): per wallet, in
+  the wallet file next to the vault, never sent to the main app and never
+  taken from it (a save carrying one is refused). Rules: keep compartments
+  apart (on by default), most per transaction, most per 24 hours, highest
+  fee rate (default 500 sat/vB), highest fee as % of the amount (default
+  10 %); zero is no limit. A transaction that breaks one is shown with
+  each broken rule and refused; limits are changed only in the signer's
+  Settings window (≡ menu). The compartment of a coin comes from the
+  wallet's saved data, so the mixing rule catches mistakes, not a main app
+  that rewrote the wallet.
+- **Approval log** (done): every signed transaction (time, txid, sent,
+  fee, recipients) and message, in the wallet file (last 1000), shown in
+  Settings. The signature is sent to the main app only after the log
+  entry is written to disk.
 - **Limits**: the signer has no network, so it cannot watch the chain
   itself; it can only catch contradictions. Its inputs are treated as
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
@@ -184,16 +196,33 @@ Illidium runs as two processes with no overlap:
   u64 in the signer's review and in the wallet's history. Transactions
   with impossible amounts (above 21 M BTC) are now refused everywhere.
   Not fuzzed yet: the signer's own request handlers (UI-bound).
-- **Open questions for hardening**: the signer finds its folder from
-  `$HOME`/`%APPDATA%`, which the main app (its parent) sets; resolve it
-  from the OS account instead. Opening an
+- **Open questions for hardening**: opening an
   encrypted file still runs Argon2 twice (file and vault salts) until
-  the file-format step derives both keys from one run.
+  the file-format step derives both keys from one run. The main app has
+  no file sandbox yet: sandboxes are inherited, and the app starts (and
+  restarts) the signer, so fencing the app out of the wallets folder
+  needs a small unsandboxed launcher that starts signers for it. The
+  signer may still write anywhere in the user's files (only network and
+  programs are denied). Windows: no network block (an AppContainer for
+  the signer would give one, with file access granted to the wallets
+  folder only).
+- **Lock-down** (done, `crates/harden`, the only crate with `unsafe`):
+  first thing in `main`. Signer on macOS: Seatbelt profile (`deny
+  network*`, `process-exec*`, `process-fork`), `PT_DENY_ATTACH`; on
+  Linux: seccomp (only `AF_UNIX` sockets, which the display needs; no
+  `execve`, no `io_uring`), not dumpable; on Windows: no extension-point
+  DLLs, no remote or low-label DLLs. Both processes: no core dumps;
+  not dumpable on Linux. The signer finds its folder from the OS account
+  (`getpwuid_r`, Roaming AppData known folder), not from `$HOME` or
+  `$XDG_CONFIG_HOME`, which the app sets. `illidium-signer --self-check`
+  locks down and prints what the OS enforces (exit 1 if something is off);
+  the Settings window shows the same, tested live.
 - **Same-user isolation**: both processes non-dumpable on Linux (closes
   `/proc/<pid>/fd` and `/mem` to other same-user processes), hardened
-  runtime on macOS, protected process settings on Windows (weakest; the
-  self-check says so). The signer's self-check screen shows what is
-  actually enforced (network blocked, memory protections, encryption).
+  runtime on macOS (both bundles signed with `-o runtime` and no
+  entitlements: no debugging, no injected libraries, no `DYLD_*`),
+  mitigation policies on Windows (weakest: other same-user programs can
+  still read memory; the self-check says so).
 - **Communication** (`crates/pipe`): stdin/stdout pipes of the child
   process (`illidium-signer --pipe`), length-prefixed JSON (4-byte
   big-endian length, at most 64 MiB, unknown fields rejected); identical
@@ -227,11 +256,12 @@ screen and the "+" window list the wallet files, with Open, Import and
 New) → **3. review and signing**: policy (compartment mixing, fee and
 spending limits) and an approval log in the signer (PSBT export and
 import: done with multisig) →
-file
+(done: policy, approval log) → file
 format and migration → new-wallet wizard (who signs: virtual signer /
 Passport / BitBox02 / Trezor / Tangem / watch-only; what keys: new seed,
 restore BIP39/Electrum, paper wallet WIF/BIP38, collection of keys,
-brain-wallet sweep only) → sandbox, non-dumpable, self-check → hardware
+brain-wallet sweep only) → sandbox, non-dumpable, self-check (done for
+the signer; the main app's file sandbox is open, see above) → hardware
 wallets through the signer.
 
 ## Clear display of funds
@@ -445,4 +475,14 @@ Control panel:
 
 Everything builds in Docker (`./build.sh`), see the script header. macOS is
 cross-compiled with zig and the macOS SDK from the `cargo-zigbuild` image and
-signed ad hoc on the Mac so it can run locally.
+signed on the Mac, inside out, with the hardened runtime: ad hoc by default
+(runs on this Mac); with `SIGN_IDENTITY="Developer ID Application: …"` for
+any Mac (secure timestamp), and with `NOTARY_PROFILE=<notarytool keychain
+profile>` also notarized and stapled. The build ends with the signer's
+`--self-check`. Linux and Windows builds write `SHA256SUMS`; Authenticode
+signing for Windows is not set up (needs a certificate).
+
+Known issue: the Linux build fails (`yeslogic-fontconfig-sys` finds no
+fontconfig for the cross target; fontique needs it linked, so
+`RUST_FONTCONFIG_DLOPEN` does not help). Needs a target sysroot with
+fontconfig in the image.

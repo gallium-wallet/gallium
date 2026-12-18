@@ -26,8 +26,8 @@ use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog, MsKey,
-    NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog, WalletFileRow,
+    WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -438,7 +438,6 @@ pub struct App {
     uri_note: RefCell<Option<(String, String)>>,
     new_dialog: Option<NewWalletDialog>,
     /// The Open dialog and the files it lists.
-    open_dialog: Option<(OpenWalletDialog, Vec<String>)>,
     /// The separate signer process.
     signer: SignerLink,
     /// Wallets from the last session still to open, last first.
@@ -525,7 +524,6 @@ pub fn start(
             alerts_dialog: None,
             uri_note: RefCell::new(None),
             new_dialog: None,
-            open_dialog: None,
             signer: SignerLink::new(),
             start_files: Vec::new(),
             note: None,
@@ -575,7 +573,12 @@ fn disable_window_tabbing() {
 fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     ui.on_menu(with_app!(weak, |a, id: SharedString| a.menu(id.as_str())));
     ui.on_open_file(with_app!(weak, |a| a.open_start_file()));
-    ui.on_select_wallet(with_app!(weak, |a, i: i32| a.switch_to(i as usize)));
+    ui.on_select_wallet(with_app!(weak, |a, i: i32| {
+        a.leave_start_tab(false);
+        a.switch_to(i as usize)
+    }));
+    ui.on_select_start(with_app!(weak, |a| a.open_start_tab()));
+    ui.on_close_start(with_app!(weak, |a| a.leave_start_tab(true)));
     ui.on_close_wallet(with_app!(weak, |a, i: i32| a.close_session(i as usize)));
 
     let g = ui.global::<WalletUi>();
@@ -772,7 +775,7 @@ impl App {
     fn menu(&mut self, id: &str) {
         match id {
             "new-demo" => self.open_new_dialog(),
-            "open" => self.open_open_dialog(""),
+            "open" => self.open_start_tab(),
             "password" => {
                 self.wallet_call(
                     self.active,
@@ -1085,41 +1088,31 @@ impl App {
             .call(Request::CreateWallet { name, dust }, Purpose::Create);
     }
 
-    /// The "+" dialog: the wallet files, Open, Import and New.
-    fn open_open_dialog(&mut self, message: &str) {
-        if let Some((d, _)) = &self.open_dialog {
-            let _ = d.show();
-            return;
-        }
-        let d = OpenWalletDialog::new().expect("dialog");
-        d.set_message(message.into());
-        d.on_open(with_app!(self.me, |a| a.open_dialog_open()));
-        d.on_import(with_app!(self.me, |a| {
-            a.close_open_dialog();
-            a.open_wizard(true);
-        }));
-        d.on_new(with_app!(self.me, |a| {
-            a.close_open_dialog();
-            a.open_wizard(false);
-        }));
-        d.on_dismiss(with_app!(self.me, |a| a.close_open_dialog()));
-        let me = self.me.clone();
-        d.window().on_close_requested(move || {
-            if let Some(a) = me.upgrade()
-                && let Ok(mut a) = a.try_borrow_mut()
-            {
-                a.open_dialog = None;
+    /// "+": a start tab next to the wallet tabs (the wallet files, Open,
+    /// Import and New), or the one already there.
+    fn open_start_tab(&mut self) {
+        if !self.sessions.is_empty() {
+            let g = self.ui.global::<WalletUi>();
+            if let Some(s) = self.sessions.get_mut(self.active) {
+                s.ui = UiState::save(&g);
             }
-            slint::CloseRequestResponse::HideWindow
-        });
-        let _ = d.show();
-        self.open_dialog = Some((d, Vec::new()));
+            self.ui.set_start_tab(true);
+            self.ui.set_start_active(true);
+        }
+        self.ui.set_files_message("".into());
         self.list_wallets();
     }
 
-    fn close_open_dialog(&mut self) {
-        if let Some((d, _)) = self.open_dialog.take() {
-            let _ = d.hide();
+    /// Leaves the start tab for the active wallet (`close`: removes it).
+    fn leave_start_tab(&mut self, close: bool) {
+        if close {
+            self.ui.set_start_tab(false);
+        }
+        if self.ui.get_start_active() {
+            self.ui.set_start_active(false);
+            if let Some(s) = self.sessions.get(self.active) {
+                s.ui.load(&self.ui.global::<WalletUi>());
+            }
         }
     }
 
@@ -1149,16 +1142,10 @@ impl App {
             .map(|i| i as i32)
             .unwrap_or(-1);
         let names: Vec<String> = files.into_iter().map(|f| f.file).collect();
-        self.ui.set_files(vm(rows.clone()));
+        self.ui.set_files(vm(rows));
         self.ui.set_files_folder(dir.as_str().into());
         self.ui.set_file_selected(first);
-        self.start_files = names.clone();
-        if let Some((d, list)) = &mut self.open_dialog {
-            d.set_wallets(vm(rows));
-            d.set_folder(dir.into());
-            d.set_selected(first);
-            *list = names;
-        }
+        self.start_files = names;
     }
 
     /// Open on the start screen.
@@ -1175,27 +1162,6 @@ impl App {
         }
         self.ui.set_files_busy(true);
         self.ui.set_files_message("".into());
-        self.signer.call(
-            Request::OpenWallet { file: file.clone() },
-            Purpose::Open { file },
-        );
-    }
-
-    fn open_dialog_open(&mut self) {
-        let Some((d, files)) = &self.open_dialog else {
-            return;
-        };
-        if d.get_busy() {
-            return;
-        }
-        let Some(file) = files.get(d.get_selected().max(0) as usize).cloned() else {
-            return;
-        };
-        if self.sessions.iter().any(|s| s.file == file) {
-            return;
-        }
-        d.set_busy(true);
-        d.set_message("".into());
         self.signer.call(
             Request::OpenWallet { file: file.clone() },
             Purpose::Open { file },
@@ -1281,17 +1247,12 @@ impl App {
                     data,
                 },
             ) => {
+                // The start tab becomes the opened wallet's tab.
+                self.leave_start_tab(true);
                 let r = self.add_opened(wallet, file, encrypted, &data);
                 self.ui.set_files_busy(false);
                 if let Err(e) = &r {
                     self.ui.set_files_message(e.as_str().into());
-                }
-                if let Some((d, _)) = &self.open_dialog {
-                    d.set_busy(false);
-                    match r {
-                        Ok(()) => self.close_open_dialog(),
-                        Err(e) => d.set_message(e.into()),
-                    }
                 }
             }
             (Purpose::Open { file }, _) => {
@@ -1299,10 +1260,6 @@ impl App {
                 eprintln!("illidium: opening {file}: {e}");
                 self.ui.set_files_busy(false);
                 self.ui.set_files_message(e.as_str().into());
-                if let Some((d, _)) = &self.open_dialog {
-                    d.set_busy(false);
-                    d.set_message(e.into());
-                }
             }
             (
                 Purpose::Reattach { file },
@@ -1614,6 +1571,9 @@ impl App {
         }
         self.sessions.remove(i);
         if self.sessions.is_empty() {
+            // The start screen is all there is now: no separate tab.
+            self.ui.set_start_tab(false);
+            self.ui.set_start_active(false);
             self.list_wallets();
         }
         if let Some(r) = &self.review
@@ -5235,8 +5195,9 @@ impl App {
         }
     }
 
-    pub fn shot_open_wallet(&mut self) {
-        self.open_open_dialog("");
+    /// "+": the start tab next to the open wallets.
+    pub fn shot_start_tab(&mut self) {
+        self.open_start_tab();
         let files = (1..=3)
             .map(|i| WalletFile {
                 file: format!("demo-wallet-{i}-a1b2c{i}.illidium"),
@@ -5251,6 +5212,10 @@ impl App {
             "~/Library/Application Support/Illidium/wallets".into(),
             files,
         );
+    }
+
+    pub fn shot_leave_start_tab(&mut self) {
+        self.leave_start_tab(true);
     }
 
     /// The start screen: no wallet open, the wallet files listed.

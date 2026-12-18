@@ -52,15 +52,21 @@ export component HeaderCell inherits Text {
     overflow: elide;
 }
 
-// A drag handle on the right edge of a column header: dragging it
-// changes `size` (the column's width).
+// A drag handle on the right edge of a column header (or, with
+// `left-handle`, on its left edge): dragging it changes `size` (the
+// column's width). Columns right of the one that stretches are laid out
+// from the right, so their handle is on the left and dragging it left
+// widens them. The mouse is followed in window coordinates, so the handle
+// moving with the column does not disturb the drag.
 export component ColumnResizer inherits Rectangle {
     in-out property <length> size;
     in property <length> min: 32px;
+    in property <bool> left-handle;
     property <length> start;
+    property <length> start-x;
     width: 7px;
     Rectangle {
-        x: parent.width - 2px;
+        x: root.left-handle ? 1px : parent.width - 2px;
         y: 5px;
         width: 1px;
         height: parent.height - 10px;
@@ -71,11 +77,12 @@ export component ColumnResizer inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.start = root.size;
+                root.start-x = self.absolute-position.x + self.mouse-x;
             }
         }
         moved => {
             if self.pressed {
-                root.size = Math.max(root.min, root.start + self.mouse-x - self.pressed-x);
+                root.size = Math.max(root.min, root.start + (root.left-handle ? -1 : 1) * (self.absolute-position.x + self.mouse-x - root.start-x));
             }
         }
     }
@@ -85,23 +92,27 @@ export component ColumnResizer inherits Rectangle {
 export component ResizableHeader inherits Rectangle {
     in property <string> text;
     in property <bool> numeric;
+    in property <bool> left-handle;
     in-out property <length> size;
     width: root.size;
     HeaderCell {
+        x: root.left-handle ? 8px : 0;
         width: parent.width - 8px;
         height: 100%;
         text: root.text;
         numeric: root.numeric;
     }
     ColumnResizer {
-        x: parent.width - self.width;
+        x: root.left-handle ? 0 : parent.width - self.width;
         height: parent.height;
+        left-handle: root.left-handle;
         size <=> root.size;
     }
 }
 
 // A clickable column header showing the sort direction; with `resizable`,
-// its width (`size`) can be dragged.
+// its width (`size`) can be dragged (see `ColumnResizer` for
+// `left-handle`).
 export component SortHeader inherits Rectangle {
     in property <string> text;
     in property <bool> numeric;
@@ -109,9 +120,11 @@ export component SortHeader inherits Rectangle {
     in property <int> sort-column: -1;
     in property <bool> ascending: true;
     in property <bool> resizable;
+    in property <bool> left-handle;
     in-out property <length> size;
     callback sort(int);
     HeaderCell {
+        x: root.resizable && root.left-handle ? 8px : 0;
         width: root.resizable ? parent.width - 8px : parent.width;
         height: 100%;
         numeric: root.numeric;
@@ -123,8 +136,9 @@ export component SortHeader inherits Rectangle {
         clicked => { root.sort(root.column); }
     }
     if root.resizable: ColumnResizer {
-        x: parent.width - self.width;
+        x: root.left-handle ? 0 : parent.width - self.width;
         height: parent.height;
+        left-handle: root.left-handle;
         size <=> root.size;
     }
 }

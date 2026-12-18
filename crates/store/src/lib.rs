@@ -416,9 +416,23 @@ pub fn save(path: &Path, d: &WalletData, key: Option<&Key32>) -> Result<(), Stor
     write(path, &seal(d, key)?)
 }
 
+static CONFIG_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Fixes the folder `config_dir` is in, instead of taking it from the
+/// environment. The signer sets it from the OS account at start, so the
+/// app that starts it (and sets its environment) cannot point it elsewhere.
+/// Only the first call counts.
+pub fn set_config_base(base: PathBuf) {
+    let _ = CONFIG_BASE.set(base);
+}
+
 /// `<config dir>/Illidium`: `~/Library/Application Support` on macOS,
-/// `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
+/// `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere
+/// (or `<base>/Illidium` after `set_config_base`).
 pub fn config_dir() -> Option<PathBuf> {
+    if let Some(base) = CONFIG_BASE.get() {
+        return Some(base.join("Illidium"));
+    }
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())

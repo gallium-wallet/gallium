@@ -91,9 +91,9 @@ export component CoinsTab inherits VerticalLayout {
                 ResizableHeader { text: "Compartment"; size <=> root.w-comp; }
                 ResizableHeader { text: "Amount"; numeric: true; size <=> root.w-amount; }
                 HeaderCell { text: "Address"; horizontal-stretch: 1; }
-                ResizableHeader { text: "Conf."; numeric: true; size <=> root.w-conf; }
-                ResizableHeader { text: "Type"; size <=> root.w-type; }
-                ResizableHeader { text: "Notes"; size <=> root.w-notes; }
+                ResizableHeader { text: "Conf."; left-handle: true; numeric: true; size <=> root.w-conf; }
+                ResizableHeader { text: "Type"; left-handle: true; size <=> root.w-type; }
+                ResizableHeader { text: "Notes"; left-handle: true; size <=> root.w-notes; }
             }
         }
         ListView {

@@ -1,0 +1,106 @@
+//! Windows: process mitigation policies and the Roaming AppData folder.
+//! Windows has no self-applied network sandbox and no protection of an
+//! ordinary process's memory from other processes of the same user; the
+//! self-check says so.
+
+use std::ffi::{OsString, c_void};
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
+
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessMitigationPolicy, ProcessExtensionPointDisablePolicy,
+    ProcessImageLoadPolicy, SetProcessMitigationPolicy,
+};
+use windows_sys::Win32::UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath};
+
+use crate::{Check, State, was_applied};
+
+// PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY: DisableExtensionPoints.
+const EXTENSION_POINTS_OFF: u32 = 0x1;
+// PROCESS_MITIGATION_IMAGE_LOAD_POLICY: NoRemoteImages,
+// NoLowMandatoryLabelImages, PreferSystem32Images.
+const IMAGE_LOAD: u32 = 0x1 | 0x2 | 0x4;
+
+fn set(policy: i32, flags: u32) -> Result<(), String> {
+    // SAFETY: both policies take a 4-byte flags structure.
+    let ok = unsafe {
+        SetProcessMitigationPolicy(
+            policy,
+            (&flags as *const u32).cast::<c_void>(),
+            std::mem::size_of::<u32>(),
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().to_string())
+    }
+}
+
+fn get(policy: i32) -> Option<u32> {
+    let mut flags: u32 = 0;
+    // SAFETY: as in `set`, with a writable buffer for the current process.
+    let ok = unsafe {
+        GetProcessMitigationPolicy(
+            GetCurrentProcess(),
+            policy,
+            (&mut flags as *mut u32).cast::<c_void>(),
+            std::mem::size_of::<u32>(),
+        )
+    };
+    (ok != 0).then_some(flags)
+}
+
+/// No AppInit DLLs, window hooks or IMEs injected through extension
+/// points; no DLLs from network shares or low-integrity folders.
+pub fn mitigations() -> Result<(), String> {
+    let a = set(ProcessExtensionPointDisablePolicy, EXTENSION_POINTS_OFF);
+    let b = set(ProcessImageLoadPolicy, IMAGE_LOAD);
+    match (a, b) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(e), _) => Err(format!("extension points: {e}")),
+        (_, Err(e)) => Err(format!("image load: {e}")),
+    }
+}
+
+pub fn debug_check(name: &'static str) -> Check {
+    let ext =
+        get(ProcessExtensionPointDisablePolicy).is_some_and(|f| f & EXTENSION_POINTS_OFF != 0);
+    let img = get(ProcessImageLoadPolicy).is_some_and(|f| f & IMAGE_LOAD == IMAGE_LOAD);
+    if ext && img {
+        Check::new(
+            name,
+            State::Partial,
+            "No injected or remote DLLs. Windows still lets other programs of this user read its memory.",
+        )
+    } else if let Some(Err(e)) = was_applied("mitigations") {
+        Check::new(name, State::Off, format!("Could not protect: {e}"))
+    } else {
+        Check::new(
+            name,
+            State::Off,
+            "Other programs of this user may inject code or read its memory.",
+        )
+    }
+}
+
+pub fn roaming_app_data() -> Option<PathBuf> {
+    let mut p: *mut u16 = std::ptr::null_mut();
+    // SAFETY: a known-folder id, default flags, no token, and a valid
+    // out-pointer; the returned string is freed with CoTaskMemFree.
+    let hr =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, std::ptr::null_mut(), &mut p) };
+    if p.is_null() {
+        return None;
+    }
+    let path = (hr >= 0).then(|| {
+        // SAFETY: on success `p` is a NUL-terminated UTF-16 string.
+        let len = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+        let wide = unsafe { std::slice::from_raw_parts(p, len) };
+        PathBuf::from(OsString::from_wide(wide))
+    });
+    // SAFETY: `p` came from SHGetKnownFolderPath and is freed once.
+    unsafe { CoTaskMemFree(p as *const c_void) };
+    path.filter(|p| p.is_absolute())
+}

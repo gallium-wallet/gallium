@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use illidium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
+use illidium_core::policy::SignerRecord;
 use illidium_core::secrets::Secrets;
 use illidium_core::types::{Chain, ScriptType};
 use illidium_core::wallet::Wallet;
@@ -108,6 +109,8 @@ pub struct OpenWallet {
     /// Keys the main app may list: those in the file plus those the
     /// signer added in this session.
     allowed: Vec<KeyId>,
+    /// Policy and approval log: the signer's alone.
+    record: SignerRecord,
 }
 
 impl OpenWallet {
@@ -116,9 +119,10 @@ impl OpenWallet {
         path: PathBuf,
         key: Option<Key32>,
         vault: Vault,
-        public: WalletData,
+        mut public: WalletData,
     ) -> Result<OpenWallet, String> {
         let file_keys = key_ids(&public)?;
+        let record = public.signer.take().unwrap_or_default();
         Ok(OpenWallet {
             file,
             path,
@@ -127,6 +131,7 @@ impl OpenWallet {
             allowed: file_keys.clone(),
             file_keys,
             public,
+            record,
         })
     }
 
@@ -162,6 +167,9 @@ impl OpenWallet {
         {
             return Err("secrets are kept by the signer, not sent to it".into());
         }
+        if d.signer.is_some() {
+            return Err("the signer's policy and log are kept by the signer".into());
+        }
         if d.name != self.public.name
             || d.chain != self.public.chain
             || d.demo != self.public.demo
@@ -185,6 +193,7 @@ impl OpenWallet {
     pub fn file_data(&self) -> Result<WalletData, String> {
         let mut d = self.public.clone();
         d.vault = Some(self.vault.file_data()?);
+        d.signer = Some(self.record.clone());
         Ok(d)
     }
 
@@ -203,6 +212,14 @@ impl OpenWallet {
 
     pub fn secrets(&self) -> Option<Result<Secrets, String>> {
         self.vault.unlocked()
+    }
+
+    pub fn record(&self) -> &SignerRecord {
+        &self.record
+    }
+
+    pub fn record_mut(&mut self) -> &mut SignerRecord {
+        &mut self.record
     }
 }
 
@@ -289,6 +306,11 @@ impl Wallets {
             .remove(&id)
             .map(|_| ())
             .ok_or_else(|| "no such open wallet".into())
+    }
+
+    /// The open wallets, in the order they were opened.
+    pub fn ids(&self) -> Vec<WalletId> {
+        self.open.keys().copied().collect()
     }
 
     /// Names of the open wallets, in the order they were opened.
@@ -884,6 +906,10 @@ mod tests {
         let mut d = good.clone();
         d.chain = "testnet4".into();
         assert!(w.update(d).is_err());
+        // The signer's policy and log.
+        let mut d = good.clone();
+        d.signer = Some(Default::default());
+        assert!(w.update(d).is_err());
 
         // A key the signer added is accepted.
         let secrets = w.secrets().unwrap().unwrap();
@@ -904,9 +930,14 @@ mod tests {
         d.tx_labels.push(("11".repeat(32), "label".into()));
         w.update(d).unwrap();
         illidium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
+        w.record_mut().policy.max_send = 12_345;
+        illidium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
         let back = open(&w.path, &w.file, Some("pw"), KdfParams::TEST).unwrap();
         assert_eq!(back.public().tx_labels.len(), 1);
         assert!(back.secrets().unwrap().is_ok());
+        // The policy comes back to the signer, not in the public data.
+        assert_eq!(back.record().policy.max_send, 12_345);
+        assert!(back.public().signer.is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

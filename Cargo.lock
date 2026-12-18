@@ -2468,6 +2468,7 @@ dependencies = [
  "bitcoin",
  "illidium-chain",
  "illidium-core",
+ "illidium-harden",
  "illidium-pipe",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2478,6 +2479,14 @@ dependencies = [
  "slint",
  "slint-build",
  "zeroize",
+]
+
+[[package]]
+name = "illidium-harden"
+version = "0.0.1"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2497,6 +2506,7 @@ dependencies = [
  "bitcoin",
  "getrandom 0.4.4",
  "illidium-core",
+ "illidium-harden",
  "illidium-pipe",
  "illidium-store",
  "png",

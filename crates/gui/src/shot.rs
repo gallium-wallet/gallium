@@ -123,7 +123,6 @@ pub fn run(dir: &str) {
             "new-wallet.png",
             (560, 330),
         ),
-        (App::shot_open_wallet, "open-wallet.png", (760, 460)),
         (App::shot_watch, "watch.png", (720, 520)),
         (App::shot_addr_txs, "address-txs.png", (860, 460)),
     ] {
@@ -144,6 +143,9 @@ pub fn run(dir: &str) {
 
     app.borrow_mut().shot_many_wallets();
     save(&main(), main_size, &dir.join("wallets.png"));
+    app.borrow_mut().shot_start_tab();
+    save(&main(), main_size, &dir.join("start-tab.png"));
+    app.borrow_mut().shot_leave_start_tab();
 
     let before = windows.borrow().len();
     app.borrow_mut().shot_dialogs();

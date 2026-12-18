@@ -1,0 +1,268 @@
+//! Locks a process down at start and reports what the OS actually enforces.
+//!
+//! [`lock_down`] runs first thing in `main`, before any thread, window or
+//! file exists:
+//!
+//! | | macOS | Linux | Windows |
+//! |---|---|---|---|
+//! | Signer: no network | Seatbelt profile (`deny network*`) | seccomp: only `AF_UNIX` sockets (the display needs them), no `io_uring` | not enforced (no network code; said so) |
+//! | Signer: no programs | Seatbelt `deny process-exec* process-fork` | seccomp: no `execve`/`execveat` | – |
+//! | Not debuggable by the same user | hardened runtime (code signature) + `PT_DENY_ATTACH` | not dumpable (closes `/proc/<pid>/mem`, ptrace) | no extension points, no remote or low-label DLLs (same-user reads stay possible) |
+//! | No core dumps | `RLIMIT_CORE` 0 | `RLIMIT_CORE` 0 | – |
+//!
+//! Sandboxes are inherited by child processes, and the app starts the
+//! signer, so the app itself gets no file or network sandbox here.
+//!
+//! [`self_check`] then tests what holds (a socket the OS must refuse, a
+//! program it must not start, the process flags) for the signer's
+//! self-check screen. [`config_base`] finds the per-user configuration
+//! folder from the OS account, not from environment variables the parent
+//! process could set.
+//!
+//! This is the only Illidium crate with `unsafe` code: each block is one
+//! OS call with its arguments checked here.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+/// Which process is being locked down.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    /// The signer: keys, wallet files; never network, never programs.
+    Signer,
+    /// The main app: network, no keys.
+    App,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    /// Enforced by the OS (tested where it can be).
+    On,
+    /// Partly enforced; the detail says what is missing.
+    Partial,
+    /// Not enforced.
+    Off,
+}
+
+#[derive(Clone, Debug)]
+pub struct Check {
+    pub name: &'static str,
+    pub state: State,
+    pub detail: String,
+}
+
+impl Check {
+    fn new(name: &'static str, state: State, detail: impl Into<String>) -> Check {
+        Check {
+            name,
+            state,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// What `lock_down` did, step by step: `Err` is why a step failed.
+static APPLIED: Mutex<Vec<(&'static str, Result<(), String>)>> = Mutex::new(Vec::new());
+
+fn applied(step: &'static str, r: Result<(), String>) {
+    if let Err(e) = &r {
+        eprintln!("illidium: lock-down step {step} failed: {e}");
+    }
+    APPLIED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((step, r));
+}
+
+/// Whether `lock_down` applied `step` (`None`: not attempted).
+fn was_applied(step: &str) -> Option<Result<(), String>> {
+    APPLIED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(s, _)| *s == step)
+        .map(|(_, r)| r.clone())
+}
+
+/// Applies every protection for `role` this OS has. Call it once, first
+/// thing in `main`. Failures are logged and show up in [`self_check`];
+/// the process carries on (a missing protection is reported, not hidden).
+pub fn lock_down(role: Role) {
+    #[cfg(unix)]
+    applied("no-core-dumps", unix::no_core_dumps());
+    #[cfg(target_os = "macos")]
+    {
+        if role == Role::Signer {
+            applied("deny-attach", macos::deny_attach());
+            applied("sandbox", macos::sandbox());
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        applied("not-dumpable", linux::not_dumpable());
+        if role == Role::Signer {
+            applied("sandbox", linux::seccomp());
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = role;
+        applied("mitigations", windows::mitigations());
+    }
+}
+
+/// What holds right now, for the self-check screen.
+pub fn self_check(role: Role) -> Vec<Check> {
+    let mut out = Vec::new();
+    if role == Role::Signer {
+        out.push(network_check());
+        out.push(programs_check());
+    }
+    out.push(debug_check());
+    #[cfg(unix)]
+    out.push(unix::core_dump_check());
+    out
+}
+
+fn network_check() -> Check {
+    const NAME: &str = "Network";
+    if cfg!(windows) {
+        return Check::new(
+            NAME,
+            State::Off,
+            "Not blocked by Windows. The signer has no network code.",
+        );
+    }
+    // Binding to loopback sends nothing anywhere, yet a sandbox without
+    // network must refuse it.
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0");
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0");
+    match (udp, tcp) {
+        (Err(_), Err(_)) => Check::new(
+            NAME,
+            State::On,
+            "Blocked by the OS: a test socket was refused.",
+        ),
+        _ => Check::new(
+            NAME,
+            State::Off,
+            "Not blocked: the OS allowed a test socket.",
+        ),
+    }
+}
+
+fn programs_check() -> Check {
+    const NAME: &str = "Other programs";
+    if cfg!(windows) {
+        return Check::new(
+            NAME,
+            State::Off,
+            "Not blocked by Windows. The signer starts no programs.",
+        );
+    }
+    let probe = if cfg!(target_os = "macos") {
+        "/usr/bin/true"
+    } else {
+        "/bin/true"
+    };
+    match std::process::Command::new(probe)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Err(_) => Check::new(
+            NAME,
+            State::On,
+            "Blocked by the OS: the signer cannot start programs.",
+        ),
+        Ok(_) => Check::new(NAME, State::Off, "Not blocked: a test program started."),
+    }
+}
+
+fn debug_check() -> Check {
+    const NAME: &str = "Memory and debugging";
+    #[cfg(target_os = "macos")]
+    {
+        macos::debug_check(NAME)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::debug_check(NAME)
+    }
+    #[cfg(windows)]
+    {
+        windows::debug_check(NAME)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        Check::new(NAME, State::Off, "No protection on this OS.")
+    }
+}
+
+/// The per-user configuration folder, from the OS account rather than the
+/// environment: `~/Library/Application Support` on macOS, `~/.config`
+/// elsewhere on Unix (not `$XDG_CONFIG_HOME`), the Roaming AppData known
+/// folder on Windows.
+pub fn config_base() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        unix::account_home().map(|h| h.join("Library/Application Support"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        unix::account_home().map(|h| h.join(".config"))
+    }
+    #[cfg(windows)]
+    {
+        windows::roaming_app_data()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
+/// The report as plain text (one line per check), for `--self-check`.
+pub fn report_text(checks: &[Check]) -> String {
+    checks
+        .iter()
+        .map(|c| {
+            let mark = match c.state {
+                State::On => "on     ",
+                State::Partial => "partial",
+                State::Off => "OFF    ",
+            };
+            format!("{mark}  {}: {}\n", c.name, c.detail)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_base_comes_from_the_account() {
+        let base = config_base().expect("a config folder");
+        assert!(base.is_absolute(), "{}", base.display());
+    }
+
+    #[test]
+    fn checks_without_lock_down_report_off() {
+        // Tests run unsandboxed: sockets and programs work.
+        let checks = self_check(Role::Signer);
+        assert_eq!(checks[0].name, "Network");
+        assert_eq!(checks[0].state, State::Off);
+        assert_eq!(checks[1].state, State::Off);
+    }
+}

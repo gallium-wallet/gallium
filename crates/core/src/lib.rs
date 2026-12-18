@@ -8,6 +8,7 @@ pub mod keys;
 pub mod message;
 pub mod multisig;
 pub mod persist;
+pub mod policy;
 pub mod secrets;
 pub mod sign;
 pub mod sweep;

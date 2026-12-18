@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use bitcoin::Psbt;
 use illidium_core::keys::AddrPath;
+use illidium_core::policy::{self, Approval, ApprovalKind, Violation};
 use illidium_core::types::{Chain, ScriptType};
 use illidium_core::watch::WatchItem;
 use illidium_pipe::{
@@ -331,7 +332,8 @@ struct Flow {
     step: Step,
 }
 
-/// A file write, done in order by the writer thread, then answered.
+/// A file write, done in order by the writer thread, then answered
+/// (`call` 0: a write of the signer's own, answered to nobody).
 struct SaveJob {
     call: u64,
     path: std::path::PathBuf,
@@ -350,6 +352,12 @@ fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
                     Ok(()) => j.ok,
                     Err(e) => failed(format!("writing {}: {e}", j.path.display())),
                 };
+                if j.call == 0 {
+                    if let Response::Error { message, .. } = res {
+                        eprintln!("illidium-signer: {message}");
+                    }
+                    continue;
+                }
                 out.send(Reply::Response { id: j.call, res });
             }
         })
@@ -2628,6 +2636,14 @@ impl Device {
             .addr_by_spk(&a.script_pubkey())
             .ok_or("not an address of this wallet (or not saved yet)")?;
         let (id, origin) = (info.id, path_of(&restored, info));
+        let first: String = message
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(80)
+            .collect();
+        let summary = format!("“{first}” with {a}");
         let pages = vec![
             text("SIGN MESSAGE", "", &message),
             address("WITH ADDRESS", "", &a.to_string(), &origin, true),
@@ -2646,10 +2662,19 @@ impl Device {
                             .map_err(|e| e.to_string())
                     });
                     match r {
-                        Ok(signature) => d.finish(
+                        Ok(signature) => d.approved(
                             call,
+                            wallet,
+                            Approval {
+                                time: now(),
+                                kind: ApprovalKind::Message,
+                                txid: None,
+                                sent: 0,
+                                fee: 0,
+                                summary,
+                            },
                             Response::MessageSigned { signature },
-                            Some(result(true, "Signed.\nSent back to the wallet.")),
+                            result(true, "Signed.\nSent back to the wallet."),
                         ),
                         Err(e) => d.finish(call, failed(e), None),
                     }
@@ -2733,7 +2758,24 @@ impl Device {
         self.unlocked(call, wallet, "Unlock to sign with", move |d, call| match d
             .review(wallet, &psbt)
         {
-            Ok(pages) => d.pages(call, pages, move |d, call| {
+            Ok((review, violations)) if !violations.is_empty() => {
+                let why = violations
+                    .iter()
+                    .map(|v| v.title().to_lowercase())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                d.pages(call, refusal_pages(&review, &violations), move |d, call| {
+                    d.finish(
+                        call,
+                        failed(format!("refused by the signer's policy: {why}")),
+                        Some(result(
+                            false,
+                            "Refused by this wallet's policy.\nNothing was signed.",
+                        )),
+                    )
+                })
+            }
+            Ok((review, _)) => d.pages(call, review_pages(&review), move |d, call| {
                 let mut psbt = psbt;
                 let r = d.secrets(wallet).and_then(|s| {
                     let net = d.wallets.get(wallet)?.network();
@@ -2741,13 +2783,25 @@ impl Device {
                 });
                 match r {
                     Ok(0) => d.finish(call, failed("no input of this wallet to sign"), None),
-                    Ok(_) => d.finish(
-                        call,
-                        Response::PsbtSigned {
-                            psbt: psbt.to_string(),
-                        },
-                        Some(result(true, "Signed.\nSent back to the wallet.")),
-                    ),
+                    Ok(_) => {
+                        let approval = Approval {
+                            time: now(),
+                            kind: ApprovalKind::Transaction,
+                            txid: Some(psbt.unsigned_tx.compute_txid().to_string()),
+                            sent: review.sending(),
+                            fee: review.fee,
+                            summary: tx_summary(&review),
+                        };
+                        d.approved(
+                            call,
+                            wallet,
+                            approval,
+                            Response::PsbtSigned {
+                                psbt: psbt.to_string(),
+                            },
+                            result(true, "Signed.\nSent back to the wallet."),
+                        )
+                    }
                     Err(e) => d.finish(call, failed(e), None),
                 }
             }),
@@ -2755,12 +2809,17 @@ impl Device {
         })
     }
 
-    /// The review, worked out from the PSBT and the signer's own keys.
-    fn review(&self, wallet: WalletId, psbt: &Psbt) -> Result<Vec<Page>, String> {
+    /// The review, worked out from the PSBT and the signer's own keys, and
+    /// the wallet policy's rules it breaks.
+    fn review(
+        &self,
+        wallet: WalletId,
+        psbt: &Psbt,
+    ) -> Result<(illidium_core::device::Review, Vec<Violation>), String> {
         let w = self.wallets.get(wallet)?;
         let secrets = self.secrets(wallet)?;
-        let policies: Vec<_> = w
-            .wallet()?
+        let restored = w.wallet()?;
+        let policies: Vec<_> = restored
             .keychains()
             .iter()
             .filter_map(|k| k.policy().cloned())
@@ -2770,8 +2829,152 @@ impl Device {
         if r.inputs.iter().all(|i| i.ours.is_none()) {
             return Err("no input of this wallet to sign".into());
         }
-        Ok(review_pages(&r))
+        // The compartment of every coin of ours being spent.
+        let compartments: Vec<_> = psbt
+            .unsigned_tx
+            .input
+            .iter()
+            .zip(&psbt.inputs)
+            .filter_map(|(txin, inp)| {
+                let op = txin.previous_output;
+                let spk = match (&inp.witness_utxo, &inp.non_witness_utxo) {
+                    (Some(o), _) => o.script_pubkey.clone(),
+                    (None, Some(tx)) => tx.output.get(op.vout as usize)?.script_pubkey.clone(),
+                    (None, None) => return None,
+                };
+                restored.compartment_of_coin(&op, &spk)
+            })
+            .collect();
+        let record = w.record();
+        let violations = policy::check(&record.policy, record, &r, &compartments, now());
+        Ok((r, violations))
     }
+
+    /// Ends an approved device call: the approval goes into the wallet's
+    /// log, and the answer (`res`, the signature) is sent only once the
+    /// log is written. Nothing signed leaves the signer unrecorded.
+    fn approved(&mut self, call: u64, wallet: WalletId, a: Approval, res: Response, page: Page) {
+        let job = self.wallets.get_mut(wallet).and_then(|w| {
+            w.record_mut().record(a);
+            Ok(SaveJob {
+                call,
+                path: w.path.clone(),
+                data: Box::new(w.file_data()?),
+                key: w.key.clone(),
+                ok: res,
+            })
+        });
+        match job.and_then(|j| {
+            self.writer
+                .send(j)
+                .map_err(|_| "writer stopped".to_string())
+        }) {
+            Ok(()) => {
+                self.flow = None;
+                self.show(LED_IDLE, vec![page]);
+            }
+            Err(e) => self.finish(call, failed(e), None),
+        }
+    }
+}
+
+/// The settings window's view of the device.
+impl Device {
+    /// The open wallets: id, name, policy and log.
+    pub fn records(&self) -> Vec<(WalletId, String, illidium_core::policy::SignerRecord)> {
+        self.wallets
+            .ids()
+            .into_iter()
+            .filter_map(|id| {
+                let w = self.wallets.get(id).ok()?;
+                Some((id, w.name().to_string(), w.record().clone()))
+            })
+            .collect()
+    }
+
+    /// Sets a wallet's policy (typed on the signer's own settings window)
+    /// and writes it to the wallet file.
+    pub fn set_policy(
+        &mut self,
+        wallet: WalletId,
+        p: illidium_core::policy::Policy,
+    ) -> Result<(), String> {
+        let w = self.wallets.get_mut(wallet)?;
+        w.record_mut().policy = p;
+        let job = SaveJob {
+            call: 0,
+            path: w.path.clone(),
+            data: Box::new(w.file_data()?),
+            key: w.key.clone(),
+            ok: Response::Saved,
+        };
+        self.writer
+            .send(job)
+            .map_err(|_| "writer stopped".to_string())
+    }
+}
+
+/// Seconds since 1970 on the signer's clock.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// One line for the approval log: amounts and recipients.
+fn tx_summary(r: &illidium_core::device::Review) -> String {
+    let short = |a: &str| {
+        if a.chars().count() > 16 {
+            let head: String = a.chars().take(8).collect();
+            let tail: String = a
+                .chars()
+                .rev()
+                .take(6)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!("{head}…{tail}")
+        } else {
+            a.to_string()
+        }
+    };
+    let to: Vec<String> = r
+        .outputs
+        .iter()
+        .filter(|o| o.ours.is_none())
+        .map(|o| format!("{} BTC to {}", btc(o.amount), short(&o.address)))
+        .collect();
+    let what = if to.is_empty() {
+        format!("{} BTC to yourself", btc(r.to_self()))
+    } else {
+        to.join(", ")
+    };
+    format!("{what}; fee {} sat", r.fee)
+}
+
+/// What a transaction the policy refuses shows: what it would do, then
+/// each broken rule; ✓ or ✕ end it, nothing is signed.
+fn refusal_pages(r: &illidium_core::device::Review, violations: &[Violation]) -> Vec<Page> {
+    let mut pages = vec![warn(text(
+        "REQUEST",
+        "Sign transaction",
+        &tx_summary(r).replace("; ", "\n"),
+    ))];
+    for v in violations {
+        pages.push(warn(text(
+            "POLICY",
+            v.title(),
+            &v.explain(|sat| format!("{} BTC", btc(sat))),
+        )));
+    }
+    pages.push(warn(text(
+        "NOT SIGNED",
+        "Refused",
+        "This wallet's policy does not allow it.\nLimits: ≡ menu → Settings… on this device.",
+    )));
+    pages
 }
 
 /// The review screens for a transaction, from the signer's own analysis

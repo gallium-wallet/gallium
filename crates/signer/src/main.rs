@@ -13,6 +13,7 @@ mod phrase;
 mod pipe;
 mod qr;
 mod seed_entry;
+mod settings;
 #[cfg(feature = "screenshot")]
 mod shot;
 mod skins;
@@ -30,6 +31,7 @@ Illidium Signer — offline signing device for Illidium
 USAGE:
     illidium-signer --preview      show the device with sample screens and skins
     illidium-signer --pipe         run as Illidium's signer (started by Illidium)
+    illidium-signer --self-check   lock down as in --pipe, then print what the OS enforces
 ";
 
 /// Moves the frameless window with the mouse (the OS does the dragging).
@@ -185,6 +187,27 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         tone: 2,
         ..page(6, "DONE")
     }];
+    // As `device::refusal_pages` shows a transaction the policy refuses.
+    let refused = vec![
+        Page {
+            big: "Sign transaction".into(),
+            body: "0.80 000 000 BTC to bc1pekgr…qnqx9eq\nfee 924 sat".into(),
+            tone: 2,
+            ..page(0, "REQUEST")
+        },
+        Page {
+            big: "OVER THE DAILY LIMIT".into(),
+            body: "Sends 0.80 000 000 BTC\nafter 0.30 000 000 BTC in 24 hours.\nLimit per 24 hours:\n1.00 000 000 BTC".into(),
+            tone: 2,
+            ..page(0, "POLICY")
+        },
+        Page {
+            big: "Refused".into(),
+            body: "This wallet's policy does not allow it.\nLimits: ≡ menu → Settings… on this device.".into(),
+            tone: 2,
+            ..page(0, "NOT SIGNED")
+        },
+    ];
     // As `device::watch_pages` shows an account and an address.
     let watch = vec![
         Page {
@@ -211,6 +234,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ("Seed", 1, seed),
         ("Signed", 0, signed),
         ("Rejected", 2, rejected),
+        ("Policy refusal", 2, refused),
         // Filled in live by `Preview` (see `seed_entry`).
         ("Seed entry", 1, vec![page(8, "ENTER SEED")]),
         (
@@ -563,10 +587,38 @@ impl Preview {
     }
 }
 
+/// Before anything else in a real session: the OS sandbox (no network, no
+/// other programs), no debugging, no core dumps; and the configuration
+/// folder from the OS account, not from the environment the app set.
+fn lock_down() {
+    if let Some(base) = illidium_harden::config_base() {
+        illidium_store::set_config_base(base);
+    }
+    illidium_harden::lock_down(illidium_harden::Role::Signer);
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
-        Some("--pipe") => pipe::run(),
+        Some("--pipe") => {
+            lock_down();
+            pipe::run()
+        }
+        Some("--self-check") => {
+            lock_down();
+            let checks = illidium_harden::self_check(illidium_harden::Role::Signer);
+            print!("{}", illidium_harden::report_text(&checks));
+            println!(
+                "config: {}",
+                illidium_store::config_dir()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_else(|| "none".into())
+            );
+            let off = checks
+                .iter()
+                .any(|c| c.state == illidium_harden::State::Off && !cfg!(windows));
+            std::process::exit(i32::from(off));
+        }
         Some("--preview") => {
             let p = Preview::new(true).expect("window");
             p.ui.show().expect("show");

@@ -13,6 +13,10 @@ thiserror.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "1"
 
+[features]
+# The client against a scripted server (`electrum::scripted`), for fuzzing.
+fuzz = []
+
 [dev-dependencies]
 rcgen = "0.13"
 

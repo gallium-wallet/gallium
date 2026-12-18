@@ -175,12 +175,15 @@ Illidium runs as two processes with no overlap:
   key and 2-of-3), `wallet_data` (saved wallets: restore and re-save),
   `watch_text` (xpubs, descriptors, multisig keys), `chain_events`
   (server transactions applied to a wallet), `spv` (headers,
-  checkpoints), `slip39` (shares). A seed corpus of real inputs is
+  checkpoints), `slip39` (shares), `electrum` (a whole client session
+  against a scripted server, honest by default and lying wherever the
+  fuzzer flips a byte: what reaches the wallet must be what the server
+  could prove), `electrum_oneshot` (account lookups, sweep coins). A
+  seed corpus of real inputs is
   written first. Found on its first run (fixed): amounts adding up past
   u64 in the signer's review and in the wallet's history. Transactions
   with impossible amounts (above 21 M BTC) are now refused everywhere.
-  Not fuzzed yet: the Electrum client's reply handling (needs a fake
-  server in the loop) and the signer's own request handlers (UI-bound).
+  Not fuzzed yet: the signer's own request handlers (UI-bound).
 - **Open questions for hardening**: the signer finds its folder from
   `$HOME`/`%APPDATA%`, which the main app (its parent) sets; resolve it
   from the OS account instead. Opening an

@@ -156,6 +156,71 @@ fn main() {
         &serialize(&p1s.clone().extract_tx_unchecked_fee_rate()),
     );
 
+    // Electrum sessions: the funding and the spend, from an honest
+    // server (no choices), then one that lies now and then.
+    let spend = p1s.clone().extract_tx_unchecked_fee_rate();
+    let cp_height = illidium_chain::spv::checkpoint(Chain::Mainnet)
+        .expect("checkpoint")
+        .height as i32;
+    for (name, flags, base) in [
+        ("regtest", 0u8, 1000),
+        ("regtest-resume", 2, 1000),
+        ("mainnet", 1, cp_height - 100),
+        ("mainnet-resume", 3, cp_height - 100),
+    ] {
+        let mut pool: Vec<(Vec<u8>, i32)> = txs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (serialize(t), base + i as i32))
+            .collect();
+        pool.push((serialize(&spend), 0));
+        put(
+            "electrum",
+            name,
+            &illidium_fuzz::electrum_input(flags, &pool, &[]),
+        );
+        let lies: Vec<u8> = (0..200u32)
+            .map(|i| if i % 7 == 3 { (i * 37) as u8 } else { 0 })
+            .collect();
+        put(
+            "electrum",
+            &format!("{name}-lies"),
+            &illidium_fuzz::electrum_input(flags, &pool, &lies),
+        );
+    }
+
+    // One-shot lookups: history, balance and coins of the funded scripts.
+    {
+        use bitcoin::hex::DisplayHex;
+        let scripts: Vec<String> = txs
+            .iter()
+            .map(|t| t.output[0].script_pubkey.to_hex_string())
+            .collect();
+        let mut lines = vec![serde_json::to_string(&scripts).expect("json")];
+        for t in &txs {
+            lines.push(
+                serde_json::json!([{"tx_hash": t.compute_txid().to_string(), "height": 900_000}])
+                    .to_string(),
+            );
+            lines.push(serde_json::json!({"confirmed": 100_000, "unconfirmed": 0}).to_string());
+        }
+        lines.push("--".into());
+        for t in &txs {
+            lines.push(
+                serde_json::json!([{"tx_hash": t.compute_txid().to_string(), "tx_pos": 0, "height": 900_000, "value": 100_000}])
+                    .to_string(),
+            );
+        }
+        lines.push("--".into());
+        // In the order asked: by txid.
+        let mut sorted = txs.clone();
+        sorted.sort_by_key(|t| t.compute_txid());
+        for t in &sorted {
+            lines.push(serde_json::json!(serialize(t).to_lower_hex_string()).to_string());
+        }
+        put("electrum_oneshot", "funded", lines.join("\n").as_bytes());
+    }
+
     // Watch items.
     let zpub = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
     put("watch_text", "zpub", zpub.as_bytes());

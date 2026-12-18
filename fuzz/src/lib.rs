@@ -42,3 +42,17 @@ pub fn multisig() -> (Policy, Secrets) {
         Policy::new(2, keys, ScriptType::P2wshMulti, bitcoin::Network::Bitcoin).expect("policy");
     (p, held)
 }
+
+/// An input for the `electrum` target: `flags` (bit 0: mainnet, bit 1:
+/// resume with the first half of the pool), the server's transactions
+/// with their heights (≤ 0: mempool), then its choices (0: honest).
+pub fn electrum_input(flags: u8, pool: &[(Vec<u8>, i32)], choices: &[u8]) -> Vec<u8> {
+    let mut v = vec![flags, pool.len() as u8];
+    for (raw, height) in pool {
+        v.extend_from_slice(&(raw.len() as u16).to_le_bytes());
+        v.extend_from_slice(raw);
+        v.extend_from_slice(&height.to_le_bytes());
+    }
+    v.extend_from_slice(choices);
+    v
+}

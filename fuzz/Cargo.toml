@@ -14,7 +14,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 illidium-core = { path = "../crates/core" }
-illidium-chain = { path = "../crates/chain" }
+illidium-chain = { path = "../crates/chain", features = ["fuzz"] }
 illidium-pipe = { path = "../crates/pipe" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
@@ -83,6 +83,20 @@ bench = false
 [[bin]]
 name = "slip39"
 path = "fuzz_targets/slip39.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "electrum"
+path = "fuzz_targets/electrum.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "electrum_oneshot"
+path = "fuzz_targets/electrum_oneshot.rs"
 test = false
 doc = false
 bench = false

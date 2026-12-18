@@ -27,7 +27,7 @@
 //! Not yet: TLS, Tor, a second server to compare with (a server can still
 //! leave transactions out).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -54,6 +54,8 @@ const CHUNK: usize = 500;
 const TIMEOUT: Duration = Duration::from_secs(60);
 const RETRY: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(60);
+/// How long the session waits for news before checking the time again.
+const IDLE: Duration = Duration::from_millis(500);
 /// Proofs for blocks this close to the tip are checked again on every
 /// connection (a reorg may have replaced them while the app was closed).
 const RECHECK_DEPTH: u32 = 6;
@@ -116,39 +118,8 @@ impl ElectrumClient {
                 bitcoin::secp256k1::rand::random::<u64>()
             );
         }
-        let (input, rx) = channel();
-        let (ev_tx, events) = channel();
-        let shared = Arc::new(Mutex::new(Shared {
-            status: "connecting…".into(),
-            ..Default::default()
-        }));
-        let w = Worker {
-            target,
-            input_tx: input.clone(),
-            input: rx,
-            events: ev_tx,
-            shared: shared.clone(),
-            conn_gen: 0,
-            stream: None,
-            conn: None,
-            next_id: 0,
-            answers: HashMap::new(),
-            later: Vec::new(),
-            scripts: HashMap::new(),
-            status: HashMap::new(),
-            history: HashMap::new(),
-            txs: HashMap::new(),
-            reported: HashMap::new(),
-            header_time: HashMap::new(),
-            dirty: HashSet::new(),
-            checkpoint: spv::checkpoint(chain),
-            headers: spv::checkpoint(chain)
-                .map(|cp| HeaderChain::new(chain.network(), cp.height, cp.header)),
-            old_headers: HashMap::new(),
-            proven: HashMap::new(),
-            unproven: 0,
-            synced: false,
-        };
+        let (w, events) = Worker::new(target, chain, Box::new(dial_tcp), Pace::LIVE);
+        let (input, shared) = (w.input_tx.clone(), w.shared.clone());
         thread::Builder::new()
             .name("electrum".into())
             .spawn(move || w.run())
@@ -235,34 +206,95 @@ fn conn(e: impl std::fmt::Display) -> Error {
     Error::Conn(e.to_string())
 }
 
+/// One open connection, as the worker sees it: answers arrive as
+/// [`Input::Line`]s of its generation.
+struct Link {
+    writer: Box<dyn Write + Send>,
+    /// Shown in the status line.
+    summary: String,
+    /// A certificate seen for the first time: to be pinned.
+    new_pin: Option<String>,
+    /// Ends the connection (and with it the reader).
+    close: Box<dyn FnOnce() + Send>,
+}
+
+/// Opens connection `conn_gen` to the target; its lines go to the sender.
+type Dial = Box<dyn FnMut(&Target, u64, &Sender<Input>) -> Res<Link> + Send>;
+
+/// A TCP (TLS, proxy) connection with a reader thread.
+fn dial_tcp(target: &Target, conn_gen: u64, tx: &Sender<Input>) -> Res<Link> {
+    let Conn {
+        reader,
+        writer,
+        sock,
+        summary,
+        new_pin,
+    } = net::connect(target).map_err(conn)?;
+    let tx = tx.clone();
+    thread::Builder::new()
+        .name("electrum-reader".into())
+        .spawn(move || read_lines(reader, conn_gen, tx))
+        .map_err(conn)?;
+    Ok(Link {
+        writer,
+        summary,
+        new_pin,
+        close: Box::new(move || {
+            let _ = sock.shutdown(std::net::Shutdown::Both);
+        }),
+    })
+}
+
+/// How long the worker waits for things.
+struct Pace {
+    /// Before reconnecting.
+    retry: Duration,
+    /// For an answer, before the connection is given up.
+    answer: Duration,
+    /// For news in a session; None: a session with nothing to do ends
+    /// the worker (a scripted server: everything it sends is queued).
+    idle: Option<Duration>,
+}
+
+impl Pace {
+    const LIVE: Pace = Pace {
+        retry: RETRY,
+        answer: TIMEOUT,
+        idle: Some(IDLE),
+    };
+}
+
 struct Worker {
     target: Target,
     input_tx: Sender<Input>,
     input: Receiver<Input>,
     events: Sender<ChainEvent>,
     shared: Arc<Mutex<Shared>>,
+    dial: Dial,
+    pace: Pace,
     /// Connection generation: lines of older connections are ignored.
     conn_gen: u64,
-    stream: Option<Box<dyn Write + Send>>,
     /// The open connection (closed on reconnect, so its reader ends).
-    conn: Option<Conn>,
+    link: Option<Link>,
     next_id: u64,
     answers: HashMap<u64, Result<Value, String>>,
     /// Notifications and commands that arrived while waiting for answers.
     later: Vec<Input>,
+    // Ordered maps where the order decides what is asked next: the same
+    // answers then always lead to the same requests.
     /// Watched scripts by script hash.
-    scripts: HashMap<String, ScriptBuf>,
+    scripts: BTreeMap<String, ScriptBuf>,
     /// Last subscription status per script hash (None: no history).
-    status: HashMap<String, Option<String>>,
+    status: BTreeMap<String, Option<String>>,
     /// History per script hash: txid → height (≤ 0: mempool).
-    history: HashMap<String, HashMap<Txid, i64>>,
+    history: BTreeMap<String, BTreeMap<Txid, i64>>,
     /// Every transaction fetched (wallet transactions and their parents).
     txs: HashMap<Txid, Transaction>,
     /// What the wallet was told about each transaction.
-    reported: HashMap<Txid, TxStatus>,
+    reported: BTreeMap<Txid, TxStatus>,
     header_time: HashMap<u32, u64>,
     /// Script hashes whose history must be fetched again.
-    dirty: HashSet<String>,
+    dirty: BTreeSet<String>,
     /// None: no checkpoint for this network, confirmations unchecked.
     checkpoint: Option<&'static Checkpoint>,
     /// Checked headers from the checkpoint to the server's tip.
@@ -278,6 +310,45 @@ struct Worker {
 }
 
 impl Worker {
+    /// A worker for a wallet on `chain`, and where its events go.
+    fn new(target: Target, chain: Chain, dial: Dial, pace: Pace) -> (Self, Receiver<ChainEvent>) {
+        let (input_tx, input) = channel();
+        let (events, ev_rx) = channel();
+        let shared = Arc::new(Mutex::new(Shared {
+            status: "connecting…".into(),
+            ..Default::default()
+        }));
+        let w = Worker {
+            target,
+            input_tx,
+            input,
+            events,
+            shared,
+            dial,
+            pace,
+            conn_gen: 0,
+            link: None,
+            next_id: 0,
+            answers: HashMap::new(),
+            later: Vec::new(),
+            scripts: BTreeMap::new(),
+            status: BTreeMap::new(),
+            history: BTreeMap::new(),
+            txs: HashMap::new(),
+            reported: BTreeMap::new(),
+            header_time: HashMap::new(),
+            dirty: BTreeSet::new(),
+            checkpoint: spv::checkpoint(chain),
+            headers: spv::checkpoint(chain)
+                .map(|cp| HeaderChain::new(chain.network(), cp.height, cp.header)),
+            old_headers: HashMap::new(),
+            proven: HashMap::new(),
+            unproven: 0,
+            synced: false,
+        };
+        (w, ev_rx)
+    }
+
     fn set_status(&self, s: impl Into<String>, connected: bool) {
         if let Ok(mut g) = self.shared.lock() {
             g.status = s.into();
@@ -288,15 +359,14 @@ impl Worker {
     fn run(mut self) {
         loop {
             let r = self.connect().and_then(|()| self.session());
-            self.stream = None;
-            if let Some(c) = self.conn.take() {
-                c.close();
+            if let Some(l) = self.link.take() {
+                (l.close)();
             }
             match r {
                 Err(Error::Stop) => return,
                 Err(Error::Conn(e)) => {
                     self.set_status(format!("disconnected: {e}"), false);
-                    if self.wait(RETRY).is_err() {
+                    if self.wait(self.pace.retry).is_err() {
                         return;
                     }
                 }
@@ -367,31 +437,21 @@ impl Worker {
             },
             false,
         );
-        let c = net::connect(&self.target).map_err(conn)?;
-        if let Some(pin) = &c.new_pin {
+        let conn_gen = self.conn_gen + 1;
+        let link = (self.dial)(&self.target, conn_gen, &self.input_tx)?;
+        if let Some(pin) = &link.new_pin {
             // Pinned from now on (the app saves it with the server).
             self.target.pin = Some(pin.clone());
             if let Ok(mut g) = self.shared.lock() {
                 g.new_pin = Some(pin.clone());
             }
         }
-        self.conn_gen += 1;
-        let conn_gen = self.conn_gen;
-        let tx = self.input_tx.clone();
-        let Conn { reader, writer, .. } = c;
-        let c = Conn {
-            reader: Box::new(std::io::empty()),
-            writer: Box::new(std::io::sink()),
-            ..c
-        };
-        thread::Builder::new()
-            .name("electrum-reader".into())
-            .spawn(move || read_lines(reader, conn_gen, tx))
-            .map_err(conn)?;
-        self.stream = Some(writer);
-        self.conn = Some(c);
+        self.conn_gen = conn_gen;
+        self.link = Some(link);
         self.answers.clear();
-        self.later.clear();
+        // The old connection's lines go; the wallet's commands stay.
+        self.later
+            .retain(|i| !matches!(i, Input::Line(..) | Input::Closed(..)));
         Ok(())
     }
 
@@ -413,15 +473,12 @@ impl Worker {
                 .map_err(conn)?;
                 buf.push(b'\n');
             }
-            let s = self.stream.as_mut().ok_or_else(|| conn("not connected"))?;
-            s.write_all(&buf).map_err(conn)?;
+            let l = self.link.as_mut().ok_or_else(|| conn("not connected"))?;
+            l.writer.write_all(&buf).map_err(conn)?;
             let ids = first..self.next_id;
             let mut last_progress = Instant::now();
             while ids.clone().any(|i| !self.answers.contains_key(&i)) {
-                let left = TIMEOUT.saturating_sub(last_progress.elapsed());
-                if left.is_zero() {
-                    return Err(conn("the server stopped answering"));
-                }
+                let left = self.pace.answer.saturating_sub(last_progress.elapsed());
                 match self.input.recv_timeout(left) {
                     Ok(Input::Line(g, v)) if g == self.conn_gen => {
                         if self.take_answer(v) {
@@ -434,7 +491,11 @@ impl Worker {
                     }
                     Ok(Input::Line(..) | Input::Closed(..)) => {}
                     Ok(other) => self.later.push(other),
-                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Timeout) => {
+                        if last_progress.elapsed() >= self.pace.answer {
+                            return Err(conn("the server stopped answering"));
+                        }
+                    }
                 }
             }
             for i in ids {
@@ -479,7 +540,7 @@ impl Worker {
             .map_err(|e| conn(format!("server.version: {e}")))?;
         let version = v.get(1).and_then(Value::as_str).unwrap_or("?").to_string();
         let transport = self
-            .conn
+            .link
             .as_ref()
             .map(|c| c.summary.clone())
             .unwrap_or_default();
@@ -517,10 +578,13 @@ impl Worker {
             );
             let next = match (!self.later.is_empty()).then(|| self.later.remove(0)) {
                 Some(i) => Some(i),
-                None => match self.input.recv_timeout(Duration::from_millis(500)) {
-                    Ok(i) => Some(i),
-                    Err(RecvTimeoutError::Timeout) => None,
-                    Err(RecvTimeoutError::Disconnected) => return Err(Error::Stop),
+                None => match self.pace.idle {
+                    Some(d) => match self.input.recv_timeout(d) {
+                        Ok(i) => Some(i),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => return Err(Error::Stop),
+                    },
+                    None => Some(self.input.try_recv().map_err(|_| Error::Stop)?),
                 },
             };
             match next {
@@ -584,7 +648,8 @@ impl Worker {
         let height = v
             .get("height")
             .and_then(Value::as_u64)
-            .ok_or_else(|| conn("bad header notification"))? as u32;
+            .and_then(|h| u32::try_from(h).ok())
+            .ok_or_else(|| conn("bad header notification"))?;
         let hex = v.get("hex").and_then(Value::as_str).unwrap_or("");
         let header: Header = Vec::<u8>::from_hex(hex)
             .ok()
@@ -711,7 +776,7 @@ impl Worker {
     /// Fetches the histories of dirty scripts, the transactions and
     /// parents not seen yet, and reports what changed.
     fn refresh(&mut self) -> Res<()> {
-        let dirty: Vec<String> = self.dirty.drain().collect();
+        let dirty: Vec<String> = std::mem::take(&mut self.dirty).into_iter().collect();
         if dirty.is_empty() {
             return Ok(());
         }
@@ -731,13 +796,17 @@ impl Worker {
         }
         for (h, a) in with_history.into_iter().zip(answers) {
             let list = a.map_err(conn)?;
-            let mut m = HashMap::new();
+            let mut m = BTreeMap::new();
             for e in list.as_array().into_iter().flatten() {
                 let (Some(txid), Some(height)) = (
                     e.get("tx_hash")
                         .and_then(Value::as_str)
                         .and_then(|s| Txid::from_str(s).ok()),
-                    e.get("height").and_then(Value::as_i64),
+                    // A block height, or ≤ 0 for the mempool (-1: with
+                    // unconfirmed parents).
+                    e.get("height")
+                        .and_then(Value::as_i64)
+                        .filter(|h| *h >= -1 && *h <= u32::MAX as i64),
                 ) else {
                     return Err(conn("bad history entry"));
                 };
@@ -746,13 +815,7 @@ impl Worker {
             self.history.insert(h.clone(), m);
         }
 
-        // Every transaction in any history, with its height.
-        let mut all: HashMap<Txid, i64> = HashMap::new();
-        for m in self.history.values() {
-            for (t, h) in m {
-                all.insert(*t, *h);
-            }
-        }
+        let all = self.listed();
         let missing: Vec<Txid> = all
             .keys()
             .filter(|t| !self.txs.contains_key(*t))
@@ -764,7 +827,7 @@ impl Worker {
             .filter_map(|t| self.txs.get(t))
             .flat_map(|tx| tx.input.iter().map(|i| i.previous_output.txid))
             .filter(|p| *p != Txid::all_zeros() && !self.txs.contains_key(p))
-            .collect::<HashSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
         if !parents.is_empty() {
@@ -781,7 +844,7 @@ impl Worker {
                 .filter(|h| **h > 0)
                 .map(|h| *h as u32)
                 .filter(|h| !self.header_time.contains_key(h))
-                .collect::<HashSet<_>>()
+                .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
             self.fetch_headers(&heights)?;
@@ -791,8 +854,8 @@ impl Worker {
     }
 
     /// Every transaction in any history, with its height (≤ 0: mempool).
-    fn listed(&self) -> HashMap<Txid, i64> {
-        let mut all = HashMap::new();
+    fn listed(&self) -> BTreeMap<Txid, i64> {
+        let mut all = BTreeMap::new();
         for m in self.history.values() {
             for (t, h) in m {
                 all.insert(*t, *h);
@@ -890,7 +953,7 @@ impl Worker {
     /// Checks merkle branches for confirmed transactions not proven at
     /// their current height. Headers below the checkpoint are fetched up to
     /// the next listed hash and must link to it.
-    fn prove(&mut self, all: &HashMap<Txid, i64>) -> Res<()> {
+    fn prove(&mut self, all: &BTreeMap<Txid, i64>) -> Res<()> {
         let (Some(chain), Some(cp)) = (&self.headers, self.checkpoint) else {
             return Ok(());
         };
@@ -1033,11 +1096,13 @@ impl Worker {
     fn broadcast(&mut self, tx: &Transaction) -> Res<Result<Txid, String>> {
         let hex = serialize(tx).to_lower_hex_string();
         let r = self.call("blockchain.transaction.broadcast", json!([hex]))?;
-        Ok(r.and_then(|v| {
-            v.as_str()
-                .and_then(|s| Txid::from_str(s).ok())
-                .ok_or_else(|| format!("unexpected answer {v}"))
-        }))
+        let txid = tx.compute_txid();
+        Ok(
+            r.and_then(|v| match v.as_str().and_then(|s| Txid::from_str(s).ok()) {
+                Some(t) if t == txid => Ok(t),
+                _ => Err(format!("unexpected answer {v}")),
+            }),
+        )
     }
 }
 
@@ -1144,9 +1209,18 @@ pub fn look_up(
         reqs.push(("blockchain.scripthash.get_history", json!([h])));
         reqs.push(("blockchain.scripthash.get_balance", json!([h])));
     }
-    let mut answers = one_shot(target, reqs, limit)?;
-    let mut out = Vec::with_capacity(scripts.len());
-    for i in 0..scripts.len() as u64 {
+    let answers = one_shot(target, reqs, limit)?;
+    script_uses(scripts.len(), answers)
+}
+
+/// The answers to [`look_up`]'s requests (history and balance of each of
+/// `n` scripts, ids from 1), read.
+fn script_uses(
+    n: usize,
+    mut answers: HashMap<u64, Result<Value, String>>,
+) -> Result<Vec<ScriptUse>, String> {
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n as u64 {
         let history = answers
             .remove(&(1 + 2 * i))
             .unwrap_or(Ok(Value::Null))
@@ -1165,7 +1239,7 @@ pub fn look_up(
             .and_then(Result::ok)
             .map(|b| {
                 let n = |k: &str| b.get(k).and_then(Value::as_i64).unwrap_or(0);
-                n("confirmed") + n("unconfirmed")
+                n("confirmed").saturating_add(n("unconfirmed"))
             })
             .unwrap_or(0);
         out.push(ScriptUse { txids, balance });
@@ -1204,9 +1278,30 @@ pub fn unspent(
         .iter()
         .map(|s| ("blockchain.scripthash.listunspent", json!([script_hash(s)])))
         .collect();
-    let mut answers = one_shot(target, reqs, limit)?;
-    let mut found: Vec<(usize, bitcoin::OutPoint, Option<u32>)> = Vec::new();
-    for i in 0..scripts.len() {
+    let found = listed_coins(scripts.len(), one_shot(target, reqs, limit)?)?;
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let txids = coin_parents(&found);
+    let reqs = txids
+        .iter()
+        .map(|t| ("blockchain.transaction.get", json!([t.to_string()])))
+        .collect();
+    let left = limit.saturating_sub(start.elapsed());
+    checked_coins(scripts, found, &txids, one_shot(target, reqs, left)?)
+}
+
+/// A coin the server listed: script index, outpoint, confirmed height.
+type Listed = (usize, bitcoin::OutPoint, Option<u32>);
+
+/// The answers to `listunspent` for each of `n` scripts (ids from 1),
+/// read; unchecked.
+fn listed_coins(
+    n: usize,
+    mut answers: HashMap<u64, Result<Value, String>>,
+) -> Result<Vec<Listed>, String> {
+    let mut found: Vec<Listed> = Vec::new();
+    for i in 0..n {
         let list = answers
             .remove(&(1 + i as u64))
             .unwrap_or(Ok(Value::Null))
@@ -1216,7 +1311,9 @@ pub fn unspent(
                 u.get("tx_hash")
                     .and_then(Value::as_str)
                     .and_then(|t| Txid::from_str(t).ok()),
-                u.get("tx_pos").and_then(Value::as_u64),
+                u.get("tx_pos")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok()),
             ) else {
                 continue;
             };
@@ -1224,25 +1321,32 @@ pub fn unspent(
                 .get("height")
                 .and_then(Value::as_i64)
                 .filter(|h| *h > 0)
-                .map(|h| h as u32);
-            let op = bitcoin::OutPoint::new(txid, vout as u32);
+                .and_then(|h| u32::try_from(h).ok());
+            let op = bitcoin::OutPoint::new(txid, vout);
             if !found.iter().any(|f| f.1 == op) {
                 found.push((i, op, height));
             }
         }
     }
-    if found.is_empty() {
-        return Ok(Vec::new());
-    }
+    Ok(found)
+}
+
+/// The transactions that hold the listed coins, each once.
+fn coin_parents(found: &[Listed]) -> Vec<Txid> {
     let mut txids: Vec<Txid> = found.iter().map(|f| f.1.txid).collect();
     txids.sort();
     txids.dedup();
-    let reqs = txids
-        .iter()
-        .map(|t| ("blockchain.transaction.get", json!([t.to_string()])))
-        .collect();
-    let left = limit.saturating_sub(start.elapsed());
-    let mut answers = one_shot(target, reqs, left)?;
+    txids
+}
+
+/// The listed coins, checked against their transactions (the answers to
+/// `transaction.get` for each of `txids`, ids from 1).
+fn checked_coins(
+    scripts: &[ScriptBuf],
+    found: Vec<Listed>,
+    txids: &[Txid],
+    mut answers: HashMap<u64, Result<Value, String>>,
+) -> Result<Vec<Coin>, String> {
     let mut parents = HashMap::new();
     for (i, t) in txids.iter().enumerate() {
         let hex = answers
@@ -1284,6 +1388,14 @@ fn header_time(hex: &str) -> Option<u64> {
     Some(u32::from_le_bytes(b[68..72].try_into().ok()?) as u64)
 }
 
+/// One line from the server; an error ends the connection.
+fn parse_line(line: &[u8]) -> Result<Value, String> {
+    if line.len() > MAX_LINE {
+        return Err("oversized answer".into());
+    }
+    serde_json::from_slice(line).map_err(|e| format!("bad answer: {e}"))
+}
+
 fn read_lines(stream: Box<dyn Read + Send>, conn_gen: u64, tx: Sender<Input>) {
     let mut r = BufReader::with_capacity(1 << 16, stream);
     let mut line = Vec::new();
@@ -1294,15 +1406,14 @@ fn read_lines(stream: Box<dyn Read + Send>, conn_gen: u64, tx: Sender<Input>) {
             .read_until(b'\n', &mut line);
         let end = match res {
             Ok(0) => Some("the server closed the connection".to_string()),
-            Ok(_) if line.len() > MAX_LINE => Some("oversized answer".into()),
-            Ok(_) => match serde_json::from_slice::<Value>(&line) {
+            Ok(_) => match parse_line(&line) {
                 Ok(v) => {
                     if tx.send(Input::Line(conn_gen, v)).is_err() {
                         return;
                     }
                     None
                 }
-                Err(e) => Some(format!("bad answer: {e}")),
+                Err(e) => Some(e),
             },
             Err(e) => Some(e.to_string()),
         };
@@ -1310,6 +1421,180 @@ fn read_lines(stream: Box<dyn Read + Send>, conn_gen: u64, tx: Sender<Input>) {
             let _ = tx.send(Input::Closed(conn_gen, e));
             return;
         }
+    }
+}
+
+/// The client against a scripted server, in the calling thread, for
+/// fuzzing: the same session code, with connections that answer each
+/// request as it is written, and no waiting (a session ends once nothing
+/// is left to do).
+#[cfg(feature = "fuzz")]
+pub mod scripted {
+    use super::*;
+
+    /// What the server (or the wallet) does when a request comes in.
+    pub enum Act {
+        /// A line from the server, read as one from a socket.
+        Line(Vec<u8>),
+        /// The server ends the connection.
+        Close,
+        /// The wallet adds scripts to watch.
+        Watch(Vec<ScriptBuf>),
+        /// The wallet broadcasts a transaction.
+        Broadcast(Transaction),
+    }
+
+    pub trait Server: Send {
+        /// A new connection; false refuses it, which ends the run.
+        fn dial(&mut self) -> bool;
+        /// What happens on `request` (a JSON-RPC call from the client).
+        fn answer(&mut self, request: &Value) -> Vec<Act>;
+    }
+
+    pub struct Outcome {
+        /// What the wallet was told, in order.
+        pub events: Vec<ChainEvent>,
+        /// The last status line.
+        pub status: String,
+        pub fees: Option<FeeEstimates>,
+        /// The answers to [`Act::Broadcast`].
+        pub broadcasts: Vec<Result<Txid, String>>,
+    }
+
+    struct Wire<S> {
+        server: Arc<Mutex<S>>,
+        conn_gen: u64,
+        to_client: Sender<Input>,
+        broadcasts: Sender<Result<Txid, String>>,
+        buf: Vec<u8>,
+        closed: bool,
+    }
+
+    impl<S: Server> Wire<S> {
+        fn act(&mut self, a: Act) {
+            let send = |i| {
+                let _ = self.to_client.send(i);
+            };
+            match a {
+                Act::Line(_) | Act::Close if self.closed => {}
+                Act::Line(l) => match parse_line(&l) {
+                    Ok(v) => send(Input::Line(self.conn_gen, v)),
+                    Err(e) => {
+                        self.closed = true;
+                        send(Input::Closed(self.conn_gen, e));
+                    }
+                },
+                Act::Close => {
+                    self.closed = true;
+                    send(Input::Closed(self.conn_gen, "closed".into()));
+                }
+                Act::Watch(s) => send(Input::Watch(s)),
+                Act::Broadcast(tx) => send(Input::Broadcast(tx, self.broadcasts.clone())),
+            }
+        }
+    }
+
+    impl<S: Server> Write for Wire<S> {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.closed {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.buf.extend_from_slice(b);
+            while let Some(n) = self.buf.iter().position(|c| *c == b'\n') {
+                let line: Vec<u8> = self.buf.drain(..=n).collect();
+                let req: Value = serde_json::from_slice(&line).expect("the client writes JSON");
+                let acts = self.server.lock().expect("server").answer(&req);
+                for a in acts {
+                    self.act(a);
+                }
+            }
+            Ok(b.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Runs a client for a wallet on `chain` watching `scripts` (after
+    /// [`ChainSource::resume`] with `known`) against `server`, until the
+    /// server refuses a connection or a session has nothing left to do.
+    pub fn run<S: Server + 'static>(
+        chain: Chain,
+        scripts: Vec<ScriptBuf>,
+        known: Vec<(Transaction, TxStatus)>,
+        server: Arc<Mutex<S>>,
+    ) -> Outcome {
+        let (b_tx, b_rx) = channel();
+        let dial: Dial = Box::new(move |_, conn_gen, to_client| {
+            if !server.lock().expect("server").dial() {
+                return Err(Error::Stop);
+            }
+            Ok(Link {
+                writer: Box::new(Wire {
+                    server: server.clone(),
+                    conn_gen,
+                    to_client: to_client.clone(),
+                    broadcasts: b_tx.clone(),
+                    buf: Vec::new(),
+                    closed: false,
+                }),
+                summary: "scripted".into(),
+                new_pin: None,
+                close: Box::new(|| {}),
+            })
+        });
+        let pace = Pace {
+            retry: Duration::ZERO,
+            answer: Duration::ZERO,
+            idle: None,
+        };
+        let target = Target {
+            host: "scripted".into(),
+            port: 0,
+            tls: false,
+            pin: None,
+            proxy: None,
+            isolation: String::new(),
+        };
+        let (mut w, events) = Worker::new(target, chain, dial, pace);
+        w.add_scripts(scripts);
+        w.add_known(known);
+        let shared = w.shared.clone();
+        w.run();
+        let s = shared.lock().expect("status").clone();
+        Outcome {
+            events: events.try_iter().collect(),
+            status: s.status,
+            fees: s.fees,
+            broadcasts: b_rx.try_iter().collect(),
+        }
+    }
+
+    /// [`look_up`] on the answers to its requests (ids from 1: history,
+    /// then balance, for each of `n` scripts).
+    pub fn look_up_answers(
+        n: usize,
+        answers: HashMap<u64, Result<Value, String>>,
+    ) -> Result<Vec<ScriptUse>, String> {
+        script_uses(n, answers)
+    }
+
+    /// [`unspent`] on the answers to its two rounds of requests:
+    /// `listunspent` for each script, then `transaction.get` for each
+    /// transaction the first round named (given to `second`).
+    pub fn unspent_answers(
+        scripts: &[ScriptBuf],
+        first: HashMap<u64, Result<Value, String>>,
+        second: impl FnOnce(&[Txid]) -> HashMap<u64, Result<Value, String>>,
+    ) -> Result<Vec<Coin>, String> {
+        let found = listed_coins(scripts.len(), first)?;
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let txids = coin_parents(&found);
+        let answers = second(&txids);
+        checked_coins(scripts, found, &txids, answers)
     }
 }
 

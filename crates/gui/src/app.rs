@@ -25,9 +25,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
-    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog,
-    NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WatchDialog, qr,
+    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, ImportWalletWizard, MainWindow,
+    MessageDialog, NewWalletDialog, NewWalletWizard, OpenWalletDialog, RecvRow, ReviewDialog,
+    ServerRow, SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
+    WatchDialog, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{Request, Response, WalletFile, WalletId};
@@ -73,6 +74,9 @@ impl ChainSource for NoServer {
         false
     }
 }
+/// Shown when a wizard is finished: the steps are not wired up yet.
+const PROTOTYPE: &str = "Prototype: the steps are not connected yet, so nothing was created.";
+
 /// Seconds between autosaves of a changed wallet.
 const AUTOSAVE_SECS: u64 = 5;
 
@@ -395,6 +399,8 @@ pub struct App {
     info: Option<WalletInfoDialog>,
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
+    new_wizard: Option<NewWalletWizard>,
+    import_wizard: Option<ImportWalletWizard>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -474,6 +480,8 @@ pub fn start(
             info: None,
             import: None,
             watch: None,
+            new_wizard: None,
+            import_wizard: None,
             about: None,
             settings: settings.clone(),
             settings_dialog: None,
@@ -736,6 +744,8 @@ impl App {
             "info" => self.open_info(),
             "import" => self.open_import(),
             "new-watch" => self.open_watch(true),
+            "new-wallet" => self.open_new_wizard(),
+            "import-wallet" => self.open_import_wizard(),
             "watch" => {
                 if self.session().is_some() {
                     self.open_watch(false)
@@ -3004,6 +3014,56 @@ impl App {
 
     /// The dialog for a new watch-only wallet (`create`) or for more to
     /// watch in the active wallet.
+    /// The New wallet wizard (prototype: finishing creates nothing yet).
+    fn open_new_wizard(&mut self) {
+        if let Some(d) = self.new_wizard.take() {
+            let _ = d.hide();
+        }
+        let d = NewWalletWizard::new().expect("dialog");
+        let weak = d.as_weak();
+        d.on_finish(move || {
+            if let Some(d) = weak.upgrade() {
+                d.set_message(PROTOTYPE.into());
+            }
+        });
+        let weak = d.as_weak();
+        d.on_dismiss(move || {
+            if let Some(d) = weak.upgrade() {
+                let _ = d.hide();
+            }
+        });
+        let _ = d.show();
+        self.new_wizard = Some(d);
+    }
+
+    /// The Import wallet wizard (prototype: finishing imports nothing yet).
+    fn open_import_wizard(&mut self) {
+        if let Some(d) = self.import_wizard.take() {
+            let _ = d.hide();
+        }
+        let d = ImportWalletWizard::new().expect("dialog");
+        let names: Vec<SharedString> = self
+            .sessions
+            .iter()
+            .map(|s| s.wallet.borrow().name.as_str().into())
+            .collect();
+        d.set_wallets(ModelRc::new(VecModel::from(names)));
+        let weak = d.as_weak();
+        d.on_finish(move || {
+            if let Some(d) = weak.upgrade() {
+                d.set_message(PROTOTYPE.into());
+            }
+        });
+        let weak = d.as_weak();
+        d.on_dismiss(move || {
+            if let Some(d) = weak.upgrade() {
+                let _ = d.hide();
+            }
+        });
+        let _ = d.show();
+        self.import_wizard = Some(d);
+    }
+
     fn open_watch(&mut self, create: bool) {
         if let Some(d) = &self.watch {
             let _ = d.hide();
@@ -3858,6 +3918,65 @@ impl App {
 
     pub fn shot_new_wallet(&mut self) {
         self.open_new_dialog();
+    }
+
+    /// Screenshots of the wizards' steps: (file name, wizard, page, choice).
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 12] = [
+        ("new-1-device", true, 0, 0),
+        ("new-2-type", true, 1, 1),
+        ("new-3-multisig", true, 2, 1),
+        ("new-4-seed", true, 3, 0),
+        ("new-4-passport", true, 3, 4),
+        ("new-5-finish", true, 4, 1),
+        ("import-1-what", false, 0, 0),
+        ("import-2-seed", false, 1, 0),
+        ("import-2-hardware", false, 1, 1),
+        ("import-2-brain", false, 1, 4),
+        ("import-3-accounts", false, 2, 0),
+        ("import-4-finish", false, 3, 0),
+    ];
+
+    pub fn shot_wizard(&mut self, i: usize) {
+        let (name, new, page, choice) = Self::WIZARD_SHOTS[i];
+        if new {
+            self.open_new_wizard();
+            let Some(d) = &self.new_wizard else { return };
+            d.set_device(choice);
+            d.set_page(page);
+            match name {
+                "new-2-type" => {
+                    d.set_advanced(true);
+                    d.set_custom_path("m/84'/0'/7'".into());
+                }
+                "new-3-multisig" => d.set_kind(4),
+                "new-4-seed" => d.set_passphrase(true),
+                "new-5-finish" => {
+                    d.set_name("BitBox02".into());
+                    d.set_message(PROTOTYPE.into());
+                }
+                _ => {}
+            }
+        } else {
+            self.open_import_wizard();
+            let Some(d) = &self.import_wizard else { return };
+            d.set_source(choice);
+            if choice == 1 {
+                d.set_device(2);
+            }
+            d.set_page(page);
+            match name {
+                "import-2-seed" => {
+                    d.set_words(4);
+                    d.set_passphrase(true);
+                }
+                "import-2-brain" => d.set_brain_understood(true),
+                "import-4-finish" => {
+                    d.set_words(4);
+                    d.set_name("Old Electrum wallet".into());
+                }
+                _ => {}
+            }
+        }
     }
 
     pub fn shot_watch(&mut self) {

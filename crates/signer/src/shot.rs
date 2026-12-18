@@ -86,6 +86,24 @@ pub fn run(dir: &str) {
     p.set_scenario(5);
     p.ui.set_page(1);
     save(&window, &dir.join("signer-qr.png"));
+    // Seed entry: a word being typed (completions on screen, keyboard
+    // shuffled), then a decoy.
+    if let Some(i) = p.scenario_index("Seed entry") {
+        p.set_scenario(i);
+        p.entry_key("⇄");
+        for k in ["b", "r", "a"] {
+            p.entry_key(k);
+        }
+        save(&window, &dir.join("signer-seed-entry.png"));
+        for _ in 0..12 {
+            if p.entry_wants_decoy() {
+                break;
+            }
+            p.enter_word("abandon");
+        }
+        save(&window, &dir.join("signer-seed-decoy.png"));
+        p.entry_key("⇄");
+    }
     // Watch-only: an account's first address and a watched address.
     p.set_scenario(p.scenario_count() - 1);
     save(&window, &dir.join("signer-watch-account.png"));

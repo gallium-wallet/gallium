@@ -134,6 +134,14 @@ pub fn run(dir: &str) {
         }
     }
 
+    for (i, (name, ..)) in App::WIZARD_SHOTS.iter().enumerate() {
+        let before = windows.borrow().len();
+        app.borrow_mut().shot_wizard(i);
+        if let Some(w) = windows.borrow().get(before) {
+            save(w, (720, 600), &dir.join(format!("{name}.png")));
+        }
+    }
+
     app.borrow_mut().shot_many_wallets();
     save(&main(), main_size, &dir.join("wallets.png"));
 

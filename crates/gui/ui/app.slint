@@ -16,6 +16,7 @@ import { CompartmentsTab } from "compartments.slint";
 export { WalletUi }
 export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
+export { NewWalletWizard, ImportWalletWizard } from "wizards.slint";
 
 component WalletTabButton inherits Rectangle {
     in property <WalletTab> tab;
@@ -133,6 +134,15 @@ export component MainWindow inherits Window {
     MenuBar {
         Menu {
             title: "File";
+            MenuItem {
+                title: "New wallet…";
+                activated => { root.menu("new-wallet"); }
+            }
+            MenuItem {
+                title: "Import wallet…";
+                activated => { root.menu("import-wallet"); }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: "New demo wallet…";
                 activated => { root.menu("new-demo"); }
@@ -282,13 +292,17 @@ export component MainWindow inherits Window {
                     clicked => { root.menu("open"); }
                 }
                 Button {
-                    text: "New watch-only wallet…";
-                    clicked => { root.menu("new-watch"); }
+                    text: "New demo wallet…";
+                    clicked => { root.menu("new-demo"); }
                 }
                 Button {
-                    text: "New demo wallet…";
+                    text: "Import wallet…";
+                    clicked => { root.menu("import-wallet"); }
+                }
+                Button {
+                    text: "New wallet…";
                     primary: true;
-                    clicked => { root.menu("new-demo"); }
+                    clicked => { root.menu("new-wallet"); }
                 }
             }
         }

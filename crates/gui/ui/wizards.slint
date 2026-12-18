@@ -1,0 +1,895 @@
+// New wallet and Import wallet: step-by-step wizards.
+//
+// Prototype: every step and choice is here, but finishing does not create
+// anything yet (the app shows a note). The step logic lives in this file;
+// the app only opens the windows and fills the list of open wallets.
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Badge, FieldLabel, Muted, SectionTitle } from "widgets.slint";
+
+export struct WizOption {
+    mark: string,
+    title: string,
+    detail: string,
+    badge: string,
+    enabled: bool,
+}
+
+/// A choice as a card: click to select.
+component OptionCard inherits Rectangle {
+    in property <WizOption> option;
+    in property <bool> selected;
+    callback picked();
+    min-height: 58px;
+    border-radius: 6px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.line;
+    background: root.selected ? Theme.accent.transparentize(0.9) : Theme.card;
+    opacity: root.option.enabled ? 1 : 0.5;
+    TouchArea {
+        enabled: root.option.enabled;
+        mouse-cursor: root.option.enabled ? pointer : default;
+        clicked => { root.picked(); }
+    }
+    HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s3;
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 18px;
+            background: root.selected ? Theme.accent : Theme.header;
+            Text {
+                text: root.option.mark;
+                font-weight: 700;
+                font-size: Theme.font-small;
+                color: root.selected ? white : Theme.text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.option.title;
+                font-weight: 600;
+            }
+            Muted { text: root.option.detail; }
+        }
+        if root.option.badge != "": VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.option.badge;
+                tint: Theme.header;
+                text-color: Theme.muted;
+            }
+        }
+    }
+}
+
+/// "1 Device › 2 Type › 3 Seed › 4 Finish", the current step in bold.
+component StepBar inherits Rectangle {
+    in property <[string]> steps;
+    in property <int> current;
+    height: 40px;
+    background: Theme.header;
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        spacing: Theme.s2;
+        for s[i] in root.steps: HorizontalLayout {
+            spacing: Theme.s2;
+            if i > 0: Text {
+                text: "›";
+                color: Theme.faint;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                background: i == root.current ? Theme.accent : (i < root.current ? Theme.positive : Theme.line);
+                Text {
+                    text: i < root.current ? "✓" : "" + (i + 1);
+                    color: i <= root.current ? white : Theme.muted;
+                    font-size: Theme.font-small;
+                    font-weight: 700;
+                }
+            }
+            Text {
+                text: s;
+                vertical-alignment: center;
+                font-weight: i == root.current ? 700 : 400;
+                color: i == root.current ? Theme.text : Theme.muted;
+            }
+        }
+        Rectangle { }
+    }
+}
+
+/// A boxed note: information, or a warning in its colour.
+component Note inherits Rectangle {
+    in property <string> text;
+    in property <string> title;
+    in property <color> tint: Theme.accent;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.tint.transparentize(0.5);
+    background: root.tint.transparentize(0.92);
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s1;
+        if root.title != "": Text {
+            text: root.title;
+            font-weight: 700;
+            color: root.tint;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+        }
+    }
+}
+
+/// "Label    value" for the summary page.
+component SummaryRow inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> value;
+    in property <bool> mono;
+    spacing: Theme.s3;
+    FieldLabel {
+        text: root.key;
+        width: 150px;
+        vertical-alignment: top;
+    }
+    Text {
+        text: root.value;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        font-family: root.mono ? Theme.mono : "";
+    }
+}
+
+/// Step: "connect the device" panel with a (pretend) status line.
+component DevicePanel inherits VerticalLayout {
+    in property <string> device;
+    in property <string> howto;
+    in property <string> status;
+    in property <string> extra;
+    spacing: Theme.s3;
+    Text {
+        text: "Connect your " + root.device;
+        font-size: Theme.font-large;
+        font-weight: 600;
+    }
+    Text {
+        text: root.howto;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        height: 44px;
+        border-radius: 6px;
+        background: Theme.header;
+        HorizontalLayout {
+            padding-left: Theme.s3;
+            spacing: Theme.s2;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 5px;
+                background: Theme.warning;
+            }
+            Text {
+                text: root.status;
+                vertical-alignment: center;
+                color: Theme.muted;
+            }
+        }
+    }
+    if root.extra != "": Muted { text: root.extra; }
+}
+
+// The signing devices, in the order shown.
+global Devices {
+    out property <[WizOption]> all: [
+        { mark: "IS", title: "Illidium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { mark: "BB", title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
+        { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 by cable (Bluetooth later).", badge: "USB", enabled: true },
+        { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
+        { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
+        { mark: "TG", title: "Tangem", detail: "Card or ring. Needs an NFC reader.", badge: "NFC · later", enabled: false },
+    ];
+    out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5]];
+    out property <[string]> names: ["Illidium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "Tangem"];
+}
+
+global Kinds {
+    // Address prefixes per network: mainnet, testnet4, signet share "tb".
+    out property <[WizOption]> mainnet: [
+        { mark: "bc1q", title: "Native SegWit", detail: "bc1q… addresses. Low fees, supported everywhere. Recommended.", badge: "BIP84", enabled: true },
+        { mark: "bc1p", title: "Taproot", detail: "bc1p… addresses. Lowest fees for most spends, more private; a few services cannot pay to it yet.", badge: "BIP86", enabled: true },
+        { mark: "3", title: "Nested SegWit", detail: "3… addresses. For old wallets and services that cannot pay to bc1.", badge: "BIP49", enabled: true },
+        { mark: "1", title: "Legacy", detail: "1… addresses. Highest fees; only to match a very old wallet.", badge: "BIP44", enabled: true },
+        { mark: "M", title: "Multisig", detail: "Several keys (e.g. 2 of 3, on different devices); any m of them can spend. Coming after single-key wallets.", badge: "BIP48", enabled: true },
+    ];
+    out property <[WizOption]> testnet: [
+        { mark: "tb1q", title: "Native SegWit", detail: "tb1q… addresses. Recommended.", badge: "BIP84", enabled: true },
+        { mark: "tb1p", title: "Taproot", detail: "tb1p… addresses.", badge: "BIP86", enabled: true },
+        { mark: "2", title: "Nested SegWit", detail: "2… addresses.", badge: "BIP49", enabled: true },
+        { mark: "m/n", title: "Legacy", detail: "m… or n… addresses.", badge: "BIP44", enabled: true },
+        { mark: "M", title: "Multisig", detail: "Several keys; any m of them can spend.", badge: "BIP48", enabled: true },
+    ];
+    out property <[string]> names: ["Native SegWit", "Taproot", "Nested SegWit", "Legacy", "Multisig"];
+    out property <[int]> purpose: [84, 86, 49, 44, 48];
+    out property <[string]> networks: ["Bitcoin (mainnet)", "Testnet4", "Signet"];
+}
+
+export component NewWalletWizard inherits Window {
+    title: "New wallet";
+    preferred-width: 720px;
+    preferred-height: 600px;
+
+    // Page: 0 device, 1 type, 2 cosigners (multisig only), 3 connect or
+    // seed, 4 finish.
+    in-out property <int> page: 0;
+    in-out property <int> device: 0;
+    in-out property <int> network: 0;
+    in-out property <int> kind: 0;
+    in-out property <bool> advanced;
+    in-out property <int> account: 0;
+    in-out property <string> custom-path;
+    in-out property <int> threshold: 2;
+    in-out property <int> keys: 3;
+    in-out property <int> words: 0;
+    in-out property <bool> passphrase;
+    in-out property <string> name;
+    in property <string> message;
+    callback finish();
+    callback dismiss();
+
+    property <bool> multisig: root.kind == 4;
+    property <[string]> steps: root.multisig
+        ? ["Device", "Type", "Keys", root.device == 0 ? "Seed" : "Connect", "Finish"]
+        : ["Device", "Type", root.device == 0 ? "Seed" : "Connect", "Finish"];
+    property <int> position: root.multisig || root.page < 2 ? root.page : root.page - 1;
+    property <string> coin: root.network == 0 ? "0'" : "1'";
+    property <string> standard-path: root.multisig
+        ? "m/48'/" + root.coin + "/" + root.account + "'/2'"
+        : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
+    property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
+
+    function next() {
+        if root.page == 1 && !root.multisig {
+            root.page = 3;
+        } else if root.page < 4 {
+            root.page += 1;
+        }
+        if root.page == 4 && root.name == "" {
+            root.name = root.device == 0 ? "My wallet" : Devices.names[root.device];
+        }
+    }
+    function back() {
+        if root.page == 3 && !root.multisig {
+            root.page = 1;
+        } else if root.page > 0 {
+            root.page -= 1;
+        }
+    }
+
+    VerticalLayout {
+        StepBar {
+            steps: root.steps;
+            current: root.position;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Theme.s4;
+                spacing: Theme.s3;
+                alignment: start;
+
+                // ---- 0: device
+                if root.page == 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Where will the keys be?"; }
+                    Muted { text: "Illidium itself never holds keys: they are on Illidium Signer or on a hardware device, and every transaction is confirmed there."; }
+                    for d[i] in Devices.all: OptionCard {
+                        option: d;
+                        selected: root.device == i;
+                        picked => {
+                            root.device = i;
+                        }
+                    }
+                    Muted { text: "Ledger and Trezor are prepared for, and testable on their official emulators until a device is at hand. Satscard and other NFC cards: Import → Sweep, once a reader is supported."; }
+                }
+
+                // ---- 1: network and type
+                if root.page == 1: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Network and wallet type"; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Network"; width: 80px; }
+                        ComboBox {
+                            width: 220px;
+                            model: Kinds.networks;
+                            current-index <=> root.network;
+                        }
+                        Muted {
+                            text: root.network == 0 ? "Real bitcoin." : "Test coins without value, for trying things out.";
+                            vertical-alignment: center;
+                        }
+                    }
+                    for k[i] in (root.network == 0 ? Kinds.mainnet : Kinds.testnet): OptionCard {
+                        option: k;
+                        selected: root.kind == i;
+                        picked => {
+                            root.kind = i;
+                            root.custom-path = "";
+                        }
+                    }
+                    CheckBox {
+                        text: "Advanced: account number and derivation path";
+                        checked <=> root.advanced;
+                    }
+                    if root.advanced: VerticalLayout {
+                        spacing: Theme.s2;
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Account"; width: 120px; }
+                            SpinBox {
+                                width: 120px;
+                                minimum: 0;
+                                maximum: 999;
+                                value <=> root.account;
+                            }
+                            Muted {
+                                text: "Separate accounts from one seed: 0 is the first.";
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Derivation path"; width: 120px; }
+                            LineEdit {
+                                placeholder-text: root.standard-path;
+                                text <=> root.custom-path;
+                                font-family: Theme.mono;
+                            }
+                        }
+                        if root.custom-path != "" && root.custom-path != root.standard-path: Note {
+                            tint: Theme.warning;
+                            title: "Non-standard path";
+                            text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
+                        }
+                    }
+                }
+
+                // ---- 2: multisig keys
+                if root.page == 2: VerticalLayout {
+                    spacing: Theme.s3;
+                    SectionTitle { text: "Multisig: how many keys?"; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Spending needs"; width: 120px; }
+                        SpinBox {
+                            width: 100px;
+                            minimum: 1;
+                            maximum: root.keys;
+                            value <=> root.threshold;
+                        }
+                        Text {
+                            text: "of";
+                            vertical-alignment: center;
+                        }
+                        SpinBox {
+                            width: 100px;
+                            minimum: 2;
+                            maximum: 15;
+                            value <=> root.keys;
+                            edited(v) => {
+                                if root.threshold > v {
+                                    root.threshold = v;
+                                }
+                            }
+                        }
+                        Text {
+                            text: "keys";
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
+                    }
+                    Muted { text: "Common: 2 of 3 on devices from different makers, kept in different places. Losing one key is then harmless, and so is one being stolen."; }
+                    for i in root.keys: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel {
+                            text: "Key " + (i + 1);
+                            width: 120px;
+                        }
+                        Text {
+                            text: i == 0 ? Devices.names[root.device] + " (connected next)" : "added after this one: another device, a QR code, or a pasted xpub";
+                            color: i == 0 ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    Note {
+                        tint: Theme.warning;
+                        title: "Back up the wallet descriptor too";
+                        text: "With multisig, seed words alone cannot restore the wallet: the list of all keys (the descriptor) is needed as well. Illidium will show it to save or print, and registers it on each device so they can check change addresses.";
+                    }
+                }
+
+                // ---- 3: seed (Illidium Signer) or connect the device
+                if root.page == 3 && root.device == 0: VerticalLayout {
+                    spacing: Theme.s3;
+                    SectionTitle { text: "Your seed words"; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Length"; width: 120px; }
+                        ComboBox {
+                            width: 200px;
+                            model: ["12 words", "24 words"];
+                            current-index <=> root.words;
+                        }
+                        Muted {
+                            text: "Both are equally secure in practice; 12 are quicker to write down.";
+                            vertical-alignment: center;
+                        }
+                    }
+                    CheckBox {
+                        text: "Add a passphrase (\"25th word\")";
+                        checked <=> root.passphrase;
+                    }
+                    if root.passphrase: Note {
+                        tint: Theme.warning;
+                        text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Illidium Signer.";
+                    }
+                    Note {
+                        title: "What happens next";
+                        text: "Illidium Signer shows the words on its own screen, one page at a time. Write them on paper (no photos). It then asks for three of them, and for a password for this wallet's file.";
+                    }
+                }
+                if root.page == 3 && root.device == 1: DevicePanel {
+                    device: "BitBox02";
+                    howto: "Plug it in and enter its password on the device. A new BitBox02 sets up its own seed first (on its screen).";
+                    status: "Looking for a BitBox02… (prototype: devices are not detected yet)";
+                    extra: "The first time, both screens show a pairing code: check that they match. Illidium reads only the account's public key; the device shows the first receive address to compare.";
+                }
+                if root.page == 3 && root.device == 2: DevicePanel {
+                    device: "Trezor";
+                    howto: "Connect it with the USB cable and unlock it with its PIN. Trezor Safe 7: use the cable for now.";
+                    status: "Looking for a Trezor… (prototype: devices are not detected yet)";
+                    extra: "If you use a Trezor passphrase (hidden wallet), it is entered on the device and opens a different wallet. Illidium reads only the account's public key.";
+                }
+                if root.page == 3 && root.device == 3: DevicePanel {
+                    device: "Ledger";
+                    howto: "Connect it, unlock it with its PIN and open the " + (root.network == 0 ? "Bitcoin" : "Bitcoin Test") + " app.";
+                    status: "Looking for a Ledger… (prototype: devices are not detected yet)";
+                    extra: "Ledger asks to approve exporting the public key for non-standard paths. The device shows the first receive address to compare.";
+                }
+                if root.page == 3 && root.device == 4: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "Foundation Passport";
+                        howto: "On Passport: Manage Account → Connect Wallet → Sparrow (works for Illidium) → Single-sig → QR code. Passport then shows an animated QR code.";
+                        status: "Waiting for the camera on Illidium Signer… (prototype)";
+                        extra: "Illidium Signer opens the camera to read it; the first time, your computer asks to allow camera access. To check the result, Passport asks you to scan an address back.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button { text: "Open camera on the signer"; }
+                    }
+                }
+
+                // ---- 4: finish
+                if root.page == 4: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Name and check"; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Wallet name"; width: 150px; }
+                        LineEdit { text <=> root.name; }
+                    }
+                    Rectangle { height: Theme.s2; }
+                    SummaryRow {
+                        key: "Keys on";
+                        value: Devices.names[root.device];
+                    }
+                    SummaryRow {
+                        key: "Network";
+                        value: Kinds.networks[root.network];
+                    }
+                    SummaryRow {
+                        key: "Type";
+                        value: Kinds.names[root.kind] + (root.multisig ? " · " + root.threshold + " of " + root.keys : "");
+                    }
+                    SummaryRow {
+                        key: "Derivation path";
+                        value: root.path;
+                        mono: true;
+                    }
+                    if root.device == 0: SummaryRow {
+                        key: "Seed";
+                        value: (root.words == 0 ? "12 words" : "24 words") + (root.passphrase ? " + passphrase" : "");
+                    }
+                    SummaryRow {
+                        key: "Wallet file";
+                        value: "Encrypted; its password is set on Illidium Signer.";
+                    }
+                    Rectangle { height: Theme.s2; }
+                    Note {
+                        title: "When you click Create";
+                        text: root.device == 0
+                            ? "Illidium Signer makes the seed, shows the words and checks that you wrote them down, then asks for the file's password."
+                            : root.multisig
+                                ? "Each of the other keys is added next; then the wallet is registered on every device and its descriptor shown for backup."
+                                : "The account's public key is read from the " + Devices.names[root.device] + ", the device shows the first receive address to compare, and Illidium Signer asks for the file's password.";
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: Theme.s3;
+            spacing: Theme.s2;
+            Text {
+                text: root.message;
+                color: Theme.warning;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Back";
+                enabled: root.page > 0;
+                clicked => { root.back(); }
+            }
+            Button {
+                text: root.page == 4 ? "Create" : "Next";
+                primary: true;
+                enabled: root.page < 4 || root.name != "";
+                clicked => {
+                    if root.page == 4 {
+                        root.finish();
+                    } else {
+                        root.next();
+                    }
+                }
+            }
+        }
+    }
+}
+
+global Sources {
+    out property <[WizOption]> all: [
+        { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39) from another wallet, with or without a passphrase. Typed on Illidium Signer.", badge: "", enabled: true },
+        { mark: "HW", title: "Hardware wallet in use", detail: "A BitBox02, Trezor, Ledger or Passport that already holds your coins.", badge: "", enabled: true },
+        { mark: "WIF", title: "Private keys", detail: "Single keys (WIF, e.g. from a paper wallet or another wallet's export).", badge: "", enabled: true },
+        { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances and build transactions, sign elsewhere.", badge: "", enabled: true },
+        { mark: "!", title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
+    ];
+    out property <[string]> names: ["Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet"];
+}
+
+export component ImportWalletWizard inherits Window {
+    title: "Import wallet";
+    preferred-width: 720px;
+    preferred-height: 600px;
+
+    // Page: 0 source, 1 details, 2 accounts (seed and hardware only),
+    // 3 finish.
+    in-out property <int> page: 0;
+    in-out property <int> source: 0;
+    in-out property <int> network: 0;
+    in-out property <int> words: 0;
+    in-out property <bool> passphrase;
+    in-out property <int> device: 1;
+    in-out property <string> items;
+    in-out property <int> xpub-type: 0;
+    in-out property <bool> brain-understood;
+    in-out property <int> destination: 0;
+    in property <[string]> wallets;
+    in-out property <[bool]> accounts: [true, false, true, false];
+    in-out property <string> custom-path;
+    in-out property <string> name;
+    in property <string> message;
+    callback finish();
+    callback dismiss();
+
+    property <bool> scans: root.source <= 1;
+    property <bool> brain: root.source == 4;
+    property <[string]> steps: root.scans
+        ? ["What", "Details", "Accounts", "Finish"]
+        : ["What", "Details", root.brain ? "Sweep" : "Finish"];
+    property <int> position: root.scans || root.page < 2 ? root.page : 2;
+    property <string> coin: root.network == 0 ? "0'" : "1'";
+    property <bool> details-ok: root.source == 3
+        ? root.items != ""
+        : root.brain ? root.brain-understood && root.wallets.length > 0 : true;
+
+    function next() {
+        if root.page == 1 && !root.scans {
+            root.page = 3;
+        } else if root.page < 3 {
+            root.page += 1;
+        }
+        if root.page == 3 && root.name == "" {
+            root.name = root.source == 1 ? Devices.names[root.device] : "Imported wallet";
+        }
+    }
+    function back() {
+        if root.page == 3 && !root.scans {
+            root.page = 1;
+        } else if root.page > 0 {
+            root.page -= 1;
+        }
+    }
+
+    VerticalLayout {
+        StepBar {
+            steps: root.steps;
+            current: root.position;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Theme.s4;
+                spacing: Theme.s3;
+                alignment: start;
+
+                // ---- 0: what is imported
+                if root.page == 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "What do you have?"; }
+                    for s[i] in Sources.all: OptionCard {
+                        option: s;
+                        selected: root.source == i;
+                        picked => {
+                            root.source = i;
+                        }
+                    }
+                }
+
+                // ---- 1: details
+                if root.page == 1: HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Network"; width: 120px; }
+                    ComboBox {
+                        width: 220px;
+                        model: Kinds.networks;
+                        current-index <=> root.network;
+                    }
+                    Rectangle { }
+                }
+                if root.page == 1 && root.source == 0: VerticalLayout {
+                    spacing: Theme.s3;
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Words"; width: 120px; }
+                        ComboBox {
+                            width: 220px;
+                            model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
+                            current-index <=> root.words;
+                        }
+                        Rectangle { }
+                    }
+                    CheckBox {
+                        text: "The wallet uses a passphrase (\"25th word\")";
+                        checked <=> root.passphrase;
+                    }
+                    Note {
+                        title: "The words are typed on Illidium Signer";
+                        text: "Never here, and never in any other program connected to the internet. Against keyloggers, the signer asks for the words in a random order and mixes in decoy words it shows you, and has its own keyboard (no keystrokes at all; its layout can be shuffled). It completes each word from the word list and checks the checksum, so a typo is caught." + (root.passphrase ? " The passphrase is asked right after the words; a wrong one opens an empty wallet, not an error." : "");
+                    }
+                }
+                if root.page == 1 && root.source == 1: VerticalLayout {
+                    spacing: Theme.s2;
+                    Muted { text: "Which device holds the coins?"; }
+                    for d[i] in Devices.hardware: OptionCard {
+                        option: d;
+                        selected: root.device == i + 1;
+                        picked => {
+                            root.device = i + 1;
+                        }
+                    }
+                    Muted { text: "Next, connect it (or scan Passport's QR code), and Illidium looks for the accounts that were used."; }
+                }
+                if root.page == 1 && root.source == 2: Note {
+                    title: "Keys are pasted on Illidium Signer";
+                    text: "One per line, in WIF (starting with 5, K or L; c or 9 on test networks). Each key is watched as every address type it could have used, and the ones without history are hidden. Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
+                }
+                if root.page == 1 && root.source == 3: VerticalLayout {
+                    spacing: Theme.s2;
+                    Muted { text: "One per line: zpub → bc1q…, ypub → 3…, xpub → choose below; descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*); or addresses."; }
+                    TextEdit {
+                        height: 160px;
+                        text <=> root.items;
+                        font-family: Theme.mono;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Plain xpubs derive"; width: 140px; }
+                        ComboBox {
+                            width: 280px;
+                            model: ["Native SegWit (bc1q…)", "Taproot (bc1p…)", "Nested SegWit (3…)", "Legacy (1…)"];
+                            current-index <=> root.xpub-type;
+                        }
+                        Rectangle { }
+                    }
+                    Note {
+                        tint: Theme.warning;
+                        text: "Never paste private keys or seed words here. Illidium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
+                    }
+                }
+                if root.page == 1 && root.brain: VerticalLayout {
+                    spacing: Theme.s3;
+                    Note {
+                        tint: Theme.negative;
+                        title: "Brain wallets get emptied by bots";
+                        text: "Attackers try billions of phrases (song lines, quotes, passwords) and take coins within seconds of their arrival. Even a phrase you made up is usually much weaker than it seems. Illidium will only sweep: move everything to one of your wallets right away, and never use the phrase again.";
+                    }
+                    CheckBox {
+                        text: "I understand; sweep the coins to another wallet";
+                        checked <=> root.brain-understood;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Sweep to"; width: 120px; }
+                        ComboBox {
+                            width: 300px;
+                            model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
+                            current-index <=> root.destination;
+                            enabled: root.wallets.length > 0;
+                        }
+                        Rectangle { }
+                    }
+                    Muted { text: "The phrase is typed on Illidium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
+                }
+
+                // ---- 2: accounts found (seed or hardware)
+                if root.page == 2: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Accounts found"; }
+                    Muted { text: "Illidium looked at the standard paths on the server and found these. Tick the ones to import. (Prototype: example numbers.)"; }
+                    for a[i] in [
+                        { mark: "bc1q", title: "Native SegWit · m/84'/" + root.coin + "/0'", detail: "14 transactions · 0.01234 BTC", badge: "used", enabled: true },
+                        { mark: "bc1p", title: "Taproot · m/86'/" + root.coin + "/0'", detail: "no history", badge: "", enabled: true },
+                        { mark: "3", title: "Nested SegWit · m/49'/" + root.coin + "/0'", detail: "3 transactions · 0 BTC (emptied)", badge: "used", enabled: true },
+                        { mark: "1", title: "Legacy · m/44'/" + root.coin + "/0'", detail: "no history", badge: "", enabled: true },
+                    ]: HorizontalLayout {
+                        spacing: Theme.s2;
+                        CheckBox {
+                            checked: root.accounts[i];
+                            toggled => {
+                                root.accounts[i] = self.checked;
+                            }
+                        }
+                        OptionCard {
+                            option: a;
+                            selected: root.accounts[i];
+                            picked => {
+                                root.accounts[i] = !root.accounts[i];
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Other path"; width: 120px; }
+                        LineEdit {
+                            placeholder-text: "e.g. m/84'/0'/1' (optional)";
+                            text <=> root.custom-path;
+                            font-family: Theme.mono;
+                        }
+                        Button { text: "Look"; }
+                    }
+                    Muted { text: "Accounts 1, 2… are checked too while account 0 of a type has history."; }
+                }
+
+                // ---- 3: finish
+                if root.page == 3 && !root.brain: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Name and check"; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Wallet name"; width: 150px; }
+                        LineEdit { text <=> root.name; }
+                    }
+                    Rectangle { height: Theme.s2; }
+                    SummaryRow {
+                        key: "Import";
+                        value: root.source == 1 ? Devices.names[root.device] : Sources.names[root.source];
+                    }
+                    SummaryRow {
+                        key: "Network";
+                        value: Kinds.networks[root.network];
+                    }
+                    if root.source == 0: SummaryRow {
+                        key: "Seed";
+                        value: ["12", "15", "18", "21", "24"][root.words] + " words" + (root.passphrase ? " + passphrase" : "");
+                    }
+                    if root.scans: SummaryRow {
+                        key: "Accounts";
+                        value: (root.accounts[0] ? "Native SegWit  " : "") + (root.accounts[1] ? "Taproot  " : "") + (root.accounts[2] ? "Nested SegWit  " : "") + (root.accounts[3] ? "Legacy" : "") + (root.custom-path != "" ? "  " + root.custom-path : "");
+                    }
+                    SummaryRow {
+                        key: "Wallet file";
+                        value: root.source == 1 || root.source == 3 ? "Encrypted; holds no keys. Its password is set on Illidium Signer." : "Encrypted, keys included; its password is set on Illidium Signer.";
+                    }
+                    Rectangle { height: Theme.s2; }
+                    Note {
+                        title: "When you click Import";
+                        text: root.source == 0
+                            ? "Illidium Signer asks for the words" + (root.passphrase ? " and the passphrase" : "") + ", then for the file's password. The wallet then syncs its history."
+                            : root.source == 1
+                                ? "The accounts' public keys are read from the device; it shows the first receive address to compare."
+                                : root.source == 2
+                                    ? "Illidium Signer asks for the keys, then for the file's password."
+                                    : "Illidium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
+                    }
+                }
+                if root.page == 3 && root.brain: VerticalLayout {
+                    spacing: Theme.s2;
+                    SectionTitle { text: "Sweep"; }
+                    SummaryRow {
+                        key: "From";
+                        value: "the brain wallet's addresses (compressed and uncompressed)";
+                    }
+                    SummaryRow {
+                        key: "To";
+                        value: root.wallets.length > 0 ? root.wallets[root.destination] + " (a new receive address)" : "";
+                    }
+                    SummaryRow {
+                        key: "Network";
+                        value: Kinds.networks[root.network];
+                    }
+                    Rectangle { height: Theme.s2; }
+                    Note {
+                        title: "When you click Sweep";
+                        text: "Illidium Signer asks for the phrase and finds its coins. You see the transaction (everything to your wallet, minus the fee) and confirm it on the signer like any other. The phrase is not saved anywhere.";
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: Theme.s3;
+            spacing: Theme.s2;
+            Text {
+                text: root.message;
+                color: Theme.warning;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Back";
+                enabled: root.page > 0;
+                clicked => { root.back(); }
+            }
+            Button {
+                text: root.page == 3 ? (root.brain ? "Sweep" : "Import") : "Next";
+                primary: true;
+                enabled: root.page == 1 ? root.details-ok : root.page < 3 || root.brain || root.name != "";
+                clicked => {
+                    if root.page == 3 {
+                        root.finish();
+                    } else {
+                        root.next();
+                    }
+                }
+            }
+        }
+    }
+}

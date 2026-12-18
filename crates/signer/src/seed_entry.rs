@@ -1,0 +1,186 @@
+//! Typing seed words in on the signer, made hard to log.
+//!
+//! - The words are asked in a random order ("Word 7 of 12"): what a
+//!   keylogger records is the words, but not where they go.
+//! - Decoy words from the same word list are mixed in ("Type: brain");
+//!   a recording without the screen cannot tell them from real ones.
+//! - Every word can be clicked in on the signer's own keyboard (no OS
+//!   keystrokes at all), whose layout can be shuffled; completions from
+//!   the word list can be clicked too.
+//!
+//! Prototype: the preview uses it; importing a wallet comes next.
+
+use bip39::Language;
+use bitcoin::secp256k1::rand::Rng;
+use bitcoin::secp256k1::rand::seq::SliceRandom;
+
+/// Completions shown at most.
+const SUGGESTIONS: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    /// The real word at this position (0-based).
+    Word(usize),
+    /// A decoy: this word must be typed, and is thrown away.
+    Decoy(&'static str),
+}
+
+pub struct SeedEntry {
+    count: usize,
+    prompts: Vec<Prompt>,
+    at: usize,
+    words: Vec<Option<&'static str>>,
+}
+
+fn list() -> &'static [&'static str; 2048] {
+    Language::English.word_list()
+}
+
+/// Word-list words starting with `prefix` (none for an empty prefix).
+pub fn suggestions(prefix: &str) -> Vec<&'static str> {
+    let prefix = prefix.trim().to_lowercase();
+    if prefix.is_empty() {
+        return Vec::new();
+    }
+    list()
+        .iter()
+        .filter(|w| w.starts_with(&prefix))
+        .take(SUGGESTIONS)
+        .copied()
+        .collect()
+}
+
+/// The word meant by `typed`: an exact word, or a prefix only one word
+/// has (every word is unique by its first four letters).
+pub fn resolve(typed: &str) -> Option<&'static str> {
+    let t = typed.trim().to_lowercase();
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(w) = list().iter().find(|w| **w == t) {
+        return Some(w);
+    }
+    let mut m = list().iter().filter(|w| w.starts_with(&t));
+    match (m.next(), m.next()) {
+        (Some(w), None) => Some(w),
+        _ => None,
+    }
+}
+
+impl SeedEntry {
+    /// `count` real words in a random order, with a third to a half as
+    /// many decoys at random places.
+    pub fn new(count: usize) -> SeedEntry {
+        let mut rng = bitcoin::secp256k1::rand::thread_rng();
+        let mut prompts: Vec<Prompt> = (0..count).map(Prompt::Word).collect();
+        prompts.shuffle(&mut rng);
+        let decoys = rng.gen_range(count / 3..=count / 2);
+        for _ in 0..decoys {
+            let w = list()[rng.gen_range(0..2048)];
+            let at = rng.gen_range(0..=prompts.len());
+            prompts.insert(at, Prompt::Decoy(w));
+        }
+        SeedEntry {
+            count,
+            prompts,
+            at: 0,
+            words: vec![None; count],
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn current(&self) -> Option<&Prompt> {
+        self.prompts.get(self.at)
+    }
+
+    /// Real words entered so far.
+    pub fn entered(&self) -> usize {
+        self.words.iter().filter(|w| w.is_some()).count()
+    }
+
+    /// Takes what was typed for the current prompt; an error says why not.
+    pub fn enter(&mut self, typed: &str) -> Result<(), &'static str> {
+        let Some(p) = self.current().cloned() else {
+            return Err("all words are in");
+        };
+        let w = resolve(typed).ok_or("not a word of the list")?;
+        match p {
+            Prompt::Decoy(d) if d != w => return Err("type the word shown"),
+            Prompt::Decoy(_) => {}
+            Prompt::Word(i) => self.words[i] = Some(w),
+        }
+        self.at += 1;
+        Ok(())
+    }
+
+    /// The phrase, once complete, if its checksum holds.
+    pub fn mnemonic(&self) -> Option<bip39::Mnemonic> {
+        let words: Option<Vec<&str>> = self.words.iter().copied().collect();
+        bip39::Mnemonic::parse_in(Language::English, words?.join(" ")).ok()
+    }
+}
+
+/// Letters for the signer's keyboard: QWERTY, or shuffled.
+pub fn layout(shuffled: bool) -> Vec<Vec<String>> {
+    let mut letters: Vec<char> = "qwertyuiopasdfghjklzxcvbnm".chars().collect();
+    if shuffled {
+        letters.shuffle(&mut bitcoin::secp256k1::rand::thread_rng());
+    }
+    [10, 9, 7]
+        .iter()
+        .scan(0, |at, n| {
+            let row = letters[*at..*at + n]
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            *at += n;
+            Some(row)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORDS: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    #[test]
+    fn words_in_any_order_with_decoys() {
+        let words: Vec<&str> = WORDS.split(' ').collect();
+        let mut e = SeedEntry::new(12);
+        let mut decoys = 0;
+        while let Some(p) = e.current().cloned() {
+            match p {
+                Prompt::Word(i) => e.enter(words[i]).unwrap(),
+                Prompt::Decoy(d) => {
+                    decoys += 1;
+                    let other = if d == "zoo" { "zone" } else { "zoo" };
+                    assert_eq!(e.enter(other), Err("type the word shown"));
+                    e.enter(d).unwrap();
+                }
+            }
+        }
+        assert!((4..=6).contains(&decoys), "{decoys}");
+        assert_eq!(e.entered(), 12);
+        assert_eq!(e.mnemonic().unwrap().to_string(), WORDS);
+    }
+
+    #[test]
+    fn completion() {
+        assert_eq!(suggestions("aba"), vec!["abandon"]);
+        assert_eq!(suggestions("ab").len(), 4);
+        assert_eq!(resolve("aban"), Some("abandon"));
+        assert_eq!(resolve("ABOUT"), Some("about"));
+        assert_eq!(resolve("ab"), None);
+        assert_eq!(resolve("bitcoinz"), None);
+        let l = layout(true);
+        assert_eq!(l.iter().map(Vec::len).collect::<Vec<_>>(), vec![10, 9, 7]);
+        let mut all: Vec<String> = l.concat();
+        all.sort();
+        assert_eq!(all.concat(), "abcdefghijklmnopqrstuvwxyz");
+    }
+}

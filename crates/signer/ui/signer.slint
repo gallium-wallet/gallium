@@ -32,7 +32,8 @@ export struct Skin {
 
 // One screen of a request. `kind`:
 // 0 text, 1 amount, 2 address, 3 seed word, 4 hold-to-confirm,
-// 5 password, 6 result, 7 QR code.
+// 5 password, 6 result, 7 QR code, 8 seed word entry (`big`: what to
+// type, `groups`: word-list completions, `unit`: an error, `body`: hint).
 export struct Page {
     kind: int,
     title: string,
@@ -61,7 +62,10 @@ component Screen inherits Rectangle {
     in property <string> phrase;
     // The wallet this request is about ("" when idle).
     in property <string> wallet;
+    in-out property <string> word;
     callback submit-password(string);
+    callback word-edited(string);
+    callback word-entered(string);
 
     background: skin.screen;
     border-radius: 8px;
@@ -320,6 +324,74 @@ component Screen inherits Rectangle {
                 }
             }
 
+            // 8: one seed word (or a decoy) typed, with completions.
+            if root.page.kind == 8: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: root.page.big;
+                    color: root.page.tone == 2 ? root.skin.warn : root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 30px;
+                    border-width: 1px;
+                    border-color: root.page.unit != "" ? root.skin.warn : root.skin.dim;
+                    border-radius: 4px;
+                    TextInput {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        vertical-alignment: center;
+                        text <=> root.word;
+                        color: root.skin.ink;
+                        font-family: Mono.family;
+                        font-size: 15px;
+                        selection-background-color: root.skin.accent.transparentize(0.6);
+                        edited => { root.word-edited(self.text); }
+                        accepted => { root.word-entered(self.text); }
+                        init => { self.focus(); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 24px;
+                    spacing: 4px;
+                    alignment: center;
+                    for w in root.page.groups: Rectangle {
+                        border-radius: 4px;
+                        background: root.skin.accent.transparentize(0.8);
+                        width: wt.preferred-width + 12px;
+                        wt := Text {
+                            text: w;
+                            color: root.skin.ink;
+                            font-family: Mono.family;
+                            font-size: 12px;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.word-entered(w); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.unit;
+                    color: root.skin.warn;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                }
+            }
+
             // 7: QR code on a white quiet zone, so phones read it on any skin.
             if root.page.kind == 7: VerticalLayout {
                 alignment: center;
@@ -381,7 +453,7 @@ component Screen inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
@@ -484,6 +556,9 @@ component Key inherits Rectangle {
 // it produces no keystrokes, so ordinary keyloggers see nothing.
 component Keyboard inherits VerticalLayout {
     in property <Skin> skin;
+    // Seed words: letters only, in `layout` (shuffled on request).
+    in property <bool> words;
+    in property <[[string]]> layout;
     callback key(string);
     property <bool> symbols;
     property <bool> shift;
@@ -500,7 +575,7 @@ component Keyboard inherits VerticalLayout {
         ["°", "§", "¥", "¢", "¿", "¡", "«", "»", "…", "·"],
     ];
     spacing: 5px;
-    for row in (root.symbols ? root.signs : root.letters): HorizontalLayout {
+    for row in (root.words ? root.layout : root.symbols ? root.signs : root.letters): HorizontalLayout {
         spacing: 4px;
         for k in row: Key {
             skin: root.skin;
@@ -512,7 +587,30 @@ component Keyboard inherits VerticalLayout {
             }
         }
     }
-    HorizontalLayout {
+    if root.words: HorizontalLayout {
+        spacing: 4px;
+        Key {
+            skin: root.skin;
+            label: "mix";
+            width: 60px;
+            tapped => { root.key("⇄"); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Key {
+            skin: root.skin;
+            label: "del";
+            width: 50px;
+            tapped => { root.key("⌫"); }
+        }
+        Key {
+            skin: root.skin;
+            label: "ok";
+            accent: true;
+            width: 60px;
+            tapped => { root.key("⏎"); }
+        }
+    }
+    if !root.words: HorizontalLayout {
         spacing: 4px;
         Key {
             skin: root.skin;
@@ -563,6 +661,10 @@ component Device inherits Rectangle {
     in property <string> wallet;
     // Slide out the keyboard on password pages.
     in property <bool> keyboard: true;
+    in-out property <string> word;
+    in property <[[string]]> layout;
+    callback word-edited(string);
+    callback word-entered(string);
     callback confirmed();
     callback rejected();
     callback submit-password(string);
@@ -581,7 +683,7 @@ component Device inherits Rectangle {
         }
     }
     init => { keys.focus(); }
-    out property <bool> drawer: root.keyboard && root.current.kind == 5;
+    out property <bool> drawer: root.keyboard && (root.current.kind == 5 || root.current.kind == 8);
     property <length> base-height: 560px;
     property <length> drawer-height: 220px;
     property <bool> last: root.page >= root.pages.length - 1;
@@ -609,6 +711,10 @@ component Device inherits Rectangle {
         if root.current.kind == 4 { return; }
         if root.current.kind == 5 {
             root.submit-password(root.password);
+            return;
+        }
+        if root.current.kind == 8 {
+            root.word-entered(root.word);
             return;
         }
         if root.last { root.confirmed(); } else { root.page += 1; }
@@ -645,7 +751,7 @@ component Device inherits Rectangle {
             // must not act on the next screen.
             if e.repeat { return accept; }
             if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
-                if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 { root.next(); }
+                if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 && root.current.kind != 8 { root.next(); }
                 return accept;
             }
             if e.text == Key.Escape || e.text == Key.LeftArrow {
@@ -754,7 +860,10 @@ component Device inherits Rectangle {
             password <=> root.password;
             phrase: root.phrase;
             wallet: root.wallet;
+            word <=> root.word;
             submit-password(p) => { root.submit-password(p); }
+            word-edited(w) => { root.word-edited(w); }
+            word-entered(w) => { root.word-entered(w); }
         }
     }
 
@@ -765,6 +874,8 @@ component Device inherits Rectangle {
         width: parent.width - 36px;
         height: root.drawer-height - 24px;
         skin: root.skin;
+        words: root.current.kind == 8;
+        layout: root.layout;
         opacity: root.drawer ? 1 : 0;
         visible: self.opacity > 0.01;
         animate opacity { duration: 200ms; }
@@ -855,6 +966,10 @@ export component SignerWindow inherits Window {
     in property <string> wallet;
     in property <bool> on-top;
     in property <bool> drawn-shadow;
+    in-out property <string> word;
+    in property <[[string]]> layout;
+    callback word-edited(string);
+    callback word-entered(string);
     callback confirmed();
     callback rejected();
     callback submit-password(string);
@@ -873,6 +988,10 @@ export component SignerWindow inherits Window {
         phrase: root.phrase;
         wallet: root.wallet;
         drawn-shadow: root.drawn-shadow;
+        word <=> root.word;
+        layout: root.layout;
+        word-edited(w) => { root.word-edited(w); }
+        word-entered(w) => { root.word-entered(w); }
         confirmed => { root.confirmed(); }
         rejected => { root.rejected(); }
         submit-password(p) => { root.submit-password(p); }

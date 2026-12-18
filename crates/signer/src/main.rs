@@ -11,6 +11,7 @@ mod device;
 mod phrase;
 mod pipe;
 mod qr;
+mod seed_entry;
 #[cfg(feature = "screenshot")]
 mod shot;
 mod skins;
@@ -59,6 +60,18 @@ fn page(kind: i32, title: &str) -> Page {
         tone: 0,
         qr: slint::Image::default(),
     }
+}
+
+fn layout_model(shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
+    let rows: Vec<ModelRc<SharedString>> = seed_entry::layout(shuffled)
+        .into_iter()
+        .map(|r| {
+            ModelRc::new(VecModel::from(
+                r.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+            ))
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
 }
 
 fn groups(addr: &str) -> ModelRc<SharedString> {
@@ -208,6 +221,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ("Seed", 1, seed),
         ("Signed", 0, signed),
         ("Rejected", 2, rejected),
+        // Filled in live by `Preview` (see `seed_entry`).
+        ("Seed entry", 1, vec![page(8, "ENTER SEED")]),
         ("Watch", 1, watch),
     ]
 }
@@ -219,6 +234,9 @@ pub struct Preview {
     skins: Vec<skins::SkinFile>,
     scenarios: Vec<(&'static str, i32, Vec<Page>)>,
     scenario: std::cell::Cell<usize>,
+    /// The "Seed entry" screen's state.
+    entry: std::cell::RefCell<Option<seed_entry::SeedEntry>>,
+    shuffled: std::cell::Cell<bool>,
 }
 
 impl Preview {
@@ -235,7 +253,10 @@ impl Preview {
             skins: skins::builtin(),
             scenarios: scenarios(),
             scenario: std::cell::Cell::new(0),
+            entry: std::cell::RefCell::new(None),
+            shuffled: std::cell::Cell::new(false),
         });
+        p.ui.set_layout(layout_model(false));
         if let Some(c) = &p.controls {
             c.set_skins(ModelRc::new(VecModel::from(
                 p.skins
@@ -270,6 +291,10 @@ impl Preview {
         let w = Rc::downgrade(&p);
         p.ui.on_key(move |k| {
             let Some(p) = w.upgrade() else { return };
+            if p.entry.borrow().is_some() {
+                p.entry_key(&k);
+                return;
+            }
             let mut pw = p.ui.get_password().to_string();
             match k.as_str() {
                 "⌫" => {
@@ -282,6 +307,18 @@ impl Preview {
                 c => pw.push_str(c),
             }
             p.ui.set_password(pw.into());
+        });
+        let w = Rc::downgrade(&p);
+        p.ui.on_word_edited(move |t| {
+            if let Some(p) = w.upgrade() {
+                p.show_entry(&t, "");
+            }
+        });
+        let w = Rc::downgrade(&p);
+        p.ui.on_word_entered(move |t| {
+            if let Some(p) = w.upgrade() {
+                p.enter_word(&t);
+            }
         });
         let w = Rc::downgrade(&p);
         p.ui.on_start_drag(move || {
@@ -330,7 +367,9 @@ impl Preview {
     }
 
     pub fn set_scenario(&self, i: usize) {
-        if let Some((_, led, pages)) = self.scenarios.get(i) {
+        if let Some((name, led, pages)) = self.scenarios.get(i) {
+            *self.entry.borrow_mut() =
+                (*name == "Seed entry").then(|| seed_entry::SeedEntry::new(12));
             self.ui.set_page(0);
             self.ui
                 .set_pages(ModelRc::new(VecModel::from(pages.clone())));
@@ -342,7 +381,113 @@ impl Preview {
             if let Some(c) = &self.controls {
                 c.set_scenario(i as i32);
             }
+            self.ui.set_word("".into());
+            if self.entry.borrow().is_some() {
+                self.show_entry("", "");
+            }
         }
+    }
+
+    /// Whether the seed entry screen asks for a decoy now.
+    pub fn entry_wants_decoy(&self) -> bool {
+        matches!(
+            self.entry
+                .borrow()
+                .as_ref()
+                .and_then(|e| e.current().cloned()),
+            Some(seed_entry::Prompt::Decoy(_))
+        )
+    }
+
+    pub fn scenario_index(&self, name: &str) -> Option<usize> {
+        self.scenarios.iter().position(|s| s.0 == name)
+    }
+
+    /// The seed entry screen for the current prompt, with completions of
+    /// `typed` and an error if any.
+    pub fn show_entry(&self, typed: &str, error: &str) {
+        let entry = self.entry.borrow();
+        let Some(e) = entry.as_ref() else { return };
+        let page = match e.current() {
+            Some(seed_entry::Prompt::Word(i)) => Page {
+                big: format!("Word {} of {}", i + 1, e.count()).into(),
+                body: format!(
+                    "type it or pick below · {} of {} in",
+                    e.entered(),
+                    e.count()
+                )
+                .into(),
+                ..page(8, "ENTER SEED")
+            },
+            Some(seed_entry::Prompt::Decoy(w)) => Page {
+                big: format!("Type: {w}").into(),
+                body: "a decoy for keyloggers: type it as shown, it is not kept".into(),
+                tone: 2,
+                ..page(8, "ENTER SEED")
+            },
+            None => {
+                let ok = e.mnemonic().is_some();
+                Page {
+                    big: if ok { "✓" } else { "✕" }.into(),
+                    body: if ok {
+                        "12 words, checksum correct.\n(Prototype: nothing is saved.)"
+                    } else {
+                        "The checksum does not match:\na word is wrong or misplaced."
+                    }
+                    .into(),
+                    tone: if ok { 1 } else { 2 },
+                    ..page(6, "SEED")
+                }
+            }
+        };
+        let page = Page {
+            groups: ModelRc::new(VecModel::from(
+                seed_entry::suggestions(typed)
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>(),
+            )),
+            unit: error.into(),
+            ..page
+        };
+        self.ui.set_page(0);
+        self.ui.set_pages(ModelRc::new(VecModel::from(vec![page])));
+    }
+
+    pub fn enter_word(&self, typed: &str) {
+        let r = match self.entry.borrow_mut().as_mut() {
+            Some(e) => e.enter(typed),
+            None => return,
+        };
+        match r {
+            Ok(()) => {
+                self.ui.set_word("".into());
+                self.show_entry("", "");
+            }
+            Err(why) => self.show_entry(typed, why),
+        }
+    }
+
+    /// A key of the signer's own keyboard on the seed entry screen.
+    pub fn entry_key(&self, k: &str) {
+        let mut w = self.ui.get_word().to_string();
+        match k {
+            "⇄" => {
+                self.shuffled.set(!self.shuffled.get());
+                self.ui.set_layout(layout_model(self.shuffled.get()));
+                return;
+            }
+            "⌫" => {
+                w.pop();
+            }
+            "⏎" => {
+                self.enter_word(&w);
+                return;
+            }
+            c => w.push_str(c),
+        }
+        self.ui.set_word(w.as_str().into());
+        self.show_entry(&w, "");
     }
 
     pub fn skin_count(&self) -> usize {

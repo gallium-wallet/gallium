@@ -8,6 +8,13 @@ FROM ghcr.io/rust-cross/cargo-zigbuild@sha256:ea4ead607c097ff56803a672b2c6516ae2
 COPY rust-toolchain.toml /tmp/toolchain/
 RUN cd /tmp/toolchain && rustup toolchain install && rustup show active-toolchain
 
+# Fuzzing only (./build.sh fuzz): a pinned nightly and cargo-fuzz.
+ARG FUZZ_NIGHTLY=nightly-2026-12-15
+ENV FUZZ_NIGHTLY=${FUZZ_NIGHTLY}
+RUN rustup toolchain install ${FUZZ_NIGHTLY} --profile minimal --component rustfmt,clippy \
+ && cargo +1.100.1 install cargo-fuzz --version 0.13.1 --locked \
+ && rm -rf /usr/local/cargo/registry
+
 # Fonts for headless screenshots (./build.sh shots); rsvg-convert and
 # png2icns for the macOS icons.
 RUN apt-get update \

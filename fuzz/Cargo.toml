@@ -1,0 +1,91 @@
+# Fuzz targets (cargo-fuzz, nightly): `./build.sh fuzz [target] [seconds]`.
+# A workspace of its own, so the main build never needs nightly.
+[package]
+name = "illidium-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+illidium-core = { path = "../crates/core" }
+illidium-chain = { path = "../crates/chain" }
+illidium-pipe = { path = "../crates/pipe" }
+bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
+bip39 = { version = "2.2", features = ["zeroize"] }
+serde = "1"
+serde_json = "1"
+zeroize = "1"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "seed_corpus"
+path = "src/bin/seed_corpus.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "pipe_signer"
+path = "fuzz_targets/pipe_signer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pipe_app"
+path = "fuzz_targets/pipe_app.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "psbt"
+path = "fuzz_targets/psbt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wallet_data"
+path = "fuzz_targets/wallet_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "watch_text"
+path = "fuzz_targets/watch_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chain_events"
+path = "fuzz_targets/chain_events.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spv"
+path = "fuzz_targets/spv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "slip39"
+path = "fuzz_targets/slip39.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

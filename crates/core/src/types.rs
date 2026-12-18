@@ -185,6 +185,26 @@ impl ScriptType {
     }
 }
 
+/// Whether a transaction's amounts are possible: every output, and their
+/// sum, at most 21 million BTC (as consensus requires). Anything else
+/// from a server or in a PSBT is refused, and sums of checked amounts
+/// cannot overflow.
+pub fn amounts_valid(tx: &bitcoin::Transaction) -> bool {
+    let max = bitcoin::Amount::MAX_MONEY.to_sat();
+    let mut total = 0u64;
+    for o in &tx.output {
+        let v = o.value.to_sat();
+        if v > max {
+            return false;
+        }
+        total += v;
+        if total > max {
+            return false;
+        }
+    }
+    true
+}
+
 /// Estimated virtual size of an output paying to `spk`.
 pub fn output_vbytes(spk: &Script) -> f64 {
     // value (8) + script length prefix (1) + script

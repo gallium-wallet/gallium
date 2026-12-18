@@ -173,10 +173,10 @@ pub struct Balance {
 
 impl Balance {
     pub fn total(&self) -> u64 {
-        self.confirmed + self.unconfirmed + self.frozen
+        self.spendable().saturating_add(self.frozen)
     }
     pub fn spendable(&self) -> u64 {
-        self.confirmed + self.unconfirmed
+        self.confirmed.saturating_add(self.unconfirmed)
     }
 }
 
@@ -916,9 +916,9 @@ impl Wallet {
         self.balances
             .values()
             .fold(Balance::default(), |a, b| Balance {
-                confirmed: a.confirmed + b.confirmed,
-                unconfirmed: a.unconfirmed + b.unconfirmed,
-                frozen: a.frozen + b.frozen,
+                confirmed: a.confirmed.saturating_add(b.confirmed),
+                unconfirmed: a.unconfirmed.saturating_add(b.unconfirmed),
+                frozen: a.frozen.saturating_add(b.frozen),
                 coins: a.coins + b.coins,
             })
     }
@@ -1141,6 +1141,19 @@ impl Wallet {
                     seen,
                 } => {
                     let txid = tx.compute_txid();
+                    if !crate::types::amounts_valid(&tx) {
+                        self.alert(
+                            format!(
+                                "The server sent an impossible transaction {txid} (amounts above 21 million BTC). It was ignored."
+                            ),
+                            Some(txid),
+                        );
+                        continue;
+                    }
+                    let parents: Vec<Transaction> = parents
+                        .into_iter()
+                        .filter(crate::types::amounts_valid)
+                        .collect();
                     let (prevouts, unmatched) = self.prevouts_for(&tx, &parents);
                     if unmatched > 0 {
                         self.alert(
@@ -1358,11 +1371,13 @@ impl Wallet {
                     if !t.conflicted {
                         spent.insert(op);
                     }
-                    my_in += v;
-                    in_total += v;
+                    // Each amount is checked, but many inputs could still
+                    // add up past u64: saturate.
+                    my_in = my_in.saturating_add(v);
+                    in_total = in_total.saturating_add(v);
                     in_comps.insert(self.coin_compartment(&op, addr));
                 } else if let Some(Some(p)) = t.prevouts.get(i) {
-                    in_total += p.value.to_sat();
+                    in_total = in_total.saturating_add(p.value.to_sat());
                 } else {
                     all_prevouts = false;
                 }
@@ -1390,9 +1405,9 @@ impl Wallet {
             } else {
                 TxKind::Outgoing
             };
-            let delta = my_out as i64 - my_in as i64;
+            let delta = (my_out as i64).saturating_sub(my_in.min(i64::MAX as u64) as i64);
             if !t.conflicted {
-                balance += delta;
+                balance = balance.saturating_add(delta);
             }
             let counterparty = match kind {
                 TxKind::Outgoing => first_external
@@ -1468,13 +1483,14 @@ impl Wallet {
             let e = b.entry(u.compartment).or_default();
             let v = u.txout.value.to_sat();
             e.coins += 1;
-            if u.frozen {
-                e.frozen += v;
+            let slot = if u.frozen {
+                &mut e.frozen
             } else if u.height.is_some() {
-                e.confirmed += v;
+                &mut e.confirmed
             } else {
-                e.unconfirmed += v;
-            }
+                &mut e.unconfirmed
+            };
+            *slot = slot.saturating_add(v);
         }
         self.balances = b;
     }

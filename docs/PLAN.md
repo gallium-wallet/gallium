@@ -168,6 +168,19 @@ Illidium runs as two processes with no overlap:
 - **Limits**: the signer has no network, so it cannot watch the chain
   itself; it can only catch contradictions. Its inputs are treated as
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
+- **Fuzzing** (`fuzz/`, cargo-fuzz on a pinned nightly in the build
+  image; `./build.sh fuzz [target|all] [seconds]`, crashes in
+  `fuzz/artifacts/`): `pipe_signer` (frames, calls, session rules),
+  `pipe_app` (replies), `psbt` (review, sign, finalize, combine; single
+  key and 2-of-3), `wallet_data` (saved wallets: restore and re-save),
+  `watch_text` (xpubs, descriptors, multisig keys), `chain_events`
+  (server transactions applied to a wallet), `spv` (headers,
+  checkpoints), `slip39` (shares). A seed corpus of real inputs is
+  written first. Found on its first run (fixed): amounts adding up past
+  u64 in the signer's review and in the wallet's history. Transactions
+  with impossible amounts (above 21 M BTC) are now refused everywhere.
+  Not fuzzed yet: the Electrum client's reply handling (needs a fake
+  server in the loop) and the signer's own request handlers (UI-bound).
 - **Open questions for hardening**: the signer finds its folder from
   `$HOME`/`%APPDATA%`, which the main app (its parent) sets; resolve it
   from the OS account instead. Opening an
@@ -180,7 +193,7 @@ Illidium runs as two processes with no overlap:
   actually enforced (network blocked, memory protections, encryption).
 - **Communication** (`crates/pipe`): stdin/stdout pipes of the child
   process (`illidium-signer --pipe`), length-prefixed JSON (4-byte
-  big-endian length, at most 16 MiB, unknown fields rejected); identical
+  big-endian length, at most 64 MiB, unknown fields rejected); identical
   on macOS, Linux and Windows; no rendezvous point other processes could
   connect to. The first call is `hello` with the protocol version; call ids
   strictly increase; any rule break or malformed frame ends the session

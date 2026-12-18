@@ -1132,3 +1132,58 @@ fn multisig_spend_with_partial_signatures() {
         );
     }
 }
+
+/// Amounts that add up past what a u64 holds: refused, never wrapped.
+#[test]
+fn impossible_amounts_are_refused() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let coin = fund(&mut w, &spk, 100_000, 1);
+    let to = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let r = |sats| Recipient {
+        address: to.clone(),
+        amount: Some(Amount::from_sat(sats)),
+    };
+    let req = SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins: CoinChoice::Manual(vec![coin]),
+        recipients: vec![r(u64::MAX - 10), r(20_000)],
+        fee_rate: 2.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: Default::default(),
+    };
+    assert!(matches!(w.build(&req), Err(BuildError::TooMuch)));
+
+    // A server's transaction paying more than exists: ignored, with an alert.
+    let mut tx = spend_of(coin, 1);
+    tx.output = vec![
+        TxOut {
+            value: Amount::from_sat(u64::MAX / 2 + 1),
+            script_pubkey: spk.clone(),
+        },
+        TxOut {
+            value: Amount::from_sat(u64::MAX / 2 + 1),
+            script_pubkey: spk.clone(),
+        },
+    ];
+    let before = w.total_balance().total();
+    w.apply(vec![ChainEvent::Tx {
+        tx: tx.clone(),
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 5,
+    }]);
+    assert!(w.summary(&tx.compute_txid()).is_none());
+    assert_eq!(w.total_balance().total(), before);
+    assert!(w.alerts().iter().any(|a| a.text.contains("impossible")));
+
+    // The same as a PSBT: the device refuses to review it.
+    let psbt = bitcoin::Psbt::from_unsigned_tx(tx).unwrap();
+    assert!(matches!(
+        crate::device::review(&psbt, &sec(), w.network()),
+        Err(crate::device::DeviceError::Amount)
+    ));
+}

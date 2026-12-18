@@ -1,0 +1,52 @@
+//! A PSBT from the main app, reviewed and signed the way the signer does
+//! it (single-key wallet and a 2-of-3 multisig holding two keys), then
+//! finalized the way the app does after combining.
+#![no_main]
+use std::sync::OnceLock;
+
+use bitcoin::Psbt;
+use illidium_core::device;
+use illidium_core::multisig::Policy;
+use illidium_core::secrets::Secrets;
+use libfuzzer_sys::fuzz_target;
+
+struct Keys {
+    single: Secrets,
+    multi: Secrets,
+    policy: Policy,
+}
+
+fn keys() -> &'static Keys {
+    static K: OnceLock<Keys> = OnceLock::new();
+    K.get_or_init(|| {
+        let (_, single) = illidium_fuzz::single_wallet();
+        let (policy, multi) = illidium_fuzz::multisig();
+        Keys {
+            single,
+            multi,
+            policy,
+        }
+    })
+}
+
+fuzz_target!(|data: &[u8]| {
+    let Ok(psbt) = Psbt::deserialize(data) else {
+        return;
+    };
+    let k = keys();
+    let net = bitcoin::Network::Bitcoin;
+    for s in [&k.single, &k.multi] {
+        let policies = std::slice::from_ref(&k.policy);
+        if device::review_with(&psbt, s, net, policies).is_ok() {
+            let mut p = psbt.clone();
+            let _ = device::sign(&mut p, s, net);
+            let _ = device::finalize(&mut p);
+        }
+    }
+    let mut p = psbt.clone();
+    if device::finalize(&mut p) {
+        let _ = p.extract_tx_unchecked_fee_rate();
+    }
+    let mut other = psbt.clone();
+    let _ = other.combine(psbt);
+});

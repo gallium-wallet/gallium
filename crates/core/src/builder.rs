@@ -115,6 +115,8 @@ pub enum BuildError {
     Insufficient { needed: u64, available: u64 },
     #[error("fee rate must be at least 1 sat/vB")]
     FeeRate,
+    #[error("the amounts add up to more than 21 million BTC")]
+    TooMuch,
     #[error("could not build the PSBT: {0}")]
     Psbt(String),
 }
@@ -195,8 +197,9 @@ impl Wallet {
             .recipients
             .iter()
             .filter_map(|r| r.amount)
-            .map(|a| a.to_sat())
-            .sum();
+            .try_fold(0u64, |t, a| t.checked_add(a.to_sat()))
+            .filter(|t| *t <= Amount::MAX_MONEY.to_sat())
+            .ok_or(BuildError::TooMuch)?;
         let send_max = req.recipients.iter().position(|r| r.amount.is_none());
 
         // Change goes to fresh change addresses of the same script type as
@@ -244,14 +247,17 @@ impl Wallet {
                 let mut total = 0u64;
                 for u in coins.drain(..) {
                     sel.push(u);
-                    total += u.txout.value.to_sat();
+                    total = total.saturating_add(u.txout.value.to_sat());
                     if total >= fixed_amount + fee_for(vsize_of(&sel, change_slots.len())) {
                         break;
                     }
                 }
                 sel
             };
-        let total_in: u64 = selected.iter().map(|u| u.txout.value.to_sat()).sum();
+        let total_in: u64 = selected
+            .iter()
+            .map(|u| u.txout.value.to_sat())
+            .fold(0, u64::saturating_add);
 
         // Amounts, change and fee.
         let mut amounts: Vec<u64> = req

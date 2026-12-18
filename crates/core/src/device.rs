@@ -46,6 +46,8 @@ pub enum DeviceError {
     MissingPrevout(usize),
     #[error("outputs add up to more than the inputs")]
     Overspend,
+    #[error("impossible amounts (above 21 million BTC)")]
+    Amount,
     #[error("signing input {0}: {1}")]
     Sign(usize, String),
 }
@@ -299,6 +301,9 @@ pub fn review_with(
 ) -> Result<Review, DeviceError> {
     let secp = Secp256k1::new();
     let tx: &Transaction = &psbt.unsigned_tx;
+    if !crate::types::amounts_valid(tx) {
+        return Err(DeviceError::Amount);
+    }
     let mut inputs = Vec::new();
     let mut total_in = 0u64;
     let mut vsize = 10.5
@@ -308,7 +313,12 @@ pub fn review_with(
             .sum::<f64>();
     for i in 0..tx.input.len() {
         let prev = prevout(psbt, i)?;
-        total_in += prev.value.to_sat();
+        if prev.value > bitcoin::Amount::MAX_MONEY {
+            return Err(DeviceError::Amount);
+        }
+        total_in = total_in
+            .checked_add(prev.value.to_sat())
+            .ok_or(DeviceError::Amount)?;
         let input = &psbt.inputs[i];
         if let Some((st, _, m, keys)) = multi_of(input.witness_script.as_ref(), &prev.script_pubkey)
         {

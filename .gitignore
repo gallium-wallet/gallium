@@ -1,2 +1,7 @@
 /target
 /dist
+
+# Fuzzing: generated corpus, crash inputs, build output
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/

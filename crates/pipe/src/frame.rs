@@ -11,9 +11,10 @@ use std::io::{self, Read, Write};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Largest accepted frame (256 MiB): room for a wallet with a 200k
-/// transaction history cache.
-pub const MAX_FRAME: usize = 256 << 20;
+/// Largest accepted frame (64 MiB). Only a wallet's save and its opening
+/// answer get big (its history cache, about 310 bytes per transaction):
+/// room for some 200k transactions.
+pub const MAX_FRAME: usize = 64 << 20;
 
 /// Writes one frame and flushes it.
 pub fn write_frame<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {

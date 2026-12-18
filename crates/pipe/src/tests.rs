@@ -101,8 +101,9 @@ fn oversized_length_is_rejected() {
 
 #[test]
 fn a_large_claimed_length_without_data_is_just_eof() {
-    // Claims 200 MiB, sends 3 bytes: an error, without reserving 200 MiB.
-    let mut v = (200u32 << 20).to_be_bytes().to_vec();
+    // Claims the most allowed, sends 3 bytes: an error, without reserving
+    // the whole size.
+    let mut v = (MAX_FRAME as u32).to_be_bytes().to_vec();
     v.extend_from_slice(b"{\"i");
     let e = read_frame::<_, Call>(&mut Cursor::new(v)).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof);

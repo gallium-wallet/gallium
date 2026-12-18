@@ -48,7 +48,13 @@ pub fn build(coins: &[SweepCoin], to: &Address, fee_rate: f64, tip: u32) -> Resu
         if c.parent.compute_txid() != c.outpoint.txid {
             return Err("a parent that does not match its coin".into());
         }
-        total += out.value.to_sat();
+        if !crate::types::amounts_valid(&c.parent) {
+            return Err("a coin with an impossible amount".into());
+        }
+        total = total
+            .checked_add(out.value.to_sat())
+            .filter(|t| *t <= bitcoin::Amount::MAX_MONEY.to_sat())
+            .ok_or("the coins add up to an impossible amount")?;
         prevouts.push(out.clone());
     }
     let spk = to.script_pubkey();

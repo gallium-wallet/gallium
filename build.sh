@@ -9,6 +9,8 @@
 #   ./build.sh windows    Windows x86_64 + arm64: dist/windows-*/illidium.exe
 #   ./build.sh shots      render every window headlessly to dist/shots/*.png
 #                         (and the signer's screens to dist/signer-shots/)
+#   ./build.sh fuzz [T] [S]  run fuzz target T (default: all) for S seconds
+#                         each (default 60); crashes land in fuzz/artifacts/
 #   ./build.sh all        check, macos, linux, windows
 #   ./build.sh shell      a shell in the build container
 #
@@ -50,6 +52,11 @@ build_check() {
                       cargo clippy -p illidium-signer --features screenshot --locked -- -D warnings
     echo "== test";   cargo test --workspace --locked
   '
+}
+
+build_fuzz() {
+  builder
+  run "FUZZ_TARGET='$1' FUZZ_SECONDS='$2' sh fuzz/run.sh"
 }
 
 build_shots() {
@@ -119,6 +126,12 @@ build_windows() {
   '
 }
 
+if [ "${1:-}" = fuzz ]; then
+  t=${2:-all}; [ "$t" = all ] && t=
+  build_fuzz "$t" "${3:-60}"
+  exit
+fi
+
 for t in $targets; do
   case $t in
     check) build_check ;;
@@ -132,6 +145,6 @@ for t in $targets; do
              -v illidium-cargo-registry:/usr/local/cargo/registry \
              -v illidium-cargo-git:/usr/local/cargo/git \
              -v illidium-target:/target -v illidium-cache:/root/.cache "$IMAGE" bash ;;
-    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, all or shell)" >&2; exit 2 ;;
+    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, fuzz, all or shell)" >&2; exit 2 ;;
   esac
 done

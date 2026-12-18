@@ -792,7 +792,9 @@ export component SettingsDialog inherits Window {
     in-out property <bool> new-tls;
     in-out property <int> new-network: 0;
     in-out property <string> tor-proxy;
-    in-out property <int> min-servers: 1;
+    in-out property <int> servers-at-once: 1;
+    in-out property <bool> split-addresses;
+    in-out property <int> decoys;
     in property <string> message;
     in property <bool> ok: true;
     callback add-server();
@@ -907,7 +909,7 @@ export component SettingsDialog inherits Window {
 
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Network"; }
-                Muted { text: "Each wallet connects to the first server of its network. The demo chain ignores these settings."; }
+                Muted { text: "Each wallet connects to the first servers of its network in this list (as many as set below). The demo chain ignores these settings."; }
                 // Servers: a fixed-height list, so the window never grows.
                 Rectangle {
                     height: 150px;
@@ -1006,16 +1008,42 @@ export component SettingsDialog inherits Window {
                 Muted { text: "Test networks come with public servers (remove them if you run your own). Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A self-signed TLS certificate is pinned the first time; remove and add the server again to accept a new one."; }
                 HorizontalLayout {
                     spacing: Theme.s3;
-                    FieldLabel { text: "Agree on chain tip across"; width: 200px; }
+                    FieldLabel { text: "Use at once"; width: 200px; }
                     SpinBox {
                         width: 140px;
                         minimum: 1;
                         maximum: 5;
-                        value <=> root.min-servers;
+                        value <=> root.servers-at-once;
                     }
-                    Text { text: "servers"; vertical-alignment: center; }
+                    Text { text: "servers per wallet"; vertical-alignment: center; }
                     Rectangle { }
                 }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Several servers"; width: 200px; }
+                    ComboBox {
+                        width: 340px;
+                        enabled: root.servers-at-once > 1;
+                        model: ["Compare: every server sees every address", "Split: each server sees only part"];
+                        current-index: root.split-addresses ? 1 : 0;
+                        selected => { root.split-addresses = self.current-index == 1; }
+                    }
+                    Rectangle { }
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    FieldLabel { text: "Decoy addresses"; width: 200px; }
+                    SpinBox {
+                        width: 140px;
+                        minimum: 0;
+                        maximum: 3;
+                        enabled: root.servers-at-once > 1;
+                        value <=> root.decoys;
+                    }
+                    Text { text: "per address of the wallet"; vertical-alignment: center; }
+                    Rectangle { }
+                }
+                Muted { text: "Compare: one server can no longer hide a transaction, and blocks are checked against each other. Split: no server learns all of the wallet's addresses (the same server is asked about the same address every time). Decoys are real addresses from past blocks, asked about like yours so servers cannot tell which are yours; each is looked up on another server than the one asked about it, so they need two servers or more. Decoys cost more traffic and a slower first sync."; }
                 Muted { text: "Whatever the server says is verified: transactions by their txid, input amounts by their parent transactions, spends of your coins by their signatures, confirmations by merkle proofs against proof-of-work headers."; }
             }
         }

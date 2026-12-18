@@ -2,12 +2,14 @@
 //! Slint properties and handles every callback.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use bitcoin::bip32::DerivationPath;
+use bitcoin::hashes::Hash as _;
 use bitcoin::{Address, Amount, OutPoint, Txid};
 use illidium_chain::ChainSource;
 use illidium_chain::demo::{DemoChain, DemoClient, GenTx, generate_history};
@@ -425,6 +427,9 @@ pub struct App {
     generation: Option<Generation>,
     review: Option<Review>,
     bump: Option<Bump>,
+    /// Decoys cached per wallet tag (how many), checked now and then.
+    decoys_saved: HashMap<[u8; 32], usize>,
+    decoys_checked: Instant,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
@@ -521,6 +526,8 @@ pub fn start(
             generation: None,
             review: None,
             bump: None,
+            decoys_saved: HashMap::new(),
+            decoys_checked: Instant::now(),
             tx_dialogs: Vec::new(),
             addr_txs: None,
             message: None,
@@ -954,20 +961,28 @@ impl App {
     /// be used means no connection, never a direct one.
     /// The first server for wallets on `chain`.
     fn server_target(&self, chain: Chain) -> Result<Target, &'static str> {
-        let srv = self
-            .settings
-            .server_for(chain.name())
-            .ok_or("no Electrum server for this network: add one in Settings")?;
+        Ok(self.server_targets(chain)?.remove(0))
+    }
+
+    /// The servers a wallet on `chain` uses (at least one).
+    fn server_targets(&self, chain: Chain) -> Result<Vec<Target>, &'static str> {
+        let servers = self.settings.servers_for(chain.name());
+        if servers.is_empty() {
+            return Err("no Electrum server for this network: add one in Settings");
+        }
         let proxy = Proxy::parse(&self.settings.tor_proxy)
             .map_err(|_| "the proxy setting is invalid: fix it in Settings")?;
-        Ok(Target {
-            host: srv.host.clone(),
-            port: srv.port,
-            tls: srv.tls,
-            pin: srv.cert.clone(),
-            proxy,
-            isolation: String::new(),
-        })
+        Ok(servers
+            .into_iter()
+            .map(|srv| Target {
+                host: srv.host.clone(),
+                port: srv.port,
+                tls: srv.tls,
+                pin: srv.cert.clone(),
+                proxy: proxy.clone(),
+                isolation: String::new(),
+            })
+            .collect())
     }
 
     /// The chain source for a wallet: the demo chain for demo wallets, the
@@ -977,8 +992,35 @@ impl App {
         if w.demo {
             return Box::new(DemoClient::new(self.chain.clone()));
         }
-        let mut c: Box<dyn ChainSource> = match self.server_target(w.chain) {
-            Ok(t) => Box::new(illidium_chain::electrum::ElectrumClient::new(t, w.chain)),
+        let mut c: Box<dyn ChainSource> = match self.server_targets(w.chain) {
+            Ok(mut t) if t.len() == 1 => Box::new(illidium_chain::electrum::ElectrumClient::new(
+                t.remove(0),
+                w.chain,
+            )),
+            Ok(t) => {
+                use illidium_chain::multi::{Mode, MultiClient, Privacy};
+                let tag = wallet_tag(w);
+                let cached_decoys = if self.settings.decoys > 0 {
+                    crate::settings::load_decoys(&tag)
+                } else {
+                    Vec::new()
+                };
+                Box::new(MultiClient::new(
+                    t,
+                    w.chain,
+                    Privacy {
+                        key: self.settings.key(),
+                        wallet: tag,
+                        cached_decoys,
+                        mode: if self.settings.split_addresses {
+                            Mode::Split
+                        } else {
+                            Mode::Compare
+                        },
+                        decoys_per_address: self.settings.decoys,
+                    },
+                ))
+            }
             Err(e) => Box::new(NoServer(e)),
         };
         c.resume(w.known_txs());
@@ -1701,11 +1743,21 @@ impl App {
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
-            if let Some(pin) = s.client.learned_pin()
-                && !s.wallet.borrow().demo
-            {
+            if self.decoys_checked.elapsed() >= Duration::from_secs(5) && !s.wallet.borrow().demo {
+                let d = s.client.decoys();
+                let tag = wallet_tag(&s.wallet.borrow());
+                if !d.is_empty() && self.decoys_saved.get(&tag) != Some(&d.len()) {
+                    crate::settings::save_decoys(&tag, &d);
+                    self.decoys_saved.insert(tag, d.len());
+                }
+            }
+            let s = &mut self.sessions[i];
+            let pins = s.client.learned_pins();
+            if !pins.is_empty() && !s.wallet.borrow().demo {
                 let chain = s.wallet.borrow().chain;
-                self.pin_certificate(chain, pin);
+                for (server, pin) in pins {
+                    self.pin_certificate(chain, &server, pin);
+                }
             }
             let s = &mut self.sessions[i];
             if s.dirty()
@@ -1715,6 +1767,9 @@ impl App {
             {
                 self.signer.call(req, p);
             }
+        }
+        if self.decoys_checked.elapsed() >= Duration::from_secs(5) {
+            self.decoys_checked = Instant::now();
         }
         if let Some(s) = self.session()
             && s.wallet.borrow().version() != s.seen_version
@@ -4554,7 +4609,9 @@ impl App {
         d.set_warn_fee_percent(st.warn_fee_percent as i32);
         d.set_dust(st.dust_threshold.min(i32::MAX as u64) as i32);
         d.set_tor_proxy(st.tor_proxy.as_str().into());
-        d.set_min_servers(st.min_servers as i32);
+        d.set_servers_at_once(st.servers_at_once.max(1) as i32);
+        d.set_split_addresses(st.split_addresses);
+        d.set_decoys(st.decoys as i32);
         let servers = Rc::new(VecModel::from(
             st.servers
                 .iter()
@@ -4646,7 +4703,10 @@ impl App {
             dust_threshold: d.get_dust().max(0) as u64,
             servers,
             tor_proxy: d.get_tor_proxy().trim().to_string(),
-            min_servers: d.get_min_servers().max(1) as u32,
+            servers_at_once: d.get_servers_at_once().clamp(1, 5) as u32,
+            split_addresses: d.get_split_addresses(),
+            decoys: d.get_decoys().clamp(0, 3) as u32,
+            privacy_key: self.settings.privacy_key.clone(),
             default_servers: self.settings.default_servers,
         };
         match st.save() {
@@ -4660,11 +4720,17 @@ impl App {
             }
         }
         let servers_changed = Chain::ALL.iter().any(|c| {
-            match (st.server_for(c.name()), self.settings.server_for(c.name())) {
-                (Some(a), Some(b)) => !a.same_endpoint(b) || a.cert != b.cert,
-                (a, b) => a.is_some() != b.is_some(),
-            }
-        }) || st.tor_proxy != self.settings.tor_proxy;
+            let (a, b) = (
+                st.servers_for(c.name()),
+                self.settings.servers_for(c.name()),
+            );
+            a.len() != b.len()
+                || a.iter()
+                    .zip(&b)
+                    .any(|(a, b)| !a.same_endpoint(b) || a.cert != b.cert)
+        }) || st.tor_proxy != self.settings.tor_proxy
+            || st.split_addresses != self.settings.split_addresses
+            || st.decoys != self.settings.decoys;
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
         for s in &self.sessions {
@@ -4687,14 +4753,14 @@ impl App {
         self.refresh();
     }
 
-    /// Saves the certificate a client pinned on first use with the first
-    /// server of its network (the one its clients connect to).
-    fn pin_certificate(&mut self, chain: Chain, pin: String) {
+    /// Saves the certificate a client pinned on first use with that
+    /// server ("host:port") of its network.
+    fn pin_certificate(&mut self, chain: Chain, server: &str, pin: String) {
         let Some(srv) = self
             .settings
             .servers
             .iter_mut()
-            .find(|s| s.network == chain.name())
+            .find(|s| s.network == chain.name() && format!("{}:{}", s.host, s.port) == server)
         else {
             return;
         };
@@ -5021,6 +5087,17 @@ impl App {
 /// (unless allowed in Settings) unconfirmed payments from others are
 /// counted apart.
 /// "1 of 2 signatures: …" for a multisig PSBT that is not complete.
+/// Stands for a wallet in decoy choices and their cache: a hash of its
+/// first address (or of its name).
+fn wallet_tag(w: &Wallet) -> [u8; 32] {
+    let tag = w
+        .addresses()
+        .first()
+        .map(|a| a.spk.to_bytes())
+        .unwrap_or_else(|| w.name.as_bytes().to_vec());
+    bitcoin::hashes::sha256::Hash::hash(&tag).to_byte_array()
+}
+
 fn signatures_left(psbt: &bitcoin::Psbt) -> String {
     let mut worst: Option<(usize, usize)> = None;
     for i in &psbt.inputs {

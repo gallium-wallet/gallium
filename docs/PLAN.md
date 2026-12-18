@@ -121,7 +121,7 @@ exercised by the demo's "lying server" buttons:
 | Double spends | Resolved locally: confirmed > our own (newest wins, i.e. our fee bump) > others. A validly signed spend of our coins that this wallet did not make raises an alert (seed used elsewhere?). |
 | Unconfirmed incoming payments | Shown as unconfirmed and not spent by automatic coin selection (configurable). |
 | Server's transactions (`ElectrumClient`) | Fetched by txid and dropped unless the computed txid matches; parents fetched too, so input amounts are verified. |
-| Confirmations (**done** on mainnet) | Merkle proof against checked headers. The app ships a checkpoint (`crates/chain/src/checkpoints/mainnet.bin`): the header at a recent height C plus the hash of every 2016th block, made by `examples/spv_checkpoint.rs` from a full check of every header since genesis (links, proof of work, difficulty adjustments, median time) and compared with two block explorers. Headers after C must extend it under those rules; a block before C is checked by linking its headers to the next listed hash (electrs has no `cp_height` proofs). Until proven a transaction is reported unconfirmed and the status line counts it. Proofs are saved with the wallet; those within 6 blocks of the tip are checked again on each connection. A valid inclusion proof implies miners validated the signatures. Still open: comparing tips across servers; refreshing the checkpoint each release; testnet/signet checkpoints (there, confirmations are the server's word, said in the status line). |
+| Confirmations (**done** on mainnet) | Merkle proof against checked headers. The app ships a checkpoint (`crates/chain/src/checkpoints/mainnet.bin`): the header at a recent height C plus the hash of every 2016th block, made by `examples/spv_checkpoint.rs` from a full check of every header since genesis (links, proof of work, difficulty adjustments, median time) and compared with two block explorers. Headers after C must extend it under those rules; a block before C is checked by linking its headers to the next listed hash (electrs has no `cp_height` proofs). Until proven a transaction is reported unconfirmed and the status line counts it. Proofs are saved with the wallet; those within 6 blocks of the tip are checked again on each connection. A valid inclusion proof implies miners validated the signatures. Several servers' checked chains are compared (see below). Still open: refreshing the checkpoint each release; testnet/signet checkpoints (there, confirmations are the server's word, said in the status line). |
 | Broadcast | The returned txid must equal the computed one. |
 | Fee estimates (milestone 2) | Bounded and compared across servers; high fees warned about (configurable thresholds). |
 
@@ -129,15 +129,33 @@ What a malicious server can still do: hide transactions (mitigated by
 multiple servers or your own server) and learn your addresses (privacy:
 own server, Tor, per-compartment connections).
 
-**Decoy addresses (idea, optional, user's request 2026-12-18).** Spread
-the wallet's address subscriptions over several servers at once, each
-seeing only part of them, and mix in subscriptions for random addresses
-that are not ours (real, used addresses taken from recent blocks, so they
-look like a wallet's), so no one server learns the wallet's full address
-set or which of the addresses it sees are ours. The split need not be
-remembered between sessions. Open: picking decoys that do not stand out
-(script type, age, activity), keeping a wallet's own addresses on one
-Tor circuit per server, and costs (more subscriptions, more traffic).
+**Several servers and decoy addresses (done, `chain::multi`).** Settings →
+"Use at once N servers per wallet" (the first N of its network). Each
+server has its own connection, checked header chain and Tor circuit; their
+reports are merged (new once any server lists a transaction, confirmed once
+any proves it, dropped once none lists it; highest checked tip; median fee
+estimates), and a server behind the others or on another branch below the
+tip is named in the status line. Two ways to use them:
+- *Compare*: every server is asked about every address, so one server can
+  no longer hide a transaction.
+- *Split* (user's request 2026-12-18): each address goes to one server,
+  picked by rendezvous hashing with a per-installation key
+  (`privacy_key` in settings). Nothing records who got what, yet every
+  session asks the same server, so no server collects the whole wallet
+  over time; adding or removing a server moves only its share.
+- *Decoys* (0–3 per address, two servers or more): real addresses from
+  past blocks (fixed height window per network), chosen by the same key,
+  subscribed and fetched like the wallet's but never reported. A decoy's
+  transaction is looked up (`id_from_pos`) on a different server than the
+  one that subscribes it. Found decoys are cached per wallet in
+  `<config>/Illidium/decoys/` so later sessions subscribe them in one batch
+  with the wallet's own (they are not the wallet's addresses, and the
+  routing is recomputed, not stored). Busy addresses are avoided (no
+  consolidations or batch payouts, no address reuse visible from the
+  inputs); a decoy the server refuses is ignored, and a server that fails
+  twice before it is up while it has decoys drops them. Cost: lookups take
+  1–2 s each on electrs, so the first sync waits up to 30 s for decoys and
+  finds the rest in the background.
 
 ## Signer process (trusted side)
 
@@ -474,7 +492,7 @@ Control panel:
 |---|---|---|
 | 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
 | 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
-| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched; SPV checks of headers and merkle proofs from a shipped checkpoint; TLS (CA-signed, or self-signed pinned on first use); SOCKS5 proxy/Tor with names resolved by the proxy, .onion servers and a Tor circuit per wallet) → second server to compare with → testnet4/signet |
+| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched; SPV checks of headers and merkle proofs from a shipped checkpoint; TLS (CA-signed, or self-signed pinned on first use); SOCKS5 proxy/Tor with names resolved by the proxy, .onion servers and a Tor circuit per wallet) ; **several servers done**: compared or split, decoy addresses (see "Server trust model") → testnet4/signet checkpoints |
 | 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, sweep; **fee bumping done**: increase fee and cancel (RBF, BIP 125 rules, extra coins only from the compartments already spent, confirmed only), speed up with a child (CPFP, priced for the pair) |
 | 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
 | 5 | Multisig | sortedmulti, cosigner workflow, device registration |

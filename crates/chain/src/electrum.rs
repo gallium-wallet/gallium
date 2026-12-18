@@ -24,10 +24,10 @@
 //! restart costs one subscription and one history per used script, plus
 //! only the new transactions.
 //!
-//! Not yet: TLS, Tor, a second server to compare with (a server can still
-//! leave transactions out).
+//! Several servers at once, decoy addresses and comparing them: see
+//! [`crate::multi`], which drives one of these workers per server.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -39,7 +39,7 @@ use bitcoin::block::Header;
 use bitcoin::consensus::{deserialize, serialize};
 use bitcoin::hashes::{Hash, sha256, sha256d};
 use bitcoin::hex::{DisplayHex, FromHex};
-use bitcoin::{ScriptBuf, Transaction, Txid};
+use bitcoin::{BlockHash, ScriptBuf, Transaction, Txid};
 use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 use illidium_core::types::Chain;
 use serde_json::{Value, json};
@@ -85,14 +85,30 @@ struct Shared {
     fees: Option<FeeEstimates>,
     /// A self-signed certificate seen first on this connection (SHA-256).
     new_pin: Option<String>,
+    /// The last checked block hashes, up to the tip (for comparing
+    /// servers).
+    recent: Vec<(u32, BlockHash)>,
 }
 
-enum Input {
+/// Answers to a batch of requests, or why there are none (not connected).
+pub(crate) type CallReply = Result<Vec<Result<Value, String>>, String>;
+
+/// Recent block hashes kept for comparing servers.
+const RECENT: u32 = 12;
+/// Decoy scripts with longer histories get no transactions fetched.
+const DECOY_MAX_HISTORY: usize = 20;
+
+pub(crate) enum Input {
     /// A line from connection `conn_gen`.
     Line(u64, Value),
     /// Connection `conn_gen` ended.
     Closed(u64, String),
     Watch(Vec<ScriptBuf>),
+    /// Scripts of the wallet and decoys (not the wallet's: subscribed and
+    /// fetched like the wallet's, never reported), subscribed together.
+    WatchMixed(Vec<ScriptBuf>, Vec<ScriptBuf>),
+    /// Requests for another part of the app (decoy lookups).
+    Call(Vec<(String, Value)>, Sender<CallReply>),
     /// Transactions the wallet already has, with what it knows of them.
     Known(Vec<(Transaction, TxStatus)>),
     Broadcast(Transaction, Sender<Result<Txid, String>>),
@@ -130,6 +146,30 @@ impl ElectrumClient {
             events,
             shared,
         }
+    }
+}
+
+impl ElectrumClient {
+    /// Where commands for its worker go.
+    pub(crate) fn input(&self) -> Sender<Input> {
+        self.input.clone()
+    }
+    /// The status line of this connection.
+    pub(crate) fn status(&self) -> String {
+        self.shared
+            .lock()
+            .map(|s| s.status.clone())
+            .unwrap_or_default()
+    }
+    /// The last checked block hashes (height ascending).
+    pub(crate) fn recent(&self) -> Vec<(u32, BlockHash)> {
+        self.shared
+            .lock()
+            .map(|s| s.recent.clone())
+            .unwrap_or_default()
+    }
+    pub(crate) fn fees(&self) -> Option<FeeEstimates> {
+        self.shared.lock().ok().and_then(|s| s.fees)
     }
 }
 
@@ -176,8 +216,14 @@ impl ChainSource for ElectrumClient {
         self.shared.lock().map(|s| s.connected).unwrap_or(false)
     }
 
-    fn learned_pin(&self) -> Option<String> {
-        self.shared.lock().ok().and_then(|s| s.new_pin.clone())
+    fn learned_pins(&self) -> Vec<(String, String)> {
+        self.shared
+            .lock()
+            .ok()
+            .and_then(|s| s.new_pin.clone())
+            .map(|p| (self.server.clone(), p))
+            .into_iter()
+            .collect()
     }
 
     fn fee_estimates(&self) -> FeeEstimates {
@@ -284,6 +330,16 @@ struct Worker {
     // answers then always lead to the same requests.
     /// Watched scripts by script hash.
     scripts: BTreeMap<String, ScriptBuf>,
+    /// Which of them are decoys: never reported to the wallet.
+    decoys: BTreeSet<String>,
+    /// Decoy transactions fetched already.
+    decoy_seen: HashSet<Txid>,
+    /// Sessions in a row that failed before they were up, with decoys.
+    stalls: u32,
+    /// This connection got through its first sync.
+    live: bool,
+    /// Decoys were given up on (see `drop_decoys`); later ones are refused.
+    decoys_dropped: bool,
     /// Last subscription status per script hash (None: no history).
     status: BTreeMap<String, Option<String>>,
     /// History per script hash: txid → height (≤ 0: mempool).
@@ -332,6 +388,11 @@ impl Worker {
             answers: HashMap::new(),
             later: Vec::new(),
             scripts: BTreeMap::new(),
+            decoys: BTreeSet::new(),
+            decoy_seen: HashSet::new(),
+            stalls: 0,
+            live: false,
+            decoys_dropped: false,
             status: BTreeMap::new(),
             history: BTreeMap::new(),
             txs: HashMap::new(),
@@ -365,6 +426,17 @@ impl Worker {
             match r {
                 Err(Error::Stop) => return,
                 Err(Error::Conn(e)) => {
+                    // A server that fails twice before it is up while it
+                    // has decoys may be choking on one (a busy address):
+                    // it keeps only the wallet's scripts.
+                    if self.live || self.decoys.is_empty() {
+                        self.stalls = 0;
+                    } else {
+                        self.stalls += 1;
+                        if self.stalls >= 2 {
+                            self.drop_decoys();
+                        }
+                    }
                     self.set_status(format!("disconnected: {e}"), false);
                     if self.wait(self.pace.retry).is_err() {
                         return;
@@ -386,10 +458,17 @@ impl Worker {
             match self.input.recv_timeout(left) {
                 Ok(Input::Stop) | Err(RecvTimeoutError::Disconnected) => return Err(Error::Stop),
                 Ok(Input::Watch(s)) => {
-                    self.add_scripts(s);
+                    self.add_scripts(s, false);
+                }
+                Ok(Input::WatchMixed(s, d)) => {
+                    self.add_scripts(s, false);
+                    self.add_scripts(d, true);
                 }
                 Ok(Input::Known(k)) => self.add_known(k),
                 Ok(Input::Broadcast(_, reply)) => {
+                    let _ = reply.send(Err("not connected to the server".into()));
+                }
+                Ok(Input::Call(_, reply)) => {
                     let _ = reply.send(Err("not connected to the server".into()));
                 }
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
@@ -397,13 +476,35 @@ impl Worker {
         }
     }
 
-    /// Records new scripts; returns their hashes.
-    fn add_scripts(&mut self, scripts: Vec<ScriptBuf>) -> Vec<String> {
+    fn drop_decoys(&mut self) {
+        for h in std::mem::take(&mut self.decoys) {
+            self.scripts.remove(&h);
+            self.status.remove(&h);
+            self.history.remove(&h);
+            self.dirty.remove(&h);
+        }
+        self.decoys_dropped = true;
+    }
+
+    /// Records new scripts (decoys: never reported); returns their
+    /// hashes. A wallet script given as a decoy before stays a decoy
+    /// until given as the wallet's.
+    fn add_scripts(&mut self, scripts: Vec<ScriptBuf>, decoy: bool) -> Vec<String> {
         let mut new = Vec::new();
+        if decoy && self.decoys_dropped {
+            return new;
+        }
         for s in scripts {
             let h = script_hash(&s);
+            if !decoy && self.decoys.remove(&h) {
+                // Ours after all: fetch it as the wallet's.
+                self.dirty.insert(h.clone());
+            }
             if !self.scripts.contains_key(&h) {
                 self.scripts.insert(h.clone(), s);
+                if decoy {
+                    self.decoys.insert(h.clone());
+                }
                 new.push(h);
             }
         }
@@ -448,6 +549,7 @@ impl Worker {
         }
         self.conn_gen = conn_gen;
         self.link = Some(link);
+        self.live = false;
         self.answers.clear();
         // The old connection's lines go; the wallet's commands stay.
         self.later
@@ -559,6 +661,7 @@ impl Worker {
         self.subscribe(&all)?;
         self.refresh()?;
         let mut last_ping = Instant::now();
+        self.live = true;
         loop {
             let checks = match &self.headers {
                 None => ", confirmations not checked (no checkpoint)".to_string(),
@@ -571,8 +674,15 @@ impl Worker {
             };
             self.set_status(
                 format!(
-                    "connected ({transport}, protocol {version}), {} scripts{checks}",
-                    self.scripts.len()
+                    "connected ({transport}, protocol {version}), {} scripts{decoys}{checks}",
+                    self.scripts.len() - self.decoys.len(),
+                    decoys = if self.decoys_dropped {
+                        " (decoys dropped: the server choked on one)".to_string()
+                    } else if self.decoys.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" + {} decoys", self.decoys.len())
+                    }
                 ),
                 true,
             );
@@ -593,11 +703,28 @@ impl Worker {
                 Some(Input::Closed(g, e)) if g == self.conn_gen => return Err(conn(e)),
                 Some(Input::Line(..) | Input::Closed(..)) => {}
                 Some(Input::Watch(s)) => {
-                    let new = self.add_scripts(s);
+                    let new = self.add_scripts(s, false);
                     if !new.is_empty() {
                         self.set_status(format!("subscribing {} scripts…", new.len()), true);
                         self.subscribe(&new)?;
                     }
+                }
+                Some(Input::WatchMixed(s, d)) => {
+                    let mut new = self.add_scripts(s, false);
+                    new.extend(self.add_scripts(d, true));
+                    // One batch in hash order: decoys and the wallet's
+                    // scripts look alike.
+                    new.sort();
+                    if !new.is_empty() {
+                        self.set_status(format!("subscribing {} scripts…", new.len()), true);
+                        self.subscribe(&new)?;
+                    }
+                }
+                Some(Input::Call(reqs, reply)) => {
+                    let r: Vec<(&str, Value)> =
+                        reqs.iter().map(|(m, p)| (m.as_str(), p.clone())).collect();
+                    let answers = self.call_many(&r)?;
+                    let _ = reply.send(Ok(answers));
                 }
                 Some(Input::Known(k)) => self.add_known(k),
                 Some(Input::Broadcast(tx, reply)) => {
@@ -658,11 +785,21 @@ impl Worker {
         let Some(mut chain) = self.headers.take() else {
             let time = header.time as u64;
             self.header_time.insert(height, time);
+            if let Ok(mut g) = self.shared.lock() {
+                g.recent = vec![(height, header.block_hash())];
+            }
             let _ = self.events.send(ChainEvent::Tip { height, time });
             return Ok(());
         };
         let r = self.sync_headers(&mut chain, height, &header);
         let (tip, time) = (chain.tip_height(), chain.tip().time as u64);
+        let from = tip.saturating_sub(RECENT - 1).max(chain.start());
+        let recent = (from..=tip)
+            .filter_map(|h| chain.hash(h).map(|b| (h, b)))
+            .collect();
+        if let Ok(mut g) = self.shared.lock() {
+            g.recent = recent;
+        }
         self.headers = Some(chain);
         if let Some(fork) = r? {
             // Proofs above the fork were for blocks that may be gone.
@@ -755,7 +892,13 @@ impl Worker {
             .collect();
         let answers = self.call_many(&reqs)?;
         for (h, a) in hashes.iter().zip(answers) {
-            let st = a.map_err(conn)?.as_str().map(String::from);
+            let st = match a {
+                Ok(v) => v.as_str().map(String::from),
+                // A decoy the server will not serve (too long a
+                // history): left alone, the connection stays.
+                Err(_) if self.decoys.contains(h) => continue,
+                Err(e) => return Err(conn(e)),
+            };
             let changed = self.status.get(h) != Some(&st);
             self.status.insert(h.clone(), st.clone());
             if changed {
@@ -795,7 +938,11 @@ impl Worker {
             self.history.remove(h);
         }
         for (h, a) in with_history.into_iter().zip(answers) {
-            let list = a.map_err(conn)?;
+            let list = match a {
+                Ok(l) => l,
+                Err(_) if self.decoys.contains(h.as_str()) => continue,
+                Err(e) => return Err(conn(e)),
+            };
             let mut m = BTreeMap::new();
             for e in list.as_array().into_iter().flatten() {
                 let (Some(txid), Some(height)) = (
@@ -813,6 +960,21 @@ impl Worker {
                 m.insert(txid, height);
             }
             self.history.insert(h.clone(), m);
+        }
+
+        // Decoys get their transactions fetched like the wallet's would
+        // (short histories only), and then forgotten.
+        let decoy_txs: Vec<Txid> = self
+            .history
+            .iter()
+            .filter(|(sh, m)| self.decoys.contains(*sh) && m.len() <= DECOY_MAX_HISTORY)
+            .flat_map(|(_, m)| m.keys().copied())
+            .filter(|t| !self.decoy_seen.contains(t) && !self.txs.contains_key(t))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if !decoy_txs.is_empty() {
+            self.fetch_decoys(&decoy_txs)?;
         }
 
         let all = self.listed();
@@ -856,7 +1018,10 @@ impl Worker {
     /// Every transaction in any history, with its height (≤ 0: mempool).
     fn listed(&self) -> BTreeMap<Txid, i64> {
         let mut all = BTreeMap::new();
-        for m in self.history.values() {
+        for (sh, m) in &self.history {
+            if self.decoys.contains(sh) {
+                continue;
+            }
             for (t, h) in m {
                 all.insert(*t, *h);
             }
@@ -1067,6 +1232,17 @@ impl Worker {
                 self.txs.insert(*id, tx);
             }
         }
+        Ok(())
+    }
+
+    /// Fetches decoy transactions (as a wallet would) without keeping them.
+    fn fetch_decoys(&mut self, ids: &[Txid]) -> Res<()> {
+        let reqs: Vec<(&str, Value)> = ids
+            .iter()
+            .map(|t| ("blockchain.transaction.get", json!([t.to_string()])))
+            .collect();
+        self.call_many(&reqs)?;
+        self.decoy_seen.extend(ids.iter().copied());
         Ok(())
     }
 
@@ -1558,7 +1734,7 @@ pub mod scripted {
             isolation: String::new(),
         };
         let (mut w, events) = Worker::new(target, chain, dial, pace);
-        w.add_scripts(scripts);
+        w.add_scripts(scripts, false);
         w.add_known(known);
         let shared = w.shared.clone();
         w.run();
@@ -1729,6 +1905,98 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         panic!("timed out: {events:?} / {}", c.description());
+    }
+
+    /// A regtest server: the wallet's script pays in `ours`, one decoy has a
+    /// payment too, another is refused (too long a history).
+    fn decoy_server(ours: Transaction, theirs: Transaction, refused: String) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let tip = bitcoin::blockdata::constants::genesis_block(bitcoin::Network::Regtest).header;
+        let by_hash: HashMap<String, Transaction> = [&ours, &theirs]
+            .into_iter()
+            .map(|t| (script_hash(&t.output[0].script_pubkey), t.clone()))
+            .collect();
+        thread::spawn(move || {
+            for stream in l.incoming() {
+                let Ok(stream) = stream else { return };
+                let mut w = stream.try_clone().unwrap();
+                let (by_hash, refused) = (by_hash.clone(), refused.clone());
+                thread::spawn(move || {
+                    for line in BufReader::new(stream).lines() {
+                        let Ok(line) = line else { return };
+                        let v: Value = serde_json::from_str(&line).unwrap();
+                        let p0 = v["params"][0].as_str().unwrap_or("").to_string();
+                        let answer = match v["method"].as_str().unwrap() {
+                            "server.version" => Ok(json!(["fake", "1.4"])),
+                            "blockchain.headers.subscribe" => Ok(json!({
+                                "height": 0,
+                                "hex": serialize(&tip).to_lower_hex_string()
+                            })),
+                            "blockchain.estimatefee" => Ok(json!(-1)),
+                            "blockchain.scripthash.subscribe"
+                            | "blockchain.scripthash.get_history"
+                                if p0 == refused =>
+                            {
+                                Err("history too large")
+                            }
+                            "blockchain.scripthash.subscribe" => Ok(if by_hash.contains_key(&p0) {
+                                json!("s")
+                            } else {
+                                Value::Null
+                            }),
+                            "blockchain.scripthash.get_history" => Ok(json!([
+                                {"tx_hash": by_hash[&p0].compute_txid().to_string(), "height": 0}
+                            ])),
+                            "blockchain.transaction.get" => Ok(by_hash
+                                .values()
+                                .find(|t| t.compute_txid().to_string() == p0)
+                                .map(|t| json!(serialize(t).to_lower_hex_string()))
+                                .unwrap_or(Value::Null)),
+                            _ => Ok(Value::Null),
+                        };
+                        let msg = match answer {
+                            Ok(r) => json!({"jsonrpc": "2.0", "id": v["id"], "result": r}),
+                            Err(e) => json!({"jsonrpc": "2.0", "id": v["id"],
+                                "error": {"code": 1, "message": e}}),
+                        };
+                        let mut out = serde_json::to_vec(&msg).unwrap();
+                        out.push(b'\n');
+                        if w.write_all(&out).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn decoys_are_fetched_but_never_reported() {
+        use bitcoin::WPubkeyHash;
+        let spk = |n| ScriptBuf::new_p2wpkh(&WPubkeyHash::from_byte_array([n; 20]));
+        let (ours, decoy, busy) = (spk(1), spk(2), spk(3));
+        let (pay_ours, pay_decoy) = (payment(&ours), payment(&decoy));
+        let port = decoy_server(pay_ours.clone(), pay_decoy, script_hash(&busy));
+        let mut c = ElectrumClient::new(local(port), Chain::Regtest);
+        c.input()
+            .send(Input::WatchMixed(vec![ours], vec![decoy, busy]))
+            .unwrap();
+        let (events, desc) = wait_for(&mut c, |ev, d| {
+            !ev.is_empty() && d.contains("1 scripts + 2 decoys")
+        });
+        // Only the wallet's own transaction; the refused decoy did not end
+        // the connection.
+        let txs: Vec<Txid> = events
+            .iter()
+            .filter_map(|e| match e {
+                ChainEvent::Tx { tx, .. } => Some(tx.compute_txid()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(txs, vec![pay_ours.compute_txid()], "{desc}");
+        assert!(c.connected(), "{desc}");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use bitcoin::hex::{DisplayHex, FromHex};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -76,8 +77,18 @@ pub struct Settings {
     /// SOCKS5 proxy, e.g. "127.0.0.1:9050" (Tor) or
     /// "user:password@host:port"; empty: direct.
     pub tor_proxy: String,
-    /// Compare the chain tip across this many servers before trusting it.
-    pub min_servers: u32,
+    /// How many servers of its network a wallet uses at once (the first
+    /// ones in the list).
+    #[serde(alias = "min_servers")]
+    pub servers_at_once: u32,
+    /// With several servers: each address is asked of one server only
+    /// (privacy) instead of every server (comparison).
+    pub split_addresses: bool,
+    /// Decoy addresses per address of the wallet (several servers only).
+    pub decoys: u32,
+    /// Random, per installation (hex): decides which server is asked
+    /// about which address, and which decoys. Made on first start.
+    pub privacy_key: String,
     /// The default servers added so far (their list version), so ones
     /// the user removed do not come back. Missing in older files: 0.
     #[serde(default)]
@@ -97,7 +108,10 @@ impl Default for Settings {
             dust_threshold: 1000,
             servers: default_servers(),
             tor_proxy: String::new(),
-            min_servers: 1,
+            servers_at_once: 1,
+            split_addresses: false,
+            decoys: 0,
+            privacy_key: String::new(),
             default_servers: DEFAULTS,
         }
     }
@@ -127,7 +141,21 @@ impl Settings {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         s.add_defaults();
+        s.make_key();
         s
+    }
+
+    /// Makes the privacy key if there is none (it then needs saving).
+    fn make_key(&mut self) {
+        if <[u8; 32]>::from_hex(&self.privacy_key).is_err() {
+            let k: [u8; 32] = bitcoin::secp256k1::rand::random();
+            self.privacy_key = k.to_lower_hex_string();
+            let _ = self.save();
+        }
+    }
+
+    pub fn key(&self) -> [u8; 32] {
+        <[u8; 32]>::from_hex(&self.privacy_key).unwrap_or([0; 32])
     }
 
     /// Adds the default servers the settings do not have yet (once).
@@ -143,9 +171,14 @@ impl Settings {
         self.default_servers = DEFAULTS;
     }
 
-    /// The first server for `network` (a `Chain` name).
-    pub fn server_for(&self, network: &str) -> Option<&Server> {
-        self.servers.iter().find(|s| s.network == network)
+    /// The servers a wallet on `network` uses: the first
+    /// `servers_at_once` of its network.
+    pub fn servers_for(&self, network: &str) -> Vec<&Server> {
+        self.servers
+            .iter()
+            .filter(|s| s.network == network)
+            .take(self.servers_at_once.max(1) as usize)
+            .collect()
     }
 
     pub fn save(&self) -> Result<PathBuf, String> {
@@ -162,6 +195,48 @@ impl Settings {
     }
 }
 
+/// Decoy addresses found for a wallet (by its tag), cached so the next
+/// session subscribes them together with the wallet's own at once. Only
+/// addresses that are not the wallet's, each with its index (which
+/// decides the server asked about it): `<config dir>/Illidium/decoys/`.
+fn decoy_path(tag: &[u8; 32]) -> Option<PathBuf> {
+    Some(
+        path()?
+            .parent()?
+            .join("decoys")
+            .join(format!("{}.json", tag.to_lower_hex_string())),
+    )
+}
+
+pub fn load_decoys(tag: &[u8; 32]) -> Vec<(u64, bitcoin::ScriptBuf)> {
+    let Some(list) = decoy_path(tag)
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<Vec<(u64, String)>>(&b).ok())
+    else {
+        return Vec::new();
+    };
+    list.into_iter()
+        .filter_map(|(i, h)| Some((i, bitcoin::ScriptBuf::from_hex(&h).ok()?)))
+        .collect()
+}
+
+pub fn save_decoys(tag: &[u8; 32], decoys: &[(u64, bitcoin::ScriptBuf)]) {
+    let Some(p) = decoy_path(tag) else { return };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let list: Vec<(u64, String)> = decoys
+        .iter()
+        .map(|(i, s)| (*i, s.to_hex_string()))
+        .collect();
+    if let Ok(json) = serde_json::to_vec(&list) {
+        let tmp = p.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,12 +248,9 @@ mod tests {
         let mut s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.servers[0].network, "Mainnet");
         s.add_defaults();
-        assert_eq!(s.server_for("Mainnet").unwrap().host, "node");
-        assert_eq!(
-            s.server_for("Testnet4").unwrap().host,
-            "blackie.c3-soft.com"
-        );
-        assert!(s.server_for("Signet").is_some());
+        assert_eq!(s.servers_for("Mainnet")[0].host, "node");
+        assert_eq!(s.servers_for("Testnet4")[0].host, "blackie.c3-soft.com");
+        assert!(!s.servers_for("Signet").is_empty());
         // Removed by the user: not added again.
         s.servers.truncate(1);
         s.add_defaults();

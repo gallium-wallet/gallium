@@ -5,6 +5,10 @@
 //!
 //! Then reopens the wallet from its saved form, as the app does after a
 //! restart, and syncs again: only what is new should come back.
+//!
+//! `SERVERS=n` connects n times at once (to the same server, standing in
+//! for several), `SPLIT=1` splits the addresses between the connections
+//! and `DECOYS=d` adds d decoy addresses per address.
 
 use std::time::{Duration, Instant};
 
@@ -21,7 +25,28 @@ const QUIET: Duration = Duration::from_secs(3);
 /// Syncs until the client has been quiet for a while; returns the number
 /// of events, the time taken and the client's description.
 fn sync(w: &mut Wallet, t: &mut Target) -> (usize, Duration, String) {
-    let mut c = ElectrumClient::new(t.clone(), Chain::Mainnet);
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok());
+    let n = env("SERVERS").unwrap_or(1).max(1);
+    let mut c: Box<dyn ChainSource> = if n == 1 {
+        Box::new(ElectrumClient::new(t.clone(), Chain::Mainnet))
+    } else {
+        use illidium_chain::multi::{Mode, MultiClient, Privacy};
+        Box::new(MultiClient::new(
+            (0..n).map(|_| t.clone()).collect(),
+            Chain::Mainnet,
+            Privacy {
+                key: [1; 32],
+                wallet: [2; 32],
+                mode: if env("SPLIT") == Some(1) {
+                    Mode::Split
+                } else {
+                    Mode::Compare
+                },
+                decoys_per_address: env("DECOYS").unwrap_or(0),
+                cached_decoys: Vec::new(),
+            },
+        ))
+    };
     c.resume(w.known_txs());
     let start = Instant::now();
     let mut quiet = Instant::now();
@@ -40,13 +65,18 @@ fn sync(w: &mut Wallet, t: &mut Target) -> (usize, Duration, String) {
             events += ev.len();
             w.apply(ev);
         }
-        if c.description().contains("connected (") && quiet.elapsed() > QUIET {
+        let d = c.description();
+        if std::env::var("DEBUG").is_ok() && start.elapsed().as_secs().is_multiple_of(5) {
+            eprintln!("[{:>3}s] {d}", start.elapsed().as_secs());
+        }
+        if d.contains("connected (") && !d.contains("finding decoys") && quiet.elapsed() > QUIET {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
     println!("fees: {:?}", c.fee_estimates());
-    if let Some(pin) = c.learned_pin() {
+    println!("status: {}", c.description());
+    if let Some((_, pin)) = c.learned_pins().pop() {
         println!("pinned certificate {pin}");
         t.pin = Some(pin);
     }

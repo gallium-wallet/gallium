@@ -2466,6 +2466,7 @@ version = "0.0.1"
 dependencies = [
  "arboard",
  "bitcoin",
+ "fontique",
  "illidium-chain",
  "illidium-core",
  "illidium-harden",
@@ -2504,6 +2505,7 @@ version = "0.0.1"
 dependencies = [
  "bip39",
  "bitcoin",
+ "fontique",
  "getrandom 0.4.4",
  "illidium-core",
  "illidium-harden",

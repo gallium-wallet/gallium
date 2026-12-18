@@ -40,3 +40,8 @@ slint-build.workspace = true
 # Slint's generated code needs `allow(unsafe_code)`, which `forbid` would reject.
 [lints.rust]
 unsafe_code = "deny"
+
+# Load fontconfig at run time: the Linux build has no target pkg-config or
+# sysroot to link it from.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

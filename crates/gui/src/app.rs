@@ -697,6 +697,20 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
             }
         }
     }));
+    g.on_comp_color(with_app!(weak, |a, c: slint::Color| {
+        a.set_comp_color([c.red(), c.green(), c.blue()]);
+    }));
+    g.on_comp_color_hex(with_app!(weak, |a, hex: SharedString| {
+        let h = hex.trim().trim_start_matches('#');
+        let rgb = (h.len() == 6)
+            .then(|| u32::from_str_radix(h, 16).ok())
+            .flatten()
+            .map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+        match rgb {
+            Some(rgb) => a.set_comp_color(rgb),
+            None => a.set_note("A colour is six hex digits, e.g. #4ca3dd."),
+        }
+    }));
     g.on_comp_action(with_app!(weak, |a, id: i32, action: SharedString| a
         .comp_action(id as CompartmentId, action.as_str())));
 }
@@ -1706,6 +1720,19 @@ impl App {
             .compartments()
             .get(idx as usize - 1)
             .map(|c| c.id)
+    }
+
+    /// The selected compartment's colour.
+    fn set_comp_color(&mut self, rgb: [u8; 3]) {
+        let g = self.ui.global::<WalletUi>();
+        let idx = g.get_comp_selected();
+        if let Some(s) = self.sessions.get(self.active) {
+            let mut w = s.wallet.borrow_mut();
+            if let Some(id) = w.compartments().get(idx as usize).map(|c| c.id) {
+                w.set_compartment_color(id, rgb);
+            }
+        }
+        g.set_comp_hex(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]).into());
     }
 
     fn comp_at(&self, idx: i32) -> CompartmentId {

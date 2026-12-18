@@ -133,6 +133,8 @@ export component CoinsTab inherits VerticalLayout {
                 RowBase {
                     index: i;
                     selected: row.selected;
+                    tint: row.color;
+                    hatched: row.change;
                     picked(m) => { WalletUi.coin-pick(i, m); }
                     HorizontalLayout {
                         padding-left: Theme.s2;

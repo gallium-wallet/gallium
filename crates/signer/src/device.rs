@@ -728,7 +728,7 @@ impl Device {
         let intro = text(
             "IMPORT SEED",
             &format!("{words} words"),
-            "Asked in a random order, with decoy\nwords mixed in. Type them, or click\nthem in on the keyboard below.",
+            "Asked in a random order, with decoy words mixed in. Type them, or click them in on the keyboard below.",
         );
         self.bring_to_front();
         self.pages(call, vec![intro], move |d, call| {
@@ -866,7 +866,7 @@ impl Device {
     ) {
         let page = password(
             "PASSPHRASE",
-            "Type the seed's passphrase.\nA different one opens a\ndifferent, empty wallet.",
+            "Type the seed's passphrase. A different one opens a different, empty wallet.",
             error,
         );
         self.ask_password(call, page, move |d, call, first| {

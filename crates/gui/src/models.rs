@@ -432,6 +432,7 @@ impl Model for AddrModel {
             label: a.label.as_str().into(),
             fresh: !a.revealed && a.tx_count == 0,
             frozen: a.frozen,
+            change: a.is_change(),
             selected: self.selected.borrow().contains(&id),
         })
     }

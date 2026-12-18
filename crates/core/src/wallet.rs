@@ -737,6 +737,15 @@ impl Wallet {
         }
     }
 
+    pub fn set_compartment_color(&mut self, id: CompartmentId, color: [u8; 3]) {
+        if let Some(c) = self.compartments.iter_mut().find(|c| c.id == id)
+            && c.color != color
+        {
+            c.color = color;
+            self.version += 1;
+        }
+    }
+
     pub fn compartments(&self) -> &[Compartment] {
         &self.compartments
     }

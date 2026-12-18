@@ -135,11 +135,27 @@ export component SortHeader inherits Rectangle {
 export component RowBase inherits Rectangle {
     in property <int> index;
     in property <bool> selected;
+    // A compartment's colour behind the row (transparent: none), striped
+    // for change.
+    in property <color> tint: transparent;
+    in property <bool> hatched;
     callback clicked();
     callback double-clicked();
     callback picked(int);
     height: Theme.row-height;
-    background: root.selected ? Theme.selection : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
+    background: root.selected
+        ? Theme.selection
+        : root.tint.alpha > 0
+            ? root.tint.transparentize(Math.mod(root.index, 2) == 1 ? 0.8 : 0.84)
+            : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
+    if root.hatched && !root.selected && root.tint.alpha > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("images/hatch.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: root.tint.transparentize(0.7);
+    }
     TouchArea {
         clicked => { root.clicked(); }
         double-clicked => { root.double-clicked(); }

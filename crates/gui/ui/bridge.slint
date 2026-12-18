@@ -16,6 +16,10 @@ export global WalletUi {
     in-out property <string> comp-rename-text;
     callback comp-add();
     callback comp-rename();
+    // A new colour for the selected compartment (a preset, or "#rrggbb").
+    callback comp-color(color);
+    callback comp-color-hex(string);
+    in-out property <string> comp-hex;
     callback comp-action(int, string);
 
     // History.

@@ -184,6 +184,8 @@ export component AddressesTab inherits VerticalLayout {
                 RowBase {
                     index: i;
                     selected: row.selected;
+                    tint: row.color;
+                    hatched: row.change;
                     picked(m) => { WalletUi.addr-pick(i, m); }
                     double-clicked => { WalletUi.addr-action(row.id, "txs"); }
                     HorizontalLayout {

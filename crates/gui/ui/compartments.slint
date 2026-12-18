@@ -1,4 +1,5 @@
 import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
 import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
@@ -123,4 +124,46 @@ export component CompartmentsTab inherits VerticalLayout {
         }
         Rectangle { }
     }
+
+    // Colour of the selected compartment: presets or any "#rrggbb".
+    colors := HorizontalLayout {
+        spacing: Theme.s2;
+        property <bool> on: WalletUi.comp-selected >= 0 && WalletUi.comp-selected < WalletUi.comp-rows.length;
+        property <color> current: self.on ? WalletUi.comp-rows[WalletUi.comp-selected].color : transparent;
+        opacity: self.on ? 1 : 0.45;
+        Muted {
+            text: "Colour";
+            vertical-alignment: center;
+            width: 50px;
+        }
+        for c in [#8e9aaf, #4ca3dd, #2f6fd0, #3eb8b0, #5fb46f, #8bbf3c, #c9b24a, #e0a03e, #e0723e, #d95f76, #d04a4a, #b57edc, #7a5fd0, #a0785a, #5a6475]: Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            background: c;
+            border-width: c == colors.current ? 2px : 0px;
+            border-color: Palette.foreground;
+            TouchArea {
+                enabled: colors.on;
+                mouse-cursor: pointer;
+                clicked => { WalletUi.comp-color(c); }
+            }
+        }
+        LineEdit {
+            width: 110px;
+            enabled: colors.on;
+            placeholder-text: "#rrggbb";
+            text <=> WalletUi.comp-hex;
+            font-family: Theme.mono;
+            accepted => { WalletUi.comp-color-hex(self.text); }
+        }
+        Button {
+            text: "Set";
+            enabled: colors.on && WalletUi.comp-hex != "";
+            clicked => { WalletUi.comp-color-hex(WalletUi.comp-hex); }
+        }
+        Rectangle { }
+    }
+    Muted { text: "Addresses and coins are tinted with their compartment's colour; change ones are striped."; }
 }

@@ -182,6 +182,22 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         tone: 2,
         ..page(6, "DONE")
     }];
+    // As `device::watch_pages` shows an account and an address.
+    let watch = vec![
+        Page {
+            big: "1 of 2".into(),
+            groups: groups(addr),
+            body: "Native SegWit (P2WPKH)\nxpub6CatWdiZ…3uwtDYB1\n[73c5da0a] m/84'/0'/0'\nfirst receive address"
+                .into(),
+            ..page(2, "WATCH ACCOUNT")
+        },
+        Page {
+            big: "2 of 2".into(),
+            groups: groups("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+            body: "Native SegWit (P2WPKH)".into(),
+            ..page(2, "WATCH ADDRESS")
+        },
+    ];
     vec![
         ("Ready", 0, ready),
         ("Locked", 2, locked),
@@ -192,6 +208,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ("Seed", 1, seed),
         ("Signed", 0, signed),
         ("Rejected", 2, rejected),
+        ("Watch", 1, watch),
     ]
 }
 

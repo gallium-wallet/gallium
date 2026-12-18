@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use bitcoin::Psbt;
 use illidium_core::keys::AddrPath;
-use illidium_core::types::ScriptType;
+use illidium_core::types::{Chain, ScriptType};
+use illidium_core::watch::WatchItem;
 use illidium_pipe::{
     Call, ErrorCode, Imported, Outbox, Reply, Request, Response, VERSION, WalletData, WalletId,
 };
@@ -120,6 +121,110 @@ fn btc(sats: u64) -> String {
         frac / 1000 % 1000,
         frac % 1000
     )
+}
+
+// ------------------------------------------------------------ watch-only
+
+/// Most items in one watch request.
+const MAX_WATCH: usize = 1000;
+/// Items shown one by one on the device; the rest are counted.
+const WATCH_PAGES: usize = 12;
+
+/// What a new wallet is made of.
+enum NewKind {
+    /// A random seed (demo wallets).
+    Demo,
+    Watch {
+        chain: Chain,
+        items: Vec<WatchItem>,
+        default_type: ScriptType,
+    },
+}
+
+/// Parses watch items; returns them and per-item errors (never echoing
+/// the item: it may be a private key pasted by mistake).
+fn parse_watch(items: &[String], chain: Chain) -> Result<(Vec<WatchItem>, Vec<String>), String> {
+    if items.is_empty() || items.len() > MAX_WATCH {
+        return Err(format!("watch 1 to {MAX_WATCH} items at a time"));
+    }
+    let (ok, errors) = illidium_core::watch::parse_list(&items.join("\n"), chain);
+    let errors = errors
+        .into_iter()
+        .map(|(line, e)| format!("item {line}: {e}"))
+        .collect();
+    Ok((ok, errors))
+}
+
+/// "2 accounts, 5 addresses".
+fn count_items(items: &[WatchItem]) -> String {
+    let accts = items
+        .iter()
+        .filter(|i| matches!(i, WatchItem::Account { .. }))
+        .count();
+    let addrs = items.len() - accts;
+    let n = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+    match (accts, addrs) {
+        (0, b) => n(b, "address", "addresses"),
+        (a, 0) => n(a, "account", "accounts"),
+        (a, b) => format!(
+            "{}, {}",
+            n(a, "account", "accounts"),
+            n(b, "address", "addresses")
+        ),
+    }
+}
+
+/// One page per keychain of `w` from index `from` on: accounts show
+/// their first receive address (compare it with the wallet the key came
+/// from), addresses themselves.
+fn watch_pages(w: &illidium_core::wallet::Wallet, from: usize) -> Vec<Page> {
+    use illidium_core::keys::KeychainKind;
+    let kcs = &w.keychains()[from.min(w.keychains().len())..];
+    let mut pages = Vec::new();
+    for (i, k) in kcs.iter().take(WATCH_PAGES).enumerate() {
+        let n = format!("{} of {}", i + 1, kcs.len());
+        match &k.kind {
+            KeychainKind::Account {
+                xpub, script_type, ..
+            } => {
+                let first = w
+                    .peek_fresh(k.id, false)
+                    .map(|a| w.addr(a).address.to_string())
+                    .unwrap_or_default();
+                let x = xpub.to_string();
+                let short = format!("{}…{}", &x[..12], &x[x.len() - 8..]);
+                pages.push(address(
+                    "WATCH ACCOUNT",
+                    &n,
+                    &first,
+                    &format!(
+                        "{}\n{short}\n{}\nfirst receive address",
+                        script_type.label(),
+                        k.origin()
+                    ),
+                    false,
+                ));
+            }
+            KeychainKind::Watched { address: a } => {
+                let t = w
+                    .addresses()
+                    .iter()
+                    .find(|x| x.keychain == k.id)
+                    .map(|x| x.script_type.label())
+                    .unwrap_or_default();
+                pages.push(address("WATCH ADDRESS", &n, &a.to_string(), t, false));
+            }
+            KeychainKind::Imported { .. } => {}
+        }
+    }
+    if kcs.len() > WATCH_PAGES {
+        pages.push(text(
+            "WATCH",
+            &format!("+{} more", kcs.len() - WATCH_PAGES),
+            "not shown one by one",
+        ));
+    }
+    pages
 }
 
 // ------------------------------------------------------------ flows
@@ -416,6 +521,8 @@ impl Device {
         let device_call = matches!(
             call.req,
             Request::CreateWallet { .. }
+                | Request::CreateWatchOnly { .. }
+                | Request::AddWatch { .. }
                 | Request::OpenWallet { .. }
                 | Request::ChangePassword { .. }
                 | Request::ShowSeed { .. }
@@ -442,7 +549,9 @@ impl Device {
         if device_call {
             // Every screen of the request names its wallet.
             let name = match &call.req {
-                Request::CreateWallet { name, .. } => name.clone(),
+                Request::CreateWallet { name, .. } | Request::CreateWatchOnly { name, .. } => {
+                    name.clone()
+                }
                 Request::OpenWallet { file } => self
                     .wallets
                     .find(file)
@@ -451,6 +560,7 @@ impl Device {
                 Request::ChangePassword { wallet }
                 | Request::ShowSeed { wallet }
                 | Request::AddAccount { wallet, .. }
+                | Request::AddWatch { wallet, .. }
                 | Request::ImportKeys { wallet, .. }
                 | Request::SignMessage { wallet, .. }
                 | Request::SignPsbt { wallet, .. }
@@ -508,6 +618,18 @@ impl Device {
                 w.vault.lock();
             }),
             Request::CreateWallet { name, dust } => self.create(id, name, dust),
+            Request::CreateWatchOnly {
+                name,
+                network,
+                items,
+                script_type,
+                dust,
+            } => self.create_watch_only(id, name, network, items, script_type, dust),
+            Request::AddWatch {
+                wallet,
+                items,
+                script_type,
+            } => self.add_watch(id, wallet, items, script_type),
             Request::OpenWallet { file } => self.open(id, file),
             Request::ChangePassword { wallet } => self.change_password(id, wallet),
             Request::ShowSeed { wallet } => self.show_seed(id, wallet),
@@ -581,22 +703,140 @@ impl Device {
         );
         self.bring_to_front();
         self.pages(call, vec![intro], move |d, call| {
-            d.new_password(call, name, dust, None)
+            d.new_password(call, name, dust, NewKind::Demo, None)
+        });
+        Ok(())
+    }
+
+    fn create_watch_only(
+        &mut self,
+        call: u64,
+        name: String,
+        network: String,
+        items: Vec<String>,
+        script_type: String,
+        dust: u64,
+    ) -> Result<(), String> {
+        wallets::check_name(&name)?;
+        let chain = Chain::parse(&network).ok_or("unknown network")?;
+        let default_type = ScriptType::parse(&script_type).ok_or("unknown script type")?;
+        let (items, errors) = parse_watch(&items, chain)?;
+        if let Some(e) = errors.first() {
+            return Err(e.clone());
+        }
+        let preview = wallets::watch_only_wallet(&name, chain, &items, default_type)?;
+        let mut pages = vec![text(
+            "WATCH-ONLY",
+            &name,
+            &format!(
+                "A new wallet without keys\non {}, watching:\n{}\n\nCheck each one next.",
+                chain.name(),
+                count_items(&items)
+            ),
+        )];
+        pages.extend(watch_pages(&preview, 0));
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            d.new_password(
+                call,
+                name,
+                dust,
+                NewKind::Watch {
+                    chain,
+                    items,
+                    default_type,
+                },
+                None,
+            )
+        });
+        Ok(())
+    }
+
+    // ---- watch
+
+    fn add_watch(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        items: Vec<String>,
+        script_type: String,
+    ) -> Result<(), String> {
+        let default_type = ScriptType::parse(&script_type).ok_or("unknown script type")?;
+        let w = self.wallets.get(wallet)?;
+        let chain = Chain::parse(&w.public().chain).ok_or("unknown network")?;
+        let (items, mut errors) = parse_watch(&items, chain)?;
+        let mut preview = w.wallet()?;
+        let before = preview.keychains().len();
+        let mut added = Vec::new();
+        for (i, it) in items.iter().enumerate() {
+            match preview.add_watch(it, default_type, 0) {
+                Ok(_) => added.push(it.clone()),
+                Err(e) => errors.push(format!("item {}: {e}", i + 1)),
+            }
+        }
+        if added.is_empty() {
+            return Err(errors.join("; "));
+        }
+        let name = w.name().to_string();
+        let mut pages = vec![text(
+            "ADD TO WATCH",
+            &count_items(&added),
+            &format!("into {name}\n\nCheck each one next."),
+        )];
+        pages.extend(watch_pages(&preview, before));
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let r = (|| {
+                let w = d.wallets.get_mut(wallet)?;
+                let mut wl = w.wallet()?;
+                let start = wl.keychains().len();
+                for it in &added {
+                    wl.add_watch(it, default_type, 0)
+                        .map_err(|e| e.to_string())?;
+                }
+                let snap = wl.snapshot("signer");
+                let keychains: Vec<_> = snap.keychains[start..].to_vec();
+                let ids = key_ids(&WalletData {
+                    keychains: keychains.clone(),
+                    ..snap
+                })?;
+                w.allow(ids);
+                Ok::<_, String>(keychains)
+            })();
+            match r {
+                Ok(keychains) => {
+                    let n = keychains.len();
+                    d.finish(
+                        call,
+                        Response::Watched { keychains, errors },
+                        Some(result(true, &format!("Watching {n} more."))),
+                    )
+                }
+                Err(e) => d.finish(call, failed(e), None),
+            }
         });
         Ok(())
     }
 
     /// New password, twice; then creates the wallet.
-    fn new_password(&mut self, call: u64, name: String, dust: u64, error: Option<&str>) {
+    fn new_password(
+        &mut self,
+        call: u64,
+        name: String,
+        dust: u64,
+        kind: NewKind,
+        error: Option<&str>,
+    ) {
         let body = format!("New password for\n{name}");
         self.ask_password(
             call,
             password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
+                let watch = matches!(kind, NewKind::Watch { .. });
                 let body = format!("Repeat the password for\n{name}");
                 d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
                 if pw1 != pw2 {
-                    return d.new_password(call, name, dust, Some("the passwords differ"));
+                    return d.new_password(call, name, dust, kind, Some("the passwords differ"));
                 }
                 let go = move |d: &mut Device, call: u64| {
                     let (dir, kdf) = (d.wallets.dir().to_path_buf(), d.wallets.kdf());
@@ -605,7 +845,23 @@ impl Device {
                         "Creating the wallet\nand deriving its keys…",
                         move || {
                             let pw = (!pw1.is_empty()).then_some(pw1.as_str());
-                            wallets::create(&dir, kdf, &name, dust, pw)
+                            match kind {
+                                NewKind::Demo => wallets::create(&dir, kdf, &name, dust, pw),
+                                NewKind::Watch {
+                                    chain,
+                                    items,
+                                    default_type,
+                                } => wallets::create_watch_only(
+                                    &dir,
+                                    kdf,
+                                    &name,
+                                    chain,
+                                    &items,
+                                    default_type,
+                                    dust,
+                                    pw,
+                                ),
+                            }
                         },
                         |d, call, r| match r {
                             Ok(w) => d.opened(call, w, "Created"),
@@ -617,7 +873,11 @@ impl Device {
                     let p = warn(text(
                         "NO PASSWORD",
                         "Not encrypted",
-                        "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway.",
+                        if watch {
+                            "Anyone who gets the file\nsees your addresses\nand balances.\n✓ to continue anyway."
+                        } else {
+                            "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway."
+                        },
                     ));
                     d.pages(call, vec![p], go);
                 } else {
@@ -1159,7 +1419,7 @@ impl Device {
                 let secp = bitcoin::secp256k1::Secp256k1::new();
                 kc.private_key(&secp, info.path, &secrets)
                     .map(|mut k| {
-                        let ok = k.public_key(&secp) == info.pubkey;
+                        let ok = Some(k.public_key(&secp)) == info.pubkey;
                         k.inner.non_secure_erase();
                         ok
                     })
@@ -1171,6 +1431,7 @@ impl Device {
             AddrPath::Derived { change: true, .. } => "CHANGE ADDRESS",
             AddrPath::Derived { .. } => "RECEIVE ADDRESS",
             AddrPath::Imported => "IMPORTED KEY",
+            AddrPath::Watched => "WATCHED ADDRESS",
         };
         let comp = restored
             .compartment(info.compartment)
@@ -1184,7 +1445,11 @@ impl Device {
         if !info.label.is_empty() {
             body.push_str(&format!("\n“{}”", info.label));
         }
-        if !proven {
+        if info.pubkey.is_none() {
+            body.push_str("\nwatch-only: no key");
+        } else if restored.is_watch_only() {
+            body.push_str("\nwatch-only: from the xpub");
+        } else if !proven {
             body.push_str("\nfrom the xpub; unlock to prove");
         }
         let s = a.to_string();

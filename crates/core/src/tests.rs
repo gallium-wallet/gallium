@@ -761,3 +761,255 @@ fn own_receive_outputs_are_never_change() {
         }
     }
 }
+
+// ------------------------------------------------------------ watch-only
+
+/// The account xpub of `w`'s first account of type `t`, re-encoded with
+/// SLIP-132 version bytes.
+fn slip132(w: &Wallet, t: ScriptType, version: [u8; 4]) -> String {
+    let x = w
+        .keychains()
+        .iter()
+        .find_map(|k| match &k.kind {
+            crate::keys::KeychainKind::Account {
+                xpub, script_type, ..
+            } if *script_type == t => Some(*xpub),
+            _ => None,
+        })
+        .unwrap();
+    let mut b = x.encode();
+    b[..4].copy_from_slice(&version);
+    bitcoin::base58::encode_check(&b)
+}
+
+fn account_xpub(w: &Wallet, t: ScriptType) -> String {
+    slip132(w, t, [0x04, 0x88, 0xb2, 0x1e])
+}
+
+#[test]
+fn slip132_prefixes_pick_the_script_type() {
+    use crate::watch::{WatchItem, parse_item};
+    let seed = test_wallet();
+    let cases = [
+        ([0x04, 0x9d, 0x7c, 0xb2], ScriptType::P2shP2wpkh, "ypub"),
+        ([0x04, 0xb2, 0x47, 0x46], ScriptType::P2wpkh, "zpub"),
+    ];
+    for (version, t, prefix) in cases {
+        let s = slip132(&seed, t, version);
+        assert!(s.starts_with(prefix), "{s}");
+        let item = parse_item(&s, Chain::Mainnet).unwrap();
+        let mut w = Wallet::watch_only("w", Chain::Mainnet);
+        w.add_watch(&item, ScriptType::P2pkh, DEFAULT_COMPARTMENT)
+            .unwrap();
+        assert!(w.is_watch_only());
+        let kc = w.keychains()[0].id;
+        let first = w.addr(w.peek_fresh(kc, false).unwrap()).address.clone();
+        assert_eq!(first, seed.addr(first_receive(&seed, t)).address);
+        // The same key again is a duplicate.
+        assert!(w.add_watch(&item, ScriptType::P2pkh, 0).is_err());
+        // Wrong network.
+        assert!(parse_item(&s, Chain::Testnet4).is_err());
+        let WatchItem::Account { script_type, .. } = item else {
+            panic!()
+        };
+        assert_eq!(script_type, Some(t));
+    }
+    // A plain xpub takes the caller's script type.
+    let x = account_xpub(&seed, ScriptType::P2tr);
+    assert!(x.starts_with("xpub"));
+    let mut w = Wallet::watch_only("w", Chain::Mainnet);
+    w.add_watch(
+        &parse_item(&x, Chain::Mainnet).unwrap(),
+        ScriptType::P2tr,
+        0,
+    )
+    .unwrap();
+    let first = w.addr(w.peek_fresh(0, false).unwrap()).address.clone();
+    assert_eq!(
+        first,
+        seed.addr(first_receive(&seed, ScriptType::P2tr)).address
+    );
+}
+
+#[test]
+fn private_keys_are_refused_without_echo() {
+    use crate::watch::{WatchError, parse_item};
+    let (_, secrets) = test_wallet_full();
+    let xprv = secrets.master.unwrap().to_string();
+    let e = parse_item(&xprv, Chain::Mainnet).unwrap_err();
+    assert_eq!(e, WatchError::Private);
+    assert!(!e.to_string().contains(&xprv[4..20]));
+    let wif = "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn";
+    assert!(parse_item(wif, Chain::Mainnet).is_err());
+}
+
+#[test]
+fn descriptors() {
+    use crate::watch::{WatchError, WatchItem, descriptor_checksum, parse_item, parse_list};
+    // BIP380 test vector.
+    assert_eq!(descriptor_checksum("raw(deadbeef)").unwrap(), "89f8spxm");
+    let seed = test_wallet();
+    let x = account_xpub(&seed, ScriptType::P2wpkh);
+    let body = format!("wpkh([73c5da0a/84h/0h/0h]{x}/<0;1>/*)");
+    let with_sum = format!("{body}#{}", descriptor_checksum(&body).unwrap());
+    let item = parse_item(&with_sum, Chain::Mainnet).unwrap();
+    let WatchItem::Account {
+        script_type,
+        origin: Some((fp, path)),
+        ..
+    } = &item
+    else {
+        panic!("{item:?}")
+    };
+    assert_eq!(*script_type, Some(ScriptType::P2wpkh));
+    assert_eq!(fp.to_string(), "73c5da0a");
+    assert_eq!(path.to_string(), "84'/0'/0'");
+    // Same origin as the seed wallet: same PSBT derivation paths.
+    let mut w = Wallet::watch_only("w", Chain::Mainnet);
+    w.add_watch(&item, ScriptType::P2pkh, 0).unwrap();
+    let a = w.peek_fresh(0, false).unwrap();
+    let sa = first_receive(&seed, ScriptType::P2wpkh);
+    assert_eq!(
+        w.keychains()[0].full_path(w.addr(a).path),
+        seed.keychains()[0].full_path(seed.addr(sa).path)
+    );
+
+    let bad = format!("{body}#qqqqqqqq");
+    assert_eq!(
+        parse_item(&bad, Chain::Mainnet).unwrap_err(),
+        WatchError::Checksum
+    );
+    assert!(parse_item(&format!("wpkh({x})"), Chain::Mainnet).is_err());
+    assert!(parse_item(&format!("wsh(multi(1,{x}/0/*))"), Chain::Mainnet).is_err());
+    let nested = account_xpub(&seed, ScriptType::P2shP2wpkh);
+    let it = parse_item(&format!("sh(wpkh({nested}/0/*))"), Chain::Mainnet).unwrap();
+    assert!(matches!(
+        it,
+        WatchItem::Account {
+            script_type: Some(ScriptType::P2shP2wpkh),
+            origin: None,
+            ..
+        }
+    ));
+    // A zpub inside pkh() contradicts itself.
+    let z = slip132(&seed, ScriptType::P2wpkh, [0x04, 0xb2, 0x47, 0x46]);
+    assert_eq!(
+        parse_item(&format!("pkh({z}/0/*)"), Chain::Mainnet).unwrap_err(),
+        WatchError::Conflict
+    );
+    // Receive and change descriptors of one account are one item.
+    let text = format!("wpkh({x}/0/*)\nwpkh({x}/1/*)\n\nnonsense\n");
+    let (items, errors) = parse_list(&text, Chain::Mainnet);
+    assert_eq!(items.len(), 1);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, 4);
+}
+
+#[test]
+fn watched_addresses() {
+    use crate::watch::parse_item;
+    let mut w = Wallet::watch_only("w", Chain::Mainnet);
+    for a in [
+        "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+        "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf",
+        "1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA",
+        "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
+    ] {
+        w.add_watch(
+            &parse_item(a, Chain::Mainnet).unwrap(),
+            ScriptType::P2wpkh,
+            0,
+        )
+        .unwrap();
+    }
+    assert_eq!(w.addresses().len(), 4);
+    assert!(
+        parse_item(
+            "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+            Chain::Mainnet
+        )
+        .is_err(),
+        "P2WSH"
+    );
+    assert!(parse_item("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", Chain::Mainnet).is_err());
+    let dup = parse_item("1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA", Chain::Mainnet).unwrap();
+    assert!(w.add_watch(&dup, ScriptType::P2wpkh, 0).is_err());
+
+    // Saved and restored.
+    let d = w.snapshot("x");
+    let json = serde_json::to_string(&d).unwrap();
+    let d: crate::persist::WalletData = serde_json::from_str(&json).unwrap();
+    let (r, _) = Wallet::restore(&d, "x").unwrap();
+    assert_eq!(r.addresses().len(), 4);
+    assert!(r.addresses().iter().all(|a| a.pubkey.is_none()));
+    assert!(r.is_watch_only());
+}
+
+#[test]
+fn spends_from_watched_addresses_are_verified() {
+    use crate::watch::parse_item;
+    // The seed wallet spends one coin of each type; a watch-only wallet
+    // with just the addresses checks the signatures.
+    let mut seed = test_wallet();
+    let mut watch = Wallet::watch_only("w", Chain::Mainnet);
+    let mut coins = Vec::new();
+    for (n, t) in ScriptType::ALL.into_iter().enumerate() {
+        let a = seed.addr(first_receive(&seed, t)).address.clone();
+        watch
+            .add_watch(&parse_item(&a.to_string(), Chain::Mainnet).unwrap(), t, 0)
+            .unwrap();
+        coins.push(fund(&mut seed, &a.script_pubkey(), 100_000, n as u8 + 1));
+        fund(&mut watch, &a.script_pubkey(), 100_000, n as u8 + 1);
+    }
+    assert_eq!(watch.total_balance().confirmed, 400_000);
+    // Nothing to spend with: the builder refuses watched coins.
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let req = |coins: CoinChoice| SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins,
+        recipients: vec![Recipient {
+            address: dest.clone(),
+            amount: Some(Amount::from_sat(250_000)),
+        }],
+        fee_rate: 5.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: Default::default(),
+    };
+    assert!(matches!(
+        watch.build(&req(CoinChoice::Auto)),
+        Err(BuildError::NoCoins)
+    ));
+    assert!(matches!(
+        watch.build(&req(CoinChoice::Manual(coins.clone()))),
+        Err(BuildError::Watched(_))
+    ));
+
+    let draft = seed.build(&req(CoinChoice::Manual(coins.clone()))).unwrap();
+    let tx = seed
+        .sign_draft(&draft, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    let mut forged = tx.clone();
+    forged.output[0].value = Amount::from_sat(240_000);
+    let (mut w2, _) = Wallet::restore(&watch.snapshot("t"), "t").unwrap();
+    w2.apply(vec![ChainEvent::Tx {
+        tx: forged.clone(),
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 99,
+    }]);
+    assert!(w2.summary(&forged.compute_txid()).is_none());
+    assert_eq!(w2.alerts().len(), 1, "{:?}", w2.alerts());
+
+    watch.apply(vec![ChainEvent::Tx {
+        tx: tx.clone(),
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 99,
+    }]);
+    assert!(watch.alerts().is_empty(), "{:?}", watch.alerts());
+    assert!(watch.summary(&tx.compute_txid()).is_some());
+    assert_eq!(watch.total_balance().confirmed, 0);
+}

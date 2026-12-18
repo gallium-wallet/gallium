@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 
 use illidium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
 use illidium_core::secrets::Secrets;
-use illidium_core::types::Chain;
+use illidium_core::types::{Chain, ScriptType};
 use illidium_core::wallet::Wallet;
+use illidium_core::watch::WatchItem;
 use illidium_pipe::{WalletFile, WalletId};
 use illidium_store::{KdfParams, Key32};
 
@@ -51,6 +52,9 @@ pub enum KeyId {
     Imported {
         pubkey: String,
     },
+    Address {
+        address: String,
+    },
 }
 
 fn key_id(k: &KeychainData) -> Result<KeyId, String> {
@@ -67,6 +71,9 @@ fn key_id(k: &KeychainData) -> Result<KeyId, String> {
         }),
         "imported" => Ok(KeyId::Imported {
             pubkey: s(&k.pubkey)?,
+        }),
+        "address" => Ok(KeyId::Address {
+            address: s(&k.address)?,
         }),
         other => Err(format!("unknown keychain kind {other}")),
     }
@@ -304,6 +311,59 @@ pub fn create(
     Ok(ow)
 }
 
+/// *Slow* with a password: a new watch-only wallet on `chain` watching
+/// `items` (plain xpubs as `default_type`), written to a new file in `dir`.
+/// It has no keys; with a password its file is encrypted all the same.
+#[allow(clippy::too_many_arguments)]
+pub fn create_watch_only(
+    dir: &Path,
+    kdf: KdfParams,
+    name: &str,
+    chain: Chain,
+    items: &[WatchItem],
+    default_type: ScriptType,
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
+    check_name(name)?;
+    let mut w = watch_only_wallet(name, chain, items, default_type)?;
+    w.dust_threshold = bitcoin::Amount::from_sat(dust);
+    let secrets = Secrets {
+        mnemonic: None,
+        master: None,
+        imported: Vec::new(),
+    };
+    let key = password
+        .map(|pw| Key32::new(pw, kdf).map_err(err))
+        .transpose()?;
+    let vault = Vault::for_new(&secrets, w.network(), password, true, kdf)?;
+    let file = illidium_store::new_file_name(name).map_err(err)?;
+    let path = dir.join(&file);
+    let public = w.snapshot(NO_CACHE);
+    let ow = OpenWallet::new(file, path, key, vault, public)?;
+    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    Ok(ow)
+}
+
+/// A watch-only wallet with `items` (for creating one, and for showing
+/// what it will watch before that).
+pub fn watch_only_wallet(
+    name: &str,
+    chain: Chain,
+    items: &[WatchItem],
+    default_type: ScriptType,
+) -> Result<Wallet, String> {
+    if items.is_empty() {
+        return Err("nothing to watch".into());
+    }
+    let mut w = Wallet::watch_only(name, chain);
+    for (i, it) in items.iter().enumerate() {
+        w.add_watch(it, default_type, 0)
+            .map_err(|e| format!("item {}: {e}", i + 1))?;
+    }
+    Ok(w)
+}
+
 /// *Slow* with a password: opens a wallet file; its keys stay unlocked for
 /// this session. Version-1 files (secrets in the wallet data, no xpubs)
 /// are migrated here and written back.
@@ -418,6 +478,55 @@ mod tests {
             .to_string();
         assert_eq!(words, words2);
         assert!(ws.find("../x.illidium").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn watch_only_wallet_file() {
+        use illidium_core::watch::parse_item;
+        let dir = tmp();
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let z = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+        let items = vec![
+            parse_item(z, Chain::Mainnet).unwrap(),
+            parse_item("1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA", Chain::Mainnet).unwrap(),
+        ];
+        let mut w = create_watch_only(
+            &dir,
+            ws.kdf(),
+            "Cold",
+            Chain::Mainnet,
+            &items,
+            ScriptType::P2pkh,
+            546,
+            Some("pw"),
+        )
+        .unwrap();
+        assert!(w.encrypted());
+        let list = ws.list();
+        assert!(!list[0].demo);
+        let wallet = w.wallet().unwrap();
+        assert!(wallet.is_watch_only());
+        // BIP84 test vector: the zpub of "abandon … about".
+        let first = wallet.peek_fresh(0, false).unwrap();
+        assert_eq!(
+            wallet.addr(first).address.to_string(),
+            "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        );
+        // The main app cannot add an address of its own.
+        let good = w.public().clone();
+        let mut d = good.clone();
+        let mut k = d.keychains[1].clone();
+        k.address = Some("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into());
+        d.keychains.push(k);
+        assert!(w.update(d).is_err());
+        w.update(good).unwrap();
+        let (path, _) = ws.find(&list[0].file).unwrap();
+        let back = open(&path, &list[0].file, Some("pw"), ws.kdf()).unwrap();
+        assert_eq!(
+            back.wallet().unwrap().addresses().len(),
+            wallet.addresses().len()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -12,14 +12,17 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bitcoin::consensus::{deserialize, serialize};
-use bitcoin::{Amount, OutPoint, PrivateKey, PublicKey, Transaction, TxOut, Txid};
+use bitcoin::{
+    Address, Amount, NetworkKind, OutPoint, PrivateKey, PublicKey, Transaction, TxOut, Txid,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::events::TxStatus;
-use crate::keys::{AddrPath, KeychainKind};
+use crate::keys::{AddrPath, KeychainId, KeychainKind};
 use crate::secrets::{Secrets, SecretsData};
 use crate::types::{Chain, Compartment, ScriptType};
 use crate::wallet::{Alert, Wallet, WalletTx};
+use crate::watch::WatchItem;
 
 pub const DATA_VERSION: u32 = 2;
 
@@ -80,7 +83,7 @@ pub struct SealedVault {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KeychainData {
     pub name: String,
-    /// "account" or "imported".
+    /// "account", "imported" or "address" (watched, no key).
     pub kind: String,
     pub path: Option<String>,
     pub script_type: Option<String>,
@@ -90,6 +93,8 @@ pub struct KeychainData {
     pub fingerprint: Option<String>,
     #[serde(default)]
     pub pubkey: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// Version 1 only (migration).
     #[serde(default, skip_serializing)]
     pub wif: Option<String>,
@@ -248,6 +253,76 @@ fn decode_txs(b: &[u8]) -> Result<Vec<WalletTx>, RestoreError> {
 }
 
 impl Wallet {
+    /// Adds a keychain from its saved form (public data only), with its
+    /// addresses up to the saved derivation counts. `legacy`: secrets of a
+    /// version-1 file, whose accounts have no xpub yet.
+    pub fn add_keychain_data(
+        &mut self,
+        k: &KeychainData,
+        legacy: Option<&Secrets>,
+    ) -> Result<KeychainId, RestoreError> {
+        let st = |s: &str| ScriptType::parse(s).ok_or_else(|| corrupt(format!("script type {s}")));
+        match k.kind.as_str() {
+            "account" => {
+                let path =
+                    DerivationPath::from_str(k.path.as_deref().unwrap_or("")).map_err(corrupt)?;
+                let t = st(k.script_type.as_deref().unwrap_or(""))?;
+                let (xpub, fp) = match (&k.xpub, &k.fingerprint) {
+                    (Some(x), Some(f)) => (
+                        Xpub::from_str(x).map_err(corrupt)?,
+                        Fingerprint::from_str(f).map_err(corrupt)?,
+                    ),
+                    // Version 1: derive from the master key.
+                    _ => {
+                        let master = legacy
+                            .and_then(|s| s.master.as_ref())
+                            .ok_or_else(|| corrupt("account without xpub"))?;
+                        let mut acct = master.derive_priv(&self.secp, &path).map_err(corrupt)?;
+                        let x = Xpub::from_priv(&self.secp, &acct);
+                        acct.private_key.non_secure_erase();
+                        (x, master.fingerprint(&self.secp))
+                    }
+                };
+                if xpub.network != NetworkKind::from(self.network()) {
+                    return Err(corrupt("account key for another network"));
+                }
+                let id = self.add_account_xpub(&k.name, xpub, path, fp, t);
+                self.derive_to(id, false, k.derived[0]);
+                self.derive_to(id, true, k.derived[1]);
+                Ok(id)
+            }
+            "imported" => {
+                let pk = match (&k.pubkey, &k.wif) {
+                    (Some(p), _) => PublicKey::from_str(p).map_err(corrupt)?,
+                    (None, Some(wif)) => PrivateKey::from_wif(wif)
+                        .map_err(corrupt)?
+                        .public_key(&self.secp),
+                    _ => return Err(corrupt("imported key without public key")),
+                };
+                let types = k
+                    .script_types
+                    .iter()
+                    .map(|s| st(s))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let id = self.import_pubkey(pk, &types, 0).map_err(corrupt)?;
+                self.keychains[id as usize].name = k.name.clone();
+                Ok(id)
+            }
+            "address" => {
+                let a = Address::from_str(k.address.as_deref().unwrap_or(""))
+                    .map_err(corrupt)?
+                    .require_network(self.network())
+                    .map_err(corrupt)?;
+                let id = self
+                    .add_watch(&WatchItem::Address(a), ScriptType::P2wpkh, 0)
+                    .map_err(corrupt)?;
+                self.keychains[id as usize].name = k.name.clone();
+                Ok(id)
+            }
+            other => Err(corrupt(format!("keychain kind {other}"))),
+        }
+    }
+
     /// Everything needed to reopen this wallet. `backend` tags the chain
     /// cache (e.g. "demo").
     pub fn snapshot(&self, backend: &str) -> WalletData {
@@ -268,6 +343,7 @@ impl Wallet {
                     xpub: Some(xpub.to_string()),
                     fingerprint: Some(master_fingerprint.to_string()),
                     pubkey: None,
+                    address: None,
                     wif: None,
                     script_types: Vec::new(),
                     derived: k.derived,
@@ -283,8 +359,22 @@ impl Wallet {
                     xpub: None,
                     fingerprint: None,
                     pubkey: Some(pubkey.to_string()),
+                    address: None,
                     wif: None,
                     script_types: script_types.iter().map(|t| t.short().into()).collect(),
+                    derived: k.derived,
+                },
+                KeychainKind::Watched { address } => KeychainData {
+                    name: k.name.clone(),
+                    kind: "address".into(),
+                    path: None,
+                    script_type: None,
+                    xpub: None,
+                    fingerprint: None,
+                    pubkey: None,
+                    address: Some(address.to_string()),
+                    wif: None,
+                    script_types: Vec::new(),
                     derived: k.derived,
                 },
             })
@@ -296,7 +386,7 @@ impl Wallet {
             .map(|a| {
                 let (change, index) = match a.path {
                     AddrPath::Derived { change, index } => (Some(change), Some(index)),
-                    AddrPath::Imported => (None, None),
+                    AddrPath::Imported | AddrPath::Watched => (None, None),
                 };
                 AddressMeta {
                     keychain: a.keychain,
@@ -400,54 +490,8 @@ impl Wallet {
         if w.compartments.is_empty() {
             return Err(corrupt("no compartments"));
         }
-        let secp = bitcoin::secp256k1::Secp256k1::new();
         for k in &d.keychains {
-            let st =
-                |s: &str| ScriptType::parse(s).ok_or_else(|| corrupt(format!("script type {s}")));
-            match k.kind.as_str() {
-                "account" => {
-                    let path = DerivationPath::from_str(k.path.as_deref().unwrap_or(""))
-                        .map_err(corrupt)?;
-                    let t = st(k.script_type.as_deref().unwrap_or(""))?;
-                    let (xpub, fp) = match (&k.xpub, &k.fingerprint) {
-                        (Some(x), Some(f)) => (
-                            Xpub::from_str(x).map_err(corrupt)?,
-                            Fingerprint::from_str(f).map_err(corrupt)?,
-                        ),
-                        // Version 1: derive from the master key.
-                        _ => {
-                            let master = legacy
-                                .as_ref()
-                                .and_then(|s| s.master.as_ref())
-                                .ok_or_else(|| corrupt("account without xpub"))?;
-                            let mut acct = master.derive_priv(&secp, &path).map_err(corrupt)?;
-                            let x = Xpub::from_priv(&secp, &acct);
-                            acct.private_key.non_secure_erase();
-                            (x, master.fingerprint(&secp))
-                        }
-                    };
-                    let id = w.add_account_xpub(&k.name, xpub, path, fp, t);
-                    w.derive_to(id, false, k.derived[0]);
-                    w.derive_to(id, true, k.derived[1]);
-                }
-                "imported" => {
-                    let pk = match (&k.pubkey, &k.wif) {
-                        (Some(p), _) => PublicKey::from_str(p).map_err(corrupt)?,
-                        (None, Some(wif)) => PrivateKey::from_wif(wif)
-                            .map_err(corrupt)?
-                            .public_key(&secp),
-                        _ => return Err(corrupt("imported key without public key")),
-                    };
-                    let types = k
-                        .script_types
-                        .iter()
-                        .map(|s| st(s))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let id = w.import_pubkey(pk, &types, 0).map_err(corrupt)?;
-                    w.keychains[id as usize].name = k.name.clone();
-                }
-                other => return Err(corrupt(format!("keychain kind {other}"))),
-            }
+            w.add_keychain_data(k, legacy.as_ref())?;
         }
         // Address metadata, matched by (keychain, path, type).
         let index: HashMap<(u32, Option<bool>, Option<u32>, ScriptType), usize> = w
@@ -456,7 +500,7 @@ impl Wallet {
             .map(|a| {
                 let (c, i) = match a.path {
                     AddrPath::Derived { change, index } => (Some(change), Some(index)),
-                    AddrPath::Imported => (None, None),
+                    AddrPath::Imported | AddrPath::Watched => (None, None),
                 };
                 ((a.keychain, c, i, a.script_type), a.id)
             })

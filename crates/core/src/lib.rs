@@ -13,6 +13,7 @@ pub mod types;
 pub mod uri;
 pub mod verify;
 pub mod wallet;
+pub mod watch;
 
 pub use bitcoin;
 

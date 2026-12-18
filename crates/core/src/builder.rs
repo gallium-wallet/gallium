@@ -105,6 +105,8 @@ pub enum BuildError {
     Unconfirmed(OutPoint),
     #[error("coin {0} is frozen; unfreeze it first")]
     Frozen(OutPoint),
+    #[error("coin {0} is on a watched address: this wallet has no key for it")]
+    Watched(OutPoint),
     #[error(
         "coin {0} belongs to another compartment; spending it here would link the two compartments"
     )]
@@ -150,6 +152,9 @@ impl Wallet {
                     if u.frozen {
                         return Err(BuildError::Frozen(*op));
                     }
+                    if self.addrs[u.addr].pubkey.is_none() {
+                        return Err(BuildError::Watched(*op));
+                    }
                     if u.height.is_none() && u.external && !req.policy.spend_unconfirmed {
                         return Err(BuildError::Unconfirmed(*op));
                     }
@@ -165,6 +170,7 @@ impl Wallet {
                     .utxos
                     .values()
                     .filter(|u| u.compartment == req.compartment && !u.frozen)
+                    .filter(|u| self.addrs[u.addr].pubkey.is_some())
                     // Unconfirmed payments from others only exist on the server's word.
                     .filter(|u| u.height.is_some() || !u.external || req.policy.spend_unconfirmed)
                     .collect();
@@ -365,13 +371,14 @@ impl Wallet {
             // Everything a signer without the wallet needs (like a hardware
             // wallet): full parents for amounts, and where each key comes from.
             let origin = self.keychains[a.keychain as usize].full_path(a.path);
+            let pubkey = a.pubkey.ok_or(BuildError::Watched(u.outpoint))?;
             if a.script_type != ScriptType::P2tr {
                 pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
                 if let Some(origin) = origin {
-                    pin.bip32_derivation.insert(a.pubkey.inner, origin);
+                    pin.bip32_derivation.insert(pubkey.inner, origin);
                 }
             } else {
-                let xonly = a.pubkey.inner.x_only_public_key().0;
+                let xonly = pubkey.inner.x_only_public_key().0;
                 pin.tap_internal_key = Some(xonly);
                 if let Some(origin) = origin {
                     pin.tap_key_origins.insert(xonly, (Vec::new(), origin));
@@ -386,16 +393,19 @@ impl Wallet {
             let Some(a) = self.addr_by_spk(&txout.script_pubkey) else {
                 continue;
             };
-            let Some(origin) = self.keychains[a.keychain as usize].full_path(a.path) else {
+            let (Some(origin), Some(pubkey)) = (
+                self.keychains[a.keychain as usize].full_path(a.path),
+                a.pubkey,
+            ) else {
                 continue;
             };
             let pout = &mut psbt.outputs[vout];
             if a.script_type == ScriptType::P2tr {
-                let xonly = a.pubkey.inner.x_only_public_key().0;
+                let xonly = pubkey.inner.x_only_public_key().0;
                 pout.tap_internal_key = Some(xonly);
                 pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
             } else {
-                pout.bip32_derivation.insert(a.pubkey.inner, origin);
+                pout.bip32_derivation.insert(pubkey.inner, origin);
             }
         }
 

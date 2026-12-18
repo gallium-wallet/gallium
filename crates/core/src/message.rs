@@ -40,7 +40,7 @@ impl Wallet {
     ) -> Result<String, MessageError> {
         let info = &self.addrs[addr];
         let base = match info.script_type {
-            ScriptType::P2pkh if info.pubkey.compressed => 31,
+            ScriptType::P2pkh if info.pubkey.ok_or(MessageError::NoKey)?.compressed => 31,
             ScriptType::P2pkh => 27,
             ScriptType::P2shP2wpkh => 35,
             ScriptType::P2wpkh => 39,

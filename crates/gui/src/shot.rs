@@ -124,6 +124,7 @@ pub fn run(dir: &str) {
             (560, 330),
         ),
         (App::shot_open_wallet, "open-wallet.png", (760, 460)),
+        (App::shot_watch, "watch.png", (720, 520)),
         (App::shot_addr_txs, "address-txs.png", (860, 460)),
     ] {
         let before = windows.borrow().len();

@@ -39,7 +39,8 @@ crates/
   core/    domain model: keychains, addresses, compartments, wallet state,
            tx summaries, coin selection, tx builder (PSBT), signing,
            message signing, chain event types
-  chain/   ChainSource trait; DemoChain (simulated chain); ElectrumSource (M2)
+  chain/   ChainSource trait; DemoChain (simulated chain); ElectrumClient
+           (electrum.rs: TCP, pipelined JSON-RPC on its own thread)
   pipe/    the app ↔ signer protocol: framing, messages, session rules,
            both endpoints (no networking crates; the signer uses it)
   store/   wallet files (Argon2id + XChaCha20-Poly1305), keys vault,
@@ -71,7 +72,16 @@ Rules:
   discovery scan of common paths. Electrum seed format later.
 - **Raw keys**: import any number of WIF keys; choose script types per key
   (uncompressed keys → P2PKH only). Sweep is a separate action.
-- **Watch-only**: xpub/ypub/zpub, descriptors, single addresses (M1–M2).
+- **Watch-only** (done): xpub/ypub/zpub (and tpub/upub/vpub) with an
+  optional key origin `[fingerprint/path]`; single-key descriptors
+  `pkh`/`sh(wpkh)`/`wpkh`/`tr` with `/<0;1>/*` (checksum checked); single
+  addresses (P2PKH, P2SH, P2WPKH, P2TR; P2SH is treated as nested segwit,
+  which only matters for fee estimates). Plain xpubs derive a script type
+  chosen by the user. Created and extended through the signer, which shows
+  each account's first receive address and each address before adding it.
+  Watched addresses have no key: their coins are never spent, and an
+  unconfirmed spend from one is checked against the key revealed in the
+  input (it must hash to the address). P2WSH/multisig comes with M5.
 - **Multisig**: `wsh`/`sh-wsh`/`sh` sortedmulti, cosigner xpubs, PSBT round
   trips (M5).
 
@@ -107,7 +117,8 @@ exercised by the demo's "lying server" buttons:
 | Our own transactions | Recorded locally before/at broadcast, together with their verified prevouts. The server cannot delete or swap them; "dropped" claims only flag them. Fee bumps (RBF/CPFP, milestone 3) are built from this local copy, never from server-supplied transactions. |
 | Double spends | Resolved locally: confirmed > our own (newest wins, i.e. our fee bump) > others. A validly signed spend of our coins that this wallet did not make raises an alert (seed used elsewhere?). |
 | Unconfirmed incoming payments | Shown as unconfirmed and not spent by automatic coin selection (configurable). |
-| Confirmations (milestone 2) | Merkle proof against headers whose proof of work and chain linkage are checked; tip compared across servers. A valid inclusion proof implies miners validated the signatures. |
+| Server's transactions (`ElectrumClient`) | Fetched by txid and dropped unless the computed txid matches; parents fetched too, so input amounts are verified. |
+| Confirmations (milestone 2, **not yet**: until then a confirmation is the server's word) | Merkle proof against headers whose proof of work and chain linkage are checked; tip compared across servers. A valid inclusion proof implies miners validated the signatures. |
 | Broadcast | The returned txid must equal the computed one. |
 | Fee estimates (milestone 2) | Bounded and compared across servers; high fees warned about (configurable thresholds). |
 
@@ -249,10 +260,13 @@ distinct accent colour, always shown in the title bar).
 
 1. **Demo** — simulated chain, mainnet-format addresses, red DEMO banner. Demo
    wallets are flagged and cannot be opened without `--demo` (and vice versa).
-2. **Regtest** — `bitcoind` + `electrs` in Docker, automated tests.
-3. **Testnet4 / Signet** — real network conditions (needs a test-network
-   `electrs`; e.g. a second instance on `enas.galaxy`).
-4. **Mainnet** — `enas.galaxy:50001` (electrs 0.12, protocol 1.4), small amounts first.
+2. **Regtest** — skipped for now: `bitcoind` + `electrs` in Docker does
+   not fit on the laptop.
+3. **Testnet4 / Signet** — later, once test-network endpoints are found.
+4. **Mainnet watch-only** (now) — `enas.galaxy:50001` (electrs 0.12,
+   protocol 1.4); then spending, small amounts first.
+   `cargo run -p illidium-chain --example electrum_probe -- HOST:PORT ITEM…`
+   syncs a watch-only wallet from the command line.
 
 ## Hardware wallets (M4)
 
@@ -310,7 +324,7 @@ Control panel:
 |---|---|---|
 | 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
 | 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
-| 2 | Electrum backend | regtest CI → testnet4/signet → `enas.galaxy` mainnet watch-only; SPV checks; TLS; Tor |
+| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets) → SPV checks (headers + merkle) → TLS → Tor → faster resync (cached txs) → testnet4/signet |
 | 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, RBF/CPFP, sweep |
 | 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
 | 5 | Multisig | sortedmulti, cosigner workflow, device registration |

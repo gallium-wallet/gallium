@@ -511,6 +511,89 @@ export component ImportKeysDialog inherits Window {
     }
 }
 
+// New watch-only wallet (`create`), or more to watch in the open one.
+export component WatchDialog inherits Window {
+    title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
+    preferred-width: 720px;
+    preferred-height: 520px;
+    in property <bool> create;
+    in-out property <string> name;
+    in property <[string]> networks;
+    in-out property <int> network: 0;
+    in-out property <string> items;
+    in property <[string]> types;
+    in-out property <int> xpub-type: 0;
+    in property <bool> busy;
+    in property <string> message;
+    in property <bool> ok;
+    callback submit();
+    callback dismiss();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        if root.create: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Name"; width: 150px; }
+            LineEdit { text <=> root.name; }
+        }
+        if root.create: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Network"; width: 150px; }
+            ComboBox {
+                width: 220px;
+                model: root.networks;
+                current-index <=> root.network;
+            }
+            Rectangle { }
+        }
+        Muted {
+            text: "One per line: extended public keys (zpub → bc1q…, ypub → 3…, xpub → choose below), descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*), or addresses. Never paste private keys or seed words here.";
+        }
+        TextEdit {
+            text <=> root.items;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Plain xpubs derive"; width: 150px; }
+            ComboBox {
+                width: 260px;
+                model: root.types;
+                current-index <=> root.xpub-type;
+            }
+            Rectangle { }
+        }
+        Muted {
+            text: "Illidium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
+        }
+        Text {
+            text: root.message;
+            color: root.ok ? Theme.positive : Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            if root.busy: Text {
+                text: "Continue on the signer…";
+                color: Theme.warning;
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: root.create ? "Create" : "Watch";
+                primary: true;
+                enabled: !root.busy && root.items != "" && (!root.create || root.name != "");
+                clicked => { root.submit(); }
+            }
+        }
+    }
+}
+
 export component AboutDialog inherits Window {
     title: "About Illidium";
     preferred-width: 420px;

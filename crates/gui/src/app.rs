@@ -26,7 +26,7 @@ use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog,
     NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, qr,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WatchDialog, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{Request, Response, WalletFile, WalletId};
@@ -36,8 +36,40 @@ const TAB_SEND: i32 = 1;
 const TAB_RECEIVE: i32 = 2;
 const TAB_COINS: i32 = 4;
 
-/// Chain backend tag for saved transaction caches.
-const BACKEND: &str = "demo";
+/// Chain backend tags for saved transaction caches: a cache is only used
+/// with the backend it came from.
+const BACKEND_DEMO: &str = "demo";
+const BACKEND_ELECTRUM: &str = "electrum";
+
+fn backend_of(demo: bool) -> &'static str {
+    if demo { BACKEND_DEMO } else { BACKEND_ELECTRUM }
+}
+
+/// Stands in for a server while none is configured.
+struct NoServer;
+
+impl ChainSource for NoServer {
+    fn description(&self) -> String {
+        "no Electrum server: add one in Settings".into()
+    }
+    fn watch(&mut self, _: &[bitcoin::ScriptBuf]) {}
+    fn poll(&mut self) -> Vec<illidium_core::events::ChainEvent> {
+        Vec::new()
+    }
+    fn broadcast(&mut self, _: &bitcoin::Transaction) -> Result<Txid, String> {
+        Err("no Electrum server configured (Settings)".into())
+    }
+    fn fee_estimates(&self) -> illidium_core::events::FeeEstimates {
+        illidium_core::events::FeeEstimates {
+            fast: 10.0,
+            normal: 5.0,
+            slow: 2.0,
+        }
+    }
+    fn connected(&self) -> bool {
+        false
+    }
+}
 /// Seconds between autosaves of a changed wallet.
 const AUTOSAVE_SECS: u64 = 5;
 
@@ -225,7 +257,9 @@ impl UiState {
 
 struct Session {
     wallet: Shared<Wallet>,
-    client: DemoClient,
+    client: Box<dyn ChainSource>,
+    /// Tag of the client's chain data (see `backend_of`).
+    backend: &'static str,
     watched: usize,
     seen_version: u64,
     history: Rc<HistoryModel>,
@@ -250,7 +284,7 @@ struct Session {
 impl Session {
     fn new(
         wallet: Wallet,
-        chain: Rc<RefCell<DemoChain>>,
+        client: Box<dyn ChainSource>,
         unit: Rc<Cell<Unit>>,
         file: String,
         wallet_id: Option<WalletId>,
@@ -262,9 +296,11 @@ impl Session {
             .filter(|k| k.is_account())
             .map(|k| k.id)
             .collect();
+        let backend = backend_of(wallet.demo);
         let wallet = Rc::new(RefCell::new(wallet));
         Session {
-            client: DemoClient::new(chain),
+            backend,
+            client,
             watched: 0,
             seen_version: 0,
             history: HistoryModel::new(wallet.clone(), unit.clone()),
@@ -289,7 +325,7 @@ impl Session {
         let wallet = self.wallet_id?;
         let (data, version) = {
             let w = self.wallet.borrow();
-            (w.snapshot(BACKEND), w.version())
+            (w.snapshot(self.backend), w.version())
         };
         // Retry after an error later, not on every tick.
         self.last_save = Instant::now();
@@ -355,6 +391,7 @@ pub struct App {
     message: Option<MessageDialog>,
     info: Option<WalletInfoDialog>,
     import: Option<ImportKeysDialog>,
+    watch: Option<WatchDialog>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -433,6 +470,7 @@ pub fn start(
             message: None,
             info: None,
             import: None,
+            watch: None,
             about: None,
             settings: settings.clone(),
             settings_dialog: None,
@@ -694,6 +732,12 @@ impl App {
             }
             "info" => self.open_info(),
             "import" => self.open_import(),
+            "new-watch" => self.open_watch(true),
+            "watch" => {
+                if self.session().is_some() {
+                    self.open_watch(false)
+                }
+            }
             "message" => self.open_message(None),
             "demo" => self.open_demo(),
             "signer" => {
@@ -755,7 +799,10 @@ impl App {
     }
 
     fn preset_fee_rate(&self) -> f32 {
-        let est = self.chain.borrow().fee_estimates();
+        let est = match self.session() {
+            Some(s) => s.client.fee_estimates(),
+            None => self.chain.borrow().fee_estimates(),
+        };
         (match self.settings.fee_preset {
             0 => est.slow,
             2 => est.fast,
@@ -784,22 +831,16 @@ impl App {
         if let Some(s) = self.sessions.get_mut(self.active) {
             s.ui = UiState::save(&g);
         }
-        // A reopened wallet's history becomes part of the demo chain, so its
-        // coins exist there and can be spent.
-        {
+        // A reopened demo wallet's history becomes part of the demo chain,
+        // so its coins exist there and can be spent.
+        if w.demo {
             let txs: Vec<_> = w.transactions().map(|(t, h)| (t.clone(), h)).collect();
             if !txs.is_empty() {
                 self.chain.borrow_mut().adopt(txs, w.tip());
             }
         }
-        let mut s = Session::new(
-            w,
-            self.chain.clone(),
-            self.unit.clone(),
-            file,
-            wallet_id,
-            encrypted,
-        );
+        let client = self.make_client(w.demo);
+        let mut s = Session::new(w, client, self.unit.clone(), file, wallet_id, encrypted);
         s.saved_version = s.wallet.borrow().version();
         self.sessions.push(s);
         self.active = self.sessions.len() - 1;
@@ -815,6 +856,20 @@ impl App {
         }
     }
 
+    /// The chain source for a wallet: the demo chain for demo wallets, the
+    /// first configured Electrum server for the others.
+    fn make_client(&self, demo: bool) -> Box<dyn ChainSource> {
+        if demo {
+            return Box::new(DemoClient::new(self.chain.clone()));
+        }
+        match self.settings.servers.first() {
+            Some(srv) => Box::new(illidium_chain::electrum::ElectrumClient::new(
+                &srv.host, srv.port, srv.tls,
+            )),
+            None => Box::new(NoServer),
+        }
+    }
+
     /// A wallet the signer created or opened: rebuilt from its public data.
     fn add_opened(
         &mut self,
@@ -823,7 +878,7 @@ impl App {
         encrypted: bool,
         data: &WalletData,
     ) -> Result<(), String> {
-        let (w, _) = Wallet::restore(data, BACKEND).map_err(|e| e.to_string())?;
+        let (w, _) = Wallet::restore(data, backend_of(data.demo)).map_err(|e| e.to_string())?;
         self.add_session(w, file, Some(wallet), encrypted);
         Ok(())
     }
@@ -1222,6 +1277,25 @@ impl App {
                 },
                 Response::Imported { keys },
             ) => self.imported(&file, &types, compartment, keys),
+            (
+                Purpose::CreateWatch,
+                Response::Opened {
+                    wallet,
+                    file,
+                    encrypted,
+                    data,
+                },
+            ) => {
+                if let Some(d) = self.watch.take() {
+                    let _ = d.hide();
+                }
+                if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
+                    self.set_note(format!("Could not open the new wallet: {e}"));
+                }
+            }
+            (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
+                self.watched(&file, &keychains, errors)
+            }
             (Purpose::Message, Response::MessageSigned { signature }) => {
                 if let Some(d) = &self.message {
                     d.set_signature(signature.into());
@@ -1243,6 +1317,13 @@ impl App {
                     }
                     Purpose::Seed | Purpose::Account { .. } => self.info_message(&e, false),
                     Purpose::Address => self.set_note(format!("Signer: {e}")),
+                    Purpose::CreateWatch | Purpose::Watch { .. } => {
+                        if let Some(d) = &self.watch {
+                            d.set_busy(false);
+                            d.set_message(e.into());
+                            d.set_ok(false);
+                        }
+                    }
                     Purpose::Import { .. } => {
                         if let Some(d) = &self.import {
                             d.set_message(e.into());
@@ -1628,7 +1709,11 @@ impl App {
             SharedString::new()
         });
         g.set_dash_txs(fmt::count(w.history().len() as u64).into());
-        let now = self.chain.borrow().tip_time();
+        let now = if w.demo {
+            self.chain.borrow().tip_time()
+        } else {
+            illidium_chain::electrum::now().max(w.tip_time())
+        };
         match crate::chart::build(w.history(), now, unit) {
             Some(c) => {
                 g.set_chart_path(c.path.into());
@@ -2230,6 +2315,13 @@ impl App {
             r.dialog.set_error(format!("Not signing: {e}").into());
             return;
         }
+        if s.wallet.borrow().is_watch_only() {
+            r.dialog.set_error(
+                "Watch-only wallet: it has no keys. Exporting the PSBT to a signing device comes next."
+                    .into(),
+            );
+            return;
+        }
         r.dialog.set_error("".into());
         r.dialog.set_busy(true);
         let psbt = r.draft.psbt.to_string();
@@ -2752,10 +2844,13 @@ impl App {
                 "Kind",
                 if w.demo {
                     "demo · BIP39 seed + imported keys"
+                } else if w.is_watch_only() {
+                    "watch-only · no keys"
                 } else {
                     "BIP39 seed"
                 },
             ),
+            field("Server", s.client.description()),
             field(
                 "File",
                 if s.file.is_empty() {
@@ -2880,6 +2975,151 @@ impl App {
         );
     }
 
+    // ------------------------------------------------------------ watch-only
+
+    /// The dialog for a new watch-only wallet (`create`) or for more to
+    /// watch in the active wallet.
+    fn open_watch(&mut self, create: bool) {
+        if let Some(d) = &self.watch {
+            let _ = d.hide();
+        }
+        let d = WatchDialog::new().expect("dialog");
+        d.set_create(create);
+        d.set_name("Watch-only".into());
+        d.set_networks(vm(Chain::ALL
+            .iter()
+            .map(|c| SharedString::from(c.name()))
+            .collect()));
+        d.set_types(vm(ScriptType::ALL
+            .iter()
+            .map(|t| SharedString::from(t.label()))
+            .collect()));
+        d.on_submit(with_app!(self.me, |a| a.watch_submit()));
+        let weak = d.as_weak();
+        d.on_dismiss(move || {
+            if let Some(d) = weak.upgrade() {
+                let _ = d.hide();
+            }
+        });
+        let _ = d.show();
+        self.watch = Some(d);
+    }
+
+    /// Checks the items here (so mistakes show without the signer), then
+    /// sends them to the signer, which shows them and adds them.
+    fn watch_submit(&mut self) {
+        let Some(d) = self.watch.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        if d.get_busy() {
+            return;
+        }
+        let create = d.get_create();
+        let chain = if create {
+            Chain::ALL[d.get_network().clamp(0, 3) as usize]
+        } else {
+            match self.session() {
+                Some(s) => s.wallet.borrow().chain,
+                None => return,
+            }
+        };
+        let text = d.get_items().to_string();
+        let (items, errors) = illidium_core::watch::parse_list(&text, chain);
+        if !errors.is_empty() {
+            let e: Vec<String> = errors
+                .iter()
+                .map(|(line, e)| format!("line {line}: {e}"))
+                .collect();
+            d.set_message(e.join("\n").into());
+            d.set_ok(false);
+            return;
+        }
+        if items.is_empty() {
+            return;
+        }
+        let lines: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .map(String::from)
+            .collect();
+        let script_type = ScriptType::ALL[d.get_xpub_type().clamp(0, 3) as usize]
+            .short()
+            .to_string();
+        d.set_busy(true);
+        d.set_ok(true);
+        d.set_message("Check each item on the signer…".into());
+        if create {
+            let name = d.get_name().trim().to_string();
+            self.signer.call(
+                Request::CreateWatchOnly {
+                    name,
+                    network: chain.name().into(),
+                    items: lines,
+                    script_type,
+                    dust: self.settings.dust_threshold,
+                },
+                Purpose::CreateWatch,
+            );
+        } else if !self.wallet_call(
+            self.active,
+            move |wallet| Request::AddWatch {
+                wallet,
+                items: lines,
+                script_type,
+            },
+            |file| Purpose::Watch { file },
+        ) {
+            d.set_busy(false);
+        }
+    }
+
+    /// Keychains the signer added: watched here too.
+    fn watched(
+        &mut self,
+        file: &str,
+        keychains: &[illidium_core::persist::KeychainData],
+        mut errors: Vec<String>,
+    ) {
+        let mut added = 0;
+        if let Some(s) = self.session_by_file(file) {
+            let mut w = s.wallet.borrow_mut();
+            for k in keychains {
+                match w.add_keychain_data(k, None) {
+                    Ok(id) => {
+                        added += 1;
+                        if w.keychains()[id as usize].is_account() {
+                            s.recv_kcs.push(id);
+                        }
+                    }
+                    Err(e) => errors.push(e.to_string()),
+                }
+            }
+            w.recompute();
+        }
+        if let Some(d) = &self.watch {
+            d.set_busy(false);
+            if errors.is_empty() {
+                d.set_items("".into());
+            }
+            d.set_ok(errors.is_empty());
+            d.set_message(
+                format!(
+                    "Now watching {added} more.{}{}",
+                    if errors.is_empty() {
+                        ""
+                    } else {
+                        " Not added: "
+                    },
+                    errors.join("; ")
+                )
+                .into(),
+            );
+        }
+        self.refresh();
+        self.refresh_info();
+    }
+
     // ------------------------------------------------------------ settings
 
     fn open_settings(&mut self) {
@@ -2986,6 +3226,7 @@ impl App {
                 d.set_message(format!("Could not save: {e}").into());
             }
         }
+        let servers_changed = st.servers.first() != self.settings.servers.first();
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
         for s in &self.sessions {
@@ -2993,6 +3234,18 @@ impl App {
             w.dust_threshold = Amount::from_sat(st.dust_threshold);
         }
         self.settings = st;
+        if servers_changed {
+            // Reconnect every non-demo wallet to the new first server.
+            for i in 0..self.sessions.len() {
+                let demo = self.sessions[i].wallet.borrow().demo;
+                if !demo {
+                    let c = self.make_client(false);
+                    let s = &mut self.sessions[i];
+                    s.client = c;
+                    s.watched = 0;
+                }
+            }
+        }
         self.refresh();
     }
 
@@ -3254,7 +3507,6 @@ impl App {
 
     fn refresh_status(&self) {
         let unit = self.unit.get();
-        let c = self.chain.borrow();
         match self.session() {
             Some(s) => {
                 let w = s.wallet.borrow();
@@ -3270,17 +3522,23 @@ impl App {
                 }
                 self.ui.set_balance_extra(extra.join("  ·  ").into());
                 self.ui.set_demo(w.demo);
+                let tip = if w.tip() > 0 {
+                    format!("  ·  block {}", w.tip())
+                } else {
+                    String::new()
+                };
                 self.ui
-                    .set_connection(format!("{}  ·  block {}", c.description(), w.tip()).into());
+                    .set_connection(format!("{}{tip}", s.client.description()).into());
+                self.ui.set_connected(s.client.connected());
             }
             None => {
                 self.ui.set_balance("".into());
                 self.ui.set_balance_extra("".into());
                 self.ui.set_demo(false);
-                self.ui.set_connection(c.description().into());
+                self.ui.set_connection("".into());
+                self.ui.set_connected(false);
             }
         }
-        self.ui.set_connected(!c.offline);
         let (ok, mut text) = self.signer.status();
         if let Some((note, at)) = &self.note
             && at.elapsed() < Duration::from_secs(NOTE_SECS)
@@ -3542,6 +3800,19 @@ impl App {
 
     pub fn shot_new_wallet(&mut self) {
         self.open_new_dialog();
+    }
+
+    pub fn shot_watch(&mut self) {
+        self.open_watch(true);
+        if let Some(d) = &self.watch {
+            d.set_name("Cold storage".into());
+            d.set_items(
+                "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs\n\
+                 wpkh([73c5da0a/84h/0h/1h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz/<0;1>/*)\n\
+                 bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+                    .into(),
+            );
+        }
     }
 
     pub fn shot_open_wallet(&mut self) {

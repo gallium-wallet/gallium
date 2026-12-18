@@ -86,4 +86,9 @@ pub fn run(dir: &str) {
     p.set_scenario(5);
     p.ui.set_page(1);
     save(&window, &dir.join("signer-qr.png"));
+    // Watch-only: an account's first address and a watched address.
+    p.set_scenario(p.scenario_count() - 1);
+    save(&window, &dir.join("signer-watch-account.png"));
+    p.ui.set_page(1);
+    save(&window, &dir.join("signer-watch-address.png"));
 }

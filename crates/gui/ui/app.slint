@@ -14,7 +14,7 @@ import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
-export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
+export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
 
 component WalletTabButton inherits Rectangle {
@@ -138,6 +138,10 @@ export component MainWindow inherits Window {
                 activated => { root.menu("new-demo"); }
             }
             MenuItem {
+                title: "New watch-only wallet…";
+                activated => { root.menu("new-watch"); }
+            }
+            MenuItem {
                 title: "Open wallet…";
                 activated => { root.menu("open"); }
             }
@@ -174,6 +178,10 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: "Import private keys…";
                 activated => { root.menu("import"); }
+            }
+            MenuItem {
+                title: "Watch xpubs or addresses…";
+                activated => { root.menu("watch"); }
             }
         }
         Menu {
@@ -272,6 +280,10 @@ export component MainWindow inherits Window {
                 Button {
                     text: "Open wallet…";
                     clicked => { root.menu("open"); }
+                }
+                Button {
+                    text: "New watch-only wallet…";
+                    clicked => { root.menu("new-watch"); }
                 }
                 Button {
                     text: "New demo wallet…";

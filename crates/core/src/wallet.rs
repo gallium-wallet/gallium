@@ -19,6 +19,7 @@ use crate::events::{ChainEvent, TxStatus};
 use crate::keys::{AddrPath, Keychain, KeychainId, KeychainKind};
 use crate::secrets::Secrets;
 use crate::types::{COMPARTMENT_COLORS, Chain, Compartment, CompartmentId, ScriptType};
+use crate::watch::WatchItem;
 
 pub type AddrId = usize;
 
@@ -49,7 +50,8 @@ pub struct AddressInfo {
     pub script_type: ScriptType,
     pub address: Address,
     pub spk: ScriptBuf,
-    pub pubkey: PublicKey,
+    /// None for watched addresses (no key known).
+    pub pubkey: Option<PublicKey>,
     pub compartment: CompartmentId,
     pub label: String,
     /// Shown to the user (handed out as receive/change address or imported).
@@ -72,6 +74,7 @@ impl AddressInfo {
         match self.path {
             AddrPath::Derived { change, index } => (change as u32, index),
             AddrPath::Imported => (2, 0),
+            AddrPath::Watched => (3, 0),
         }
     }
 
@@ -79,6 +82,7 @@ impl AddressInfo {
         match self.path {
             AddrPath::Derived { change, index } => format!("{}/{}", change as u32, index),
             AddrPath::Imported => "imported".into(),
+            AddrPath::Watched => "watched".into(),
         }
     }
 }
@@ -458,7 +462,7 @@ impl Wallet {
         if self
             .addrs
             .iter()
-            .any(|a| a.pubkey == pk && a.path == AddrPath::Imported)
+            .any(|a| a.pubkey == Some(pk) && a.path == AddrPath::Imported)
         {
             return Err(WalletError::Duplicate);
         }
@@ -477,9 +481,104 @@ impl Wallet {
             let address = t
                 .address(&self.secp, &pk, self.chain.network())
                 .expect("checked above");
-            self.push_addr(id, AddrPath::Imported, t, address, pk, compartment, true);
+            self.push_addr(
+                id,
+                AddrPath::Imported,
+                t,
+                address,
+                Some(pk),
+                compartment,
+                true,
+            );
         }
         Ok(id)
+    }
+
+    /// An empty watch-only wallet: no seed, no keys; things to watch are
+    /// added with [`Wallet::add_watch`].
+    pub fn watch_only(name: &str, chain: Chain) -> Self {
+        let mut w = Wallet::empty(name, chain);
+        w.recompute();
+        w
+    }
+
+    /// Watches an account (by its extended public key) or a single
+    /// address (in `compartment`). `default_type` is used for plain xpubs,
+    /// whose prefix does not say which addresses to derive.
+    pub fn add_watch(
+        &mut self,
+        item: &WatchItem,
+        default_type: ScriptType,
+        compartment: CompartmentId,
+    ) -> Result<KeychainId, WalletError> {
+        match item {
+            WatchItem::Account {
+                xpub,
+                script_type,
+                origin,
+            } => {
+                let t = script_type.unwrap_or(default_type);
+                if self.keychains.iter().any(|k| {
+                    matches!(&k.kind, KeychainKind::Account { xpub: x, script_type: st, .. }
+                        if x == xpub && *st == t)
+                }) {
+                    return Err(WalletError::Duplicate);
+                }
+                // Without an origin the xpub is its own root: paths in
+                // PSBTs are then relative to it.
+                let (fp, path) = origin
+                    .clone()
+                    .unwrap_or_else(|| (xpub.fingerprint(), DerivationPath::master()));
+                let name = format!("{} watch-only [{}]", t.label(), xpub.fingerprint());
+                // Its addresses start in the default compartment, like
+                // any account's; they can be moved afterwards.
+                let id = self.add_account_xpub(&name, *xpub, path, fp, t);
+                self.recompute();
+                Ok(id)
+            }
+            WatchItem::Address(address) => {
+                let t = crate::watch::address_script_type(address)
+                    .ok_or_else(|| WalletError::Key("unsupported address type".into()))?;
+                if self.by_spk.contains_key(&address.script_pubkey()) {
+                    return Err(WalletError::Duplicate);
+                }
+                let id = self.keychains.len() as KeychainId;
+                let n = self
+                    .keychains
+                    .iter()
+                    .filter(|k| matches!(k.kind, KeychainKind::Watched { .. }))
+                    .count()
+                    + 1;
+                self.keychains.push(Keychain {
+                    id,
+                    name: format!("Watched address #{n}"),
+                    kind: KeychainKind::Watched {
+                        address: address.clone(),
+                    },
+                    derived: [0, 0],
+                });
+                self.push_addr(
+                    id,
+                    AddrPath::Watched,
+                    t,
+                    address.clone(),
+                    None,
+                    compartment,
+                    true,
+                );
+                self.recompute();
+                Ok(id)
+            }
+        }
+    }
+
+    /// True when nothing in this wallet has a key: it can only watch.
+    pub fn is_watch_only(&self) -> bool {
+        !self.has_seed
+            && !self
+                .keychains
+                .iter()
+                .any(|k| matches!(k.kind, KeychainKind::Imported { .. }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -489,7 +588,7 @@ impl Wallet {
         path: AddrPath,
         script_type: ScriptType,
         address: Address,
-        pubkey: PublicKey,
+        pubkey: Option<PublicKey>,
         compartment: CompartmentId,
         revealed: bool,
     ) -> AddrId {
@@ -543,7 +642,7 @@ impl Wallet {
                 path,
                 script_type,
                 address,
-                pk,
+                Some(pk),
                 DEFAULT_COMPARTMENT,
                 false,
             );
@@ -760,6 +859,11 @@ impl Wallet {
             })
     }
 
+    /// Time of the newest block the backend reported (unix seconds).
+    pub fn tip_time(&self) -> u64 {
+        self.tip.1
+    }
+
     pub fn tip(&self) -> u32 {
         self.tip.0
     }
@@ -924,16 +1028,34 @@ impl Wallet {
     }
 
     /// Checks every input that spends one of our coins. `Err` names the
-    /// first input that is not validly signed by our key.
-    fn check_our_inputs(&self, tx: &Transaction, prevouts: &[Option<TxOut>]) -> Result<(), String> {
+    /// first input that is not validly signed by our key, and whether it
+    /// spends a watched address (whose script may be one this wallet
+    /// cannot check, e.g. a multisig behind P2SH).
+    fn check_our_inputs(
+        &self,
+        tx: &Transaction,
+        prevouts: &[Option<TxOut>],
+    ) -> Result<(), (String, bool)> {
         for (i, p) in prevouts.iter().enumerate() {
             let Some(p) = p else { continue };
             let Some(&addr) = self.by_spk.get(&p.script_pubkey) else {
                 continue;
             };
             let a = &self.addrs[addr];
-            crate::verify::verify_input(&self.secp, tx, i, prevouts, a.script_type, &a.pubkey)
-                .map_err(|e| format!("input {i} ({}): {e}", a.address))?;
+            crate::verify::verify_input(
+                &self.secp,
+                tx,
+                i,
+                prevouts,
+                a.script_type,
+                a.pubkey.as_ref(),
+            )
+            .map_err(|e| {
+                (
+                    format!("input {i} ({}): {e}", a.address),
+                    a.pubkey.is_none(),
+                )
+            })?;
         }
         Ok(())
     }
@@ -979,8 +1101,18 @@ impl Wallet {
                     // An unconfirmed spend of our coins must be signed by our keys.
                     // (Confirmed ones are covered by the merkle proof, milestone 2.)
                     if status == TxStatus::Mempool
-                        && let Err(e) = self.check_our_inputs(&tx, &prevouts)
+                        && let Err((e, watched)) = self.check_our_inputs(&tx, &prevouts)
                     {
+                        if watched {
+                            self.alert(
+                                format!(
+                                    "Unconfirmed transaction {txid} spends a watched address, but its signature \
+                                     could not be checked ({e}). It is left out until it confirms."
+                                ),
+                                Some(txid),
+                            );
+                            continue;
+                        }
                         self.alert(
                             format!(
                                 "Rejected unconfirmed transaction {txid} from the server: it claims to spend your coins \

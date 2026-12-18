@@ -520,6 +520,10 @@ impl ChainSource for DemoClient {
     fn fee_estimates(&self) -> FeeEstimates {
         self.chain.borrow().fee_estimates()
     }
+
+    fn connected(&self) -> bool {
+        !self.chain.borrow().offline
+    }
 }
 
 /// Generates `count` confirmed transactions of history ending a few blocks

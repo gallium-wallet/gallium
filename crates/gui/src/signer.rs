@@ -63,6 +63,12 @@ pub enum Purpose {
     Psbt {
         file: String,
     },
+    /// A new watch-only wallet.
+    CreateWatch,
+    /// More to watch in an open wallet.
+    Watch {
+        file: String,
+    },
 }
 
 pub struct SignerLink {

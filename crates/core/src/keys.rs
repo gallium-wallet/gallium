@@ -3,7 +3,7 @@
 
 use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::secp256k1::{All, Secp256k1};
-use bitcoin::{PrivateKey, PublicKey};
+use bitcoin::{Address, PrivateKey, PublicKey};
 
 use crate::secrets::Secrets;
 use crate::types::ScriptType;
@@ -25,6 +25,8 @@ pub enum KeychainKind {
         pubkey: PublicKey,
         script_types: Vec<ScriptType>,
     },
+    /// A single address, watched only: no key is known, nothing can sign.
+    Watched { address: Address },
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +43,7 @@ pub struct Keychain {
 pub enum AddrPath {
     Derived { change: bool, index: u32 },
     Imported,
+    Watched,
 }
 
 fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
@@ -58,7 +61,7 @@ impl Keychain {
     pub fn script_type(&self) -> Option<ScriptType> {
         match &self.kind {
             KeychainKind::Account { script_type, .. } => Some(*script_type),
-            KeychainKind::Imported { .. } => None,
+            KeychainKind::Imported { .. } | KeychainKind::Watched { .. } => None,
         }
     }
 
@@ -77,6 +80,7 @@ impl Keychain {
                     "imported key (uncompressed)".into()
                 }
             }
+            KeychainKind::Watched { .. } => "watched address (no key)".into(),
         }
     }
 

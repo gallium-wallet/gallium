@@ -5,6 +5,7 @@ use bitcoin::{ScriptBuf, Transaction, Txid};
 use illidium_core::events::{ChainEvent, FeeEstimates};
 
 pub mod demo;
+pub mod electrum;
 
 pub trait ChainSource {
     /// Shown in the status bar, e.g. "demo chain" or "enas.galaxy:50001".
@@ -15,4 +16,8 @@ pub trait ChainSource {
     fn poll(&mut self) -> Vec<ChainEvent>;
     fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String>;
     fn fee_estimates(&self) -> FeeEstimates;
+    /// Whether the backend currently reaches its chain.
+    fn connected(&self) -> bool {
+        true
+    }
 }

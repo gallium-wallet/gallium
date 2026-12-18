@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -72,6 +72,24 @@ pub enum Request {
     CreateWallet {
         name: String,
         dust: u64,
+    },
+    /// *Device*: a new watch-only wallet on `network` watching `items`
+    /// (extended public keys, descriptors or addresses, one per entry;
+    /// plain xpubs derive `script_type` addresses). The device shows what
+    /// will be watched, then asks for the password.
+    CreateWatchOnly {
+        name: String,
+        network: String,
+        items: Vec<String>,
+        script_type: String,
+        dust: u64,
+    },
+    /// *Device*: adds extended public keys, descriptors or addresses to a
+    /// wallet, after showing them. Answered with the new keychains.
+    AddWatch {
+        wallet: WalletId,
+        items: Vec<String>,
+        script_type: String,
     },
     /// *Device* if encrypted: opens a wallet file (a name from
     /// [`Response::Wallets`], never a path).
@@ -205,6 +223,12 @@ pub enum Response {
     },
     Imported {
         keys: Vec<Imported>,
+    },
+    /// Keychains added by [`Request::AddWatch`], in their saved form, and
+    /// the items that were refused (with why).
+    Watched {
+        keychains: Vec<illidium_core::persist::KeychainData>,
+        errors: Vec<String>,
     },
     MessageSigned {
         signature: String,

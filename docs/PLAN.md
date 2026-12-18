@@ -102,6 +102,9 @@ Rules:
 - Address reuse and look-alike addresses (address poisoning) are flagged.
 - Privacy: with public servers, optionally one connection/Tor circuit per
   compartment.
+- Each compartment has a colour (presets or any #rrggbb). Address and coin
+  rows are tinted with it; change shows as "segwit change" etc. in a Type
+  cell striped in that colour.
 
 ## Server trust model
 

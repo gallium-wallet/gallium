@@ -2,7 +2,6 @@
 //! Slint properties and handles every callback.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -427,9 +426,6 @@ pub struct App {
     generation: Option<Generation>,
     review: Option<Review>,
     bump: Option<Bump>,
-    /// Decoys cached per wallet tag (how many), checked now and then.
-    decoys_saved: HashMap<[u8; 32], usize>,
-    decoys_checked: Instant,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
@@ -526,8 +522,6 @@ pub fn start(
             generation: None,
             review: None,
             bump: None,
-            decoys_saved: HashMap::new(),
-            decoys_checked: Instant::now(),
             tx_dialogs: Vec::new(),
             addr_txs: None,
             message: None,
@@ -1000,11 +994,9 @@ impl App {
             Ok(t) => {
                 use illidium_chain::multi::{Mode, MultiClient, Privacy};
                 let tag = wallet_tag(w);
-                let cached_decoys = if self.settings.decoys > 0 {
-                    crate::settings::load_decoys(&tag)
-                } else {
-                    Vec::new()
-                };
+                // Decoys are paused (see PLAN.md): too costly for the server
+                // as built; the setting is kept but not offered or used.
+                let cached_decoys = Vec::new();
                 Box::new(MultiClient::new(
                     t,
                     w.chain,
@@ -1017,7 +1009,7 @@ impl App {
                         } else {
                             Mode::Compare
                         },
-                        decoys_per_address: self.settings.decoys,
+                        decoys_per_address: 0,
                     },
                 ))
             }
@@ -1743,15 +1735,6 @@ impl App {
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
-            if self.decoys_checked.elapsed() >= Duration::from_secs(5) && !s.wallet.borrow().demo {
-                let d = s.client.decoys();
-                let tag = wallet_tag(&s.wallet.borrow());
-                if !d.is_empty() && self.decoys_saved.get(&tag) != Some(&d.len()) {
-                    crate::settings::save_decoys(&tag, &d);
-                    self.decoys_saved.insert(tag, d.len());
-                }
-            }
-            let s = &mut self.sessions[i];
             let pins = s.client.learned_pins();
             if !pins.is_empty() && !s.wallet.borrow().demo {
                 let chain = s.wallet.borrow().chain;
@@ -1767,9 +1750,6 @@ impl App {
             {
                 self.signer.call(req, p);
             }
-        }
-        if self.decoys_checked.elapsed() >= Duration::from_secs(5) {
-            self.decoys_checked = Instant::now();
         }
         if let Some(s) = self.session()
             && s.wallet.borrow().version() != s.seen_version
@@ -4611,7 +4591,6 @@ impl App {
         d.set_tor_proxy(st.tor_proxy.as_str().into());
         d.set_servers_at_once(st.servers_at_once.max(1) as i32);
         d.set_split_addresses(st.split_addresses);
-        d.set_decoys(st.decoys as i32);
         let servers = Rc::new(VecModel::from(
             st.servers
                 .iter()
@@ -4705,7 +4684,7 @@ impl App {
             tor_proxy: d.get_tor_proxy().trim().to_string(),
             servers_at_once: d.get_servers_at_once().clamp(1, 5) as u32,
             split_addresses: d.get_split_addresses(),
-            decoys: d.get_decoys().clamp(0, 3) as u32,
+            decoys: self.settings.decoys,
             privacy_key: self.settings.privacy_key.clone(),
             default_servers: self.settings.default_servers,
         };
@@ -4729,8 +4708,7 @@ impl App {
                     .zip(&b)
                     .any(|(a, b)| !a.same_endpoint(b) || a.cert != b.cert)
         }) || st.tor_proxy != self.settings.tor_proxy
-            || st.split_addresses != self.settings.split_addresses
-            || st.decoys != self.settings.decoys;
+            || st.split_addresses != self.settings.split_addresses;
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
         for s in &self.sessions {

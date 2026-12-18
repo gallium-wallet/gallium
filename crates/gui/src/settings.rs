@@ -195,48 +195,6 @@ impl Settings {
     }
 }
 
-/// Decoy addresses found for a wallet (by its tag), cached so the next
-/// session subscribes them together with the wallet's own at once. Only
-/// addresses that are not the wallet's, each with its index (which
-/// decides the server asked about it): `<config dir>/Illidium/decoys/`.
-fn decoy_path(tag: &[u8; 32]) -> Option<PathBuf> {
-    Some(
-        path()?
-            .parent()?
-            .join("decoys")
-            .join(format!("{}.json", tag.to_lower_hex_string())),
-    )
-}
-
-pub fn load_decoys(tag: &[u8; 32]) -> Vec<(u64, bitcoin::ScriptBuf)> {
-    let Some(list) = decoy_path(tag)
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice::<Vec<(u64, String)>>(&b).ok())
-    else {
-        return Vec::new();
-    };
-    list.into_iter()
-        .filter_map(|(i, h)| Some((i, bitcoin::ScriptBuf::from_hex(&h).ok()?)))
-        .collect()
-}
-
-pub fn save_decoys(tag: &[u8; 32], decoys: &[(u64, bitcoin::ScriptBuf)]) {
-    let Some(p) = decoy_path(tag) else { return };
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let list: Vec<(u64, String)> = decoys
-        .iter()
-        .map(|(i, s)| (*i, s.to_hex_string()))
-        .collect();
-    if let Ok(json) = serde_json::to_vec(&list) {
-        let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

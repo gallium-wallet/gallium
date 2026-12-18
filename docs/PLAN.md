@@ -143,7 +143,13 @@ tip is named in the status line. Two ways to use them:
   (`privacy_key` in settings). Nothing records who got what, yet every
   session asks the same server, so no server collects the whole wallet
   over time; adding or removing a server moves only its share.
-- *Decoys* (0–3 per address, two servers or more): real addresses from
+- *Decoys* (**paused** 2026-12-18: the code is in `chain::multi`, but the
+  app does not offer or use it). Tested live it cost the server too much:
+  dozens of `id_from_pos` lookups (a block read each) per usable decoy,
+  and a decoy on a busy address stalled electrs until it was restarted.
+  The user's own idea for picking it up again: no big batch, just one
+  decoy address added every few minutes, kept for later sessions. As
+  built (0–3 per address, two servers or more): real addresses from
   past blocks (fixed height window per network), chosen by the same key,
   subscribed and fetched like the wallet's but never reported. A decoy's
   transaction is looked up (`id_from_pos`) on a different server than the

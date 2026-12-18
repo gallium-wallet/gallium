@@ -794,7 +794,6 @@ export component SettingsDialog inherits Window {
     in-out property <string> tor-proxy;
     in-out property <int> servers-at-once: 1;
     in-out property <bool> split-addresses;
-    in-out property <int> decoys;
     in property <string> message;
     in property <bool> ok: true;
     callback add-server();
@@ -1030,20 +1029,7 @@ export component SettingsDialog inherits Window {
                     }
                     Rectangle { }
                 }
-                HorizontalLayout {
-                    spacing: Theme.s3;
-                    FieldLabel { text: "Decoy addresses"; width: 200px; }
-                    SpinBox {
-                        width: 140px;
-                        minimum: 0;
-                        maximum: 3;
-                        enabled: root.servers-at-once > 1;
-                        value <=> root.decoys;
-                    }
-                    Text { text: "per address of the wallet"; vertical-alignment: center; }
-                    Rectangle { }
-                }
-                Muted { text: "Compare: one server can no longer hide a transaction, and blocks are checked against each other. Split: no server learns all of the wallet's addresses (the same server is asked about the same address every time). Decoys are real addresses from past blocks, asked about like yours so servers cannot tell which are yours; each is looked up on another server than the one asked about it, so they need two servers or more. Decoys cost more traffic and a slower first sync."; }
+                Muted { text: "Compare: one server can no longer hide a transaction, and blocks are checked against each other. Split: no server learns all of the wallet's addresses (the same server is asked about the same address every time)."; }
                 Muted { text: "Whatever the server says is verified: transactions by their txid, input amounts by their parent transactions, spends of your coins by their signatures, confirmations by merkle proofs against proof-of-work headers."; }
             }
         }

@@ -65,8 +65,14 @@ pub enum Purpose {
     },
     /// A new watch-only wallet.
     CreateWatch,
-    /// Seed words typed on the signer, checked only (wizard).
-    SeedCheck,
+    /// A seed typed (`typed`) or made on the signer for the wizard,
+    /// on `chain`.
+    WizardSeed {
+        typed: bool,
+        chain: illidium_core::types::Chain,
+    },
+    /// A wallet from the seed the signer keeps (wizard).
+    CreateSeed,
     /// More to watch in an open wallet.
     Watch {
         file: String,

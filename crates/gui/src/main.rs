@@ -5,6 +5,7 @@ slint::include_modules!();
 mod app;
 mod chart;
 mod fmt;
+mod lookup;
 mod models;
 mod qr;
 mod settings;

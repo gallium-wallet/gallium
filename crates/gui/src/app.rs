@@ -27,10 +27,10 @@ use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog,
     NewWalletDialog, OpenWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, qr,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use illidium_core::persist::WalletData;
-use illidium_pipe::{Request, Response, WalletFile, WalletId};
+use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
 
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
@@ -73,8 +73,9 @@ impl ChainSource for NoServer {
         false
     }
 }
-/// Shown when a wizard is finished: the steps are not wired up yet.
-const PROTOTYPE: &str = "Prototype: the steps are not connected yet, so nothing was created.";
+/// Shown when a wizard path that is not wired up yet is finished.
+const PROTOTYPE: &str =
+    "Not ready yet: this kind of wallet cannot be created so far, so nothing was created.";
 
 /// Seconds between autosaves of a changed wallet.
 const AUTOSAVE_SECS: u64 = 5;
@@ -399,6 +400,13 @@ pub struct App {
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
     wizard: Option<WalletWizard>,
+    /// The wizard's seed, kept on the signer, and its network.
+    wiz_seed: Option<(SeedId, Chain)>,
+    /// A typed seed's accounts, as looked up on the server.
+    found: Vec<lookup::Found>,
+    /// Which entry of `found` each row of the wizard's list is.
+    found_rows: Vec<usize>,
+    lookup_rx: Option<Receiver<Result<Vec<lookup::Result1>, String>>>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -479,6 +487,10 @@ pub fn start(
             import: None,
             watch: None,
             wizard: None,
+            wiz_seed: None,
+            found: Vec::new(),
+            found_rows: Vec::new(),
+            lookup_rx: None,
             about: None,
             settings: settings.clone(),
             settings_dialog: None,
@@ -880,6 +892,26 @@ impl App {
         }
     }
 
+    /// Where the first configured Electrum server is. A proxy that cannot
+    /// be used means no connection, never a direct one.
+    fn server_target(&self) -> Result<Target, &'static str> {
+        let srv = self
+            .settings
+            .servers
+            .first()
+            .ok_or("no Electrum server: add one in Settings")?;
+        let proxy = Proxy::parse(&self.settings.tor_proxy)
+            .map_err(|_| "the proxy setting is invalid: fix it in Settings")?;
+        Ok(Target {
+            host: srv.host.clone(),
+            port: srv.port,
+            tls: srv.tls,
+            pin: srv.cert.clone(),
+            proxy,
+            isolation: String::new(),
+        })
+    }
+
     /// The chain source for a wallet: the demo chain for demo wallets, the
     /// first configured Electrum server for the others, which starts from
     /// the transactions the wallet already has.
@@ -887,24 +919,9 @@ impl App {
         if w.demo {
             return Box::new(DemoClient::new(self.chain.clone()));
         }
-        let mut c: Box<dyn ChainSource> = match self.settings.servers.first() {
-            // A proxy that cannot be used means no connection, never a
-            // direct one.
-            Some(srv) => match Proxy::parse(&self.settings.tor_proxy) {
-                Ok(proxy) => Box::new(illidium_chain::electrum::ElectrumClient::new(
-                    Target {
-                        host: srv.host.clone(),
-                        port: srv.port,
-                        tls: srv.tls,
-                        pin: srv.cert.clone(),
-                        proxy,
-                        isolation: String::new(),
-                    },
-                    w.chain,
-                )),
-                Err(_) => Box::new(NoServer("the proxy setting is invalid: fix it in Settings")),
-            },
-            None => Box::new(NoServer("no Electrum server: add one in Settings")),
+        let mut c: Box<dyn ChainSource> = match self.server_target() {
+            Ok(t) => Box::new(illidium_chain::electrum::ElectrumClient::new(t, w.chain)),
+            Err(e) => Box::new(NoServer(e)),
         };
         c.resume(w.known_txs());
         c
@@ -1329,30 +1346,34 @@ impl App {
                 if let Some(d) = self.watch.take() {
                     let _ = d.hide();
                 }
-                if let Some(d) = self.wizard.take() {
-                    let _ = d.hide();
-                }
+                self.close_wizard();
                 if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
                     self.set_note(format!("Could not open the new wallet: {e}"));
                 }
             }
             (
-                Purpose::SeedCheck,
-                Response::SeedChecked {
+                Purpose::WizardSeed { typed, chain },
+                Response::SeedReady {
+                    seed,
                     fingerprint,
                     passphrase,
+                    accounts,
+                },
+            ) => self.wizard_seed_ready(typed, chain, seed, &fingerprint, passphrase, accounts),
+            (
+                Purpose::CreateSeed,
+                Response::Opened {
+                    wallet,
+                    file,
+                    encrypted,
+                    data,
                 },
             ) => {
-                if let Some(d) = &self.wizard {
-                    d.set_seed_busy(false);
-                    d.set_seed_ok(true);
-                    d.set_seed_status(
-                        format!(
-                            "Checked: fingerprint {fingerprint}{}",
-                            if passphrase { " (with passphrase)" } else { "" }
-                        )
-                        .into(),
-                    );
+                // The signer forgot the seed: it is in the wallet now.
+                self.wiz_seed = None;
+                self.close_wizard();
+                if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
+                    self.set_note(format!("Could not open the new wallet: {e}"));
                 }
             }
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
@@ -1391,11 +1412,18 @@ impl App {
                             d.set_ok(false);
                         }
                     }
-                    Purpose::SeedCheck => {
+                    Purpose::WizardSeed { .. } => {
                         if let Some(d) = &self.wizard {
                             d.set_seed_busy(false);
                             d.set_seed_ok(false);
                             d.set_seed_status(e.into());
+                        }
+                    }
+                    Purpose::CreateSeed => {
+                        if let Some(d) = &self.wizard {
+                            d.set_busy(false);
+                            d.set_message(e.into());
+                            d.set_ok(false);
                         }
                     }
                     Purpose::Import { .. } => {
@@ -1567,6 +1595,19 @@ impl App {
         }
         if changed {
             self.refresh_status();
+        }
+        if let Some(rx) = &self.lookup_rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.lookup_rx = None;
+                    self.lookup_done(r);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.lookup_rx = None;
+                    self.lookup_done(Err("the lookup stopped".into()));
+                }
+                Err(TryRecvError::Empty) => {}
+            }
         }
         if let Some(g) = &self.generation {
             match g.rx.try_recv() {
@@ -3075,9 +3116,7 @@ impl App {
     /// New wallet / Import wallet: one wizard, `importing` picks the first
     /// page. Watch-only wallets are created; seeds are only checked.
     fn open_wizard(&mut self, importing: bool) {
-        if let Some(d) = self.wizard.take() {
-            let _ = d.hide();
-        }
+        self.close_wizard();
         let d = WalletWizard::new().expect("dialog");
         d.set_importing(importing);
         let names: Vec<SharedString> = self
@@ -3092,43 +3131,240 @@ impl App {
                 .map(|t| SharedString::from(t.label()))
                 .collect::<Vec<_>>(),
         )));
-        d.on_check_seed(with_app!(self.me, |a| a.wizard_check_seed()));
+        d.on_check_seed(with_app!(self.me, |a| a.wizard_seed(true)));
+        d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
+        d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
+        d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
         d.on_finish(with_app!(self.me, |a| a.wizard_finish()));
-        let weak = d.as_weak();
-        d.on_dismiss(move || {
-            if let Some(d) = weak.upgrade() {
-                let _ = d.hide();
+        d.on_dismiss(with_app!(self.me, |a| a.close_wizard()));
+        let me = self.me.clone();
+        d.window().on_close_requested(move || {
+            if let Some(a) = me.upgrade()
+                && let Ok(mut a) = a.try_borrow_mut()
+            {
+                a.close_wizard();
             }
+            slint::CloseRequestResponse::HideWindow
         });
         let _ = d.show();
         self.wizard = Some(d);
     }
 
-    /// Seed words typed on the signer: checked there, fingerprint back.
-    fn wizard_check_seed(&mut self) {
+    /// Hides the wizard; the signer forgets a seed it kept for it.
+    fn close_wizard(&mut self) {
+        if let Some(d) = self.wizard.take() {
+            let _ = d.hide();
+        }
+        if let Some((seed, _)) = self.wiz_seed.take() {
+            self.signer
+                .call(Request::ForgetSeed { seed }, Purpose::Ignore);
+        }
+        self.found.clear();
+        self.found_rows.clear();
+        self.lookup_rx = None;
+    }
+
+    /// Seed words typed on the signer (`typed`), or a new seed made
+    /// there. The signer keeps it and answers with public keys only.
+    fn wizard_seed(&mut self, typed: bool) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        let words = [12, 15, 18, 21, 24][d.get_words().clamp(0, 4) as usize];
         let chain = Chain::ALL[d.get_network().clamp(0, 2) as usize];
-        d.set_seed_busy(true);
-        d.set_seed_status("".into());
-        self.signer.call(
+        let passphrase = d.get_passphrase();
+        let req = if typed {
             Request::EnterSeed {
-                words,
-                passphrase: d.get_passphrase(),
+                words: [12, 15, 18, 21, 24][d.get_words().clamp(0, 4) as usize],
+                passphrase,
                 network: chain.name().into(),
-            },
-            Purpose::SeedCheck,
+            }
+        } else {
+            Request::NewSeed {
+                words: if d.get_new_words() == 1 { 24 } else { 12 },
+                passphrase,
+                network: chain.name().into(),
+            }
+        };
+        // A new request replaces the seed the signer kept.
+        self.wiz_seed = None;
+        self.found.clear();
+        self.lookup_rx = None;
+        self.refresh_found();
+        d.set_seed_busy(true);
+        d.set_seed_ok(false);
+        d.set_seed_status("".into());
+        self.signer.call(req, Purpose::WizardSeed { typed, chain });
+    }
+
+    fn wizard_seed_ready(
+        &mut self,
+        typed: bool,
+        chain: Chain,
+        seed: SeedId,
+        fingerprint: &str,
+        passphrase: bool,
+        accounts: Vec<illidium_pipe::AccountKey>,
+    ) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            // The wizard was closed meanwhile.
+            self.signer
+                .call(Request::ForgetSeed { seed }, Purpose::Ignore);
+            return;
+        };
+        self.wiz_seed = Some((seed, chain));
+        d.set_seed_busy(false);
+        d.set_seed_ok(true);
+        d.set_seed_status(
+            format!(
+                "{} · fingerprint {fingerprint}{}",
+                if typed { "Checked" } else { "Made" },
+                if passphrase { " (with passphrase)" } else { "" }
+            )
+            .into(),
         );
+        if !typed {
+            return;
+        }
+        self.found = lookup::found(accounts.clone());
+        let target = if self.demo_mode {
+            Err("demo mode")
+        } else {
+            self.server_target()
+        };
+        match target {
+            Ok(t) => {
+                d.set_scanning(true);
+                d.set_scan_status(
+                    format!("Looking the accounts up on {}:{}…", t.host, t.port).into(),
+                );
+                self.lookup_rx = Some(lookup::start(t, chain, accounts));
+            }
+            Err(e) => {
+                lookup::skip_all(&mut self.found);
+                d.set_scanning(false);
+                d.set_scan_status(format!("Not looked up ({e}).").into());
+            }
+        }
+        self.refresh_found();
+    }
+
+    /// A finished account lookup.
+    fn lookup_done(&mut self, r: Result<Vec<lookup::Result1>, String>) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        d.set_scanning(false);
+        match r {
+            Ok(results) => {
+                lookup::apply(&mut self.found, &results);
+                let used = self
+                    .found
+                    .iter()
+                    .filter(|f| matches!(f.look, lookup::Look::Done { txs, .. } if txs > 0))
+                    .count();
+                d.set_scan_status(
+                    match used {
+                        0 => format!("Looked up {} accounts: none has history.", results.len()),
+                        n => format!("Looked up {} accounts: {n} with history.", results.len()),
+                    }
+                    .into(),
+                );
+            }
+            Err(e) => {
+                lookup::skip_all(&mut self.found);
+                d.set_scan_status(
+                    format!("The lookup failed: {e}. Tick the accounts yourself.").into(),
+                );
+            }
+        }
+        self.refresh_found();
+    }
+
+    fn toggle_found(&mut self, row: i32) {
+        if let Some(&i) = self.found_rows.get(row as usize)
+            && let Some(f) = self.found.get_mut(i)
+        {
+            f.checked = !f.checked;
+        }
+        self.refresh_found();
+    }
+
+    /// The wizard's accounts list and what depends on it.
+    fn refresh_found(&mut self) {
+        let Some(d) = self.wizard.as_ref() else {
+            return;
+        };
+        let coin = Chain::ALL[d.get_network().clamp(0, 2) as usize].coin_type();
+        let (rows, index) = lookup::rows(&self.found, coin, self.unit.get());
+        self.found_rows = index;
+        d.set_found(ModelRc::new(VecModel::from(rows)));
+        let other = d.get_custom_path();
+        d.set_any_account(self.found.iter().any(|f| f.checked) || !other.trim().is_empty());
+        d.set_accounts_summary(lookup::summary(&self.found, &other).into());
+    }
+
+    /// The accounts to create from the kept seed (sources as in
+    /// wizards.slint: 0 new seed, 1 seed words).
+    fn wizard_accounts(&self, d: &WalletWizard) -> Vec<AccountSpec> {
+        let other = d.get_custom_path().trim().to_string();
+        if d.get_source() == 0 {
+            let t = ScriptType::ALL[d.get_kind().clamp(0, 3) as usize];
+            return vec![AccountSpec {
+                script_type: t.short().into(),
+                account: d.get_account().max(0) as u32,
+                path: (!other.is_empty()).then_some(other),
+            }];
+        }
+        let mut v: Vec<AccountSpec> = self
+            .found
+            .iter()
+            .filter(|f| f.checked)
+            .map(lookup::Found::spec)
+            .collect();
+        if !other.is_empty() {
+            v.push(AccountSpec {
+                script_type: lookup::path_type(&other).short().into(),
+                account: 0,
+                path: Some(other),
+            });
+        }
+        v
     }
 
     fn wizard_finish(&mut self) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        // Sources as in wizards.slint: 4 is watch-only.
-        if d.get_source() != 4 {
+        // Sources as in wizards.slint: 0 new seed, 1 seed words, 4
+        // watch-only. Multisig (kind 4) and Shamir shares: not yet.
+        let source = d.get_source();
+        let seed_ready = match source {
+            0 => d.get_kind() != 4,
+            1 => d.get_seed_format() == 0,
+            _ => false,
+        };
+        if seed_ready {
+            let Some((seed, _)) = self.wiz_seed else {
+                d.set_ok(false);
+                d.set_message("The signer has no seed for this yet: go back a step.".into());
+                return;
+            };
+            let accounts = self.wizard_accounts(&d);
+            d.set_busy(true);
+            d.set_ok(true);
+            d.set_message("".into());
+            self.signer.call(
+                Request::CreateFromSeed {
+                    seed,
+                    name: d.get_name().trim().to_string(),
+                    accounts,
+                    dust: self.settings.dust_threshold,
+                },
+                Purpose::CreateSeed,
+            );
+            return;
+        }
+        if source != 4 {
             d.set_ok(true);
             d.set_message(PROTOTYPE.into());
             return;
@@ -4064,8 +4300,39 @@ impl App {
             "import-2-seed" => d.set_passphrase(true),
             "import-3-enter" | "import-4-accounts" | "import-5-finish" => {
                 d.set_seed_ok(true);
-                d.set_seed_status("Checked: fingerprint 73c5da0a".into());
+                d.set_seed_status("Checked · fingerprint 73c5da0a".into());
                 d.set_name("Old Electrum wallet".into());
+                // Sample lookups: native segwit 0 and 1 and nested used.
+                let keys = ScriptType::ALL
+                    .iter()
+                    .flat_map(|t| {
+                        (0..5).map(move |n| illidium_pipe::AccountKey {
+                            script_type: t.short().into(),
+                            account: n,
+                            path: format!("{}'/0'/{n}'", t.purpose()),
+                            xpub: String::new(),
+                            fingerprint: "73c5da0a".into(),
+                        })
+                    })
+                    .collect();
+                self.found = lookup::found(keys);
+                lookup::apply(
+                    &mut self.found,
+                    &[
+                        (0, 14, 1_234_000),
+                        (1, 3, 50_000),
+                        (2, 0, 0),
+                        (5, 0, 0),
+                        (10, 3, 0),
+                        (15, 0, 0),
+                    ],
+                );
+                d.set_scan_status("Looked up 6 accounts: 3 with history.".into());
+                self.refresh_found();
+            }
+            "new-3-seed" => {
+                d.set_seed_ok(true);
+                d.set_seed_status("Made · fingerprint 9cea1104".into());
             }
             "import-brain" => d.set_brain_understood(true),
             _ => {}

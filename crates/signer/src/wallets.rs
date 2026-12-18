@@ -345,6 +345,148 @@ pub fn create_watch_only(
     Ok(ow)
 }
 
+/// A seed kept between entering (or making) it and creating its wallet.
+pub struct HeldSeed {
+    pub secrets: Secrets,
+    pub chain: Chain,
+    pub fingerprint: String,
+    pub passphrase: bool,
+}
+
+impl HeldSeed {
+    /// *Slow* (PBKDF2): the seed of `m` with `passphrase` on `chain`.
+    pub fn new(m: &bip39::Mnemonic, passphrase: &str, chain: Chain) -> Result<HeldSeed, String> {
+        let seed = zeroize::Zeroizing::new(m.to_seed(passphrase));
+        let master = bitcoin::bip32::Xpriv::new_master(chain.network(), &seed[..]).map_err(err)?;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        Ok(HeldSeed {
+            fingerprint: master.fingerprint(&secp).to_string(),
+            secrets: Secrets {
+                mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
+                master: Some(master),
+                imported: Vec::new(),
+            },
+            chain,
+            passphrase: !passphrase.is_empty(),
+        })
+    }
+
+    /// A copy of the secrets (they are not `Clone`, on purpose).
+    pub fn secrets(&self) -> Result<Secrets, String> {
+        Secrets::from_data(&self.secrets.to_data(self.chain.network()))
+    }
+
+    /// The standard accounts 0..`per_type` of every script type, for the
+    /// main app to look up on the server.
+    pub fn account_keys(&self, per_type: u32) -> Result<Vec<illidium_pipe::AccountKey>, String> {
+        use bitcoin::bip32::{ChildNumber, DerivationPath, Xpub};
+        let master = self.secrets.master.as_ref().ok_or("no master key")?;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let h = |i| ChildNumber::from_hardened_idx(i).map_err(err);
+        let mut out = Vec::new();
+        for t in ScriptType::ALL {
+            for account in 0..per_type {
+                let path = DerivationPath::from(vec![
+                    h(t.purpose())?,
+                    h(self.chain.coin_type())?,
+                    h(account)?,
+                ]);
+                let mut xprv = master.derive_priv(&secp, &path).map_err(err)?;
+                let xpub = Xpub::from_priv(&secp, &xprv);
+                xprv.private_key.non_secure_erase();
+                out.push(illidium_pipe::AccountKey {
+                    script_type: t.short().into(),
+                    account,
+                    path: path.to_string(),
+                    xpub: xpub.to_string(),
+                    fingerprint: self.fingerprint.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A derivation path as typed: `m/84'/0'/0'` or `84h/0h/0h`. Returns it
+/// without `m/`, and parsed.
+pub fn parse_path(p: &str) -> Result<(String, bitcoin::bip32::DerivationPath), String> {
+    use std::str::FromStr;
+    let p = p.trim().trim_start_matches("m/").to_string();
+    bitcoin::bip32::DerivationPath::from_str(&format!("m/{p}"))
+        .map(|d| (p, d))
+        .map_err(|e| format!("invalid path: {e}"))
+}
+
+/// The wallet `accounts` of a seed make (for creating it, and for
+/// showing its accounts before that).
+pub fn seed_wallet(
+    name: &str,
+    chain: Chain,
+    secrets: &Secrets,
+    accounts: &[illidium_pipe::AccountSpec],
+) -> Result<Wallet, String> {
+    check_name(name)?;
+    if accounts.is_empty() || accounts.len() > illidium_pipe::MAX_ACCOUNTS {
+        return Err(format!(
+            "1 to {} accounts at a time",
+            illidium_pipe::MAX_ACCOUNTS
+        ));
+    }
+    let mut w = Wallet::seeded(name, chain);
+    let mut paths = Vec::new();
+    for a in accounts {
+        let t = ScriptType::parse(&a.script_type)
+            .ok_or_else(|| format!("unknown script type {}", a.script_type))?;
+        let kc = match &a.path {
+            Some(p) => {
+                let (p, dp) = parse_path(p)?;
+                w.add_account_path(&format!("{} m/{p}", t.short()), dp, t, secrets)
+            }
+            None => w.add_account(t, a.account, secrets),
+        }
+        .map_err(err)?;
+        let key = match &w.keychains()[kc as usize].kind {
+            illidium_core::keys::KeychainKind::Account {
+                path, script_type, ..
+            } => (path.clone(), *script_type),
+            _ => return Err("not an account".into()),
+        };
+        if paths.contains(&key) {
+            return Err(format!("account {} twice", key.0));
+        }
+        paths.push(key);
+    }
+    w.recompute();
+    Ok(w)
+}
+
+/// *Slow* with a password: a new wallet from a seed with `accounts`,
+/// written to a new file in `dir`.
+#[allow(clippy::too_many_arguments)]
+pub fn create_from_seed(
+    dir: &Path,
+    kdf: KdfParams,
+    name: &str,
+    chain: Chain,
+    secrets: &Secrets,
+    accounts: &[illidium_pipe::AccountSpec],
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
+    let mut w = seed_wallet(name, chain, secrets, accounts)?;
+    w.dust_threshold = bitcoin::Amount::from_sat(dust);
+    let key = password
+        .map(|pw| Key32::new(pw, kdf).map_err(err))
+        .transpose()?;
+    let vault = Vault::for_new(secrets, w.network(), password, true, kdf)?;
+    let file = illidium_store::new_file_name(name).map_err(err)?;
+    let path = dir.join(&file);
+    let public = w.snapshot(NO_CACHE);
+    let ow = OpenWallet::new(file, path, key, vault, public)?;
+    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    Ok(ow)
+}
+
 /// A watch-only wallet with `items` (for creating one, and for showing
 /// what it will watch before that).
 pub fn watch_only_wallet(
@@ -584,6 +726,90 @@ mod tests {
         let back = open(&w.path, &w.file, Some("pw"), KdfParams::TEST).unwrap();
         assert_eq!(back.public().tx_labels.len(), 1);
         assert!(back.secrets().unwrap().is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn wallet_from_a_kept_seed() {
+        use illidium_pipe::AccountSpec;
+        let dir = tmp();
+        let m = bip39::Mnemonic::parse(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        )
+        .unwrap();
+        let held = HeldSeed::new(&m, "", Chain::Mainnet).unwrap();
+        assert_eq!(held.fingerprint, "73c5da0a");
+        let keys = held.account_keys(2).unwrap();
+        assert_eq!(keys.len(), 8);
+        // BIP84 test vector.
+        assert_eq!(keys[0].path, "84'/0'/0'");
+        let (zpub, _) = illidium_core::watch::parse_xpub("zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs").unwrap();
+        assert_eq!(keys[0].xpub, zpub.to_string());
+        let spec = |t: &str, account, path: Option<&str>| AccountSpec {
+            script_type: t.into(),
+            account,
+            path: path.map(String::from),
+        };
+        let accounts = vec![
+            spec("segwit", 0, None),
+            spec("taproot", 0, None),
+            spec("segwit", 0, Some("m/84'/0'/7'")),
+        ];
+        let secrets = held.secrets().unwrap();
+        let mut w = create_from_seed(
+            &dir,
+            KdfParams::TEST,
+            "Restored",
+            Chain::Mainnet,
+            &secrets,
+            &accounts,
+            546,
+            Some("pw"),
+        )
+        .unwrap();
+        let wallet = w.wallet().unwrap();
+        assert!(wallet.has_seed() && !wallet.is_watch_only());
+        assert_eq!(wallet.keychains().len(), 3);
+        let first = wallet.peek_fresh(0, false).unwrap();
+        assert_eq!(
+            wallet.addr(first).address.to_string(),
+            "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        );
+        // The vault has the seed; the main app's copy has none.
+        let words = w
+            .secrets()
+            .unwrap()
+            .unwrap()
+            .mnemonic
+            .as_deref()
+            .unwrap()
+            .to_string();
+        assert_eq!(words, m.to_string());
+        assert!(w.public().mnemonic.is_none() && w.public().vault.is_none());
+        w.update(w.public().clone()).unwrap();
+        let back = open(&w.path, &w.file, Some("pw"), KdfParams::TEST).unwrap();
+        assert_eq!(back.wallet().unwrap().keychains().len(), 3);
+
+        // Refused: the same account twice, nothing, a bad type or path.
+        let dup = vec![
+            spec("segwit", 0, None),
+            spec("segwit", 0, Some("84'/0'/0'")),
+        ];
+        assert!(seed_wallet("W", Chain::Mainnet, &secrets, &dup).is_err());
+        assert!(seed_wallet("W", Chain::Mainnet, &secrets, &[]).is_err());
+        assert!(seed_wallet("W", Chain::Mainnet, &secrets, &[spec("p2sh", 0, None)]).is_err());
+        assert!(
+            seed_wallet(
+                "W",
+                Chain::Mainnet,
+                &secrets,
+                &[spec("segwit", 0, Some("x/y"))]
+            )
+            .is_err()
+        );
+        // With a passphrase: another wallet.
+        let other = HeldSeed::new(&m, "TREZOR", Chain::Mainnet).unwrap();
+        assert!(other.passphrase && other.fingerprint != held.fingerprint);
         let _ = std::fs::remove_dir_all(dir);
     }
 

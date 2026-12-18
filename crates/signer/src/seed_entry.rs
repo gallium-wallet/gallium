@@ -36,6 +36,8 @@ pub struct SeedEntry {
     prompts: Vec<Prompt>,
     at: usize,
     words: Vec<Option<&'static str>>,
+    /// A quiz on a new seed's words: what each position must be.
+    expected: Option<Vec<&'static str>>,
 }
 
 fn list() -> &'static [&'static str; 2048] {
@@ -91,7 +93,30 @@ impl SeedEntry {
             prompts,
             at: 0,
             words: vec![None; count],
+            expected: None,
         }
+    }
+
+    /// Asks `asks` of a new seed's `words` back, in a random order and
+    /// without decoys: were they written down correctly?
+    pub fn quiz(words: &[&str], asks: usize) -> Option<SeedEntry> {
+        let expected: Vec<&'static str> =
+            words.iter().map(|w| resolve(w)).collect::<Option<_>>()?;
+        let mut rng = bitcoin::secp256k1::rand::thread_rng();
+        let mut positions: Vec<usize> = (0..expected.len()).collect();
+        positions.shuffle(&mut rng);
+        positions.truncate(asks.min(expected.len()));
+        Some(SeedEntry {
+            count: expected.len(),
+            prompts: positions.into_iter().map(Prompt::Word).collect(),
+            at: 0,
+            words: vec![None; expected.len()],
+            expected: Some(expected),
+        })
+    }
+
+    pub fn is_quiz(&self) -> bool {
+        self.expected.is_some()
     }
 
     pub fn count(&self) -> usize {
@@ -116,7 +141,14 @@ impl SeedEntry {
         match p {
             Prompt::Decoy(d) if d != w => return Err("type the word shown"),
             Prompt::Decoy(_) => {}
-            Prompt::Word(i) => self.words[i] = Some(w),
+            Prompt::Word(i) => {
+                if let Some(e) = &self.expected
+                    && e[i] != w
+                {
+                    return Err("not what was shown: check your paper");
+                }
+                self.words[i] = Some(w)
+            }
         }
         self.at += 1;
         Ok(())
@@ -126,6 +158,16 @@ impl SeedEntry {
     /// an error if any; None once every prompt is answered.
     pub fn page(&self, typed: &str, error: &str) -> Option<Page> {
         let p = match self.current()? {
+            Prompt::Word(i) if self.is_quiz() => Page {
+                big: format!("Word {} of {}", i + 1, self.count).into(),
+                body: format!(
+                    "from your paper · {} of {} checked",
+                    self.at,
+                    self.prompts.len()
+                )
+                .into(),
+                ..page(ENTRY, "CHECK BACKUP")
+            },
             Prompt::Word(i) => Page {
                 big: format!("Word {} of {}", i + 1, self.count).into(),
                 body: format!(
@@ -155,8 +197,11 @@ impl SeedEntry {
         })
     }
 
-    /// The phrase, once complete, if its checksum holds.
+    /// The phrase, once complete, if its checksum holds (never for a quiz).
     pub fn mnemonic(&self) -> Option<bip39::Mnemonic> {
+        if self.is_quiz() {
+            return None;
+        }
         let words: Option<Vec<&str>> = self.words.iter().copied().collect();
         bip39::Mnemonic::parse_in(Language::English, words?.join(" ")).ok()
     }
@@ -219,6 +264,23 @@ mod tests {
         assert!((4..=6).contains(&decoys), "{decoys}");
         assert_eq!(e.entered(), 12);
         assert_eq!(e.mnemonic().unwrap().to_string(), WORDS);
+    }
+
+    #[test]
+    fn quiz_checks_three_words() {
+        let words: Vec<&str> = WORDS.split(' ').collect();
+        let mut q = SeedEntry::quiz(&words, 3).unwrap();
+        assert!(q.is_quiz());
+        let mut asked = 0;
+        while let Some(Prompt::Word(i)) = q.current().cloned() {
+            let wrong = if words[i] == "about" { "zoo" } else { "about" };
+            assert!(q.enter(wrong).is_err());
+            q.enter(words[i]).unwrap();
+            asked += 1;
+        }
+        assert_eq!(asked, 3);
+        assert!(q.current().is_none() && q.mnemonic().is_none());
+        assert!(SeedEntry::quiz(&["notaword"], 1).is_none());
     }
 
     #[test]

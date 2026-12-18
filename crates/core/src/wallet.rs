@@ -308,6 +308,16 @@ impl Wallet {
         Ok((w, secrets))
     }
 
+    /// An empty wallet with a seed (kept in [`Secrets`] by the caller):
+    /// its accounts are added with [`Wallet::add_account`] or
+    /// [`Wallet::add_account_path`].
+    pub fn seeded(name: &str, chain: Chain) -> Self {
+        let mut w = Wallet::empty(name, chain);
+        w.has_seed = true;
+        w.recompute();
+        w
+    }
+
     /// A fresh random wallet for demo mode: all four script types, a few
     /// compartments and two imported keys (one uncompressed).
     pub fn demo(chain: Chain) -> (Self, Secrets) {

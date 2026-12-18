@@ -2,9 +2,10 @@
 // in the first page; a hardware wallet, watch-only keys or private keys
 // lead to the same steps from either.
 //
-// Partly a prototype: watch-only wallets are created for real, and seed
-// words can be typed on the signer (checked, not imported yet); the other
-// paths end with a note. The step logic lives in this file.
+// Real for watch-only wallets and for seeds (new, or typed on the signer,
+// with their accounts looked up on the server); hardware wallets,
+// private keys, SLIP-39 shares, multisig and brain wallets end with a
+// note for now. The step logic lives in this file.
 import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Badge, FieldLabel, Muted, SectionTitle } from "widgets.slint";
@@ -15,6 +16,15 @@ export struct WizOption {
     detail: string,
     badge: string,
     enabled: bool,
+}
+
+/// An account of a typed seed, as looked up on the server.
+export struct FoundAccount {
+    mark: string,
+    title: string,
+    detail: string,
+    badge: string,
+    checked: bool,
 }
 
 /// A choice as a card: click to select.
@@ -279,9 +289,16 @@ export component WalletWizard inherits Window {
     // Seed words: format (0 BIP39, 1 SLIP-39 shares) and length.
     in-out property <int> seed-format: 0;
     in-out property <int> words: 0;
+    // The seed (new or typed) is kept on the signer: ready to create.
     in property <bool> seed-busy;
-    in property <bool> seed-ok;
-    in property <string> seed-status;
+    in-out property <bool> seed-ok;
+    in-out property <string> seed-status;
+    // Changing what the seed was made with means making it again.
+    changed network => { root.seed-changed(); }
+    changed words => { root.seed-changed(); }
+    changed new-words => { root.seed-changed(); }
+    changed passphrase => { root.seed-changed(); }
+    changed seed-format => { root.seed-changed(); }
     // Watch-only.
     in-out property <string> items;
     in property <[string]> xpub-types;
@@ -291,14 +308,28 @@ export component WalletWizard inherits Window {
     in-out property <int> destination: 0;
     in property <[string]> wallets;
     // Accounts found (seed and hardware).
-    in-out property <[bool]> accounts: [true, false, true, false];
+    in property <[FoundAccount]> found;
+    in property <bool> scanning;
+    in property <string> scan-status;
+    in property <bool> any-account;
+    in property <string> accounts-summary;
     in-out property <string> name;
     in property <bool> busy;
     in property <string> message;
     in property <bool> ok: true;
     callback check-seed();
+    callback make-seed();
+    callback toggle-account(int);
+    callback other-path-edited();
     callback finish();
     callback dismiss();
+
+    function seed-changed() {
+        if root.seed-ok {
+            root.seed-ok = false;
+            root.seed-status = "Changed: make the seed again.";
+        }
+    }
 
     // Pages: 0 start, 1 type, 2 details, 3 multisig keys, 4 seed / enter /
     // connect, 5 accounts, 6 finish.
@@ -324,6 +355,8 @@ export component WalletWizard inherits Window {
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
         : root.page == 4 && root.source == 1 ? root.seed-ok || root.seed-format == 1
+        : root.page == 4 && root.source == 0 ? root.seed-ok || root.multisig
+        : root.page == 5 && root.source == 1 ? root.seed-format == 1 || (!root.scanning && root.any-account)
         : root.page == 6 ? root.source == 5 || root.name != ""
         : true;
 
@@ -624,8 +657,29 @@ export component WalletWizard inherits Window {
                         text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Illidium Signer.";
                     }
                     Note {
-                        title: "What happens next";
-                        text: "Illidium Signer shows the words on its own screen, one page at a time. Write them on paper (no photos). It then asks for three of them, and for a password for this wallet's file.";
+                        title: "On Illidium Signer";
+                        text: "First you add randomness: move the mouse over its pad and type random keys. It is mixed with the computer's own, so the seed is never weaker than either. Then the signer shows the words one at a time: write them on paper (no photos). It asks for three of them back" + (root.passphrase ? ", then for the passphrase twice." : ".");
+                    }
+                    if !root.multisig: HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.s3;
+                        Button {
+                            text: root.seed-ok ? "Make another seed" : "Make the seed on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy;
+                            clicked => { root.make-seed(); }
+                        }
+                        Text {
+                            text: root.seed-busy ? "Continue on the signer…" : root.seed-status;
+                            color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    if root.multisig: Note {
+                        tint: Theme.warning;
+                        text: "Multisig wallets come after single-key ones: Next shows the remaining steps, but nothing is created yet.";
                     }
                 }
 
@@ -658,7 +712,7 @@ export component WalletWizard inherits Window {
                         tint: Theme.warning;
                         text: "Shamir shares cannot be typed on the signer yet. Next shows the remaining steps.";
                     }
-                    Muted { text: "For now the signer checks the words and answers with the seed's fingerprint only; nothing is imported yet."; }
+                    Muted { text: "The signer keeps the seed until the wallet is created (or this window is closed) and gives Illidium only public keys, to look up which accounts have been used."; }
                 }
 
                 // ---- connect a hardware device
@@ -698,39 +752,35 @@ export component WalletWizard inherits Window {
                 if root.page == 5: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: "Accounts"; }
-                    Muted { text: "Every standard type was looked up on the server; those with history are ticked. One wallet holds all ticked accounts: one balance, coins from any of them. A new device or seed has none: Native SegWit is then ticked. (Prototype: example numbers.)"; }
-                    for a[i] in [
-                        { mark: "bc1q", title: "Native SegWit · m/84'/" + root.coin + "/0'", detail: "14 transactions · 0.01234 BTC", badge: "used", enabled: true },
-                        { mark: "bc1p", title: "Taproot · m/86'/" + root.coin + "/0'", detail: "no history", badge: "", enabled: true },
-                        { mark: "3", title: "Nested SegWit · m/49'/" + root.coin + "/0'", detail: "3 transactions · 0 BTC (emptied)", badge: "used", enabled: true },
-                        { mark: "1", title: "Legacy · m/44'/" + root.coin + "/0'", detail: "no history", badge: "", enabled: true },
-                    ]: HorizontalLayout {
+                    Muted { text: "Every standard type was looked up on the server; those with history are ticked. One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
+                    Text {
+                        text: root.scan-status;
+                        color: root.scanning ? Theme.warning : Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    for a[i] in root.found: HorizontalLayout {
                         spacing: Theme.s2;
                         CheckBox {
-                            checked: root.accounts[i];
-                            toggled => {
-                                root.accounts[i] = self.checked;
-                            }
+                            checked: a.checked;
+                            toggled => { root.toggle-account(i); }
                         }
                         OptionCard {
-                            option: a;
-                            selected: root.accounts[i];
-                            picked => {
-                                root.accounts[i] = !root.accounts[i];
-                            }
+                            option: { mark: a.mark, title: a.title, detail: a.detail, badge: a.badge, enabled: true };
+                            selected: a.checked;
+                            picked => { root.toggle-account(i); }
                         }
                     }
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Other path"; width: 120px; }
                         LineEdit {
-                            placeholder-text: "e.g. m/84'/0'/1' (optional)";
+                            placeholder-text: "e.g. m/84'/" + root.coin + "/7' (optional)";
                             text <=> root.custom-path;
                             font-family: Theme.mono;
+                            edited => { root.other-path-edited(); }
                         }
-                        Button { text: "Look"; }
                     }
-                    Muted { text: "Accounts 1, 2… are looked up too while account 0 of a type has history."; }
+                    Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
                 }
 
                 // ---- finish
@@ -757,7 +807,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.source == 0: SummaryRow {
                         key: "Seed";
-                        value: (root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? " + passphrase" : "");
+                        value: (root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
                     }
                     if root.source == 1: SummaryRow {
                         key: "Seed";
@@ -769,7 +819,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.page == 6 && (root.source == 1 || (root.source == 2 && !root.multisig)): SummaryRow {
                         key: "Accounts";
-                        value: (root.accounts[0] ? "Native SegWit  " : "") + (root.accounts[1] ? "Taproot  " : "") + (root.accounts[2] ? "Nested SegWit  " : "") + (root.accounts[3] ? "Legacy" : "") + (root.custom-path != "" ? "  " + root.custom-path : "");
+                        value: root.accounts-summary;
                     }
                     if root.source == 4: SummaryRow {
                         key: "Watching";
@@ -784,9 +834,9 @@ export component WalletWizard inherits Window {
                     Note {
                         title: root.importing ? "When you click Import" : "When you click Create";
                         text: root.source == 0
-                            ? "Illidium Signer makes the seed, shows the words and checks that you wrote them down, then asks for the file's password."
+                            ? (root.multisig ? "Multisig is not ready yet: nothing will be created." : "Illidium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies.")
                             : root.source == 1
-                                ? "Illidium Signer asks for the words" + (root.passphrase ? " and the passphrase" : "") + " once more, then for the file's password. The wallet then syncs its history."
+                                ? (root.seed-format == 1 ? "Shamir shares cannot be typed yet: nothing will be imported." : "Illidium Signer shows each account's first address to compare with your old wallet, then asks for a password for the wallet file. The wallet then syncs its history.")
                                 : root.source == 2
                                     ? (root.multisig ? "Each of the other keys is added next; then the wallet is registered on every device and its descriptor shown for backup." : "The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Illidium Signer asks for the file's password.")
                                     : root.source == 3

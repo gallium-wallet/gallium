@@ -306,6 +306,32 @@ completion from the word list. Also planned: SLIP-39 Shamir shares
 (Trezor, 20/33 words), brain wallets (sweep only). Back buttons only; the
 step bar is not clickable.
 
+Seeds (done 2026-12-18; pipe protocol 5):
+- **Import**: `EnterSeed` → the signer keeps the seed in memory (one at
+  a time, until the wallet is created, the wizard closes (`ForgetSeed`)
+  or another seed replaces it) and answers `SeedReady` with the
+  fingerprint and the xpubs of accounts 0–4 of all four standard types.
+  The app looks them up on the first server (`electrum::look_up`: one
+  connection of its own, own Tor circuit; account 0 of each type, its
+  first 20 receive + 20 change addresses; account n+1 only if n has
+  history), ticks the used ones (none: Native SegWit 0). Counts and
+  balances are the server's word, used only for the ticks. Another path
+  can be added as typed (type from its purpose number). The main app
+  learns the xpubs of accounts it may not import: accepted, it is the
+  public side.
+- **New**: `NewSeed` → the signer collects randomness (mouse over a pad,
+  200 counted samples; 40 counted keys, typed or on its keyboard; every
+  event with its nanosecond time hashed into a pool) and mixes it with
+  32 OS bytes: SHA-256(tag ‖ OS ‖ pool) cut to 16/32 bytes, so it is
+  never weaker than either source. Then the words, one per page; three
+  are asked back (✕ shows the words again); the passphrase twice if
+  chosen; then it keeps the seed like an import.
+- **Create**: `CreateFromSeed` with the chosen accounts → the signer
+  shows each account's first receive address, asks for the file's
+  password, writes the wallet and forgets the seed.
+- Still prototype: SLIP-39 entry, multisig, hardware wallets, private
+  keys and brain wallets in the wizard.
+
 ## Lightning (postponed)
 
 Why existing wallets confuse: channels, inbound liquidity, two balances,

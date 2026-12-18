@@ -8,6 +8,7 @@
 slint::include_modules!();
 
 mod device;
+mod entropy;
 mod phrase;
 mod pipe;
 mod qr;
@@ -229,6 +230,18 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             }],
         ),
         ("Watch", 1, watch),
+        // As `device::show_entropy` shows it, part-way.
+        (
+            "Randomness",
+            1,
+            vec![Page {
+                big: "45%".into(),
+                body: "Move the mouse over the pad\nand type random keys.".into(),
+                ..page(11, "RANDOMNESS")
+            }],
+        ),
+        // Filled in live by `Preview` (a quiz on the sample words).
+        ("Check backup", 1, vec![page(8, "CHECK BACKUP")]),
     ]
 }
 
@@ -373,8 +386,19 @@ impl Preview {
 
     pub fn set_scenario(&self, i: usize) {
         if let Some((name, led, pages)) = self.scenarios.get(i) {
-            *self.entry.borrow_mut() =
-                (*name == "Seed entry").then(|| seed_entry::SeedEntry::new(12));
+            *self.entry.borrow_mut() = match *name {
+                "Seed entry" => Some(seed_entry::SeedEntry::new(12)),
+                "Check backup" => seed_entry::SeedEntry::quiz(
+                    &[
+                        "abandon", "ability", "able", "about", "above", "absent", "absorb",
+                        "abstract", "absurd", "abuse", "access", "accident",
+                    ],
+                    3,
+                ),
+                _ => None,
+            };
+            self.ui.set_entropy_mouse(0.7);
+            self.ui.set_entropy_keys(0.2);
             self.ui.set_page(0);
             self.ui
                 .set_pages(ModelRc::new(VecModel::from(pages.clone())));
@@ -414,14 +438,18 @@ impl Preview {
         let entry = self.entry.borrow();
         let Some(e) = entry.as_ref() else { return };
         let page = e.page(typed, error).unwrap_or_else(|| {
-            let ok = e.mnemonic().is_some();
+            let ok = e.is_quiz() || e.mnemonic().is_some();
             Page {
                 big: if ok { "✓" } else { "✕" }.into(),
                 body: if ok {
-                    format!(
-                        "{} words, checksum correct.\n(Preview: nothing is saved.)",
-                        e.count()
-                    )
+                    if e.is_quiz() {
+                        "Backup checked.\n(Preview: nothing is saved.)".to_string()
+                    } else {
+                        format!(
+                            "{} words, checksum correct.\n(Preview: nothing is saved.)",
+                            e.count()
+                        )
+                    }
                 } else {
                     "The checksum does not match:\na word is wrong or misplaced.".to_string()
                 }

@@ -33,13 +33,42 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
 
 /// An open wallet on the signer, numbered by the signer for this session.
 pub type WalletId = u32;
+
+/// A seed the signer keeps between [`Request::EnterSeed`] or
+/// [`Request::NewSeed`] and [`Request::CreateFromSeed`].
+pub type SeedId = u32;
+
+/// Most accounts in one [`Request::CreateFromSeed`].
+pub const MAX_ACCOUNTS: usize = 32;
+
+/// An account to create from a seed: a standard one (`script_type`,
+/// `account`), or one at a custom `path` (then `account` is ignored).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AccountSpec {
+    pub script_type: String,
+    pub account: u32,
+    pub path: Option<String>,
+}
+
+/// A standard account of a kept seed, for looking it up on the server.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AccountKey {
+    pub script_type: String,
+    pub account: u32,
+    /// `84'/0'/0'` (no `m/`).
+    pub path: String,
+    pub xpub: String,
+    pub fingerprint: String,
+}
 
 /// A call from the main app to the signer.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -92,12 +121,36 @@ pub enum Request {
         script_type: String,
     },
     /// *Device*: the seed words (and passphrase) are typed on the signer
-    /// and checked; answered with the master key's fingerprint only.
-    /// Nothing is imported yet (testing the entry).
+    /// and checked. The signer keeps the seed (in memory, one at a time)
+    /// for [`Request::CreateFromSeed`] and answers with
+    /// [`Response::SeedReady`]: the fingerprint and the extended public
+    /// keys of the standard accounts, so the app can look them up.
     EnterSeed {
         words: u32,
         passphrase: bool,
         network: String,
+    },
+    /// *Device*: a new random seed. The signer collects randomness from
+    /// the user (mouse moves and keys) and mixes it with the computer's,
+    /// shows the words, asks for some of them back, then keeps the seed
+    /// like [`Request::EnterSeed`].
+    NewSeed {
+        words: u32,
+        passphrase: bool,
+        network: String,
+    },
+    /// *Device*: a new wallet from the seed the signer keeps, with these
+    /// accounts. The device shows each account's first address, then
+    /// asks for the file's password. The seed is forgotten afterwards.
+    CreateFromSeed {
+        seed: SeedId,
+        name: String,
+        accounts: Vec<AccountSpec>,
+        dust: u64,
+    },
+    /// The signer forgets a kept seed (the wizard was closed).
+    ForgetSeed {
+        seed: SeedId,
     },
     /// *Device* if encrypted: opens a wallet file (a name from
     /// [`Response::Wallets`], never a path).
@@ -238,12 +291,16 @@ pub enum Response {
         keychains: Vec<illidium_core::persist::KeychainData>,
         errors: Vec<String>,
     },
-    /// The seed typed for [`Request::EnterSeed`] is valid: its master
-    /// fingerprint (with the passphrase, if one was typed).
-    SeedChecked {
+    /// A seed is kept on the signer as `seed`: its master fingerprint
+    /// (with the passphrase, if one was typed) and, for a typed seed, the
+    /// standard accounts 0 to 4 of every script type.
+    SeedReady {
+        seed: SeedId,
         fingerprint: String,
         passphrase: bool,
+        accounts: Vec<AccountKey>,
     },
+    SeedForgotten,
     MessageSigned {
         signature: String,
     },

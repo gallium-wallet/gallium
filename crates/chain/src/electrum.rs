@@ -1041,6 +1041,124 @@ impl Worker {
     }
 }
 
+/// What the server says about one script: the transactions in its
+/// history and its balance. Unverified: only for showing which accounts
+/// a seed has used, before a wallet exists.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScriptUse {
+    pub txids: Vec<Txid>,
+    /// Confirmed plus unconfirmed, in sats.
+    pub balance: i64,
+}
+
+/// Asks the server once for the history and balance of each of
+/// `scripts`, on a connection of its own that is closed afterwards.
+/// Blocking: run it off the UI thread. The whole lookup must finish
+/// within `limit`.
+pub fn look_up(
+    target: &Target,
+    scripts: &[ScriptBuf],
+    limit: Duration,
+) -> Result<Vec<ScriptUse>, String> {
+    let deadline = Instant::now() + limit;
+    let mut target = target.clone();
+    if target.isolation.is_empty() {
+        // Its own Tor circuit, like every client (see `net`).
+        target.isolation = format!(
+            "illidium-lookup-{:016x}",
+            bitcoin::secp256k1::rand::random::<u64>()
+        );
+    }
+    let c = net::connect(&target)?;
+    let Conn {
+        reader,
+        mut writer,
+        sock,
+        ..
+    } = c;
+    let (tx, rx) = channel();
+    thread::Builder::new()
+        .name("electrum-lookup".into())
+        .spawn(move || read_lines(reader, 0, tx))
+        .map_err(|e| e.to_string())?;
+    let close = |r| {
+        let _ = sock.shutdown(std::net::Shutdown::Both);
+        r
+    };
+    let mut reqs = vec![("server.version", json!([CLIENT, "1.4"]))];
+    for spk in scripts {
+        let h = script_hash(spk);
+        reqs.push(("blockchain.scripthash.get_history", json!([h])));
+        reqs.push(("blockchain.scripthash.get_balance", json!([h])));
+    }
+    let mut answers: HashMap<u64, Result<Value, String>> = HashMap::new();
+    for (chunk_no, chunk) in reqs.chunks(CHUNK).enumerate() {
+        let first = (chunk_no * CHUNK) as u64;
+        let mut buf = Vec::new();
+        for (i, (method, params)) in chunk.iter().enumerate() {
+            let id = first + i as u64;
+            serde_json::to_writer(
+                &mut buf,
+                &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+            )
+            .map_err(|e| e.to_string())?;
+            buf.push(b'\n');
+        }
+        if let Err(e) = writer.write_all(&buf).and_then(|()| writer.flush()) {
+            return close(Err(e.to_string()));
+        }
+        let ids = first..first + chunk.len() as u64;
+        while ids.clone().any(|i| !answers.contains_key(&i)) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(Input::Line(_, v)) => {
+                    let Some(id) = v.get("id").and_then(Value::as_u64) else {
+                        continue;
+                    };
+                    let r = match v.get("error") {
+                        Some(e) if !e.is_null() => Err(e.to_string()),
+                        _ => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                    };
+                    answers.insert(id, r);
+                }
+                Ok(Input::Closed(_, e)) => return close(Err(e)),
+                Ok(_) => {}
+                Err(_) => return close(Err("the server took too long".into())),
+            }
+        }
+    }
+    let _ = sock.shutdown(std::net::Shutdown::Both);
+    if let Some(Err(e)) = answers.get(&0) {
+        return Err(format!("server.version: {e}"));
+    }
+    let mut out = Vec::with_capacity(scripts.len());
+    for i in 0..scripts.len() as u64 {
+        let history = answers
+            .remove(&(1 + 2 * i))
+            .unwrap_or(Ok(Value::Null))
+            .map_err(|e| format!("history: {e}"))?;
+        let txids = history
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|h| h.get("tx_hash")?.as_str())
+                    .filter_map(|t| Txid::from_str(t).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let balance = answers
+            .remove(&(2 + 2 * i))
+            .and_then(Result::ok)
+            .map(|b| {
+                let n = |k: &str| b.get(k).and_then(Value::as_i64).unwrap_or(0);
+                n("confirmed") + n("unconfirmed")
+            })
+            .unwrap_or(0);
+        out.push(ScriptUse { txids, balance });
+    }
+    Ok(out)
+}
+
 /// The timestamp of an 80-byte block header (hex).
 fn header_time(hex: &str) -> Option<u64> {
     let b = Vec::<u8>::from_hex(hex).ok()?;
@@ -1251,6 +1369,24 @@ mod tests {
                 .any(|e| matches!(e, ChainEvent::Tip { .. } | ChainEvent::Tx { .. })),
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn look_up_reports_each_script() {
+        let spk = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
+        let tx = payment(&spk);
+        let genesis =
+            bitcoin::blockdata::constants::genesis_block(bitcoin::Network::Bitcoin).header;
+        let port = lying_server(10, genesis, tx.clone(), 5);
+        let r = look_up(&local(port), &[spk.clone(), spk], Duration::from_secs(10)).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].txids, vec![tx.compute_txid()]);
+        assert_eq!(r[1].balance, 0);
+        // Nobody listening.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = l.local_addr().unwrap().port();
+        drop(l);
+        assert!(look_up(&local(closed), &[], Duration::from_secs(5)).is_err());
     }
 
     #[test]

@@ -35,7 +35,9 @@ export struct Skin {
 // 5 password, 6 result, 7 QR code, 8 seed word entry (`big`: what to
 // type, `groups`: word-list completions, `unit`: an error, `body`: hint),
 // 9 Trezor Model One PIN grid (positions, digits are on the Trezor),
-// 10 waiting for a hardware device (`big`: device, `body`: what to do).
+// 10 waiting for a hardware device (`big`: device, `body`: what to do),
+// 11 randomness for a new seed (`big`: percent, `body`: what to do; a
+// pad for the mouse and bars from `entropy-mouse` / `entropy-keys`).
 export struct Page {
     kind: int,
     title: string,
@@ -70,6 +72,10 @@ component Screen inherits Rectangle {
     callback word-entered(string);
     // A position on the PIN grid, as the numpad digit Trezor expects.
     callback pin-position(string);
+    // Randomness for a new seed: progress (0..1) and pointer moves.
+    in property <float> entropy-mouse;
+    in property <float> entropy-keys;
+    callback entropy-move(float, float);
 
     background: skin.screen;
     border-radius: 8px;
@@ -507,6 +513,85 @@ component Screen inherits Rectangle {
                 }
             }
 
+            // 11: randomness: move over the pad, type keys.
+            if root.page.kind == 11: VerticalLayout {
+                spacing: 5px;
+                HorizontalLayout {
+                    Text {
+                        text: root.page.big;
+                        color: root.page.tone == 1 ? root.skin.accent : root.skin.ink;
+                        font-family: Mono.family;
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.page.tone == 1 ? "✓ enough" : "";
+                        color: root.skin.accent;
+                        font-family: Mono.family;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+                pad := Rectangle {
+                    height: 76px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: pad-ta.has-hover ? root.skin.accent : root.skin.dim.transparentize(0.4);
+                    background: root.skin.accent.transparentize(0.93);
+                    clip: true;
+                    if !pad-ta.has-hover: Text {
+                        text: "move the mouse here";
+                        color: root.skin.dim;
+                        font-family: Mono.family;
+                        font-size: 11px;
+                    }
+                    if pad-ta.has-hover: Rectangle {
+                        x: pad-ta.mouse-x - 5px;
+                        y: pad-ta.mouse-y - 5px;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: root.skin.accent;
+                    }
+                    pad-ta := TouchArea {
+                        mouse-cursor: crosshair;
+                        changed mouse-x => { root.entropy-move(self.mouse-x / 1px, self.mouse-y / 1px); }
+                        changed mouse-y => { root.entropy-move(self.mouse-x / 1px, self.mouse-y / 1px); }
+                    }
+                }
+                for bar in [{ label: "mouse", value: root.entropy-mouse }, { label: "keys", value: root.entropy-keys }]: HorizontalLayout {
+                    spacing: 8px;
+                    height: 12px;
+                    Text {
+                        text: bar.label;
+                        width: 44px;
+                        color: root.skin.dim;
+                        font-family: Mono.family;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        border-radius: 3px;
+                        background: root.skin.dim.transparentize(0.75);
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * bar.value;
+                            border-radius: 3px;
+                            background: bar.value >= 1 ? root.skin.accent : root.skin.ink;
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
             // 7: QR code on a white quiet zone, so phones read it on any skin.
             if root.page.kind == 7: VerticalLayout {
                 alignment: center;
@@ -786,6 +871,9 @@ component Device inherits Rectangle {
     callback key(string);
     callback start-drag();
     callback power();
+    in property <float> entropy-mouse;
+    in property <float> entropy-keys;
+    callback entropy-move(float, float);
 
     // Only for screenshots on a solid background.
     in property <bool> drawn-shadow;
@@ -798,7 +886,7 @@ component Device inherits Rectangle {
         }
     }
     init => { keys.focus(); }
-    out property <bool> drawer: root.keyboard && (root.current.kind == 5 || root.current.kind == 8);
+    out property <bool> drawer: root.keyboard && (root.current.kind == 5 || root.current.kind == 8 || root.current.kind == 11);
     property <length> base-height: 560px;
     property <length> drawer-height: 220px;
     property <bool> last: root.page >= root.pages.length - 1;
@@ -865,6 +953,11 @@ component Device inherits Rectangle {
             // Auto-repeat of a key still held (e.g. after hold-to-sign)
             // must not act on the next screen.
             if e.repeat { return accept; }
+            // Random keys for a new seed (space too; Enter still means ✓).
+            if root.current.kind == 11 && e.text != "" && e.text != Key.Return && e.text != Key.Escape && e.text != Key.LeftArrow && e.text != Key.RightArrow {
+                root.key(e.text);
+                return accept;
+            }
             if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
                 if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 && root.current.kind != 8 { root.next(); }
                 return accept;
@@ -980,6 +1073,9 @@ component Device inherits Rectangle {
             word-edited(w) => { root.word-edited(w); }
             word-entered(w) => { root.word-entered(w); }
             pin-position(p) => { root.key(p); }
+            entropy-mouse: root.entropy-mouse;
+            entropy-keys: root.entropy-keys;
+            entropy-move(x, y) => { root.entropy-move(x, y); }
         }
     }
 
@@ -1092,6 +1188,9 @@ export component SignerWindow inherits Window {
     callback key(string);
     callback start-drag();
     callback power();
+    in property <float> entropy-mouse;
+    in property <float> entropy-keys;
+    callback entropy-move(float, float);
 
     Device {
         x: (parent.width - self.width) / 2;
@@ -1114,6 +1213,9 @@ export component SignerWindow inherits Window {
         key(k) => { root.key(k); }
         start-drag => { root.start-drag(); }
         power => { root.power(); }
+        entropy-mouse: root.entropy-mouse;
+        entropy-keys: root.entropy-keys;
+        entropy-move(x, y) => { root.entropy-move(x, y); }
     }
 }
 

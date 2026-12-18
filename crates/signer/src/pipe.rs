@@ -88,6 +88,7 @@ pub fn run() {
         with_device(move |d| d.submit_password(pw));
     });
     ui.on_word_edited(|t| with_device(|d| d.seed_edited(&t)));
+    ui.on_entropy_move(|x, y| with_device(|d| d.entropy_mouse(x, y)));
     ui.on_word_entered(|t| {
         let t = Zeroizing::new(t.to_string());
         with_device(move |d| d.seed_entered(&t));
@@ -97,9 +98,9 @@ pub fn run() {
         let weak = ui.as_weak();
         move |k| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut seed = false;
-            with_device(|d| seed = d.seed_key(&k));
-            if seed {
+            let mut taken = false;
+            with_device(|d| taken = d.seed_key(&k) || d.entropy_key(&k));
+            if taken {
                 return;
             }
             let mut pw = Zeroizing::new(ui.get_password().to_string());

@@ -135,10 +135,8 @@ export component SortHeader inherits Rectangle {
 export component RowBase inherits Rectangle {
     in property <int> index;
     in property <bool> selected;
-    // A compartment's colour behind the row (transparent: none), striped
-    // for change.
+    // A compartment's colour behind the row (transparent: none).
     in property <color> tint: transparent;
-    in property <bool> hatched;
     callback clicked();
     callback double-clicked();
     callback picked(int);
@@ -148,14 +146,6 @@ export component RowBase inherits Rectangle {
         : root.tint.alpha > 0
             ? root.tint.transparentize(Math.mod(root.index, 2) == 1 ? 0.8 : 0.84)
             : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
-    if root.hatched && !root.selected && root.tint.alpha > 0: Image {
-        width: parent.width;
-        height: parent.height;
-        source: @image-url("images/hatch.svg");
-        horizontal-tiling: repeat;
-        vertical-tiling: repeat;
-        colorize: root.tint.transparentize(0.7);
-    }
     TouchArea {
         clicked => { root.clicked(); }
         double-clicked => { root.double-clicked(); }
@@ -170,6 +160,30 @@ export component RowBase inherits Rectangle {
         }
     }
     @children
+}
+
+// The address type ("segwit"), as "segwit change" on stripes in the
+// compartment's colour for change.
+export component KindCell inherits Rectangle {
+    in property <string> kind;
+    in property <bool> change;
+    in property <color> tint;
+    clip: true;
+    if root.change: Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("images/hatch.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: root.tint.transparentize(0.65);
+    }
+    Cell {
+        x: 4px;
+        width: parent.width - 8px;
+        height: parent.height;
+        text: root.change ? root.kind + " change" : root.kind;
+        dim: true;
+    }
 }
 
 export component TableHeader inherits Rectangle {

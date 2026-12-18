@@ -1,12 +1,12 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
+import { Cell, HeaderCell, KindCell, RowBase, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
 
 export component AddressesTab inherits VerticalLayout {
     property <length> w-keychain: 170px;
     property <length> w-path: 64px;
-    property <length> w-type: 64px;
+    property <length> w-type: 120px;
     property <length> w-comp: 140px;
     property <length> w-txs: 40px;
     property <length> w-label: 140px;
@@ -74,16 +74,6 @@ export component AddressesTab inherits VerticalLayout {
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
                 SortHeader {
-                    text: "Type";
-                    width: root.w-type;
-                    resizable: true;
-                    size <=> root.w-type;
-                    column: 2;
-                    sort-column: WalletUi.addr-sort-col;
-                    ascending: WalletUi.addr-sort-asc;
-                    sort(c) => { WalletUi.addr-sort(c); }
-                }
-                SortHeader {
                     text: "Address";
                     horizontal-stretch: 1;
                     column: 3;
@@ -129,6 +119,16 @@ export component AddressesTab inherits VerticalLayout {
                     resizable: true;
                     size <=> root.w-label;
                     column: 7;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                SortHeader {
+                    text: "Type";
+                    width: root.w-type;
+                    resizable: true;
+                    size <=> root.w-type;
+                    column: 2;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
                     sort(c) => { WalletUi.addr-sort(c); }
@@ -185,7 +185,6 @@ export component AddressesTab inherits VerticalLayout {
                     index: i;
                     selected: row.selected;
                     tint: row.color;
-                    hatched: row.change;
                     picked(m) => { WalletUi.addr-pick(i, m); }
                     double-clicked => { WalletUi.addr-action(row.id, "txs"); }
                     HorizontalLayout {
@@ -194,7 +193,6 @@ export component AddressesTab inherits VerticalLayout {
                         spacing: Theme.s3;
                         Cell { width: root.w-keychain; text: row.keychain; dim: true; }
                         Cell { width: root.w-path; text: row.path; font-family: Theme.mono; dim: true; }
-                        Cell { width: root.w-type; text: row.kind; dim: true; }
                         Cell {
                             text: row.address;
                             font-family: Theme.mono;
@@ -221,6 +219,12 @@ export component AddressesTab inherits VerticalLayout {
                             width: root.w-label;
                             text: (row.frozen ? "❄ frozen  " : "") + row.label;
                             color: row.frozen ? Theme.frozen : Theme.text;
+                        }
+                        KindCell {
+                            width: root.w-type;
+                            kind: row.kind;
+                            change: row.change;
+                            tint: row.color;
                         }
                     }
                 }

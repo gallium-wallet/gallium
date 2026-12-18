@@ -1,13 +1,13 @@
 import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, HeaderCell, KindCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
     property <length> w-check: 22px;
     property <length> w-comp: 150px;
     property <length> w-conf: 70px;
-    property <length> w-type: 64px;
+    property <length> w-type: 120px;
     property <length> w-notes: 160px;
     property <length> w-amount: Theme.amount-width;
     padding: Theme.s3;
@@ -134,7 +134,6 @@ export component CoinsTab inherits VerticalLayout {
                     index: i;
                     selected: row.selected;
                     tint: row.color;
-                    hatched: row.change;
                     picked(m) => { WalletUi.coin-pick(i, m); }
                     HorizontalLayout {
                         padding-left: Theme.s2;
@@ -174,10 +173,15 @@ export component CoinsTab inherits VerticalLayout {
                             numeric: true;
                             color: row.conf == "pending" ? Theme.pending : Theme.text;
                         }
-                        Cell { width: root.w-type; text: row.kind; dim: true; }
+                        KindCell {
+                            width: root.w-type;
+                            kind: row.kind;
+                            change: row.change;
+                            tint: row.color;
+                        }
                         Cell {
                             width: root.w-notes;
-                            text: (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + (row.change ? "change  " : "") + row.label;
+                            text: (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
                             color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
                         }
                     }

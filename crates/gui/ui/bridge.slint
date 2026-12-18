@@ -41,6 +41,8 @@ export global WalletUi {
     in-out property <int> history-selected: -1;
     callback history-filter-changed();
     callback open-tx(string);
+    // Speed up an unconfirmed transaction: "rbf", "cancel" or "cpfp".
+    callback tx-bump(string, string);
     callback copy(string);
 
     // Coins.

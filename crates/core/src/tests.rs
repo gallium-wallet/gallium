@@ -1187,3 +1187,252 @@ fn impossible_amounts_are_refused() {
         Err(crate::device::DeviceError::Amount)
     ));
 }
+
+// ------------------------------------------------------------ fee bumping
+
+fn dest() -> Address {
+    Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked()
+}
+
+/// Sends `amount` from `coins` at `rate`, signs it and records it as ours.
+fn send_own(w: &mut Wallet, coins: Vec<OutPoint>, amount: u64, rate: f64, seen: u64) -> Txid {
+    let d = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(coins),
+            recipients: vec![Recipient {
+                address: dest(),
+                amount: Some(Amount::from_sat(amount)),
+            }],
+            fee_rate: rate,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    w.record_own(&tx, &d.prevouts, seen);
+    tx.compute_txid()
+}
+
+/// Signs `d`, checks every signature against consensus rules, records it.
+fn sign_check_record(w: &mut Wallet, d: &crate::builder::Draft, seen: u64) -> Transaction {
+    w.check_change(d).unwrap();
+    let tx = w
+        .sign_draft(d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    let spent = |op: &OutPoint| {
+        let i = d
+            .psbt
+            .unsigned_tx
+            .input
+            .iter()
+            .position(|i| &i.previous_output == op)?;
+        Some(d.prevouts[i].clone())
+    };
+    tx.verify(spent).expect("signatures valid");
+    w.record_own(&tx, &d.prevouts, seen);
+    tx
+}
+
+#[test]
+fn rbf_bump_keeps_the_payment() {
+    use crate::bump::Replace;
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let coin = fund(&mut w, &spk, 100_000, 1);
+    let old = send_own(&mut w, vec![coin], 30_000, 2.0, 100);
+    let old_fee = w.summary(&old).unwrap().fee.unwrap();
+    let opts = w.bump_options(&old);
+    assert!(opts.replace && opts.cpfp);
+
+    // Not above the original's rate: refused.
+    assert!(matches!(
+        w.replace(&old, Replace::SpeedUp, 1.5, Default::default()),
+        Err(BuildError::ReplacementRate(_))
+    ));
+    let d = w
+        .replace(&old, Replace::SpeedUp, 10.0, Default::default())
+        .unwrap();
+    assert_eq!(d.replaces, Some(old));
+    assert_eq!(d.external_amount, 30_000);
+    assert!(d.fee > old_fee + d.vsize as u64);
+    assert!(d.fee_rate >= 10.0);
+    // Same coin, so it conflicts with the original.
+    let ins: Vec<_> = d
+        .psbt
+        .unsigned_tx
+        .input
+        .iter()
+        .map(|i| i.previous_output)
+        .collect();
+    assert_eq!(ins, vec![coin]);
+    assert!(d.psbt.unsigned_tx.is_explicitly_rbf());
+
+    let tx = sign_check_record(&mut w, &d, 200);
+    let new = tx.compute_txid();
+    assert!(w.summary(&old).unwrap().conflicted);
+    assert!(!w.summary(&new).unwrap().conflicted);
+    assert_eq!(w.bump_options(&old), Default::default());
+    // Balance: what the replacement left as change.
+    let change: u64 = d
+        .change
+        .iter()
+        .map(|(v, _)| tx.output[*v].value.to_sat())
+        .sum();
+    assert_eq!(w.total_balance().total(), change);
+    assert_eq!(change, 100_000 - 30_000 - d.fee);
+}
+
+#[test]
+fn rbf_bump_adds_a_coin_when_change_is_short() {
+    use crate::bump::Replace;
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let small = fund(&mut w, &spk, 10_000, 1);
+    let big = fund(&mut w, &spk, 50_000, 2);
+    let old = send_own(&mut w, vec![small], 9_000, 1.0, 100);
+    let d = w
+        .replace(&old, Replace::SpeedUp, 50.0, Default::default())
+        .unwrap();
+    let ins: Vec<_> = d
+        .psbt
+        .unsigned_tx
+        .input
+        .iter()
+        .map(|i| i.previous_output)
+        .collect();
+    assert_eq!(ins.len(), 2);
+    assert!(ins.contains(&small) && ins.contains(&big));
+    assert_eq!(d.external_amount, 9_000);
+    assert_eq!(d.change.len(), 1);
+    sign_check_record(&mut w, &d, 200);
+    assert!(w.summary(&old).unwrap().conflicted);
+}
+
+#[test]
+fn cancel_pays_everything_back() {
+    use crate::bump::Replace;
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let coin = fund(&mut w, &spk, 100_000, 1);
+    let old = send_own(&mut w, vec![coin], 30_000, 2.0, 100);
+    let d = w
+        .replace(&old, Replace::Cancel, 5.0, Default::default())
+        .unwrap();
+    assert_eq!(d.external_amount, 0);
+    assert_eq!(d.psbt.unsigned_tx.output.len(), 1);
+    assert_eq!(d.change.len(), 1);
+    sign_check_record(&mut w, &d, 200);
+    assert_eq!(w.total_balance().total(), 100_000 - d.fee);
+}
+
+#[test]
+fn incoming_cannot_be_replaced_but_can_get_a_child() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let parent = Transaction {
+        version: Version::TWO,
+        lock_time: absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(Txid::from_byte_array([7; 32]), 0),
+            script_sig: ScriptBuf::new(),
+            sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+            witness: Witness::new(),
+        }],
+        output: vec![TxOut {
+            value: Amount::from_sat(50_000),
+            script_pubkey: spk,
+        }],
+    };
+    let ptxid = parent.compute_txid();
+    w.apply(vec![ChainEvent::Tx {
+        tx: parent.clone(),
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 5,
+    }]);
+    let opts = w.bump_options(&ptxid);
+    assert!(!opts.replace && opts.cpfp);
+    assert!(matches!(
+        w.replace(
+            &ptxid,
+            crate::bump::Replace::SpeedUp,
+            5.0,
+            Default::default()
+        ),
+        Err(BuildError::NotOurInput(_))
+    ));
+    let d = w.cpfp(&ptxid, 20.0, Default::default()).unwrap();
+    assert_eq!(d.parent, Some(ptxid));
+    assert_eq!(d.external_amount, 0);
+    // Parent's fee unknown: counted as zero, warned about.
+    assert!(d.warnings.iter().any(|w| w.contains("unknown")));
+    let rate = crate::bump::package_rate(0, parent.vsize() as f64, &d);
+    assert!((20.0..21.0).contains(&rate), "{rate}");
+    sign_check_record(&mut w, &d, 50);
+    assert_eq!(w.total_balance().total(), 50_000 - d.fee);
+
+    // Confirmed: nothing left to do.
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let c = fund(&mut w, &spk, 10_000, 1);
+    assert_eq!(w.bump_options(&c.txid), Default::default());
+    assert!(matches!(
+        w.cpfp(&c.txid, 5.0, Default::default()),
+        Err(BuildError::AlreadyConfirmed)
+    ));
+}
+
+#[test]
+fn replacement_keeps_compartments_apart() {
+    use crate::bump::Replace;
+    let mut w = test_wallet();
+    let savings = w.add_compartment("Savings");
+    let kc = w.keychains()[0].id;
+    let a = w.reveal(kc, false, savings).unwrap();
+    let b = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+    let (sa, sb) = (w.addr(a).spk.clone(), w.addr(b).spk.clone());
+    let small = fund(&mut w, &sa, 10_000, 1);
+    let other = fund(&mut w, &sb, 500_000, 2);
+    let d = w
+        .build(&SendRequest {
+            compartment: savings,
+            coins: CoinChoice::Manual(vec![small]),
+            recipients: vec![Recipient {
+                address: dest(),
+                amount: Some(Amount::from_sat(9_000)),
+            }],
+            fee_rate: 1.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    w.record_own(&tx, &d.prevouts, 100);
+    let old = tx.compute_txid();
+    // Savings has nothing more: the Default coin is never pulled in.
+    assert!(matches!(
+        w.replace(&old, Replace::SpeedUp, 50.0, Default::default()),
+        Err(BuildError::Insufficient { .. })
+    ));
+    let ok = w
+        .replace(&old, Replace::SpeedUp, 2.0, Default::default())
+        .unwrap();
+    assert_eq!(ok.compartment, savings);
+    assert!(!ok.mixed);
+    assert!(
+        !ok.psbt
+            .unsigned_tx
+            .input
+            .iter()
+            .any(|i| i.previous_output == other)
+    );
+}

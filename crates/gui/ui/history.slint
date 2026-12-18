@@ -229,6 +229,18 @@ export component HistoryTab inherits VerticalLayout {
                         title: "Copy transaction ID";
                         activated => { WalletUi.copy(row.txid); }
                     }
+                    if Math.mod(row.bump, 2) == 1: MenuItem {
+                        title: "Increase fee…";
+                        activated => { WalletUi.tx-bump(row.txid, "rbf"); }
+                    }
+                    if Math.mod(row.bump, 2) == 1: MenuItem {
+                        title: "Cancel transaction…";
+                        activated => { WalletUi.tx-bump(row.txid, "cancel"); }
+                    }
+                    if row.bump >= 2: MenuItem {
+                        title: "Speed up with a child (CPFP)…";
+                        activated => { WalletUi.tx-bump(row.txid, "cpfp"); }
+                    }
                 }
                 RowBase {
                     index: i;

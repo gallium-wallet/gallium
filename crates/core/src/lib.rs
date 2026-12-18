@@ -2,6 +2,7 @@
 //! transaction building and signing. No I/O and no GUI.
 
 pub mod builder;
+pub mod bump;
 pub mod device;
 pub mod events;
 pub mod keys;

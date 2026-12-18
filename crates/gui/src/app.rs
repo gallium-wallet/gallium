@@ -24,10 +24,11 @@ use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
 use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
-    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, ChartPoint, ChartTick, Choice,
-    CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow, MessageDialog, MsKey,
-    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, TxDialog, WalletFileRow,
-    WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertsDialog, BumpDialog, ChartPoint,
+    ChartTick, Choice, CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog, MainWindow,
+    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
+    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
+    lookup, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -381,6 +382,21 @@ impl Session {
     }
 }
 
+/// An open fee-bump dialog: which transaction, how, in which wallet.
+struct Bump {
+    dialog: BumpDialog,
+    session: usize,
+    txid: Txid,
+    mode: BumpMode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BumpMode {
+    Rbf,
+    Cancel,
+    Cpfp,
+}
+
 struct Review {
     dialog: ReviewDialog,
     draft: Draft,
@@ -408,6 +424,7 @@ pub struct App {
     demo: Option<DemoWindow>,
     generation: Option<Generation>,
     review: Option<Review>,
+    bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
@@ -503,6 +520,7 @@ pub fn start(
             demo: None,
             generation: None,
             review: None,
+            bump: None,
             tx_dialogs: Vec::new(),
             addr_txs: None,
             message: None,
@@ -587,6 +605,13 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     // History.
     g.on_history_filter_changed(with_app!(weak, |a| a.refresh_history()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
+    g.on_tx_bump(with_app!(
+        weak,
+        |a, txid: SharedString, mode: SharedString| {
+            let i = a.active;
+            a.open_bump(i, txid.as_str(), mode.as_str());
+        }
+    ));
 
     // Coins.
     g.on_coins_filter_changed(with_app!(weak, |a| a.refresh_coins()));
@@ -2412,6 +2437,33 @@ impl App {
                     format!("{comp}  ·  {}{split}", fmt::amount(v, unit)),
                 ));
             }
+            if let Some(old) = draft.replaces {
+                fields.push(field(
+                    "Replaces",
+                    format!(
+                        "{}  ·  dropped once this one is accepted",
+                        fmt::short(&old.to_string())
+                    ),
+                ));
+            }
+            if let Some(p) = draft.parent
+                && let Some(t) = w.tx(&p)
+            {
+                let pfee = w.summary(&p).and_then(|s| s.fee);
+                let rate = illidium_core::bump::package_rate(
+                    pfee.unwrap_or(0),
+                    t.tx.vsize() as f64,
+                    &draft,
+                );
+                fields.push(field(
+                    "Pays for",
+                    format!(
+                        "{}  ·  together {rate:.1} sat/vB{}",
+                        fmt::short(&p.to_string()),
+                        if pfee.is_none() { " or more" } else { "" }
+                    ),
+                ));
+            }
             fields.push(field(
                 "Replaceable",
                 if draft.psbt.unsigned_tx.is_explicitly_rbf() {
@@ -2482,6 +2534,224 @@ impl App {
             let name = self.sessions[i].wallet.borrow().name.clone();
             r.dialog.set_other_wallet(name.into());
         }
+    }
+
+    /// Opens the fee-bump dialog for `txid` of session `idx`: `mode` is
+    /// "rbf", "cancel" or "cpfp".
+    fn open_bump(&mut self, idx: usize, txid: &str, mode: &str) {
+        let Ok(txid) = Txid::from_str(txid) else {
+            return;
+        };
+        let mode = match mode {
+            "cancel" => BumpMode::Cancel,
+            "cpfp" => BumpMode::Cpfp,
+            _ => BumpMode::Rbf,
+        };
+        if let Some(b) = self.bump.take() {
+            let _ = b.dialog.hide();
+        }
+        let Some(s) = self.sessions.get(idx) else {
+            return;
+        };
+        let w = s.wallet.borrow();
+        let (Some(t), Some(sum)) = (w.tx(&txid), w.summary(&txid)) else {
+            return;
+        };
+        let est = s.client.fee_estimates();
+        let rate_now = w.tx_fee_rate(&txid);
+        let d = BumpDialog::new().expect("dialog");
+        let (heading, explain) = match mode {
+            BumpMode::Rbf => (
+                "Increase fee",
+                "Signs a replacement with the same payments and a higher fee, taken from the change (or from more coins of the same compartment). Once it is accepted the original is dropped.",
+            ),
+            BumpMode::Cancel => (
+                "Cancel transaction",
+                "Signs a replacement that pays everything back to an address of yours, less a higher fee. It only works while the original is unconfirmed, and only if miners take the replacement first.",
+            ),
+            BumpMode::Cpfp => (
+                "Speed up with a child (CPFP)",
+                "Signs a new transaction spending your output of this one, with a fee high enough that miners gain by confirming both together. Works for payments you receive too.",
+            ),
+        };
+        d.set_heading(heading.into());
+        d.set_explain(explain.into());
+        let mut fields = vec![
+            field("Transaction", fmt::short(&txid.to_string())),
+            field(
+                "Current fee",
+                match (sum.fee, rate_now) {
+                    (Some(f), Some(r)) => {
+                        format!("{}  ·  {r:.1} sat/vB  ·  {} vB", fmt::sats(f), sum.vsize)
+                    }
+                    _ => format!("unknown (paid by the sender)  ·  {} vB", sum.vsize),
+                },
+            ),
+        ];
+        if mode != BumpMode::Cpfp && !t.tx.is_explicitly_rbf() {
+            fields.push(field(
+                "Replaceable",
+                "not signalled; most nodes accept the replacement anyway",
+            ));
+        }
+        d.set_fields(vm(fields));
+        let min = match mode {
+            BumpMode::Cpfp => rate_now.map(|r| (r + 1.0).ceil()).unwrap_or(1.0),
+            _ => w.min_replace_rate(&txid).unwrap_or(1.0),
+        };
+        d.set_min_rate(min as f32);
+        d.set_fee_slow(est.slow as f32);
+        d.set_fee_normal(est.normal as f32);
+        d.set_fee_fast(est.fast as f32);
+        d.set_rate(est.fast.max(min) as f32);
+        drop(w);
+        d.on_changed(with_app!(self.me, |a| a.bump_preview()));
+        d.on_review(with_app!(self.me, |a| a.bump_review()));
+        d.on_cancel(with_app!(self.me, |a| {
+            if let Some(b) = a.bump.take() {
+                let _ = b.dialog.hide();
+            }
+        }));
+        let _ = d.show();
+        self.bump = Some(Bump {
+            dialog: d,
+            session: idx,
+            txid,
+            mode,
+        });
+        self.bump_preview();
+    }
+
+    /// The bump dialog's draft at its current rate.
+    fn bump_draft(&self) -> Option<Result<Draft, String>> {
+        let b = self.bump.as_ref()?;
+        let s = self.sessions.get(b.session)?;
+        let w = s.wallet.borrow();
+        let rate = (b.dialog.get_rate() as f64 * 10.0).round() / 10.0;
+        let policy = self.policy();
+        Some(
+            match b.mode {
+                BumpMode::Rbf => {
+                    w.replace(&b.txid, illidium_core::bump::Replace::SpeedUp, rate, policy)
+                }
+                BumpMode::Cancel => {
+                    w.replace(&b.txid, illidium_core::bump::Replace::Cancel, rate, policy)
+                }
+                BumpMode::Cpfp => w.cpfp(&b.txid, rate, policy),
+            }
+            .map_err(|e| e.to_string()),
+        )
+    }
+
+    fn bump_preview(&mut self) {
+        let Some(result) = self.bump_draft() else {
+            return;
+        };
+        let Some(b) = &self.bump else { return };
+        let Some(s) = self.sessions.get(b.session) else {
+            return;
+        };
+        let unit = self.unit.get();
+        match result {
+            Ok(d) => {
+                let w = s.wallet.borrow();
+                let old_fee = w.summary(&b.txid).and_then(|s| s.fee);
+                let mut rows = vec![field(
+                    if b.mode == BumpMode::Cpfp {
+                        "Child's fee"
+                    } else {
+                        "New fee"
+                    },
+                    format!(
+                        "{}  ·  {:.1} sat/vB{}",
+                        fmt::sats(d.fee),
+                        d.fee_rate,
+                        match (b.mode, old_fee) {
+                            (BumpMode::Cpfp, _) | (_, None) => String::new(),
+                            (_, Some(f)) =>
+                                format!("  ·  {} more", fmt::sats(d.fee.saturating_sub(f))),
+                        }
+                    ),
+                )];
+                match b.mode {
+                    BumpMode::Rbf => rows.push(field(
+                        "Payments",
+                        format!("unchanged: {}", fmt::amount(d.external_amount, unit)),
+                    )),
+                    BumpMode::Cancel => {
+                        let back: u64 = d
+                            .psbt
+                            .unsigned_tx
+                            .output
+                            .iter()
+                            .map(|o| o.value.to_sat())
+                            .sum();
+                        rows.push(field("Back to you", fmt::amount(back, unit)));
+                    }
+                    BumpMode::Cpfp => {
+                        if let Some(t) = w.tx(&b.txid) {
+                            let r = illidium_core::bump::package_rate(
+                                old_fee.unwrap_or(0),
+                                t.tx.vsize() as f64,
+                                &d,
+                            );
+                            rows.push(field(
+                                "Together",
+                                format!(
+                                    "{r:.1} sat/vB{}",
+                                    if old_fee.is_none() { " or more" } else { "" }
+                                ),
+                            ));
+                        }
+                    }
+                }
+                let added = d.psbt.unsigned_tx.input.len()
+                    - w.tx(&b.txid)
+                        .map(|t| t.tx.input.len())
+                        .unwrap_or(0)
+                        .min(d.psbt.unsigned_tx.input.len());
+                if b.mode != BumpMode::Cpfp && added > 0 {
+                    rows.push(field(
+                        "Adds",
+                        format!(
+                            "{added} more coin{} to pay the fee",
+                            if added == 1 { "" } else { "s" }
+                        ),
+                    ));
+                }
+                b.dialog.set_preview(vm(rows));
+                b.dialog.set_error("".into());
+            }
+            Err(e) => {
+                b.dialog.set_preview(vm(Vec::new()));
+                b.dialog.set_error(e.into());
+            }
+        }
+    }
+
+    fn bump_review(&mut self) {
+        let Some(Ok(draft)) = self.bump_draft() else {
+            self.bump_preview();
+            return;
+        };
+        let Some(b) = self.bump.take() else { return };
+        let _ = b.dialog.hide();
+        if b.session != self.active {
+            self.switch_to(b.session);
+        }
+        let label = self
+            .sessions
+            .get(b.session)
+            .and_then(|s| s.wallet.borrow().summary(&b.txid).map(|s| s.label.clone()))
+            .unwrap_or_default();
+        let label = match (b.mode, label.is_empty()) {
+            (BumpMode::Cancel, true) => "Cancelled".to_string(),
+            (BumpMode::Cancel, false) => format!("Cancelled: {label}"),
+            (BumpMode::Cpfp, true) => String::new(),
+            (BumpMode::Cpfp, false) => format!("Speeds up: {label}"),
+            (BumpMode::Rbf, _) => label,
+        };
+        self.open_review(draft, label);
     }
 
     /// Another open wallet with keys for this draft's multisig (the same
@@ -2860,6 +3130,7 @@ impl App {
                 amount: fmt::plain_signed(delta, unit).into(),
                 negative: delta < 0,
                 balance: SharedString::new(),
+                bump: 0,
             });
         }
         let n = rows.len();
@@ -2963,6 +3234,8 @@ impl App {
         ]));
         d.set_mixed(sum.mixed);
         d.set_label(sum.label.as_str().into());
+        let o = w.bump_options(&txid);
+        d.set_bump(o.replace as i32 + 2 * o.cpfp as i32);
         let (ins, outs) = flow_cards(&w, &flow, unit);
         d.set_inputs(vm(ins));
         d.set_outputs(vm(outs));
@@ -2975,6 +3248,13 @@ impl App {
                     .borrow_mut()
                     .set_tx_label(txid, d.get_label().trim());
             }
+        }));
+        let weak_d = d.as_weak();
+        d.on_bump_fee(with_app!(self.me, |a, mode: SharedString| {
+            if let Some(d) = weak_d.upgrade() {
+                let _ = d.hide();
+            }
+            a.open_bump(session, &txid.to_string(), mode.as_str());
         }));
         drop(w);
         d.set_window_title(format!("Transaction {}", fmt::short(&txid.to_string())).into());
@@ -5264,6 +5544,56 @@ impl App {
         self.open_alerts();
     }
 
+    /// An unconfirmed transaction of the first wallet that `mode` can
+    /// speed up ("rbf" / "cancel" need a replaceable one, "cpfp" a child).
+    fn shot_bumpable(&self, mode: &str) -> Option<String> {
+        let w = self.sessions[0].wallet.borrow();
+        w.history()
+            .iter()
+            .rev()
+            .find(|s| {
+                let o = w.bump_options(&s.txid);
+                if mode == "cpfp" { o.cpfp } else { o.replace }
+            })
+            .map(|s| s.txid.to_string())
+    }
+    pub fn shot_bump_tx(&mut self) {
+        // Something to speed up: the Review shot's draft as an unconfirmed
+        // send of ours (unsigned; enough for the screens), and an
+        // unconfirmed payment received.
+        if let Some(r) = self.review.take() {
+            let _ = r.dialog.hide();
+            self.sessions[0].wallet.borrow_mut().record_own(
+                &r.draft.psbt.unsigned_tx,
+                &r.draft.prevouts,
+                illidium_chain::demo::now(),
+            );
+        }
+        let spk = {
+            let mut w = self.sessions[0].wallet.borrow_mut();
+            let kc = w.keychains()[0].id;
+            w.reveal(kc, false, 0).map(|id| w.addr(id).spk.clone())
+        };
+        if let Some(spk) = spk {
+            self.chain.borrow_mut().incoming(
+                &spk,
+                Amount::from_sat(420_000),
+                illidium_core::types::ScriptType::P2wpkh,
+            );
+            self.tick();
+        }
+        let t = self
+            .shot_bumpable("rbf")
+            .or_else(|| self.shot_bumpable("cpfp"));
+        if let Some(t) = t {
+            self.open_tx(&t);
+        }
+    }
+    pub fn shot_bump(&mut self, mode: &str) {
+        if let Some(t) = self.shot_bumpable(mode) {
+            self.open_bump(0, &t, mode);
+        }
+    }
     pub fn shot_review(&mut self) {
         self.send_pay();
     }

@@ -103,6 +103,20 @@ pub fn run(dir: &str) {
     if let Some(w) = windows.borrow().get(before) {
         save(w, (980, 660), &dir.join("tx.png"));
     }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_bump_tx();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (980, 660), &dir.join("tx-unconfirmed.png"));
+    }
+    for mode in ["rbf", "cancel", "cpfp"] {
+        let before = windows.borrow().len();
+        app.borrow_mut().shot_bump(mode);
+        if let Some(w) = windows.borrow().get(before) {
+            save(w, (640, 420), &dir.join(format!("bump-{mode}.png")));
+        } else {
+            eprintln!("shots: no transaction for bump-{mode}");
+        }
+    }
     app.borrow_mut().shot_tab(0);
     app.borrow_mut().shot_lies();
     save(&main(), main_size, &dir.join("history-alerts.png"));

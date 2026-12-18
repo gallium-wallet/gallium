@@ -127,6 +127,10 @@ impl Model for HistoryModel {
             } else {
                 SharedString::new()
             },
+            bump: {
+                let o = w.bump_options(&s.txid);
+                o.replace as i32 + 2 * o.cpfp as i32
+            },
         })
     }
 

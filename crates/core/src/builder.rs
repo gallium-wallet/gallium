@@ -6,7 +6,9 @@ use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::rand::seq::SliceRandom;
 use bitcoin::secp256k1::rand::thread_rng;
 use bitcoin::transaction::Version;
-use bitcoin::{Address, Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness};
+use bitcoin::{
+    Address, Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
+};
 
 use crate::keys::{AddrPath, KeychainId};
 use crate::types::{CompartmentId, ScriptType, output_vbytes, tx_overhead_vbytes};
@@ -85,6 +87,35 @@ pub struct Draft {
     pub external_amount: u64,
     pub mixed: bool,
     pub warnings: Vec<String>,
+    /// Fee bump or cancel: the transaction of ours this one replaces.
+    pub replaces: Option<Txid>,
+    /// CPFP: the unconfirmed transaction this child pays for.
+    pub parent: Option<Txid>,
+}
+
+/// One output of a transaction being assembled.
+#[derive(Clone, Debug)]
+pub(crate) struct PlannedOutput {
+    pub spk: ScriptBuf,
+    pub amount: u64,
+    /// Change (to this address of ours), or `None` for a payment.
+    pub change: Option<AddrId>,
+}
+
+/// Everything [`Wallet::assemble`] needs.
+pub(crate) struct Assembly {
+    pub inputs: Vec<Utxo>,
+    pub outputs: Vec<PlannedOutput>,
+    pub fee: u64,
+    pub vsize: f64,
+    /// The fee rate asked for (warned about when very high).
+    pub fee_rate: f64,
+    pub rbf: bool,
+    pub compartment: CompartmentId,
+    pub policy: SendPolicy,
+    pub warnings: Vec<String>,
+    pub replaces: Option<Txid>,
+    pub parent: Option<Txid>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,6 +148,20 @@ pub enum BuildError {
     FeeRate,
     #[error("the amounts add up to more than 21 million BTC")]
     TooMuch,
+    #[error("transaction not in this wallet, or its fee is unknown")]
+    UnknownTx,
+    #[error("the transaction is already confirmed")]
+    AlreadyConfirmed,
+    #[error("the transaction was already replaced or double-spent")]
+    Replaced,
+    #[error(
+        "input {0} is not a coin of this wallet: only transactions spending this wallet's coins can be replaced"
+    )]
+    NotOurInput(OutPoint),
+    #[error("a replacement must pay more than the original: at least {0:.1} sat/vB")]
+    ReplacementRate(f64),
+    #[error("no unspent, unfrozen output of this wallet in the transaction for a child to spend")]
+    NoChildCoin,
     #[error("could not build the PSBT: {0}")]
     Psbt(String),
 }
@@ -324,25 +369,64 @@ impl Wallet {
             }
         };
 
+        let mut outs: Vec<PlannedOutput> = req
+            .recipients
+            .iter()
+            .zip(&amounts)
+            .map(|(r, &a)| PlannedOutput {
+                spk: r.address.script_pubkey(),
+                amount: a,
+                change: None,
+            })
+            .collect();
+        for (slot, &c) in change_slots.iter().zip(&change_amounts) {
+            outs.push(PlannedOutput {
+                spk: slot.1.clone(),
+                amount: c,
+                change: Some(slot.0),
+            });
+        }
+        self.assemble(Assembly {
+            inputs: selected.into_iter().cloned().collect(),
+            outputs: outs,
+            fee,
+            vsize,
+            fee_rate: req.fee_rate,
+            rbf: req.rbf,
+            compartment: req.compartment,
+            policy: req.policy,
+            warnings,
+            replaces: None,
+            parent: None,
+        })
+    }
+
+    /// Turns planned inputs and outputs into a draft: the PSBT with
+    /// everything a signer needs, the flow for review, and warnings.
+    pub(crate) fn assemble(&self, a: Assembly) -> Result<Draft, BuildError> {
         // Transaction.
-        let sequence = if req.rbf {
+        let Assembly {
+            mut inputs,
+            outputs: mut outs,
+            fee,
+            vsize,
+            fee_rate,
+            rbf,
+            compartment,
+            policy,
+            mut warnings,
+            replaces,
+            parent,
+        } = a;
+        let sequence = if rbf {
             Sequence::ENABLE_RBF_NO_LOCKTIME
         } else {
             Sequence::ENABLE_LOCKTIME_NO_RBF
         };
-        let mut inputs: Vec<&Utxo> = selected;
-        inputs.shuffle(&mut thread_rng());
-        // (script, amount, recipient index or None for change)
-        let mut outs: Vec<(ScriptBuf, u64, Option<usize>)> = req
-            .recipients
-            .iter()
-            .zip(&amounts)
-            .enumerate()
-            .map(|(i, (r, &a))| (r.address.script_pubkey(), a, Some(i)))
-            .collect();
-        for (slot, &c) in change_slots.iter().zip(&change_amounts) {
-            outs.push((slot.1.clone(), c, None));
+        if inputs.is_empty() {
+            return Err(BuildError::NoCoins);
         }
+        inputs.shuffle(&mut thread_rng());
         outs.shuffle(&mut thread_rng());
 
         let tx = Transaction {
@@ -360,9 +444,9 @@ impl Wallet {
                 .collect(),
             output: outs
                 .iter()
-                .map(|(spk, a, _)| TxOut {
-                    value: Amount::from_sat(*a),
-                    script_pubkey: spk.clone(),
+                .map(|o| TxOut {
+                    value: Amount::from_sat(o.amount),
+                    script_pubkey: o.spk.clone(),
                 })
                 .collect(),
         };
@@ -463,22 +547,18 @@ impl Wallet {
         let flow_outputs = outs
             .iter()
             .enumerate()
-            .map(|(vout, (spk, a, rec))| {
-                let owner = match rec {
-                    None => {
-                        let addr = change_slots
-                            .iter()
-                            .find(|(_, s)| s == spk)
-                            .map(|(a, _)| *a)
-                            .unwrap_or(inputs[0].addr);
+            .map(|(vout, o)| {
+                let (spk, a) = (&o.spk, &o.amount);
+                let owner = match o.change {
+                    Some(addr) => {
                         change.push((vout, addr));
                         Owner::Mine {
                             addr,
-                            compartment: req.compartment,
+                            compartment,
                             change: true,
                         }
                     }
-                    Some(_) => match self.by_spk.get(spk) {
+                    None => match self.by_spk.get(spk) {
                         Some(&addr) => Owner::Mine {
                             addr,
                             compartment: self.addrs[addr].compartment,
@@ -500,6 +580,7 @@ impl Wallet {
             .collect::<Vec<_>>();
 
         // Warnings.
+        let a_comp = compartment;
         if mixed {
             warnings.push(
                 "Coins from several compartments are spent together: this links them on-chain."
@@ -512,7 +593,7 @@ impl Wallet {
                 change: false,
                 ..
             } = o.owner
-                && compartment != req.compartment
+                && compartment != a_comp
             {
                 let name = self
                     .compartment(compartment)
@@ -526,11 +607,11 @@ impl Wallet {
         if inputs.iter().any(|u| u.height.is_none()) {
             warnings.push("Spends unconfirmed coins.".into());
         }
-        if req.fee_rate > req.policy.warn_fee_rate {
-            warnings.push(format!("Very high fee rate: {:.1} sat/vB.", req.fee_rate));
+        if fee_rate > policy.warn_fee_rate {
+            warnings.push(format!("Very high fee rate: {fee_rate:.1} sat/vB."));
         }
         if external_amount > 0
-            && fee as f64 * 100.0 > external_amount as f64 * req.policy.warn_fee_percent
+            && fee as f64 * 100.0 > external_amount as f64 * policy.warn_fee_percent
         {
             warnings.push(format!(
                 "Fee is {:.1}% of the amount sent.",
@@ -550,11 +631,13 @@ impl Wallet {
             fee,
             vsize,
             fee_rate: fee as f64 / vsize,
-            compartment: req.compartment,
+            compartment,
             change,
             external_amount,
             mixed,
             warnings,
+            replaces,
+            parent,
         })
     }
 
@@ -607,7 +690,7 @@ impl Wallet {
 
     /// The account that receives change for a spend starting with `coin`:
     /// the coin's own account, else the first native segwit account, else any.
-    fn change_keychain(&self, coin: &Utxo) -> Option<KeychainId> {
+    pub(crate) fn change_keychain(&self, coin: &Utxo) -> Option<KeychainId> {
         let a = &self.addrs[coin.addr];
         if matches!(a.path, AddrPath::Derived { .. }) {
             return Some(a.keychain);
@@ -622,7 +705,7 @@ impl Wallet {
 }
 
 /// `total` split into `k` uneven random parts, each at least `dust`.
-fn split_change(total: u64, k: usize, dust: u64) -> Vec<u64> {
+pub(crate) fn split_change(total: u64, k: usize, dust: u64) -> Vec<u64> {
     use bitcoin::secp256k1::rand::Rng;
     if k <= 1 {
         return vec![total];

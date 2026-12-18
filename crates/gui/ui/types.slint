@@ -38,6 +38,8 @@ export struct HistoryRow {
     amount: string,
     negative: bool,
     balance: string,
+    // Unconfirmed and can be sped up: 1 = replace (RBF, cancel), 2 = CPFP.
+    bump: int,
 }
 
 export struct CoinRow {

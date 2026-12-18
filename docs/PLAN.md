@@ -117,7 +117,7 @@ exercised by the demo's "lying server" buttons:
 | A transaction | Identified by the txid the wallet computes itself; the server cannot alter it. |
 | Input amounts (fees, flow view, signing) | Only from parent transactions whose computed txid matches the input; mismatching parents are ignored and raise an alert. Segwit v0/taproot signatures also commit to input amounts; legacy inputs carry the full parent in the PSBT. |
 | An unconfirmed spend of our coins | Every such input must be validly signed by our key (ECDSA/Schnorr checked locally); otherwise rejected with an alert. A fake "replacement" of our transaction is impossible without our keys. |
-| Our own transactions | Recorded locally before/at broadcast, together with their verified prevouts. The server cannot delete or swap them; "dropped" claims only flag them. Fee bumps (RBF/CPFP, milestone 3) are built from this local copy, never from server-supplied transactions. |
+| Our own transactions | Recorded locally before/at broadcast, together with their verified prevouts. The server cannot delete or swap them; "dropped" claims only flag them. Fee bumps (**done**, `core::bump`) are built from this local copy and the wallet's own coins, never from server-supplied transactions. |
 | Double spends | Resolved locally: confirmed > our own (newest wins, i.e. our fee bump) > others. A validly signed spend of our coins that this wallet did not make raises an alert (seed used elsewhere?). |
 | Unconfirmed incoming payments | Shown as unconfirmed and not spent by automatic coin selection (configurable). |
 | Server's transactions (`ElectrumClient`) | Fetched by txid and dropped unless the computed txid matches; parents fetched too, so input amounts are verified. |
@@ -128,6 +128,16 @@ exercised by the demo's "lying server" buttons:
 What a malicious server can still do: hide transactions (mitigated by
 multiple servers or your own server) and learn your addresses (privacy:
 own server, Tor, per-compartment connections).
+
+**Decoy addresses (idea, optional, user's request 2026-12-18).** Spread
+the wallet's address subscriptions over several servers at once, each
+seeing only part of them, and mix in subscriptions for random addresses
+that are not ours (real, used addresses taken from recent blocks, so they
+look like a wallet's), so no one server learns the wallet's full address
+set or which of the addresses it sees are ours. The split need not be
+remembered between sessions. Open: picking decoys that do not stand out
+(script type, age, activity), keeping a wallet's own addresses on one
+Tor circuit per server, and costs (more subscriptions, more traffic).
 
 ## Signer process (trusted side)
 
@@ -465,7 +475,7 @@ Control panel:
 | 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
 | 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
 | 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched; SPV checks of headers and merkle proofs from a shipped checkpoint; TLS (CA-signed, or self-signed pinned on first use); SOCKS5 proxy/Tor with names resolved by the proxy, .onion servers and a Tor circuit per wallet) → second server to compare with → testnet4/signet |
-| 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, RBF/CPFP, sweep |
+| 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, sweep; **fee bumping done**: increase fee and cancel (RBF, BIP 125 rules, extra coins only from the compartments already spent, confirmed only), speed up with a child (CPFP, priced for the pair) |
 | 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
 | 5 | Multisig | sortedmulti, cosigner workflow, device registration |
 | 6 | Lightning A | swaps |
@@ -482,7 +492,5 @@ profile>` also notarized and stapled. The build ends with the signer's
 `--self-check`. Linux and Windows builds write `SHA256SUMS`; Authenticode
 signing for Windows is not set up (needs a certificate).
 
-Known issue: the Linux build fails (`yeslogic-fontconfig-sys` finds no
-fontconfig for the cross target; fontique needs it linked, so
-`RUST_FONTCONFIG_DLOPEN` does not help). Needs a target sysroot with
-fontconfig in the image.
+Linux builds load fontconfig at run time (fontique's `fontconfig-dlopen`),
+so the cross target needs no fontconfig sysroot.

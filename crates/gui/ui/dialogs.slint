@@ -1,5 +1,5 @@
 // Secondary windows. Each is a real OS window.
-import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Field, FlowCard, HistoryRow } from "types.slint";
 import { Cell, FieldLabel, FlowView, HeaderCell, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
@@ -144,8 +144,11 @@ export component TxDialog inherits Window {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
     in-out property <string> label;
+    // See HistoryRow.bump.
+    in property <int> bump;
     callback copy(string);
     callback save-label();
+    callback bump-fee(string);
 
     VerticalLayout {
         padding: Theme.s4;
@@ -185,6 +188,113 @@ export component TxDialog inherits Window {
             vertical-stretch: 1;
             inputs: root.inputs;
             outputs: root.outputs;
+        }
+        if root.bump != 0: HorizontalLayout {
+            spacing: Theme.s2;
+            Muted {
+                text: "Waiting to confirm?";
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            if Math.mod(root.bump, 2) == 1: Button {
+                text: "Cancel transaction…";
+                clicked => { root.bump-fee("cancel"); }
+            }
+            if root.bump >= 2: Button {
+                text: "Speed up with a child (CPFP)…";
+                clicked => { root.bump-fee("cpfp"); }
+            }
+            if Math.mod(root.bump, 2) == 1: Button {
+                text: "Increase fee…";
+                primary: true;
+                clicked => { root.bump-fee("rbf"); }
+            }
+        }
+    }
+}
+
+// Speeds up an unconfirmed transaction: a replacement with a higher fee
+// (RBF), a replacement paying ourselves (cancel), or a child paying for
+// both (CPFP). The preview updates as the rate changes; Review opens the
+// usual review and signing.
+export component BumpDialog inherits Window {
+    in property <string> heading;
+    title: root.heading;
+    preferred-width: 640px;
+    in property <string> explain;
+    in property <[Field]> fields;
+    in-out property <float> rate: 10;
+    in property <float> min-rate: 1;
+    in property <float> fee-slow;
+    in property <float> fee-normal;
+    in property <float> fee-fast;
+    // The draft at this rate, or why there is none.
+    in property <[Field]> preview;
+    in property <string> error;
+    callback changed();
+    callback review();
+    callback cancel();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: root.heading; }
+        Muted {
+            text: root.explain;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.s1; }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "New fee rate"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Slider {
+                    width: 220px;
+                    minimum: root.min-rate;
+                    maximum: max(300, root.min-rate * 2);
+                    value <=> root.rate;
+                    changed => { root.changed(); }
+                }
+                Text {
+                    width: 100px;
+                    text: round(root.rate * 10) / 10 + " sat/vB";
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Normal";
+                    clicked => { root.rate = max(root.min-rate, root.fee-normal); root.changed(); }
+                }
+                Button {
+                    text: "Fast";
+                    clicked => { root.rate = max(root.min-rate, root.fee-fast); root.changed(); }
+                }
+                Rectangle { }
+            }
+        }
+        Rectangle { height: Theme.s1; }
+        for f in root.preview: FieldRow { field: f; }
+        if root.error != "": Text {
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Close";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Review…";
+                primary: true;
+                enabled: root.error == "";
+                clicked => { root.review(); }
+            }
         }
     }
 }

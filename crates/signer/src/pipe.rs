@@ -99,6 +99,7 @@ pub fn run() {
         }
     });
     ui.on_open_settings(crate::settings::open);
+    ui.on_open_approvals(crate::approvals::open);
     ui.on_start_drag({
         let weak = ui.as_weak();
         move || {

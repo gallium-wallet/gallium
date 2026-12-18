@@ -2854,6 +2854,7 @@ impl Device {
     /// log, and the answer (`res`, the signature) is sent only once the
     /// log is written. Nothing signed leaves the signer unrecorded.
     fn approved(&mut self, call: u64, wallet: WalletId, a: Approval, res: Response, page: Page) {
+        crate::approvals::refresh();
         let job = self.wallets.get_mut(wallet).and_then(|w| {
             w.record_mut().record(a);
             Ok(SaveJob {

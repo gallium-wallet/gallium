@@ -135,10 +135,25 @@ pub fn run(dir: &str) {
     // The settings window with sample data.
     let _ = slint::ComponentHandle::hide(&p.ui);
     settings(&window, &dir.join("signer-settings.png"));
+    approvals(&window, &dir.join("signer-approvals.png"));
+}
+
+fn approvals(window: &MinimalSoftwareWindow, path: &Path) {
+    use slint::{ModelRc, VecModel};
+    let a = crate::SignerApprovals::new().expect("approvals");
+    a.set_wallets(ModelRc::new(VecModel::from(vec![
+        "All wallets".into(),
+        "Savings".into(),
+        "Spending".into(),
+    ])));
+    a.set_rows(ModelRc::new(VecModel::from(crate::approvals::sample())));
+    a.set_selected(0);
+    let _ = slint::ComponentHandle::show(&a);
+    save_sized(window, path, 860.0, 560.0);
 }
 
 fn settings(window: &MinimalSoftwareWindow, path: &Path) {
-    use crate::{CheckRow, LogRow, SignerSettings};
+    use crate::{CheckRow, SignerSettings};
     use slint::{ModelRc, VecModel};
     let s = SignerSettings::new().expect("settings");
     let checks = illidium_harden::self_check(illidium_harden::Role::Signer)
@@ -156,18 +171,6 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
     s.set_max_fee_rate("500".into());
     s.set_max_fee_percent("10".into());
     s.set_status("Saved in the wallet file.".into());
-    s.set_log(ModelRc::new(VecModel::from(vec![
-        LogRow {
-            time: "2026-12-18 15:56".into(),
-            what: "0.12 000 000 BTC to bc1pekgr…qnqx9eq; fee 924 sat".into(),
-        },
-        LogRow {
-            time: "2026-12-17 09:12".into(),
-            what:
-                "message “I control this address.” with bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
-                    .into(),
-        },
-    ])));
     let _ = slint::ComponentHandle::show(&s);
     save_sized(window, path, 520.0, 720.0);
 }

@@ -1,6 +1,6 @@
 // Illidium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
-import { ScrollView, LineEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
+import { ScrollView, ListView, LineEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
 import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
 
@@ -891,6 +891,7 @@ component Device inherits Rectangle {
     callback minimize();
     callback pick-skin(int);
     callback open-settings();
+    callback open-approvals();
     property <Page> current: root.pages[root.page];
     // Keyboard shortcuts work on every page but the password and seed word
     // ones (whose text fields have the keyboard). The seed word page is
@@ -1138,6 +1139,21 @@ component Device inherits Rectangle {
                     clicked => { root.open-settings(); }
                 }
             }
+            Rectangle {
+                height: 24px;
+                border-radius: 4px;
+                background: appr-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                Text {
+                    x: 8px;
+                    text: "   Approvals…";
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                }
+                appr-ta := TouchArea {
+                    clicked => { root.open-approvals(); }
+                }
+            }
         }
     }
     // Power: hides the device (closes the preview).
@@ -1315,6 +1331,7 @@ export component SignerWindow inherits Window {
     callback minimize();
     callback pick-skin(int);
     callback open-settings();
+    callback open-approvals();
 
     Device {
         x: (parent.width - self.width) / 2;
@@ -1346,6 +1363,7 @@ export component SignerWindow inherits Window {
         minimize => { root.minimize(); }
         pick-skin(i) => { root.pick-skin(i); }
         open-settings => { root.open-settings(); }
+        open-approvals => { root.open-approvals(); }
     }
 }
 
@@ -1356,9 +1374,16 @@ export struct CheckRow {
     detail: string,
 }
 
-export struct LogRow {
+// One entry of the approval log.
+export struct ApprovalRow {
     time: string,
-    what: string,
+    wallet: string,
+    // "Transaction" or "Message"
+    kind: string,
+    sent: string,
+    fee: string,
+    summary: string,
+    txid: string,
 }
 
 component Heading inherits Text {
@@ -1400,8 +1425,8 @@ component Limit inherits HorizontalLayout {
     }
 }
 
-// The signer's settings: what the OS enforces, each open wallet's policy
-// and approval log. Typed here, on the signer; the main app has no part.
+// The signer's settings: what the OS enforces and each open wallet's
+// policy. Typed here, on the signer; the main app has no part.
 export component SignerSettings inherits Window {
     title: "Illidium Signer settings";
     background: #1c1d20;
@@ -1417,7 +1442,6 @@ export component SignerSettings inherits Window {
     in-out property <string> max-fee-percent;
     in property <string> status;
     in property <bool> status-bad;
-    in property <[LogRow]> log;
     callback pick-wallet(int);
     callback save-policy();
     callback dismiss();
@@ -1516,39 +1540,212 @@ export component SignerSettings inherits Window {
                         clicked => { root.save-policy(); }
                     }
                 }
-                Rectangle {
-                    height: 1px;
-                    background: #3a3b40;
-                }
-                Heading {
-                    text: "Approved on this signer";
-                }
                 Note {
-                    text: "Newest first; times in UTC. Kept in the wallet file (the last 1000).";
-                }
-                if root.log.length == 0: Note {
-                    text: "Nothing signed with this wallet yet.";
-                }
-                for e in root.log: HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: e.time;
-                        color: #9a9a9a;
-                        font-family: Mono.family;
-                        font-size: 11px;
-                        width: 110px;
-                    }
-                    Text {
-                        text: e.what;
-                        color: #d0d0d0;
-                        font-size: 11px;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
-                    }
+                    text: "What this signer approved: ≡ → Approvals…";
                 }
             }
             HorizontalLayout {
                 alignment: end;
+                Chip {
+                    text: "Close";
+                    ink: #e8e8e8;
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+    }
+}
+
+// One column heading of the approval list.
+component ColHead inherits Text {
+    color: #9a9a9a;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Cell inherits Text {
+    color: #d0d0d0;
+    font-size: 12px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// What the signer approved: a list of every open wallet's log (newest
+// first), filtered by wallet and kind, with the selected entry in full.
+export component SignerApprovals inherits Window {
+    title: "Illidium Signer approvals";
+    background: #1c1d20;
+    preferred-width: 860px;
+    preferred-height: 560px;
+    min-width: 600px;
+    min-height: 360px;
+    // "All wallets" first, then each open wallet.
+    in property <[string]> wallets;
+    in-out property <int> wallet-index;
+    // 0 all, 1 transactions, 2 messages
+    in-out property <int> kind-index;
+    in property <[ApprovalRow]> rows;
+    in-out property <int> selected: -1;
+    // Shown when the list is empty.
+    in property <string> empty-text: "Nothing approved yet.";
+    callback filter-changed();
+    callback dismiss();
+    property <length> w-time: 130px;
+    property <length> w-wallet: 120px;
+    property <length> w-kind: 90px;
+    property <length> w-amount: 120px;
+    property <length> w-fee: 80px;
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+        keys.focus();
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow {
+                root.selected = max(0, root.selected - 1);
+                list.content-y = min(0px, max(list.content-y, -root.selected * 30px));
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.selected = min(root.rows.length - 1, root.selected + 1);
+                list.content-y = min(list.content-y, -(root.selected + 1) * 30px + list.visible-height);
+                return accept;
+            }
+            if e.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 10px;
+                Heading {
+                    text: "Approved on this signer";
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                ComboBox {
+                    width: 200px;
+                    model: root.wallets;
+                    current-index <=> root.wallet-index;
+                    selected => {
+                        root.selected = -1;
+                        root.filter-changed();
+                        keys.focus();
+                    }
+                }
+                ComboBox {
+                    width: 150px;
+                    model: ["Everything", "Transactions", "Messages"];
+                    current-index <=> root.kind-index;
+                    selected => {
+                        root.selected = -1;
+                        root.filter-changed();
+                        keys.focus();
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: #3a3b40;
+                border-radius: 6px;
+                clip: true;
+                VerticalLayout {
+                    Rectangle {
+                        height: 28px;
+                        background: #26272c;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            ColHead { text: "Time (UTC)"; width: root.w-time; }
+                            ColHead { text: "Wallet"; width: root.w-wallet; }
+                            ColHead { text: "Type"; width: root.w-kind; }
+                            ColHead { text: "Sent"; width: root.w-amount; horizontal-alignment: right; }
+                            ColHead { text: "Fee"; width: root.w-fee; horizontal-alignment: right; }
+                            ColHead { text: "What was signed"; horizontal-stretch: 1; }
+                        }
+                    }
+                    list := ListView {
+                        vertical-stretch: 1;
+                        for r[i] in root.rows: Rectangle {
+                            height: 30px;
+                            background: i == root.selected ? #3d4f75 : ta.has-hover ? #2c2d33 : Math.mod(i, 2) == 1 ? #212227 : transparent;
+                            ta := TouchArea {
+                                clicked => {
+                                    root.selected = i;
+                                    keys.focus();
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 10px;
+                                Cell { text: r.time; width: root.w-time; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
+                                Cell { text: r.wallet; width: root.w-wallet; }
+                                Cell { text: r.kind; width: root.w-kind; color: r.kind == "Message" ? #b9a8e6 : #8fc7e8; }
+                                Cell { text: r.sent; width: root.w-amount; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; }
+                                Cell { text: r.fee; width: root.w-fee; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
+                                Cell { text: r.summary; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Note {
+                    text: root.empty-text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // The selected entry in full.
+            Rectangle {
+                height: 110px;
+                background: #232429;
+                border-radius: 6px;
+                if root.selected < 0 || root.selected >= root.rows.length: Note {
+                    text: "Select an entry to see it in full.";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.selected >= 0 && root.selected < root.rows.length: VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    Text {
+                        text: root.rows[root.selected].summary;
+                        color: #e8e8e8;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        vertical-stretch: 1;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.rows[root.selected].kind == "Transaction" ? "Transaction ID" : "Wallet";
+                            color: #9a9a9a;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            width: 100px;
+                        }
+                        LineEdit {
+                            read-only: true;
+                            font-size: 11px;
+                            text: root.rows[root.selected].kind == "Transaction" ? root.rows[root.selected].txid : root.rows[root.selected].wallet;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                Note {
+                    text: "Kept in each wallet file (the last 1000); only open wallets are listed. ↑ ↓ to move, Esc to close.";
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
                 Chip {
                     text: "Close";
                     ink: #e8e8e8;

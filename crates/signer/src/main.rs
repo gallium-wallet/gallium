@@ -7,6 +7,7 @@
 
 slint::include_modules!();
 
+mod approvals;
 mod device;
 mod entropy;
 mod phrase;

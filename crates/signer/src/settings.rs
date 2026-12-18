@@ -1,19 +1,17 @@
 //! The signer's settings window (≡ menu → Settings…): the self-check, and
-//! each open wallet's policy and approval log. Only this window changes a
-//! policy; the main app cannot.
+//! each open wallet's policy. Only this window changes a policy; the main
+//! app cannot. The approval log has its own window (`approvals`).
 
 use std::cell::RefCell;
 
-use illidium_core::policy::{ApprovalKind, Policy, SignerRecord};
+use illidium_core::policy::{Policy, SignerRecord};
 use illidium_harden::{Role, State};
 use illidium_pipe::WalletId;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::device::with_device;
-use crate::{CheckRow, LogRow, SignerSettings};
+use crate::{CheckRow, SignerSettings};
 
-/// Most log entries shown (newest first).
-const SHOWN: usize = 200;
 const MAX_SATS: u64 = 21_000_000 * 100_000_000;
 
 thread_local! {
@@ -94,7 +92,6 @@ fn record_of(i: usize) -> Option<(WalletId, SignerRecord)> {
 fn show_wallet(w: &SignerSettings, i: usize, status: &str) {
     w.set_wallet_index(i as i32);
     let Some((_, rec)) = record_of(i) else {
-        w.set_log(ModelRc::default());
         return;
     };
     let p = &rec.policy;
@@ -105,21 +102,6 @@ fn show_wallet(w: &SignerSettings, i: usize, status: &str) {
     w.set_max_fee_percent(num_field(p.max_fee_percent).into());
     w.set_status(status.into());
     w.set_status_bad(false);
-    let log: Vec<LogRow> = rec
-        .log
-        .iter()
-        .rev()
-        .take(SHOWN)
-        .map(|a| LogRow {
-            time: utc(a.time).into(),
-            what: match a.kind {
-                ApprovalKind::Transaction => a.summary.clone(),
-                ApprovalKind::Message => format!("message {}", a.summary),
-            }
-            .into(),
-        })
-        .collect();
-    w.set_log(ModelRc::new(VecModel::from(log)));
 }
 
 fn save(w: &SignerSettings) {
@@ -206,7 +188,7 @@ fn parse_num(s: &str, max: u64) -> Result<u64, String> {
 }
 
 /// `2026-12-18 14:03`, in UTC (the signer has no time zone data).
-fn utc(t: u64) -> String {
+pub(crate) fn utc(t: u64) -> String {
     let days = (t / 86_400) as i64;
     let secs = t % 86_400;
     // Days to a civil date (Howard Hinnant's algorithm).

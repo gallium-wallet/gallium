@@ -324,7 +324,7 @@ Control panel:
 |---|---|---|
 | 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
 | 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
-| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets) → SPV checks (headers + merkle) → TLS → Tor → faster resync (cached txs) → testnet4/signet |
+| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched) → SPV checks (headers + merkle) → TLS → Tor → testnet4/signet |
 | 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, RBF/CPFP, sweep |
 | 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
 | 5 | Multisig | sortedmulti, cosigner workflow, device registration |

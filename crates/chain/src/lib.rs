@@ -2,7 +2,7 @@
 //! same against the simulated demo chain and (milestone 2) Electrum servers.
 
 use bitcoin::{ScriptBuf, Transaction, Txid};
-use illidium_core::events::{ChainEvent, FeeEstimates};
+use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 
 pub mod demo;
 pub mod electrum;
@@ -16,6 +16,10 @@ pub trait ChainSource {
     fn poll(&mut self) -> Vec<ChainEvent>;
     fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String>;
     fn fee_estimates(&self) -> FeeEstimates;
+    /// Transactions the wallet already has (from its file), given before
+    /// the first `watch`: a client may skip fetching and reporting them
+    /// again, and reports only what changed.
+    fn resume(&mut self, _known: Vec<(Transaction, TxStatus)>) {}
     /// Whether the backend currently reaches its chain.
     fn connected(&self) -> bool {
         true

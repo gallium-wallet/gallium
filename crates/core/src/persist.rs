@@ -559,6 +559,15 @@ impl Wallet {
     pub fn transactions(&self) -> impl Iterator<Item = (&Transaction, Option<u32>)> {
         self.txs.values().map(|t| (&t.tx, t.status.height()))
     }
+
+    /// This wallet's transactions with their status, so a chain client
+    /// starting on a reopened wallet fetches only what is new.
+    pub fn known_txs(&self) -> Vec<(Transaction, TxStatus)> {
+        self.txs
+            .values()
+            .map(|t| (t.tx.clone(), t.status))
+            .collect()
+    }
 }
 
 /// Secrets stored by a version-1 file (before the vault existed).

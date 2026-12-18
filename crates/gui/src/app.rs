@@ -839,7 +839,7 @@ impl App {
                 self.chain.borrow_mut().adopt(txs, w.tip());
             }
         }
-        let client = self.make_client(w.demo);
+        let client = self.make_client(&w);
         let mut s = Session::new(w, client, self.unit.clone(), file, wallet_id, encrypted);
         s.saved_version = s.wallet.borrow().version();
         self.sessions.push(s);
@@ -857,17 +857,20 @@ impl App {
     }
 
     /// The chain source for a wallet: the demo chain for demo wallets, the
-    /// first configured Electrum server for the others.
-    fn make_client(&self, demo: bool) -> Box<dyn ChainSource> {
-        if demo {
+    /// first configured Electrum server for the others, which starts from
+    /// the transactions the wallet already has.
+    fn make_client(&self, w: &Wallet) -> Box<dyn ChainSource> {
+        if w.demo {
             return Box::new(DemoClient::new(self.chain.clone()));
         }
-        match self.settings.servers.first() {
+        let mut c: Box<dyn ChainSource> = match self.settings.servers.first() {
             Some(srv) => Box::new(illidium_chain::electrum::ElectrumClient::new(
                 &srv.host, srv.port, srv.tls,
             )),
             None => Box::new(NoServer),
-        }
+        };
+        c.resume(w.known_txs());
+        c
     }
 
     /// A wallet the signer created or opened: rebuilt from its public data.
@@ -3239,7 +3242,7 @@ impl App {
             for i in 0..self.sessions.len() {
                 let demo = self.sessions[i].wallet.borrow().demo;
                 if !demo {
-                    let c = self.make_client(false);
+                    let c = self.make_client(&self.sessions[i].wallet.borrow());
                     let s = &mut self.sessions[i];
                     s.client = c;
                     s.watched = 0;

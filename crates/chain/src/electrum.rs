@@ -14,6 +14,11 @@
 //!   (the wallet keeps its own ones anyway);
 //! - confirmation times come from block headers.
 //!
+//! A reopened wallet hands over the transactions from its file
+//! ([`ChainSource::resume`]): they are not fetched or reported again, so a
+//! restart costs one subscription and one history per used script, plus
+//! only the new transactions.
+//!
 //! Not yet: merkle proofs against a checked header chain (until then a
 //! confirmation is the server's word), TLS, Tor.
 
@@ -74,6 +79,8 @@ enum Input {
     /// Connection `conn_gen` ended.
     Closed(u64, String),
     Watch(Vec<ScriptBuf>),
+    /// Transactions the wallet already has, with what it knows of them.
+    Known(Vec<(Transaction, TxStatus)>),
     Broadcast(Transaction, Sender<Result<Txid, String>>),
     Stop,
 }
@@ -147,6 +154,12 @@ impl ChainSource for ElectrumClient {
 
     fn watch(&mut self, scripts: &[ScriptBuf]) {
         let _ = self.input.send(Input::Watch(scripts.to_vec()));
+    }
+
+    fn resume(&mut self, known: Vec<(Transaction, TxStatus)>) {
+        if !known.is_empty() {
+            let _ = self.input.send(Input::Known(known));
+        }
     }
 
     fn poll(&mut self) -> Vec<ChainEvent> {
@@ -260,6 +273,7 @@ impl Worker {
                 Ok(Input::Watch(s)) => {
                     self.add_scripts(s);
                 }
+                Ok(Input::Known(k)) => self.add_known(k),
                 Ok(Input::Broadcast(_, reply)) => {
                     let _ = reply.send(Err("not connected to the server".into()));
                 }
@@ -279,6 +293,22 @@ impl Worker {
             }
         }
         new
+    }
+
+    /// Takes the wallet's own transactions as fetched and reported: only
+    /// a different status (or their absence from every history) is sent
+    /// back. Their confirmation times also stand in for header lookups.
+    fn add_known(&mut self, known: Vec<(Transaction, TxStatus)>) {
+        for (tx, st) in known {
+            let txid = tx.compute_txid();
+            if let TxStatus::Confirmed { height, time } = st
+                && time > 0
+            {
+                self.header_time.entry(height).or_insert(time);
+            }
+            self.reported.entry(txid).or_insert(st);
+            self.txs.entry(txid).or_insert(tx);
+        }
     }
 
     fn connect(&mut self) -> Res<()> {
@@ -444,6 +474,7 @@ impl Worker {
                         self.subscribe(&new)?;
                     }
                 }
+                Some(Input::Known(k)) => self.add_known(k),
                 Some(Input::Broadcast(tx, reply)) => {
                     let r = self.broadcast(&tx)?;
                     let _ = reply.send(r);

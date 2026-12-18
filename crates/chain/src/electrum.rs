@@ -40,8 +40,8 @@ use bitcoin::consensus::{deserialize, serialize};
 use bitcoin::hashes::{Hash, sha256, sha256d};
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::{BlockHash, ScriptBuf, Transaction, Txid};
-use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
-use illidium_core::types::Chain;
+use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
+use gallium_core::types::Chain;
 use serde_json::{Value, json};
 
 use crate::ChainSource;
@@ -62,7 +62,7 @@ const RECHECK_DEPTH: u32 = 6;
 /// Lines longer than this end the connection (hostile server).
 const MAX_LINE: usize = 64 * 1024 * 1024;
 
-const CLIENT: &str = concat!("Illidium ", env!("CARGO_PKG_VERSION"));
+const CLIENT: &str = concat!("Gallium ", env!("CARGO_PKG_VERSION"));
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
@@ -129,10 +129,8 @@ impl ElectrumClient {
         let server = format!("{}:{}", target.host, target.port);
         if target.isolation.is_empty() {
             // Its own Tor circuit (see `net`).
-            target.isolation = format!(
-                "illidium-{:016x}",
-                bitcoin::secp256k1::rand::random::<u64>()
-            );
+            target.isolation =
+                format!("gallium-{:016x}", bitcoin::secp256k1::rand::random::<u64>());
         }
         let (w, events) = Worker::new(target, chain, Box::new(dial_tcp), Pace::LIVE);
         let (input, shared) = (w.input_tx.clone(), w.shared.clone());
@@ -1305,7 +1303,7 @@ fn one_shot(
     if target.isolation.is_empty() {
         // Its own Tor circuit, like every client (see `net`).
         target.isolation = format!(
-            "illidium-lookup-{:016x}",
+            "gallium-lookup-{:016x}",
             bitcoin::secp256k1::rand::random::<u64>()
         );
     }

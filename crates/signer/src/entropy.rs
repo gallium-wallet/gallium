@@ -6,7 +6,7 @@
 //! pool, credited or not. The seed's entropy is
 //!
 //! ```text
-//! SHA-256("illidium/seed-entropy/v1" ‖ 32 bytes from the OS ‖ pool)
+//! SHA-256("gallium/seed-entropy/v1" ‖ 32 bytes from the OS ‖ pool)
 //! ```
 //!
 //! cut to 16 bytes (12 words) or 32 (24 words). That is as random as the
@@ -28,7 +28,7 @@ pub const MOUSE_GOAL: u32 = 200;
 /// Keys counted before the keyboard part is full.
 pub const KEY_GOAL: u32 = 40;
 
-const TAG: &[u8] = b"illidium/seed-entropy/v1";
+const TAG: &[u8] = b"gallium/seed-entropy/v1";
 /// A sample closer than this to the last counted one is not counted.
 const MIN_MOVE: f32 = 3.0;
 const MIN_GAP_MS: u128 = 8;

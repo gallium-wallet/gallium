@@ -6,7 +6,7 @@
 //! Coordinates: the path is in a 1000 × 100 viewbox (y down, 0 = top);
 //! ticks and hover points are fractions 0..1 of the plot.
 
-use illidium_core::wallet::TxSummary;
+use gallium_core::wallet::TxSummary;
 
 use crate::fmt::{self, Unit};
 
@@ -183,7 +183,7 @@ pub fn build(history: &[TxSummary], now: u64, unit: Unit) -> Option<Chart> {
 
 #[cfg(test)]
 mod tests {
-    use illidium_core::wallet::TxKind;
+    use gallium_core::wallet::TxKind;
 
     use super::*;
 

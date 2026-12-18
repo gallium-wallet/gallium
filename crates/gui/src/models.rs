@@ -7,8 +7,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use bitcoin::OutPoint;
-use illidium_core::types::CompartmentId;
-use illidium_core::wallet::{AddrId, TxKind, TxSummary, Wallet};
+use gallium_core::types::CompartmentId;
+use gallium_core::wallet::{AddrId, TxKind, TxSummary, Wallet};
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
 use crate::fmt::{self, Unit};

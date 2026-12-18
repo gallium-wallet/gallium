@@ -1,12 +1,12 @@
-//! `--pipe`: the signer as Illidium's child process. Calls arrive on stdin,
-//! replies go to stdout (see `illidium-pipe`); the device (`device.rs`)
+//! `--pipe`: the signer as Gallium's child process. Calls arrive on stdin,
+//! replies go to stdout (see `gallium-pipe`); the device (`device.rs`)
 //! handles them. The signer quits when the app closes the pipe, and tells
 //! the app before it quits on its own (power button).
 
 use std::sync::{Arc, OnceLock};
 
-use illidium_pipe::{Event, Incoming, Outbox, Reply};
-use illidium_store::KdfParams;
+use gallium_pipe::{Event, Incoming, Outbox, Reply};
+use gallium_store::KdfParams;
 use slint::ComponentHandle;
 use zeroize::Zeroizing;
 
@@ -35,25 +35,25 @@ pub fn run() {
         .ok_or_else(|| "no config directory".to_string())
         .and_then(|p| phrase::load_or_create(&p))
         .unwrap_or_else(|e| {
-            eprintln!("illidium-signer: security phrase: {e}");
+            eprintln!("gallium-signer: security phrase: {e}");
             ("(no security phrase)".into(), false)
         });
 
     // The reader thread hands every call to the UI thread.
     let outbox: Arc<OnceLock<Outbox<Reply>>> = Arc::default();
-    let out = illidium_pipe::serve_stdio(move |m| {
+    let out = gallium_pipe::serve_stdio(move |m| {
         let _ = slint::invoke_from_event_loop(move || match m {
             Incoming::Msg(call) => with_device(|d| d.handle(call)),
             Incoming::End(why) => {
                 if let Some(why) = why {
-                    eprintln!("illidium-signer: session ended: {why}");
+                    eprintln!("gallium-signer: session ended: {why}");
                 }
                 quit();
             }
         });
     });
     let _ = outbox.set(out.clone());
-    let wallets = Wallets::new(illidium_store::wallets_dir(), KdfParams::STRONG);
+    let wallets = Wallets::new(gallium_store::wallets_dir(), KdfParams::STRONG);
     device::install(Device::new(
         ui.clone_strong(),
         out,

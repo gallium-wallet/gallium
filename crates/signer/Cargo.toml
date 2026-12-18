@@ -1,22 +1,22 @@
 [package]
-name = "illidium-signer"
+name = "gallium-signer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 build = "build.rs"
-description = "Illidium's separate signing process: the only one that ever sees private keys; never uses the network."
+description = "Gallium's separate signing process: the only one that ever sees private keys; never uses the network."
 
 [[bin]]
-name = "illidium-signer"
+name = "gallium-signer"
 path = "src/main.rs"
 
 # Deliberately small: no networking crates, ever.
 [dependencies]
-illidium-core.workspace = true
-illidium-store.workspace = true
-illidium-pipe.workspace = true
-illidium-harden.workspace = true
+gallium-core.workspace = true
+gallium-store.workspace = true
+gallium-pipe.workspace = true
+gallium-harden.workspace = true
 bitcoin.workspace = true
 bip39.workspace = true
 zeroize.workspace = true

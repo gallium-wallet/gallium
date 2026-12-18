@@ -2435,11 +2435,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-chain"
+name = "gallium-chain"
 version = "0.0.1"
 dependencies = [
  "bitcoin",
- "illidium-core",
+ "gallium-core",
  "rcgen",
  "rustls",
  "serde_json",
@@ -2448,7 +2448,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-core"
+name = "gallium-core"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
@@ -2461,16 +2461,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-gui"
+name = "gallium-gui"
 version = "0.0.1"
 dependencies = [
  "arboard",
  "bitcoin",
  "fontique",
- "illidium-chain",
- "illidium-core",
- "illidium-harden",
- "illidium-pipe",
+ "gallium-chain",
+ "gallium-core",
+ "gallium-harden",
+ "gallium-pipe",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "png",
@@ -2483,7 +2483,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-harden"
+name = "gallium-harden"
 version = "0.0.1"
 dependencies = [
  "libc",
@@ -2491,26 +2491,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-pipe"
+name = "gallium-pipe"
 version = "0.0.1"
 dependencies = [
- "illidium-core",
+ "gallium-core",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "illidium-signer"
+name = "gallium-signer"
 version = "0.0.1"
 dependencies = [
  "bip39",
  "bitcoin",
  "fontique",
  "getrandom 0.4.4",
- "illidium-core",
- "illidium-harden",
- "illidium-pipe",
- "illidium-store",
+ "gallium-core",
+ "gallium-harden",
+ "gallium-pipe",
+ "gallium-store",
  "png",
  "qrcode",
  "serde",
@@ -2521,7 +2521,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-store"
+name = "gallium-store"
 version = "0.0.1"
 dependencies = [
  "argon2",
@@ -2529,7 +2529,7 @@ dependencies = [
  "bitcoin",
  "chacha20poly1305",
  "getrandom 0.4.4",
- "illidium-core",
+ "gallium-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

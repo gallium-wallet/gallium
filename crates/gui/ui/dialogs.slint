@@ -621,7 +621,7 @@ export component ImportKeysDialog inherits Window {
         padding: Theme.s4;
         spacing: Theme.s2;
         Text {
-            text: "The keys are pasted on Illidium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
+            text: "The keys are pasted on Gallium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
             wrap: word-wrap;
         }
         HorizontalLayout {
@@ -718,7 +718,7 @@ export component WatchDialog inherits Window {
             Rectangle { }
         }
         Muted {
-            text: "Illidium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
+            text: "Gallium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
         }
         Text {
             text: root.message;
@@ -748,13 +748,13 @@ export component WatchDialog inherits Window {
 }
 
 export component AboutDialog inherits Window {
-    title: "About Illidium";
+    title: "About Gallium";
     preferred-width: 420px;
     preferred-height: 360px;
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
-        SectionTitle { text: "Illidium"; }
+        SectionTitle { text: "Gallium"; }
         Text {
             text: "A lightweight Bitcoin wallet with compartments and coin control.\nMilestone 0 — demo mode.";
             wrap: word-wrap;
@@ -903,7 +903,7 @@ export component SettingsDialog inherits Window {
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Security"; }
                 Muted {
-                    text: "Keys, passwords and wallet files are handled only by Illidium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
+                    text: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
                 }
 
                 Rectangle { height: Theme.s3; }
@@ -1253,7 +1253,7 @@ export component NewWalletDialog inherits Window {
             Rectangle { width: 150px; }
             Muted {
                 horizontal-stretch: 1;
-                text: "Illidium Signer makes the seed and asks for the wallet's password on its own screen.";
+                text: "Gallium Signer makes the seed and asks for the wallet's password on its own screen.";
             }
         }
         Text {

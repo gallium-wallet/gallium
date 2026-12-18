@@ -6,10 +6,10 @@
 //!   form and the vault key, so changes (imported keys) can be re-sealed.
 //! - `Locked`: only the sealed form; the next use asks for the password.
 
-use illidium_core::persist::{SealedVault, VaultData, WalletData, legacy_secrets};
-use illidium_core::secrets::{Secrets, SecretsData};
-use illidium_core::types::Chain;
-use illidium_store::{KdfParams, Key32, SessionVault};
+use gallium_core::persist::{SealedVault, VaultData, WalletData, legacy_secrets};
+use gallium_core::secrets::{Secrets, SecretsData};
+use gallium_core::types::Chain;
+use gallium_store::{KdfParams, Key32, SessionVault};
 
 pub enum Vault {
     Open {
@@ -45,7 +45,7 @@ impl Vault {
         kdf: KdfParams,
     ) -> Result<Vault, String> {
         let key = Key32::new(password, kdf).map_err(err)?;
-        let sealed = illidium_store::seal_vault_with(sd, &key).map_err(err)?;
+        let sealed = gallium_store::seal_vault_with(sd, &key).map_err(err)?;
         Ok(if keep_unlocked {
             Vault::Open {
                 session: SessionVault::new(sd).map_err(err)?,
@@ -95,7 +95,7 @@ impl Vault {
                 sealed: Some(sv), ..
             }) => {
                 if keep_unlocked && let Some(pw) = password {
-                    let (secrets, key) = illidium_store::open_vault(&sv, pw).map_err(err)?;
+                    let (secrets, key) = gallium_store::open_vault(&sv, pw).map_err(err)?;
                     Ok(Vault::Open {
                         session: SessionVault::new(&secrets.to_data(network(d))).map_err(err)?,
                         sealed: Some((sv, key)),
@@ -155,13 +155,13 @@ impl Vault {
         match self {
             Vault::Open { session, sealed } => {
                 if let Some((s, k)) = sealed {
-                    *s = illidium_store::seal_vault_with(sd, k).map_err(err)?;
+                    *s = gallium_store::seal_vault_with(sd, k).map_err(err)?;
                 }
                 *session = SessionVault::new(sd).map_err(err)?;
             }
             Vault::Locked { sealed } => {
                 let k = key.ok_or("the vault key is needed to store the change")?;
-                *sealed = illidium_store::seal_vault_with(sd, k).map_err(err)?;
+                *sealed = gallium_store::seal_vault_with(sd, k).map_err(err)?;
             }
         }
         Ok(())
@@ -197,7 +197,7 @@ impl Vault {
 
 #[cfg(test)]
 mod tests {
-    use illidium_core::wallet::Wallet;
+    use gallium_core::wallet::Wallet;
 
     use super::*;
 

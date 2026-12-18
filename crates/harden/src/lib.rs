@@ -19,7 +19,7 @@
 //! folder from the OS account, not from environment variables the parent
 //! process could set.
 //!
-//! This is the only Illidium crate with `unsafe` code: each block is one
+//! This is the only Gallium crate with `unsafe` code: each block is one
 //! OS call with its arguments checked here.
 
 use std::path::PathBuf;
@@ -75,7 +75,7 @@ static APPLIED: Mutex<Vec<(&'static str, Result<(), String>)>> = Mutex::new(Vec:
 
 fn applied(step: &'static str, r: Result<(), String>) {
     if let Err(e) = &r {
-        eprintln!("illidium: lock-down step {step} failed: {e}");
+        eprintln!("gallium: lock-down step {step} failed: {e}");
     }
     APPLIED
         .lock()

@@ -4,9 +4,9 @@
 
 use std::cell::RefCell;
 
-use illidium_core::policy::{Policy, SignerRecord};
-use illidium_harden::{Role, State};
-use illidium_pipe::WalletId;
+use gallium_core::policy::{Policy, SignerRecord};
+use gallium_harden::{Role, State};
+use gallium_pipe::WalletId;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::device::with_device;
@@ -54,7 +54,7 @@ pub fn open() {
 }
 
 fn fill(w: &SignerSettings) {
-    let checks: Vec<CheckRow> = illidium_harden::self_check(Role::Signer)
+    let checks: Vec<CheckRow> = gallium_harden::self_check(Role::Signer)
         .into_iter()
         .map(|c| CheckRow {
             name: c.name.into(),

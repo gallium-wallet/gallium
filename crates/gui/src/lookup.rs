@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use bitcoin::ScriptBuf;
 use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
-use illidium_chain::electrum::look_up;
-use illidium_chain::net::Target;
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::wallet::Wallet;
-use illidium_pipe::{AccountKey, AccountSpec, HeldKey, KeySpec};
+use gallium_chain::electrum::look_up;
+use gallium_chain::net::Target;
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::wallet::Wallet;
+use gallium_pipe::{AccountKey, AccountSpec, HeldKey, KeySpec};
 
 use crate::FoundAccount;
 use crate::fmt::{self, Unit};
@@ -246,7 +246,7 @@ pub fn start_coins(
     target: Target,
     chain: Chain,
     found: Vec<Found>,
-) -> Receiver<Result<Vec<illidium_core::sweep::SweepCoin>, String>> {
+) -> Receiver<Result<Vec<gallium_core::sweep::SweepCoin>, String>> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("sweep-lookup".into())
@@ -256,12 +256,12 @@ pub fn start_coins(
                 .filter_map(|f| Some((f, f.key_address(chain)?.script_pubkey())))
                 .collect();
             let scripts: Vec<ScriptBuf> = entries.iter().map(|e| e.1.clone()).collect();
-            let r = illidium_chain::electrum::unspent(&target, &scripts, LIMIT).map(|coins| {
+            let r = gallium_chain::electrum::unspent(&target, &scripts, LIMIT).map(|coins| {
                 coins
                     .into_iter()
                     .filter_map(|c| {
                         let f = entries[c.script].0;
-                        Some(illidium_core::sweep::SweepCoin {
+                        Some(gallium_core::sweep::SweepCoin {
                             outpoint: c.outpoint,
                             parent: c.parent,
                             key: f.single?.1,
@@ -437,10 +437,7 @@ mod tests {
             script_type: t.into(),
             account,
             path: format!("84'/0'/{account}'"),
-            xpub: illidium_core::watch::parse_xpub(ZPUB)
-                .unwrap()
-                .0
-                .to_string(),
+            xpub: gallium_core::watch::parse_xpub(ZPUB).unwrap().0.to_string(),
             fingerprint: "73c5da0a".into(),
         }
     }
@@ -483,13 +480,13 @@ mod tests {
         );
     }
 
-    /// Against a real server: `ILLIDIUM_SERVER=host:port cargo test -p
-    /// illidium-gui real_server -- --ignored --nocapture`. The test seed
+    /// Against a real server: `GALLIUM_SERVER=host:port cargo test -p
+    /// gallium-gui real_server -- --ignored --nocapture`. The test seed
     /// "abandon … about" has public history on mainnet.
     #[test]
     #[ignore]
     fn real_server() {
-        let server = std::env::var("ILLIDIUM_SERVER").expect("ILLIDIUM_SERVER=host:port");
+        let server = std::env::var("GALLIUM_SERVER").expect("GALLIUM_SERVER=host:port");
         let (host, port) = server.rsplit_once(':').unwrap();
         let target = Target {
             host: host.into(),

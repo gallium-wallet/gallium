@@ -1,7 +1,7 @@
 //! What the signer reads from the main app: frames, calls, session rules.
 #![no_main]
-use illidium_pipe::frame::read_frame;
-use illidium_pipe::{Call, Gate};
+use gallium_pipe::frame::read_frame;
+use gallium_pipe::{Call, Gate};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

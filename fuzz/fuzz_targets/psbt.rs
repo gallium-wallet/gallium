@@ -5,9 +5,9 @@
 use std::sync::OnceLock;
 
 use bitcoin::Psbt;
-use illidium_core::device;
-use illidium_core::multisig::Policy;
-use illidium_core::secrets::Secrets;
+use gallium_core::device;
+use gallium_core::multisig::Policy;
+use gallium_core::secrets::Secrets;
 use libfuzzer_sys::fuzz_target;
 
 struct Keys {
@@ -19,8 +19,8 @@ struct Keys {
 fn keys() -> &'static Keys {
     static K: OnceLock<Keys> = OnceLock::new();
     K.get_or_init(|| {
-        let (_, single) = illidium_fuzz::single_wallet();
-        let (policy, multi) = illidium_fuzz::multisig();
+        let (_, single) = gallium_fuzz::single_wallet();
+        let (policy, multi) = gallium_fuzz::multisig();
         Keys {
             single,
             multi,

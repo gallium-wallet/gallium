@@ -189,7 +189,7 @@ pub fn builtin() -> Vec<SkinFile> {
 
 /// Where the chosen skin's name is kept.
 fn choice_path() -> Option<std::path::PathBuf> {
-    illidium_store::config_dir().map(|d| d.join("signer").join("skin"))
+    gallium_store::config_dir().map(|d| d.join("signer").join("skin"))
 }
 
 /// The skin chosen last time (its index in `skins`), else the first.
@@ -203,6 +203,6 @@ pub fn chosen(skins: &[SkinFile]) -> usize {
 /// Remembers the chosen skin.
 pub fn choose(skin: &SkinFile) {
     if let Some(p) = choice_path() {
-        let _ = illidium_store::write(&p, skin.name.as_bytes());
+        let _ = gallium_store::write(&p, skin.name.as_bytes());
     }
 }

@@ -1,4 +1,4 @@
-//! Illidium wallet core: keys, addresses, compartments, wallet state,
+//! Gallium wallet core: keys, addresses, compartments, wallet state,
 //! transaction building and signing. No I/O and no GUI.
 
 pub mod builder;

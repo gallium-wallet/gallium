@@ -11,14 +11,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use illidium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
-use illidium_core::policy::SignerRecord;
-use illidium_core::secrets::Secrets;
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::wallet::Wallet;
-use illidium_core::watch::WatchItem;
-use illidium_pipe::{WalletFile, WalletId};
-use illidium_store::{KdfParams, Key32};
+use gallium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
+use gallium_core::policy::SignerRecord;
+use gallium_core::secrets::Secrets;
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::wallet::Wallet;
+use gallium_core::watch::WatchItem;
+use gallium_pipe::{WalletFile, WalletId};
+use gallium_store::{KdfParams, Key32};
 
 use crate::vault::Vault;
 
@@ -250,7 +250,7 @@ impl Wallets {
     }
 
     pub fn list(&self) -> Vec<WalletFile> {
-        illidium_store::list(&self.dir)
+        gallium_store::list(&self.dir)
             .into_iter()
             .filter_map(|(p, h, t)| {
                 Some(WalletFile {
@@ -269,12 +269,12 @@ impl Wallets {
     }
 
     /// The path of an existing wallet file named `file`, and its header.
-    pub fn find(&self, file: &str) -> Result<(PathBuf, illidium_store::Header), String> {
-        if !illidium_store::is_file_name(file) {
+    pub fn find(&self, file: &str) -> Result<(PathBuf, gallium_store::Header), String> {
+        if !gallium_store::is_file_name(file) {
             return Err("not a wallet file name".into());
         }
         let path = self.dir.join(file);
-        let h = illidium_store::peek(&path).map_err(err)?;
+        let h = gallium_store::peek(&path).map_err(err)?;
         Ok((path, h))
     }
 
@@ -337,11 +337,11 @@ pub fn create(
         .map(|pw| Key32::new(pw, kdf).map_err(err))
         .transpose()?;
     let vault = Vault::for_new(&secrets, w.network(), password, true, kdf)?;
-    let file = illidium_store::new_file_name(name).map_err(err)?;
+    let file = gallium_store::new_file_name(name).map_err(err)?;
     let path = dir.join(&file);
     let public = w.snapshot(NO_CACHE);
     let ow = OpenWallet::new(file, path, key, vault, public)?;
-    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    gallium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
     Ok(ow)
 }
 
@@ -367,11 +367,11 @@ pub fn create_watch_only(
         .map(|pw| Key32::new(pw, kdf).map_err(err))
         .transpose()?;
     let vault = Vault::for_new(&secrets, w.network(), password, true, kdf)?;
-    let file = illidium_store::new_file_name(name).map_err(err)?;
+    let file = gallium_store::new_file_name(name).map_err(err)?;
     let path = dir.join(&file);
     let public = w.snapshot(NO_CACHE);
     let ow = OpenWallet::new(file, path, key, vault, public)?;
-    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    gallium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
     Ok(ow)
 }
 
@@ -440,14 +440,14 @@ impl HeldSeed {
     }
 
     /// The public keys of kept private keys.
-    pub fn held_keys(&self) -> Vec<illidium_pipe::HeldKey> {
+    pub fn held_keys(&self) -> Vec<gallium_pipe::HeldKey> {
         let secp = bitcoin::secp256k1::Secp256k1::new();
         self.secrets
             .imported
             .iter()
             .map(|k| {
                 let pk = k.public_key(&secp);
-                illidium_pipe::HeldKey {
+                gallium_pipe::HeldKey {
                     pubkey: pk.to_string(),
                     compressed: pk.compressed,
                 }
@@ -463,7 +463,7 @@ impl HeldSeed {
         let mut x = master.derive_priv(&secp, &dp).map_err(err)?;
         let xpub = bitcoin::bip32::Xpub::from_priv(&secp, &x);
         x.private_key.non_secure_erase();
-        Ok(illidium_core::multisig::MultiKey {
+        Ok(gallium_core::multisig::MultiKey {
             fingerprint: master.fingerprint(&secp),
             path: dp,
             xpub,
@@ -472,7 +472,7 @@ impl HeldSeed {
     }
 
     /// Whether this seed derives one of `p`'s keys.
-    pub fn holds_key_of(&self, p: &illidium_core::multisig::Policy) -> bool {
+    pub fn holds_key_of(&self, p: &gallium_core::multisig::Policy) -> bool {
         let Some(master) = self.secrets.master.as_ref() else {
             return false;
         };
@@ -496,7 +496,7 @@ impl HeldSeed {
 
     /// The standard accounts 0..`per_type` of every script type, for the
     /// main app to look up on the server.
-    pub fn account_keys(&self, per_type: u32) -> Result<Vec<illidium_pipe::AccountKey>, String> {
+    pub fn account_keys(&self, per_type: u32) -> Result<Vec<gallium_pipe::AccountKey>, String> {
         use bitcoin::bip32::{ChildNumber, DerivationPath, Xpub};
         let master = self.secrets.master.as_ref().ok_or("no master key")?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
@@ -512,7 +512,7 @@ impl HeldSeed {
                 let mut xprv = master.derive_priv(&secp, &path).map_err(err)?;
                 let xpub = Xpub::from_priv(&secp, &xprv);
                 xprv.private_key.non_secure_erase();
-                out.push(illidium_pipe::AccountKey {
+                out.push(gallium_pipe::AccountKey {
                     script_type: t.short().into(),
                     account,
                     path: path.to_string(),
@@ -541,13 +541,13 @@ pub fn seed_wallet(
     name: &str,
     chain: Chain,
     secrets: &Secrets,
-    accounts: &[illidium_pipe::AccountSpec],
+    accounts: &[gallium_pipe::AccountSpec],
 ) -> Result<Wallet, String> {
     check_name(name)?;
-    if accounts.is_empty() || accounts.len() > illidium_pipe::MAX_ACCOUNTS {
+    if accounts.is_empty() || accounts.len() > gallium_pipe::MAX_ACCOUNTS {
         return Err(format!(
             "1 to {} accounts at a time",
-            illidium_pipe::MAX_ACCOUNTS
+            gallium_pipe::MAX_ACCOUNTS
         ));
     }
     let mut w = Wallet::seeded(name, chain);
@@ -564,7 +564,7 @@ pub fn seed_wallet(
         }
         .map_err(err)?;
         let key = match &w.keychains()[kc as usize].kind {
-            illidium_core::keys::KeychainKind::Account {
+            gallium_core::keys::KeychainKind::Account {
                 path, script_type, ..
             } => (path.clone(), *script_type),
             _ => return Err("not an account".into()),
@@ -594,11 +594,11 @@ pub fn write_new(
         .map(|pw| Key32::new(pw, kdf).map_err(err))
         .transpose()?;
     let vault = Vault::for_new(secrets, w.network(), password, true, kdf)?;
-    let file = illidium_store::new_file_name(&w.name).map_err(err)?;
+    let file = gallium_store::new_file_name(&w.name).map_err(err)?;
     let path = dir.join(&file);
     let public = w.snapshot(NO_CACHE);
     let ow = OpenWallet::new(file, path, key, vault, public)?;
-    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    gallium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
     Ok(ow)
 }
 
@@ -607,12 +607,12 @@ pub fn keys_wallet(
     name: &str,
     chain: Chain,
     secrets: &Secrets,
-    keys: &[illidium_pipe::KeySpec],
+    keys: &[gallium_pipe::KeySpec],
 ) -> Result<Wallet, String> {
     use std::str::FromStr;
     check_name(name)?;
-    if keys.is_empty() || keys.len() > illidium_pipe::MAX_KEYS {
-        return Err(format!("1 to {} keys at a time", illidium_pipe::MAX_KEYS));
+    if keys.is_empty() || keys.len() > gallium_pipe::MAX_KEYS {
+        return Err(format!("1 to {} keys at a time", gallium_pipe::MAX_KEYS));
     }
     let secp = bitcoin::secp256k1::Secp256k1::new();
     let mut w = Wallet::watch_only(name, chain);
@@ -646,7 +646,7 @@ pub fn multisig_wallet(
 ) -> Result<(Wallet, Secrets), String> {
     check_name(name)?;
     let policy =
-        illidium_core::multisig::parse_descriptor(descriptor, chain.network()).map_err(err)?;
+        gallium_core::multisig::parse_descriptor(descriptor, chain.network()).map_err(err)?;
     let mut secrets = Secrets::empty();
     for (i, h) in seeds.iter().enumerate() {
         if h.chain != chain {
@@ -682,7 +682,7 @@ pub fn create_from_seed(
     name: &str,
     chain: Chain,
     secrets: &Secrets,
-    accounts: &[illidium_pipe::AccountSpec],
+    accounts: &[gallium_pipe::AccountSpec],
     dust: u64,
     password: Option<&str>,
 ) -> Result<OpenWallet, String> {
@@ -718,7 +718,7 @@ pub fn open(
     password: Option<&str>,
     kdf: KdfParams,
 ) -> Result<OpenWallet, String> {
-    let (mut d, key) = illidium_store::load(path, password).map_err(err)?;
+    let (mut d, key) = gallium_store::load(path, password).map_err(err)?;
     check_name(&d.name)?;
     let legacy = legacy_secrets(&d).is_some();
     let vault = Vault::from_file(&mut d, password, true, kdf)?;
@@ -732,7 +732,7 @@ pub fn open(
     d.vault = None;
     let ow = OpenWallet::new(file.into(), path.into(), key, vault, d)?;
     if legacy {
-        illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+        gallium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
     }
     Ok(ow)
 }
@@ -741,12 +741,12 @@ pub fn open(
 /// the wallet's secrets (for changing the password of a locked wallet).
 pub fn check_password(
     path: &Path,
-    vault: Option<illidium_core::persist::SealedVault>,
+    vault: Option<gallium_core::persist::SealedVault>,
     password: &str,
 ) -> Result<Option<Secrets>, String> {
-    illidium_store::load(path, Some(password)).map_err(err)?;
+    gallium_store::load(path, Some(password)).map_err(err)?;
     vault
-        .map(|v| illidium_store::open_vault(&v, password).map(|(s, _)| s))
+        .map(|v| gallium_store::open_vault(&v, password).map(|(s, _)| s))
         .transpose()
         .map_err(err)
 }
@@ -767,7 +767,7 @@ pub fn rekey(
 
 #[cfg(test)]
 mod tests {
-    use illidium_core::types::ScriptType;
+    use gallium_core::types::ScriptType;
 
     use super::*;
 
@@ -775,7 +775,7 @@ mod tests {
         let mut b = [0u8; 8];
         getrandom::fill(&mut b).unwrap();
         let d = std::env::temp_dir().join(format!(
-            "illidium-signer-test-{}",
+            "gallium-signer-test-{}",
             b.iter().map(|x| format!("{x:02x}")).collect::<String>()
         ));
         std::fs::create_dir_all(&d).unwrap();
@@ -822,13 +822,13 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(words, words2);
-        assert!(ws.find("../x.illidium").is_err());
+        assert!(ws.find("../x.gallium").is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn watch_only_wallet_file() {
-        use illidium_core::watch::parse_item;
+        use gallium_core::watch::parse_item;
         let dir = tmp();
         let ws = Wallets::new(dir.clone(), KdfParams::TEST);
         let z = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
@@ -929,9 +929,9 @@ mod tests {
         let mut d = w.public().clone();
         d.tx_labels.push(("11".repeat(32), "label".into()));
         w.update(d).unwrap();
-        illidium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
+        gallium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
         w.record_mut().policy.max_send = 12_345;
-        illidium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
+        gallium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
         let back = open(&w.path, &w.file, Some("pw"), KdfParams::TEST).unwrap();
         assert_eq!(back.public().tx_labels.len(), 1);
         assert!(back.secrets().unwrap().is_ok());
@@ -943,7 +943,7 @@ mod tests {
 
     #[test]
     fn wallet_from_a_kept_seed() {
-        use illidium_pipe::AccountSpec;
+        use gallium_pipe::AccountSpec;
         let dir = tmp();
         let m = bip39::Mnemonic::parse(
             "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
@@ -955,7 +955,7 @@ mod tests {
         assert_eq!(keys.len(), 8);
         // BIP84 test vector.
         assert_eq!(keys[0].path, "84'/0'/0'");
-        let (zpub, _) = illidium_core::watch::parse_xpub("zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs").unwrap();
+        let (zpub, _) = gallium_core::watch::parse_xpub("zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs").unwrap();
         assert_eq!(keys[0].xpub, zpub.to_string());
         let spec = |t: &str, account, path: Option<&str>| AccountSpec {
             script_type: t.into(),
@@ -1083,7 +1083,7 @@ mod tests {
         let h = HeldSeed::from_keys(vec![k1, k2], Chain::Testnet4);
         let list = h.held_keys();
         assert!(list[0].compressed && !list[1].compressed);
-        let spec = |i: usize, t: &[&str]| illidium_pipe::KeySpec {
+        let spec = |i: usize, t: &[&str]| gallium_pipe::KeySpec {
             pubkey: list[i].pubkey.clone(),
             script_types: t.iter().map(|s| s.to_string()).collect(),
         };

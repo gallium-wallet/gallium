@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use illidium_core::policy::{Approval, ApprovalKind};
+use gallium_core::policy::{Approval, ApprovalKind};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::device::with_device;

@@ -17,8 +17,8 @@ use bitcoin::{
     Amount, OutPoint, PubkeyHash, ScriptBuf, ScriptHash, Sequence, Transaction, TxIn, TxOut, Txid,
     WPubkeyHash, Witness,
 };
-use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
-use illidium_core::types::{CompartmentId, ScriptType};
+use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
+use gallium_core::types::{CompartmentId, ScriptType};
 
 use crate::ChainSource;
 
@@ -651,10 +651,10 @@ mod tests {
     use std::time::Instant;
 
     use bitcoin::Address;
-    use illidium_core::builder::{CoinChoice, Recipient, SendRequest};
-    use illidium_core::sign::SoftwareSigner;
-    use illidium_core::types::Chain;
-    use illidium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+    use gallium_core::builder::{CoinChoice, Recipient, SendRequest};
+    use gallium_core::sign::SoftwareSigner;
+    use gallium_core::types::Chain;
+    use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
 
     use super::*;
 

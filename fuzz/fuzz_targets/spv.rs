@@ -1,6 +1,6 @@
 //! Block headers and checkpoints from a server.
 #![no_main]
-use illidium_chain::spv::{Checkpoint, HeaderChain, parse_headers};
+use gallium_chain::spv::{Checkpoint, HeaderChain, parse_headers};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

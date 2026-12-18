@@ -1,7 +1,7 @@
 # Fuzz targets (cargo-fuzz, nightly): `./build.sh fuzz [target] [seconds]`.
 # A workspace of its own, so the main build never needs nightly.
 [package]
-name = "illidium-fuzz"
+name = "gallium-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -13,9 +13,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-illidium-core = { path = "../crates/core" }
-illidium-chain = { path = "../crates/chain", features = ["fuzz"] }
-illidium-pipe = { path = "../crates/pipe" }
+gallium-core = { path = "../crates/core" }
+gallium-chain = { path = "../crates/chain", features = ["fuzz"] }
+gallium-pipe = { path = "../crates/pipe" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
 serde = "1"

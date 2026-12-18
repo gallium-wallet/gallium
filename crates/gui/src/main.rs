@@ -14,10 +14,10 @@ mod shot;
 mod signer;
 
 const USAGE: &str = "\
-Illidium — Bitcoin wallet (milestone 0)
+Gallium — Bitcoin wallet (milestone 0)
 
 USAGE:
-    illidium [--demo]
+    gallium [--demo]
 
 OPTIONS:
     --demo    open a demo wallet and the demo controls: real keys and
@@ -47,9 +47,9 @@ fn main() {
             }
         }
     }
-    illidium_harden::lock_down(illidium_harden::Role::App);
+    gallium_harden::lock_down(gallium_harden::Role::App);
     if let Err(e) = app::run(demo) {
-        eprintln!("illidium: {e}");
+        eprintln!("gallium: {e}");
         std::process::exit(1);
     }
 }

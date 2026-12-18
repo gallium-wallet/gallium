@@ -28,7 +28,7 @@ fn hello(id: u64) -> Call {
         id,
         Request::Hello {
             version: VERSION,
-            app: "Illidium 0.0.1".into(),
+            app: "Gallium 0.0.1".into(),
         },
     )
 }
@@ -67,10 +67,10 @@ fn wire_format_is_stable() {
         &bytes(&call(
             5,
             Request::OpenWallet {
-                file: "a.illidium".into()
+                file: "a.gallium".into()
             }
         ))[4..],
-        br#"{"id":5,"req":{"open_wallet":{"file":"a.illidium"}}}"#
+        br#"{"id":5,"req":{"open_wallet":{"file":"a.gallium"}}}"#
     );
     assert_eq!(
         &bytes(&Reply::Event {
@@ -163,7 +163,7 @@ fn gate_checks_version_and_name() {
             1,
             Request::Hello {
                 version: VERSION + 1,
-                app: "Illidium".into(),
+                app: "Gallium".into(),
             },
         ))
         .unwrap_err();
@@ -261,7 +261,7 @@ fn response(c: &Client) -> (u64, Response) {
 #[test]
 fn hello_ping_show_then_clean_close() {
     let (mut c, seen) = fake_signer();
-    let h = c.hello("Illidium test").unwrap();
+    let h = c.hello("Gallium test").unwrap();
     assert!(matches!(
         response(&c),
         (id, Response::Hello { version: VERSION, signer }) if id == h && signer == "fake"

@@ -1,12 +1,12 @@
 [package]
-name = "illidium-store"
+name = "gallium-store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-illidium-core.workspace = true
+gallium-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true

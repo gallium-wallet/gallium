@@ -1,4 +1,4 @@
-# Build environment for Illidium: Rust (version pinned in rust-toolchain.toml),
+# Build environment for Gallium: Rust (version pinned in rust-toolchain.toml),
 # zig as cross C compiler/linker and the macOS SDK, all from the cargo-zigbuild
 # image (pinned by digest). Builds macOS, Linux and Windows binaries; nothing
 # is installed on the host.

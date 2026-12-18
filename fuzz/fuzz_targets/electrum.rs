@@ -6,7 +6,7 @@
 //! checked against what the server could have proven, then applied to a
 //! wallet, which must save and reopen.
 //!
-//! Input (see `illidium_fuzz::electrum_input`): flags (bit 0: mainnet,
+//! Input (see `gallium_fuzz::electrum_input`): flags (bit 0: mainnet,
 //! confirmations checked against the shipped checkpoint, else regtest,
 //! taken on the server's word; bit 1: the wallet resumes with the first
 //! half of the pool), the pool size, the pool (u16 LE length, transaction
@@ -21,19 +21,19 @@ use bitcoin::consensus::{deserialize, serialize};
 use bitcoin::hashes::Hash;
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::{BlockHash, CompactTarget, ScriptBuf, Transaction, TxMerkleNode, Txid};
-use illidium_chain::electrum::script_hash;
-use illidium_chain::electrum::scripted::{Act, Server, run};
-use illidium_chain::spv;
-use illidium_core::events::{ChainEvent, TxStatus};
-use illidium_core::persist::WalletData;
-use illidium_core::types::Chain;
-use illidium_core::wallet::Wallet;
+use gallium_chain::electrum::script_hash;
+use gallium_chain::electrum::scripted::{Act, Server, run};
+use gallium_chain::spv;
+use gallium_core::events::{ChainEvent, TxStatus};
+use gallium_core::persist::WalletData;
+use gallium_core::types::Chain;
+use gallium_core::wallet::Wallet;
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Value, json};
 
 fn base() -> &'static WalletData {
     static W: OnceLock<WalletData> = OnceLock::new();
-    W.get_or_init(|| illidium_fuzz::single_wallet().0.snapshot("x"))
+    W.get_or_init(|| gallium_fuzz::single_wallet().0.snapshot("x"))
 }
 
 /// Regtest heights the honest server reports around.

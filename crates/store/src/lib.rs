@@ -21,13 +21,13 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
-use illidium_core::persist::{SealedVault, WalletData};
-use illidium_core::secrets::{Secrets, SecretsData};
+use gallium_core::persist::{SealedVault, WalletData};
+use gallium_core::secrets::{Secrets, SecretsData};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-pub const FORMAT: &str = "illidium-wallet";
-pub const EXTENSION: &str = "illidium";
+pub const FORMAT: &str = "gallium-wallet";
+pub const EXTENSION: &str = "gallium";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -35,7 +35,7 @@ pub enum StoreError {
     Decrypt,
     #[error("this wallet is encrypted: a password is needed")]
     NeedPassword,
-    #[error("not an Illidium wallet file")]
+    #[error("not a Gallium wallet file")]
     Format,
     #[error("file error: {0}")]
     Io(#[from] std::io::Error),
@@ -180,7 +180,7 @@ fn xopen(
 
 // ---------------------------------------------------------------- vault
 
-const VAULT_AAD: &[u8] = b"illidium-vault-v1";
+const VAULT_AAD: &[u8] = b"gallium-vault-v1";
 
 /// Seals secrets with a key derived from the password (its own salt).
 pub fn seal_vault(
@@ -426,12 +426,12 @@ pub fn set_config_base(base: PathBuf) {
     let _ = CONFIG_BASE.set(base);
 }
 
-/// `<config dir>/Illidium`: `~/Library/Application Support` on macOS,
+/// `<config dir>/Gallium`: `~/Library/Application Support` on macOS,
 /// `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere
-/// (or `<base>/Illidium` after `set_config_base`).
+/// (or `<base>/Gallium` after `set_config_base`).
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(base) = CONFIG_BASE.get() {
-        return Some(base.join("Illidium"));
+        return Some(base.join("Gallium"));
     }
     let env = |k: &str| {
         std::env::var_os(k)
@@ -445,17 +445,17 @@ pub fn config_dir() -> Option<PathBuf> {
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
     }?;
-    Some(base.join("Illidium"))
+    Some(base.join("Gallium"))
 }
 
-/// `<config dir>/Illidium/wallets`.
+/// `<config dir>/Gallium/wallets`.
 pub fn wallets_dir() -> PathBuf {
     config_dir()
         .map(|d| d.join("wallets"))
         .unwrap_or_else(|| PathBuf::from("wallets"))
 }
 
-/// A new file name for a wallet: `<name>-<random>.illidium`, lowercase
+/// A new file name for a wallet: `<name>-<random>.gallium`, lowercase
 /// letters, digits and dashes only.
 pub fn new_file_name(name: &str) -> Result<String, StoreError> {
     let slug = name
@@ -514,8 +514,8 @@ pub fn list(dir: &Path) -> Vec<(PathBuf, Header, std::time::SystemTime)> {
 
 #[cfg(test)]
 mod tests {
-    use illidium_core::types::Chain;
-    use illidium_core::wallet::Wallet;
+    use gallium_core::types::Chain;
+    use gallium_core::wallet::Wallet;
 
     use super::*;
 
@@ -524,7 +524,7 @@ mod tests {
         let (w, secrets) = Wallet::demo(Chain::Mainnet);
         let sd = secrets.to_data(bitcoin::Network::Bitcoin);
         let mut d = w.snapshot("demo");
-        d.vault = Some(illidium_core::persist::VaultData {
+        d.vault = Some(gallium_core::persist::VaultData {
             plain: None,
             sealed: Some(seal_vault(&sd, pw, KdfParams::TEST).unwrap()),
         });
@@ -571,13 +571,13 @@ mod tests {
         assert!(is_file_name(&new_file_name("☃").unwrap()));
         for bad in [
             "",
-            "../x.illidium",
-            "a/b.illidium",
-            "a\\b.illidium",
-            ".hidden.illidium",
+            "../x.gallium",
+            "a/b.gallium",
+            "a\\b.gallium",
+            ".hidden.gallium",
             "x.json",
             "/etc/passwd",
-            "c:x.illidium",
+            "c:x.gallium",
         ] {
             assert!(!is_file_name(bad), "{bad}");
         }

@@ -1,5 +1,5 @@
 //! Syncs a watch-only wallet against an Electrum server and prints a
-//! summary: `cargo run -p illidium-chain --example electrum_probe -- [tls://]HOST:PORT ITEM...`
+//! summary: `cargo run -p gallium-chain --example electrum_probe -- [tls://]HOST:PORT ITEM...`
 //! (items: xpub/ypub/zpub, descriptors or addresses; mainnet). With
 //! `PROXY=127.0.0.1:9050` it connects through that SOCKS5 proxy (Tor).
 //!
@@ -12,12 +12,12 @@
 
 use std::time::{Duration, Instant};
 
-use illidium_chain::ChainSource;
-use illidium_chain::electrum::ElectrumClient;
-use illidium_chain::net::{Proxy, Target};
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::wallet::Wallet;
-use illidium_core::watch::parse_item;
+use gallium_chain::ChainSource;
+use gallium_chain::electrum::ElectrumClient;
+use gallium_chain::net::{Proxy, Target};
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::wallet::Wallet;
+use gallium_core::watch::parse_item;
 
 const BACKEND: &str = "electrum-spv";
 const QUIET: Duration = Duration::from_secs(3);
@@ -30,7 +30,7 @@ fn sync(w: &mut Wallet, t: &mut Target) -> (usize, Duration, String) {
     let mut c: Box<dyn ChainSource> = if n == 1 {
         Box::new(ElectrumClient::new(t.clone(), Chain::Mainnet))
     } else {
-        use illidium_chain::multi::{Mode, MultiClient, Privacy};
+        use gallium_chain::multi::{Mode, MultiClient, Privacy};
         Box::new(MultiClient::new(
             (0..n).map(|_| t.clone()).collect(),
             Chain::Mainnet,

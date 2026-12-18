@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use bitcoin::ScriptBuf;
 use bitcoin::hex::FromHex;
-use illidium_chain::electrum::scripted::{look_up_answers, unspent_answers};
+use gallium_chain::electrum::scripted::{look_up_answers, unspent_answers};
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
 

@@ -156,7 +156,7 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
     use crate::{CheckRow, SignerSettings};
     use slint::{ModelRc, VecModel};
     let s = SignerSettings::new().expect("settings");
-    let checks = illidium_harden::self_check(illidium_harden::Role::Signer)
+    let checks = gallium_harden::self_check(gallium_harden::Role::Signer)
         .into_iter()
         .map(|c| CheckRow {
             name: c.name.into(),

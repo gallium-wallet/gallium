@@ -186,11 +186,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3011d1213f159867b13cfd6ac92d2cd5f1345762c63be3554e84092d85a50bbd"
 
 [[package]]
-name = "illidium-chain"
+name = "gallium-chain"
 version = "0.0.1"
 dependencies = [
  "bitcoin",
- "illidium-core",
+ "gallium-core",
  "rustls",
  "serde_json",
  "thiserror",
@@ -198,7 +198,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-core"
+name = "gallium-core"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
@@ -210,14 +210,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-fuzz"
+name = "gallium-fuzz"
 version = "0.0.0"
 dependencies = [
  "bip39",
  "bitcoin",
- "illidium-chain",
- "illidium-core",
- "illidium-pipe",
+ "gallium-chain",
+ "gallium-core",
+ "gallium-pipe",
  "libfuzzer-sys",
  "serde",
  "serde_json",
@@ -225,10 +225,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "illidium-pipe"
+name = "gallium-pipe"
 version = "0.0.1"
 dependencies = [
- "illidium-core",
+ "gallium-core",
  "serde",
  "serde_json",
 ]

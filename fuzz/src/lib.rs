@@ -2,10 +2,10 @@
 //! run checks the same code paths with what an attacker controls varying.
 
 use bitcoin::bip32::Xpub;
-use illidium_core::multisig::{MultiKey, Policy, bip48_path};
-use illidium_core::secrets::Secrets;
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::wallet::Wallet;
+use gallium_core::multisig::{MultiKey, Policy, bip48_path};
+use gallium_core::secrets::Secrets;
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::wallet::Wallet;
 
 pub const SEEDS: [&str; 3] = [
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",

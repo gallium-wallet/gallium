@@ -2,7 +2,7 @@
 // in the first page; a hardware wallet, watch-only keys or private keys
 // lead to the same steps from either.
 //
-// Everything works with Illidium Signer: new seeds, seed words, Shamir
+// Everything works with Gallium Signer: new seeds, seed words, Shamir
 // shares, private keys, multisig (keys from seeds on the signer or
 // extended public keys), watch-only and brain wallet sweeps. Hardware
 // wallets are still mock-ups. The step logic lives in this file.
@@ -219,7 +219,7 @@ component DevicePanel inherits VerticalLayout {
 // The signing devices, in the order shown.
 global Devices {
     out property <[WizOption]> all: [
-        { mark: "IS", title: "Illidium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { mark: "GS", title: "Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         { mark: "BB", title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
         { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 by cable (Bluetooth later).", badge: "USB", enabled: true },
         { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
@@ -227,7 +227,7 @@ global Devices {
         { mark: "TG", title: "Tangem", detail: "Card or ring. Needs an NFC reader.", badge: "NFC · later", enabled: false },
     ];
     out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5]];
-    out property <[string]> names: ["Illidium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "Tangem"];
+    out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "Tangem"];
 }
 
 global Kinds {
@@ -254,7 +254,7 @@ global Kinds {
 global Starts {
     // New wallet: (source, device) per card.
     out property <[WizOption]> new-cards: [
-        { mark: "IS", title: "New seed on Illidium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { mark: "GS", title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5],
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
@@ -262,7 +262,7 @@ global Starts {
     out property <[int]> new-sources: [0, 2, 2, 2, 2, 2, 4, 3];
     out property <[int]> new-devices: [0, 1, 2, 3, 4, 5, 0, 0];
     out property <[WizOption]> import-cards: [
-        { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Illidium Signer.", badge: "", enabled: true },
+        { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
         { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger or Passport: its accounts are found and watched; it signs.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
@@ -428,7 +428,7 @@ export component WalletWizard inherits Window {
                 if root.page == 0: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: root.importing ? "What do you have?" : "Where will the keys be?"; }
-                    if !root.importing: Muted { text: "Illidium itself never holds keys: they are on Illidium Signer or on a hardware device, and every transaction is confirmed there."; }
+                    if !root.importing: Muted { text: "Gallium itself never holds keys: they are on Gallium Signer or on a hardware device, and every transaction is confirmed there."; }
                     for c[i] in (root.importing ? Starts.import-cards : Starts.new-cards): OptionCard {
                         option: c;
                         selected: root.choice == i;
@@ -577,7 +577,7 @@ export component WalletWizard inherits Window {
 
                 // ---- details: private keys
                 if root.page == 2 && root.source == 3: Note {
-                    title: "Keys are pasted on Illidium Signer";
+                    title: "Keys are pasted on Gallium Signer";
                     text: "One per line, in WIF (starting with 5, K or L; c or 9 on test networks). Each key is watched as every address type it could have used, and the ones without history are hidden. Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
                 }
 
@@ -602,7 +602,7 @@ export component WalletWizard inherits Window {
                     }
                     Note {
                         tint: Theme.warning;
-                        text: "Never paste private keys or seed words here. Illidium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
+                        text: "Never paste private keys or seed words here. Gallium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
                     }
                 }
 
@@ -612,7 +612,7 @@ export component WalletWizard inherits Window {
                     Note {
                         tint: Theme.negative;
                         title: "Brain wallets get emptied by bots";
-                        text: "Attackers try billions of phrases (song lines, quotes, passwords) and take coins within seconds of their arrival. Even a phrase you made up is usually much weaker than it seems. Illidium will only sweep: move everything to one of your wallets right away, and never use the phrase again.";
+                        text: "Attackers try billions of phrases (song lines, quotes, passwords) and take coins within seconds of their arrival. Even a phrase you made up is usually much weaker than it seems. Gallium will only sweep: move everything to one of your wallets right away, and never use the phrase again.";
                     }
                     CheckBox {
                         text: "I understand; sweep the coins to another wallet";
@@ -629,10 +629,10 @@ export component WalletWizard inherits Window {
                         }
                         Rectangle { }
                     }
-                    Muted { text: "The phrase is typed on Illidium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
+                    Muted { text: "The phrase is typed on Gallium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
                 }
 
-                // ---- multisig keys (Illidium Signer and extended public keys)
+                // ---- multisig keys (Gallium Signer and extended public keys)
                 if root.page == 3 && root.source != 2: VerticalLayout {
                     spacing: Theme.s3;
                     SectionTitle { text: "Multisig: the keys"; }
@@ -810,7 +810,7 @@ export component WalletWizard inherits Window {
                     Note {
                         tint: Theme.warning;
                         title: "Back up the wallet descriptor too";
-                        text: "With multisig, seed words alone cannot restore the wallet: the list of all keys (the descriptor) is needed as well. Illidium will show it to save or print, and registers it on each device so they can check change addresses.";
+                        text: "With multisig, seed words alone cannot restore the wallet: the list of all keys (the descriptor) is needed as well. Gallium will show it to save or print, and registers it on each device so they can check change addresses.";
                     }
                 }
 
@@ -837,10 +837,10 @@ export component WalletWizard inherits Window {
                     }
                     if root.passphrase: Note {
                         tint: Theme.warning;
-                        text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Illidium Signer.";
+                        text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Gallium Signer.";
                     }
                     Note {
-                        title: "On Illidium Signer";
+                        title: "On Gallium Signer";
                         text: "First you add randomness: move the mouse over its pad and type random keys. It is mixed with the computer's own, so the seed is never weaker than either. Then the signer shows the words one at a time: write them on paper (no photos). It asks for three of them back" + (root.passphrase ? ", then for the passphrase twice." : ".");
                     }
                     if !root.multisig: HorizontalLayout {
@@ -866,7 +866,7 @@ export component WalletWizard inherits Window {
                 // ---- enter the seed on the signer
                 if root.page == 4 && root.source == 1: VerticalLayout {
                     spacing: Theme.s3;
-                    SectionTitle { text: "Type the words on Illidium Signer"; }
+                    SectionTitle { text: "Type the words on Gallium Signer"; }
                     Text {
                         wrap: word-wrap;
                         text: "Never here, and never in a program connected to the internet. Against keyloggers, the signer asks for the words in a random order and mixes in decoy words that it shows you; its own keyboard makes no keystrokes at all, and can be shuffled. Each word completes from the word list, and the checksum catches a wrong word.";
@@ -888,18 +888,18 @@ export component WalletWizard inherits Window {
                             horizontal-stretch: 1;
                         }
                     }
-                    Muted { text: "The signer keeps the seed until the wallet is created (or this window is closed) and gives Illidium only public keys, to look up which accounts have been used."; }
+                    Muted { text: "The signer keeps the seed until the wallet is created (or this window is closed) and gives Gallium only public keys, to look up which accounts have been used."; }
                 }
 
                 // ---- private keys / brain wallet phrase on the signer
                 if root.page == 4 && (root.source == 3 || root.source == 5): VerticalLayout {
                     spacing: Theme.s3;
-                    SectionTitle { text: root.source == 3 ? "Paste the keys on Illidium Signer" : "Type the phrase on Illidium Signer"; }
+                    SectionTitle { text: root.source == 3 ? "Paste the keys on Gallium Signer" : "Type the phrase on Gallium Signer"; }
                     Text {
                         wrap: word-wrap;
                         text: root.source == 3
                             ? "One key at a time, in its password field (paste works; the key is never shown). An empty field ends the list. Each key is then looked up in every address type it can have."
-                            : "Exactly as it was used: spaces, capitals and punctuation count. The signer makes the key from it (SHA-256), compressed and uncompressed, and Illidium looks up their coins.";
+                            : "Exactly as it was used: spaces, capitals and punctuation count. The signer makes the key from it (SHA-256), compressed and uncompressed, and Gallium looks up their coins.";
                     }
                     HorizontalLayout {
                         alignment: start;
@@ -923,7 +923,7 @@ export component WalletWizard inherits Window {
                         color: root.sweep-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
                     }
-                    Muted { text: "The signer keeps the keys until " + (root.source == 3 ? "the wallet is created" : "the sweep is sent") + " or this window is closed, and gives Illidium only public keys."; }
+                    Muted { text: "The signer keeps the keys until " + (root.source == 3 ? "the wallet is created" : "the sweep is sent") + " or this window is closed, and gives Gallium only public keys."; }
                 }
 
                 // ---- connect a hardware device
@@ -931,11 +931,11 @@ export component WalletWizard inherits Window {
                     device: "BitBox02";
                     howto: "Plug it in and enter its password on the device. A new BitBox02 sets up its own seed first (on its screen).";
                     status: "Looking for a BitBox02… (prototype: devices are not detected yet)";
-                    extra: "The first time, both screens show a pairing code: check that they match. Illidium reads only public keys; the device shows the first receive address to compare.";
+                    extra: "The first time, both screens show a pairing code: check that they match. Gallium reads only public keys; the device shows the first receive address to compare.";
                 }
                 if root.page == 4 && root.source == 2 && root.device == 2: DevicePanel {
                     device: "Trezor";
-                    howto: "Connect it with the USB cable and unlock it. Safe 3, 5, 7 and Model T take the PIN on the device. Model One shows scrambled digits: Illidium Signer then shows a blank 3×3 grid where you click the same places. Trezor Safe 7: the cable for now.";
+                    howto: "Connect it with the USB cable and unlock it. Safe 3, 5, 7 and Model T take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places. Trezor Safe 7: the cable for now.";
                     status: "Looking for a Trezor… (prototype: devices are not detected yet)";
                     extra: "A Trezor passphrase (hidden wallet) is typed on the device and opens a different wallet.";
                 }
@@ -949,9 +949,9 @@ export component WalletWizard inherits Window {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Foundation Passport";
-                        howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Illidium) → " + (root.multisig ? "Multisig" : "Single-sig") + " → QR code. Passport then shows an animated QR code.";
-                        status: "Waiting for the camera on Illidium Signer… (prototype)";
-                        extra: "Illidium Signer opens the camera to read it; the first time, your computer asks to allow camera access. To check the result, Passport asks you to scan an address back.";
+                        howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Gallium) → " + (root.multisig ? "Multisig" : "Single-sig") + " → QR code. Passport then shows an animated QR code.";
+                        status: "Waiting for the camera on Gallium Signer… (prototype)";
+                        extra: "Gallium Signer opens the camera to read it; the first time, your computer asks to allow camera access. To check the result, Passport asks you to scan an address back.";
                     }
                     HorizontalLayout {
                         alignment: start;
@@ -1061,22 +1061,22 @@ export component WalletWizard inherits Window {
                     }
                     SummaryRow {
                         key: "Wallet file";
-                        value: root.source == 2 || root.source == 4 || (root.multisig && root.ms-status == "") ? "Encrypted; holds no keys. Its password is set on Illidium Signer." : "Encrypted, keys included; its password is set on Illidium Signer.";
+                        value: root.source == 2 || root.source == 4 || (root.multisig && root.ms-status == "") ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
                     }
                     Rectangle { height: Theme.s2; }
                     Note {
                         title: root.importing ? "When you click Import" : "When you click Create";
                         text: root.multisig && root.source != 2
-                            ? "Illidium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now."
+                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now."
                             : root.source == 0
-                            ? "Illidium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
+                            ? "Gallium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
                             : root.source == 1
-                                ? "Illidium Signer shows each account's first address to compare with your old wallet, then asks for a password for the wallet file. The wallet then syncs its history."
+                                ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for a password for the wallet file. The wallet then syncs its history."
                                 : root.source == 2
-                                    ? (root.multisig ? "Each of the other keys is added next; then the wallet is registered on every device and its descriptor shown for backup." : "The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Illidium Signer asks for the file's password.")
+                                    ? (root.multisig ? "Each of the other keys is added next; then the wallet is registered on every device and its descriptor shown for backup." : "The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
                                     : root.source == 3
-                                        ? "Illidium Signer shows each key's addresses, then asks for the file's password."
-                                        : "Illidium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
+                                        ? "Gallium Signer shows each key's addresses, then asks for the file's password."
+                                        : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
                     }
                 }
                 if root.page == 6 && root.source == 5: VerticalLayout {
@@ -1097,7 +1097,7 @@ export component WalletWizard inherits Window {
                     Rectangle { height: Theme.s2; }
                     Note {
                         title: "When you click Sweep";
-                        text: "Illidium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Illidium sends it right away. The phrase is not saved anywhere.";
+                        text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. The phrase is not saved anywhere.";
                     }
                 }
             }

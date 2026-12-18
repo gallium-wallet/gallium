@@ -117,7 +117,7 @@ impl Default for Settings {
     }
 }
 
-/// `<config dir>/Illidium/settings.json`.
+/// `<config dir>/Gallium/settings.json`.
 pub fn path() -> Option<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
@@ -131,7 +131,7 @@ pub fn path() -> Option<PathBuf> {
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))
     }?;
-    Some(base.join("Illidium").join("settings.json"))
+    Some(base.join("Gallium").join("settings.json"))
 }
 
 impl Settings {
@@ -216,12 +216,12 @@ mod tests {
     }
 
     /// Connects to every default server (network needed): `cargo test -p
-    /// illidium-gui default_servers_answer -- --ignored --nocapture`.
+    /// gallium-gui default_servers_answer -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn default_servers_answer() {
         for s in default_servers() {
-            let t = illidium_chain::net::Target {
+            let t = gallium_chain::net::Target {
                 host: s.host.clone(),
                 port: s.port,
                 tls: s.tls,
@@ -232,7 +232,7 @@ mod tests {
             let spk =
                 bitcoin::ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array([7; 20]));
             let r =
-                illidium_chain::electrum::look_up(&t, &[spk], std::time::Duration::from_secs(30));
+                gallium_chain::electrum::look_up(&t, &[spk], std::time::Duration::from_secs(30));
             eprintln!(
                 "{} {}:{} → {:?}",
                 s.network,

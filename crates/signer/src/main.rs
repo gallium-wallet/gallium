@@ -1,5 +1,5 @@
-//! Illidium Signer: the only process that ever sees private keys. It never
-//! uses the network. `--pipe`: started by Illidium, talking to it over
+//! Gallium Signer: the only process that ever sees private keys. It never
+//! uses the network. `--pipe`: started by Gallium, talking to it over
 //! stdin/stdout. `--preview`: the device's look, skins and every screen,
 //! with sample data.
 
@@ -27,12 +27,12 @@ use std::rc::Rc;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 const USAGE: &str = "\
-Illidium Signer — offline signing device for Illidium
+Gallium Signer — offline signing device for Gallium
 
 USAGE:
-    illidium-signer --preview      show the device with sample screens and skins
-    illidium-signer --pipe         run as Illidium's signer (started by Illidium)
-    illidium-signer --self-check   lock down as in --pipe, then print what the OS enforces
+    gallium-signer --preview      show the device with sample screens and skins
+    gallium-signer --pipe         run as Gallium's signer (started by Gallium)
+    gallium-signer --self-check   lock down as in --pipe, then print what the OS enforces
 ";
 
 /// Moves the frameless window with the mouse (the OS does the dragging).
@@ -117,7 +117,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
     ];
     let message = vec![
         Page {
-            body: "I control this address.\nIllidium, 2026-12-17".into(),
+            body: "I control this address.\nGallium, 2026-12-17".into(),
             ..page(0, "SIGN MESSAGE")
         },
         Page {
@@ -592,10 +592,10 @@ impl Preview {
 /// other programs), no debugging, no core dumps; and the configuration
 /// folder from the OS account, not from the environment the app set.
 fn lock_down() {
-    if let Some(base) = illidium_harden::config_base() {
-        illidium_store::set_config_base(base);
+    if let Some(base) = gallium_harden::config_base() {
+        gallium_store::set_config_base(base);
     }
-    illidium_harden::lock_down(illidium_harden::Role::Signer);
+    gallium_harden::lock_down(gallium_harden::Role::Signer);
 }
 
 fn main() {
@@ -607,17 +607,17 @@ fn main() {
         }
         Some("--self-check") => {
             lock_down();
-            let checks = illidium_harden::self_check(illidium_harden::Role::Signer);
-            print!("{}", illidium_harden::report_text(&checks));
+            let checks = gallium_harden::self_check(gallium_harden::Role::Signer);
+            print!("{}", gallium_harden::report_text(&checks));
             println!(
                 "config: {}",
-                illidium_store::config_dir()
+                gallium_store::config_dir()
                     .map(|d| d.display().to_string())
                     .unwrap_or_else(|| "none".into())
             );
             let off = checks
                 .iter()
-                .any(|c| c.state == illidium_harden::State::Off && !cfg!(windows));
+                .any(|c| c.state == gallium_harden::State::Off && !cfg!(windows));
             std::process::exit(i32::from(off));
         }
         Some("--preview") => {

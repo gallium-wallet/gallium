@@ -1,8 +1,8 @@
 //! Compiles the .slint UI with the platform's own widget style
-//! (ILLIDIUM_STYLE overrides it, e.g. for screenshots).
+//! (GALLIUM_STYLE overrides it, e.g. for screenshots).
 fn main() {
-    println!("cargo:rerun-if-env-changed=ILLIDIUM_STYLE");
-    let style = std::env::var("ILLIDIUM_STYLE").unwrap_or_else(|_| {
+    println!("cargo:rerun-if-env-changed=GALLIUM_STYLE");
+    let style = std::env::var("GALLIUM_STYLE").unwrap_or_else(|_| {
         match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
             Ok("macos") => "cupertino",
             _ => "fluent",

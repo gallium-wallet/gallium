@@ -12,12 +12,12 @@ use bitcoin::{
     Address, Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
     absolute,
 };
-use illidium_core::builder::{CoinChoice, Recipient, SendRequest};
-use illidium_core::events::{ChainEvent, TxStatus};
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
-use illidium_pipe::frame::write_frame;
-use illidium_pipe::{Call, Reply, Request, Response, VERSION};
+use gallium_core::builder::{CoinChoice, Recipient, SendRequest};
+use gallium_core::events::{ChainEvent, TxStatus};
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+use gallium_pipe::frame::write_frame;
+use gallium_pipe::{Call, Reply, Request, Response, VERSION};
 
 fn put(target: &str, name: &str, bytes: &[u8]) {
     let dir = Path::new("corpus").join(target);
@@ -104,13 +104,13 @@ fn main() {
     let net = bitcoin::Network::Bitcoin;
 
     // Wallets, drafts, PSBTs.
-    let (mut single, s_secrets) = illidium_fuzz::single_wallet();
+    let (mut single, s_secrets) = gallium_fuzz::single_wallet();
     let (coins, mut txs) = fund(&mut single);
     let p1 = draft(&single, coins);
     let mut p1s = p1.clone();
-    illidium_core::device::sign(&mut p1s, &s_secrets, net).expect("sign");
+    gallium_core::device::sign(&mut p1s, &s_secrets, net).expect("sign");
 
-    let (policy, m_secrets) = illidium_fuzz::multisig();
+    let (policy, m_secrets) = gallium_fuzz::multisig();
     let mut multi = Wallet::watch_only("ms", Chain::Mainnet);
     multi.add_multisig(policy.clone()).expect("multisig");
     let (mcoins, mtxs) = fund(&mut multi);
@@ -118,13 +118,13 @@ fn main() {
     let p2 = draft(&multi, mcoins);
     let mut p2s = p2.clone();
     // One seed only: a partly signed PSBT.
-    let one = illidium_core::secrets::Secrets::from_data(&{
-        let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, illidium_fuzz::SEEDS[2], "", &[])
+    let one = gallium_core::secrets::Secrets::from_data(&{
+        let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, gallium_fuzz::SEEDS[2], "", &[])
             .expect("seed");
         s.to_data(net)
     })
     .expect("secrets");
-    illidium_core::device::sign(&mut p2s, &one, net).expect("sign");
+    gallium_core::device::sign(&mut p2s, &one, net).expect("sign");
     let _ = &m_secrets;
     for (name, p) in [
         ("single", &p1),
@@ -159,7 +159,7 @@ fn main() {
     // Electrum sessions: the funding and the spend, from an honest
     // server (no choices), then one that lies now and then.
     let spend = p1s.clone().extract_tx_unchecked_fee_rate();
-    let cp_height = illidium_chain::spv::checkpoint(Chain::Mainnet)
+    let cp_height = gallium_chain::spv::checkpoint(Chain::Mainnet)
         .expect("checkpoint")
         .height as i32;
     for (name, flags, base) in [
@@ -177,7 +177,7 @@ fn main() {
         put(
             "electrum",
             name,
-            &illidium_fuzz::electrum_input(flags, &pool, &[]),
+            &gallium_fuzz::electrum_input(flags, &pool, &[]),
         );
         let lies: Vec<u8> = (0..200u32)
             .map(|i| if i % 7 == 3 { (i * 37) as u8 } else { 0 })
@@ -185,7 +185,7 @@ fn main() {
         put(
             "electrum",
             &format!("{name}-lies"),
-            &illidium_fuzz::electrum_input(flags, &pool, &lies),
+            &gallium_fuzz::electrum_input(flags, &pool, &lies),
         );
     }
 
@@ -230,7 +230,7 @@ fn main() {
         "mixed",
         format!(
             "{zpub}\nwpkh([73c5da0a/84h/0h/0h]{}/<0;1>/*)\nbc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq\n{}",
-            illidium_core::watch::parse_xpub(zpub).expect("zpub").0,
+            gallium_core::watch::parse_xpub(zpub).expect("zpub").0,
             policy.keys[0].expr()
         )
         .as_bytes(),
@@ -242,7 +242,7 @@ fn main() {
             id: 1,
             req: Request::Hello {
                 version: VERSION,
-                app: "Illidium".into(),
+                app: "Gallium".into(),
             },
         },
         Call {
@@ -276,14 +276,14 @@ fn main() {
             id: 1,
             res: Response::Hello {
                 version: VERSION,
-                signer: "Illidium Signer".into(),
+                signer: "Gallium Signer".into(),
             },
         },
         Reply::Response {
             id: 2,
             res: Response::Opened {
                 wallet: 1,
-                file: "w.illidium".into(),
+                file: "w.gallium".into(),
                 encrypted: true,
                 data: Box::new(multi.snapshot("x")),
             },
@@ -298,7 +298,7 @@ fn main() {
     put("pipe_app", "session", &frames(&replies));
 
     // Headers: the mainnet checkpoint and genesis.
-    if let Some(cp) = illidium_chain::spv::checkpoint(Chain::Mainnet) {
+    if let Some(cp) = gallium_chain::spv::checkpoint(Chain::Mainnet) {
         put("spv", "checkpoint", &cp.encode());
     }
     let g = bitcoin::blockdata::constants::genesis_block(net).header;

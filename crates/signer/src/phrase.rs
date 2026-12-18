@@ -1,13 +1,13 @@
 //! The security phrase: two random words, made on the signer's first run
 //! and shown on every password screen. A window that asks for a password
 //! without them is not this signer ("missing? don't type"). Stored in
-//! `<config dir>/Illidium/signer/security-phrase` (owner-only on Unix),
+//! `<config dir>/Gallium/signer/security-phrase` (owner-only on Unix),
 //! out of the main app's reach once it is sandboxed.
 
 use std::path::{Path, PathBuf};
 
 pub fn path() -> Option<PathBuf> {
-    illidium_store::config_dir().map(|d| d.join("signer").join("security-phrase"))
+    gallium_store::config_dir().map(|d| d.join("signer").join("security-phrase"))
 }
 
 fn valid(p: &str) -> bool {
@@ -36,7 +36,7 @@ pub fn load_or_create(path: &Path) -> Result<(String, bool), String> {
         }
     }
     let p = random_phrase();
-    illidium_store::write(path, p.as_bytes()).map_err(|e| e.to_string())?;
+    gallium_store::write(path, p.as_bytes()).map_err(|e| e.to_string())?;
     Ok((p, true))
 }
 
@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn made_once_then_kept() {
-        let dir = std::env::temp_dir().join(format!("illidium-phrase-{}", random_phrase()));
+        let dir = std::env::temp_dir().join(format!("gallium-phrase-{}", random_phrase()));
         let path = dir.join("signer").join("security-phrase");
         let (a, new) = load_or_create(&path).unwrap();
         assert!(new && valid(&a));

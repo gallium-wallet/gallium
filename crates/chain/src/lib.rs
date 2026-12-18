@@ -2,7 +2,7 @@
 //! same against the simulated demo chain and (milestone 2) Electrum servers.
 
 use bitcoin::{ScriptBuf, Transaction, Txid};
-use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
+use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 
 pub mod demo;
 pub mod electrum;

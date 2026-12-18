@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-illidium-core = { path = "crates/core" }
-illidium-chain = { path = "crates/chain" }
+gallium-core = { path = "crates/core" }
+gallium-chain = { path = "crates/chain" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
 base64 = "0.22"
@@ -21,9 +21,9 @@ argon2 = "0.6"
 chacha20poly1305 = "0.11"
 zeroize = "1"
 getrandom = "0.4"
-illidium-store = { path = "crates/store" }
-illidium-pipe = { path = "crates/pipe" }
-illidium-harden = { path = "crates/harden" }
+gallium-store = { path = "crates/store" }
+gallium-pipe = { path = "crates/pipe" }
+gallium-harden = { path = "crates/harden" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
 slint-build = "1.19"
 qrcode = { version = "0.14", default-features = false }

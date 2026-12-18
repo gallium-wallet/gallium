@@ -1,4 +1,4 @@
-//! The main app's link to Illidium Signer: finds the signer next to this
+//! The main app's link to Gallium Signer: finds the signer next to this
 //! executable, starts it, greets it, sends calls and hands back their
 //! answers. Polled from the controller's timer; never blocks the UI thread
 //! except when waiting for the last saves on exit.
@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use illidium_core::types::ScriptType;
-use illidium_pipe::{ErrorCode, Event, Incoming, Reply, Request, Response, SignerProcess, VERSION};
+use gallium_core::types::ScriptType;
+use gallium_pipe::{ErrorCode, Event, Incoming, Reply, Request, Response, SignerProcess, VERSION};
 
-const APP: &str = concat!("Illidium ", env!("CARGO_PKG_VERSION"));
+const APP: &str = concat!("Gallium ", env!("CARGO_PKG_VERSION"));
 
 /// How long the signer may take to answer hello (first start of a large,
 /// freshly signed binary can be slow on macOS).
@@ -68,7 +68,7 @@ pub enum Purpose {
     /// on `chain`.
     WizardSeed {
         typed: bool,
-        chain: illidium_core::types::Chain,
+        chain: gallium_core::types::Chain,
     },
     /// A wallet from what the signer keeps for the wizard (a seed, keys,
     /// or a multisig's seeds).
@@ -76,17 +76,17 @@ pub enum Purpose {
     /// Private keys (or a brain wallet's phrase) entered on the signer.
     WizardKeys {
         brain: bool,
-        chain: illidium_core::types::Chain,
+        chain: gallium_core::types::Chain,
     },
     /// A seed for key `row` of a multisig in the wizard.
     MsSeed {
         row: usize,
-        chain: illidium_core::types::Chain,
+        chain: gallium_core::types::Chain,
     },
     /// The multisig key of the seed kept for `row`.
     MsKey {
         row: usize,
-        seed: illidium_pipe::SeedId,
+        seed: gallium_pipe::SeedId,
     },
     /// A brain wallet sweep, signed by the signer.
     SweepSign,
@@ -120,20 +120,20 @@ pub struct SignerLink {
 
 /// Where the signer binary is: inside the app bundle on macOS, next to
 /// this executable elsewhere. Debug builds may override it with
-/// `ILLIDIUM_SIGNER`.
+/// `GALLIUM_SIGNER`.
 fn locate() -> Result<PathBuf, String> {
     if cfg!(debug_assertions)
-        && let Some(p) = std::env::var_os("ILLIDIUM_SIGNER")
+        && let Some(p) = std::env::var_os("GALLIUM_SIGNER")
     {
         return Ok(p.into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("no directory for this executable")?;
-    let name = format!("illidium-signer{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("gallium-signer{}", std::env::consts::EXE_SUFFIX);
     let mut candidates = Vec::new();
     if cfg!(target_os = "macos") {
         candidates.push(
-            dir.join("../Helpers/Illidium Signer.app/Contents/MacOS")
+            dir.join("../Helpers/Gallium Signer.app/Contents/MacOS")
                 .join(&name),
         );
     }
@@ -182,7 +182,7 @@ impl SignerLink {
                 self.state = State::Starting;
             }
             Err(e) => {
-                eprintln!("illidium: signer: {e}");
+                eprintln!("gallium: signer: {e}");
                 self.state = State::Off(e);
                 self.drop_all("the signer is not running");
             }
@@ -268,7 +268,7 @@ impl SignerLink {
 
     fn end(&mut self, why: String) {
         if !matches!(self.state, State::Closed(_)) {
-            eprintln!("illidium: signer: {why}");
+            eprintln!("gallium: signer: {why}");
         }
         self.state = State::Closed(why.clone());
         self.process = None;

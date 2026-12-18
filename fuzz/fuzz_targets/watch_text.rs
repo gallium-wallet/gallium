@@ -1,7 +1,7 @@
 //! Pasted watch items, descriptors (multisig too) and multisig keys.
 #![no_main]
-use illidium_core::multisig;
-use illidium_core::types::Chain;
+use gallium_core::multisig;
+use gallium_core::types::Chain;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -9,10 +9,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     for chain in [Chain::Mainnet, Chain::Testnet4] {
-        let (items, _) = illidium_core::watch::parse_list(text, chain);
-        let mut w = illidium_core::wallet::Wallet::watch_only("fuzz", chain);
+        let (items, _) = gallium_core::watch::parse_list(text, chain);
+        let mut w = gallium_core::wallet::Wallet::watch_only("fuzz", chain);
         for it in items.iter().take(8) {
-            let _ = w.add_watch(it, illidium_core::types::ScriptType::P2wpkh, 0);
+            let _ = w.add_watch(it, gallium_core::types::ScriptType::P2wpkh, 0);
         }
     }
     if let Ok(p) = multisig::parse_descriptor(text, bitcoin::Network::Bitcoin) {

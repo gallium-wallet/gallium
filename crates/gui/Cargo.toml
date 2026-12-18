@@ -1,5 +1,5 @@
 [package]
-name = "illidium-gui"
+name = "gallium-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,14 +7,14 @@ publish.workspace = true
 build = "build.rs"
 
 [[bin]]
-name = "illidium"
+name = "gallium"
 path = "src/main.rs"
 
 [dependencies]
-illidium-core.workspace = true
-illidium-chain.workspace = true
-illidium-pipe.workspace = true
-illidium-harden.workspace = true
+gallium-core.workspace = true
+gallium-chain.workspace = true
+gallium-pipe.workspace = true
+gallium-harden.workspace = true
 zeroize.workspace = true
 bitcoin.workspace = true
 qrcode.workspace = true

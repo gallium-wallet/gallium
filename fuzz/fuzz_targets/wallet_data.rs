@@ -1,8 +1,8 @@
 //! Wallet data as the signer receives it in a save (and as both sides read
 //! it from a file): parsed, rebuilt, saved again.
 #![no_main]
-use illidium_core::persist::WalletData;
-use illidium_core::wallet::Wallet;
+use gallium_core::persist::WalletData;
+use gallium_core::wallet::Wallet;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

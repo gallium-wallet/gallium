@@ -1,4 +1,4 @@
-# Illidium — plan
+# Gallium — plan
 
 A lightweight, security-focused Bitcoin wallet: Electrum-protocol backend, clear
 display of where funds move, first-class coin control and *compartments* that
@@ -45,11 +45,11 @@ crates/
            both endpoints (no networking crates; the signer uses it)
   store/   wallet files (Argon2id + XChaCha20-Poly1305), keys vault,
            wallets folder; SQLite and BIP-329 labels later
-  gui/     Slint app (binary `illidium`): ui/*.slint + Rust controller;
+  gui/     Slint app (binary `gallium`): ui/*.slint + Rust controller;
            no keys, no wallet files: everything secret goes through the
            signer (`signer.rs`). `--screenshot DIR` renders every window
            headlessly (./build.sh shots)
-  signer/  Illidium Signer (binary `illidium-signer`): `--pipe` is the
+  signer/  Gallium Signer (binary `gallium-signer`): `--pipe` is the
            trusted side (wallets.rs: files and key checks; device.rs:
            screens and flows; vault.rs; phrase.rs), `--preview` the look
 later:
@@ -154,7 +154,7 @@ tip is named in the status line. Two ways to use them:
   subscribed and fetched like the wallet's but never reported. A decoy's
   transaction is looked up (`id_from_pos`) on a different server than the
   one that subscribes it. Found decoys are cached per wallet in
-  `<config>/Illidium/decoys/` so later sessions subscribe them in one batch
+  `<config>/Gallium/decoys/` so later sessions subscribe them in one batch
   with the wallet's own (they are not the wallet's addresses, and the
   routing is recomputed, not stored). Busy addresses are avoided (no
   consolidations or batch payouts, no address reuse visible from the
@@ -165,9 +165,9 @@ tip is named in the status line. Two ways to use them:
 
 ## Signer process (trusted side)
 
-Illidium runs as two processes with no overlap:
+Gallium runs as two processes with no overlap:
 
-| | Main app | Signer (`Illidium Signer`) |
+| | Main app | Signer (`Gallium Signer`) |
 |---|---|---|
 | Network | yes | **never** (no networking crates; OS sandbox denies sockets) |
 | Wallet files | **never** (self-sandboxed out of the wallets folder) | reads and writes them |
@@ -248,7 +248,7 @@ Illidium runs as two processes with no overlap:
   DLLs, no remote or low-label DLLs. Both processes: no core dumps;
   not dumpable on Linux. The signer finds its folder from the OS account
   (`getpwuid_r`, Roaming AppData known folder), not from `$HOME` or
-  `$XDG_CONFIG_HOME`, which the app sets. `illidium-signer --self-check`
+  `$XDG_CONFIG_HOME`, which the app sets. `gallium-signer --self-check`
   locks down and prints what the OS enforces (exit 1 if something is off);
   the Settings window shows the same, tested live.
 - **Same-user isolation**: both processes non-dumpable on Linux (closes
@@ -258,7 +258,7 @@ Illidium runs as two processes with no overlap:
   mitigation policies on Windows (weakest: other same-user programs can
   still read memory; the self-check says so).
 - **Communication** (`crates/pipe`): stdin/stdout pipes of the child
-  process (`illidium-signer --pipe`), length-prefixed JSON (4-byte
+  process (`gallium-signer --pipe`), length-prefixed JSON (4-byte
   big-endian length, at most 64 MiB, unknown fields rejected); identical
   on macOS, Linux and Windows; no rendezvous point other processes could
   connect to. The first call is `hello` with the protocol version; call ids
@@ -271,9 +271,9 @@ Illidium runs as two processes with no overlap:
   hold-to-sign, keyboard drawer for passwords. It starts hidden (except
   to show a new security phrase) and comes to the front, un-minimized,
   for every device request; ✓/✕ rest while it is Ready. Top bar: ≡ menu
-  (theme, remembered in `<config>/Illidium/signer/skin`; Settings…,
+  (theme, remembered in `<config>/Gallium/signer/skin`; Settings…,
   empty so far), minimize, power. Packaged as
-  `Illidium.app/Contents/Helpers/Illidium Signer.app` (own icon), one
+  `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon), one
   download.
 - **Later options**: bind the vault key to the Secure Enclave / TPM (stops
   offline cracking of a stolen file; Touch ID); multisig 2-of-2 / 2-of-3
@@ -353,7 +353,7 @@ distinct accent colour, always shown in the title bar).
 3. **Testnet4 / Signet** — later, once test-network endpoints are found.
 4. **Mainnet watch-only** (now) — `enas.galaxy:50001` (electrs 0.12,
    protocol 1.4); then spending, small amounts first.
-   `cargo run -p illidium-chain --example electrum_probe -- HOST:PORT ITEM…`
+   `cargo run -p gallium-chain --example electrum_probe -- HOST:PORT ITEM…`
    syncs a watch-only wallet from the command line.
 
 ## Hardware wallets (M4)

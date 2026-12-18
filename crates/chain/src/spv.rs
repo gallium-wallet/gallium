@@ -22,7 +22,7 @@ use bitcoin::block::Header;
 use bitcoin::consensus::deserialize;
 use bitcoin::hashes::{Hash, sha256d};
 use bitcoin::{BlockHash, CompactTarget, Network, Target, Transaction, Txid};
-use illidium_core::types::Chain;
+use gallium_core::types::Chain;
 
 /// Blocks between difficulty adjustments (and between listed hashes).
 pub const INTERVAL: u32 = 2016;

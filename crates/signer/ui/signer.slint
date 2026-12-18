@@ -1,4 +1,4 @@
-// Illidium Signer: a virtual hardware wallet. The device body, screen and
+// Gallium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
 import { ScrollView, ListView, LineEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
@@ -1029,7 +1029,7 @@ component Device inherits Rectangle {
     Text {
         x: 44px;
         y: 20px;
-        text: "ILLIDIUM";
+        text: "GALLIUM";
         color: root.skin.label;
         font-size: 12px;
         font-weight: 700;
@@ -1295,7 +1295,7 @@ component Chip inherits Rectangle {
 }
 
 export component SignerWindow inherits Window {
-    title: "Illidium Signer";
+    title: "Gallium Signer";
     no-frame: true;
     background: transparent;
     always-on-top: root.on-top;
@@ -1428,7 +1428,7 @@ component Limit inherits HorizontalLayout {
 // The signer's settings: what the OS enforces and each open wallet's
 // policy. Typed here, on the signer; the main app has no part.
 export component SignerSettings inherits Window {
-    title: "Illidium Signer settings";
+    title: "Gallium Signer settings";
     background: #1c1d20;
     preferred-width: 520px;
     preferred-height: 720px;
@@ -1488,7 +1488,7 @@ export component SignerSettings inherits Window {
                 text: "Wallet policy";
             }
             if root.wallets.length == 0: Note {
-                text: "Open a wallet in Illidium to set its limits. They are kept in the wallet file, read only by this signer.";
+                text: "Open a wallet in Gallium to set its limits. They are kept in the wallet file, read only by this signer.";
             }
             if root.wallets.length > 0: VerticalLayout {
                 spacing: 8px;
@@ -1575,7 +1575,7 @@ component Cell inherits Text {
 // What the signer approved: a list of every open wallet's log (newest
 // first), filtered by wallet and kind, with the selected entry in full.
 export component SignerApprovals inherits Window {
-    title: "Illidium Signer approvals";
+    title: "Gallium Signer approvals";
     background: #1c1d20;
     preferred-width: 860px;
     preferred-height: 560px;

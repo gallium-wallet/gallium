@@ -3,7 +3,7 @@
 //! proof of work, difficulty adjustments, timestamps) and writes the hash
 //! of every 2016th block up to a height at least a day below the tip.
 //!
-//! `cargo run --release -p illidium-chain --example spv_checkpoint -- HOST:PORT OUT`
+//! `cargo run --release -p gallium-chain --example spv_checkpoint -- HOST:PORT OUT`
 //!
 //! The server cannot slip in a fake chain: it would need its proof of work.
 //! Compare the printed checkpoint hash with a block explorer anyway.
@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use bitcoin::Network;
 use bitcoin::hex::FromHex;
-use illidium_chain::spv::{Checkpoint, HeaderChain, INTERVAL, parse_headers};
+use gallium_chain::spv::{Checkpoint, HeaderChain, INTERVAL, parse_headers};
 use serde_json::{Value, json};
 
 /// A checkpoint at least this deep: no reorg reaches it.
@@ -56,7 +56,7 @@ fn main() {
     let w = TcpStream::connect(&server).expect("connect");
     let r = BufReader::with_capacity(1 << 20, w.try_clone().unwrap());
     let mut rpc = Rpc { w, r, id: 0 };
-    rpc.call("server.version", json!(["Illidium checkpoint", "1.4"]));
+    rpc.call("server.version", json!(["Gallium checkpoint", "1.4"]));
     let tip = rpc.call("blockchain.headers.subscribe", json!([]))["height"]
         .as_u64()
         .unwrap() as u32;

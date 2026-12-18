@@ -1,4 +1,4 @@
-//! The pipe protocol between Illidium (the main app) and Illidium Signer.
+//! The pipe protocol between Gallium (the main app) and Gallium Signer.
 //!
 //! The main app starts the signer as a child process and talks to it over
 //! the child's stdin (calls) and stdout (replies and events): length-prefixed
@@ -28,7 +28,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel}
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub use illidium_core::persist::WalletData;
+pub use gallium_core::persist::WalletData;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -263,7 +263,7 @@ pub enum Request {
         account: u32,
         path: Option<String>,
     },
-    /// *Device*: WIF keys to keep in the vault. Illidium sends none: the
+    /// *Device*: WIF keys to keep in the vault. Gallium sends none: the
     /// signer asks for them on its own screen (keys given here are still
     /// taken, for tests and scripts).
     ImportKeys {
@@ -366,7 +366,7 @@ pub enum Response {
     /// Keychains added by [`Request::AddWatch`], in their saved form, and
     /// the items that were refused (with why).
     Watched {
-        keychains: Vec<illidium_core::persist::KeychainData>,
+        keychains: Vec<gallium_core::persist::KeychainData>,
         errors: Vec<String>,
     },
     /// A seed is kept on the signer as `seed`: its master fingerprint

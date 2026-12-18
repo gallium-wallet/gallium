@@ -12,11 +12,11 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use bitcoin::Psbt;
-use illidium_core::keys::AddrPath;
-use illidium_core::policy::{self, Approval, ApprovalKind, Violation};
-use illidium_core::types::{Chain, ScriptType};
-use illidium_core::watch::WatchItem;
-use illidium_pipe::{
+use gallium_core::keys::AddrPath;
+use gallium_core::policy::{self, Approval, ApprovalKind, Violation};
+use gallium_core::types::{Chain, ScriptType};
+use gallium_core::watch::WatchItem;
+use gallium_pipe::{
     AccountSpec, Call, ErrorCode, Imported, KeySpec, MAX_HELD, Outbox, Reply, Request, Response,
     SeedId, VERSION, WalletData, WalletId,
 };
@@ -29,7 +29,7 @@ use crate::slip39;
 use crate::wallets::{self, HeldSeed, KeyId, OpenWallet, Wallets, key_ids};
 use crate::{Page, SignerWindow, page};
 
-const SIGNER: &str = concat!("Illidium Signer ", env!("CARGO_PKG_VERSION"));
+const SIGNER: &str = concat!("Gallium Signer ", env!("CARGO_PKG_VERSION"));
 
 /// Longest message accepted for signing.
 const MAX_MESSAGE: usize = 4096;
@@ -60,7 +60,7 @@ const LED_ALERT: i32 = 2;
 
 /// An address's full derivation path (`[fingerprint] m/…`), or its origin
 /// for imported keys.
-fn path_of(w: &illidium_core::wallet::Wallet, info: &illidium_core::wallet::AddressInfo) -> String {
+fn path_of(w: &gallium_core::wallet::Wallet, info: &gallium_core::wallet::AddressInfo) -> String {
     let kc = &w.keychains()[info.keychain as usize];
     kc.full_path(info.path)
         .map(|(fp, p)| format!("[{fp}] m/{p}"))
@@ -149,7 +149,7 @@ enum NewKind {
     /// A kept seed's accounts (a copy of its secrets).
     Seed {
         chain: Chain,
-        secrets: illidium_core::secrets::Secrets,
+        secrets: gallium_core::secrets::Secrets,
         accounts: Vec<AccountSpec>,
         seed: SeedId,
     },
@@ -161,8 +161,8 @@ enum NewKind {
     /// A wallet already put together (kept keys, multisig) with its
     /// secrets; `seeds` are forgotten once it is written.
     Built {
-        wallet: Box<illidium_core::wallet::Wallet>,
-        secrets: illidium_core::secrets::Secrets,
+        wallet: Box<gallium_core::wallet::Wallet>,
+        secrets: gallium_core::secrets::Secrets,
         seeds: Vec<SeedId>,
     },
 }
@@ -173,7 +173,7 @@ fn parse_watch(items: &[String], chain: Chain) -> Result<(Vec<WatchItem>, Vec<St
     if items.is_empty() || items.len() > MAX_WATCH {
         return Err(format!("watch 1 to {MAX_WATCH} items at a time"));
     }
-    let (ok, errors) = illidium_core::watch::parse_list(&items.join("\n"), chain);
+    let (ok, errors) = gallium_core::watch::parse_list(&items.join("\n"), chain);
     let errors = errors
         .into_iter()
         .map(|(line, e)| format!("item {line}: {e}"))
@@ -203,16 +203,12 @@ fn count_items(items: &[WatchItem]) -> String {
 /// One page per keychain of `w` from index `from` on: accounts show
 /// their first receive address (compare it with the wallet the key came
 /// from), addresses themselves.
-fn watch_pages(w: &illidium_core::wallet::Wallet, from: usize) -> Vec<Page> {
+fn watch_pages(w: &gallium_core::wallet::Wallet, from: usize) -> Vec<Page> {
     keychain_pages(w, from, "WATCH ACCOUNT")
 }
 
-fn keychain_pages(
-    w: &illidium_core::wallet::Wallet,
-    from: usize,
-    account_title: &str,
-) -> Vec<Page> {
-    use illidium_core::keys::KeychainKind;
+fn keychain_pages(w: &gallium_core::wallet::Wallet, from: usize, account_title: &str) -> Vec<Page> {
+    use gallium_core::keys::KeychainKind;
     let kcs = &w.keychains()[from.min(w.keychains().len())..];
     let mut pages = Vec::new();
     for (i, k) in kcs.iter().take(WATCH_PAGES).enumerate() {
@@ -338,7 +334,7 @@ struct SaveJob {
     call: u64,
     path: std::path::PathBuf,
     data: Box<WalletData>,
-    key: Option<illidium_store::Key32>,
+    key: Option<gallium_store::Key32>,
     ok: Response,
 }
 
@@ -348,13 +344,13 @@ fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
         .name("wallet-writer".into())
         .spawn(move || {
             for j in rx {
-                let res = match illidium_store::save(&j.path, &j.data, j.key.as_ref()) {
+                let res = match gallium_store::save(&j.path, &j.data, j.key.as_ref()) {
                     Ok(()) => j.ok,
                     Err(e) => failed(format!("writing {}: {e}", j.path.display())),
                 };
                 if j.call == 0 {
                     if let Response::Error { message, .. } = res {
-                        eprintln!("illidium-signer: {message}");
+                        eprintln!("gallium-signer: {message}");
                     }
                     continue;
                 }
@@ -452,7 +448,7 @@ impl Device {
 
     fn idle(&self) {
         let body = if self.app.is_empty() {
-            "waiting for Illidium".to_string()
+            "waiting for Gallium".to_string()
         } else {
             let names = self.wallets.names();
             let open = match names.len() {
@@ -1119,10 +1115,10 @@ impl Device {
                     let seed = d.hold(held);
                     let body = if typed {
                         format!(
-                            "Seed checked.\nfingerprint {fingerprint}\n\nIllidium looks up\nits accounts now."
+                            "Seed checked.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
                         )
                     } else {
-                        format!("New seed ready.\nfingerprint {fingerprint}\n\nName the wallet\nin Illidium.")
+                        format!("New seed ready.\nfingerprint {fingerprint}\n\nName the wallet\nin Gallium.")
                     };
                     d.finish(
                         call,
@@ -1468,7 +1464,7 @@ impl Device {
                         Some(result(
                             true,
                             &format!(
-                                "Shares combined.\nfingerprint {fingerprint}\n\nIllidium looks up\nits accounts now."
+                                "Shares combined.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
                             ),
                         )),
                     )
@@ -1542,7 +1538,7 @@ impl Device {
                     let e = Some("this key is in already".into());
                     d.ask_key(call, chain, keys, e, done)
                 }
-                Ok(_) if keys.len() >= illidium_pipe::MAX_KEYS => done(d, call, keys),
+                Ok(_) if keys.len() >= gallium_pipe::MAX_KEYS => done(d, call, keys),
                 Ok(k) => {
                     keys.push(k);
                     d.ask_key(call, chain, keys, None, done)
@@ -1562,7 +1558,7 @@ impl Device {
             Some(result(
                 true,
                 &format!(
-                    "{n} key{} kept.\n\nIllidium looks up\ntheir addresses now.",
+                    "{n} key{} kept.\n\nGallium looks up\ntheir addresses now.",
                     if n == 1 { "" } else { "s" }
                 ),
             )),
@@ -1615,7 +1611,7 @@ impl Device {
                 Response::KeysReady { seed, keys: list },
                 Some(result(
                     true,
-                    "Phrase taken.\n\nIllidium looks for\nits coins now.",
+                    "Phrase taken.\n\nGallium looks for\nits coins now.",
                 )),
             );
         });
@@ -1748,7 +1744,7 @@ impl Device {
         pages.push(text(
             "BACKUP",
             "Keep the descriptor",
-            "Seed words alone cannot\nrestore a multisig: save\nthe descriptor Illidium\nshows (all public keys).",
+            "Seed words alone cannot\nrestore a multisig: save\nthe descriptor Gallium\nshows (all public keys).",
         ));
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
@@ -1782,7 +1778,7 @@ impl Device {
         let held = self.held_seed(seed)?;
         let net = held.chain.network();
         let mut r =
-            illidium_core::device::review(&psbt, &held.secrets, net).map_err(|e| e.to_string())?;
+            gallium_core::device::review(&psbt, &held.secrets, net).map_err(|e| e.to_string())?;
         if r.inputs.iter().any(|i| i.ours.is_none()) {
             return Err("an input that is not from the kept keys".into());
         }
@@ -1809,7 +1805,7 @@ impl Device {
         self.pages(call, pages, move |d, call| {
             let mut psbt = psbt;
             let r = d.held_seed(seed).and_then(|h| {
-                illidium_core::device::sign(&mut psbt, &h.secrets, net).map_err(|e| e.to_string())
+                gallium_core::device::sign(&mut psbt, &h.secrets, net).map_err(|e| e.to_string())
             });
             match r {
                 Ok(_) => d.finish(
@@ -1817,7 +1813,7 @@ impl Device {
                     Response::PsbtSigned {
                         psbt: psbt.to_string(),
                     },
-                    Some(result(true, "Signed.\nIllidium sends it now.")),
+                    Some(result(true, "Signed.\nGallium sends it now.")),
                 ),
                 Err(e) => d.finish(call, failed(e), None),
             }
@@ -2168,7 +2164,7 @@ impl Device {
         &mut self,
         call: u64,
         wallet: WalletId,
-        sealed: illidium_core::persist::SealedVault,
+        sealed: gallium_core::persist::SealedVault,
         body: String,
         error: Option<&str>,
         then: Then,
@@ -2181,7 +2177,7 @@ impl Device {
                 d.work(
                     call,
                     "Unlocking the keys…",
-                    move || illidium_store::open_vault(&s2, &pw).map_err(|e| e.to_string()),
+                    move || gallium_store::open_vault(&s2, &pw).map_err(|e| e.to_string()),
                     move |d, call, r| match r {
                         Ok((secrets, key)) => {
                             let kept = d.wallets.get_mut(wallet).and_then(|w| {
@@ -2203,7 +2199,7 @@ impl Device {
         );
     }
 
-    fn secrets(&self, wallet: WalletId) -> Result<illidium_core::secrets::Secrets, String> {
+    fn secrets(&self, wallet: WalletId) -> Result<gallium_core::secrets::Secrets, String> {
         self.wallets
             .get(wallet)?
             .secrets()
@@ -2586,7 +2582,7 @@ impl Device {
             list.push(match wallet.import_wif(k, types, 0, &mut secrets) {
                 Ok(id) => Imported {
                     pubkey: match &wallet.keychains()[id as usize].kind {
-                        illidium_core::keys::KeychainKind::Imported { pubkey, .. } => {
+                        gallium_core::keys::KeychainKind::Imported { pubkey, .. } => {
                             Some(pubkey.to_string())
                         }
                         _ => None,
@@ -2779,7 +2775,7 @@ impl Device {
                 let mut psbt = psbt;
                 let r = d.secrets(wallet).and_then(|s| {
                     let net = d.wallets.get(wallet)?.network();
-                    illidium_core::device::sign(&mut psbt, &s, net).map_err(|e| e.to_string())
+                    gallium_core::device::sign(&mut psbt, &s, net).map_err(|e| e.to_string())
                 });
                 match r {
                     Ok(0) => d.finish(call, failed("no input of this wallet to sign"), None),
@@ -2815,7 +2811,7 @@ impl Device {
         &self,
         wallet: WalletId,
         psbt: &Psbt,
-    ) -> Result<(illidium_core::device::Review, Vec<Violation>), String> {
+    ) -> Result<(gallium_core::device::Review, Vec<Violation>), String> {
         let w = self.wallets.get(wallet)?;
         let secrets = self.secrets(wallet)?;
         let restored = w.wallet()?;
@@ -2824,7 +2820,7 @@ impl Device {
             .iter()
             .filter_map(|k| k.policy().cloned())
             .collect();
-        let r = illidium_core::device::review_with(psbt, &secrets, w.network(), &policies)
+        let r = gallium_core::device::review_with(psbt, &secrets, w.network(), &policies)
             .map_err(|e| e.to_string())?;
         if r.inputs.iter().all(|i| i.ours.is_none()) {
             return Err("no input of this wallet to sign".into());
@@ -2882,7 +2878,7 @@ impl Device {
 /// The settings window's view of the device.
 impl Device {
     /// The open wallets: id, name, policy and log.
-    pub fn records(&self) -> Vec<(WalletId, String, illidium_core::policy::SignerRecord)> {
+    pub fn records(&self) -> Vec<(WalletId, String, gallium_core::policy::SignerRecord)> {
         self.wallets
             .ids()
             .into_iter()
@@ -2898,7 +2894,7 @@ impl Device {
     pub fn set_policy(
         &mut self,
         wallet: WalletId,
-        p: illidium_core::policy::Policy,
+        p: gallium_core::policy::Policy,
     ) -> Result<(), String> {
         let w = self.wallets.get_mut(wallet)?;
         w.record_mut().policy = p;
@@ -2924,7 +2920,7 @@ fn now() -> u64 {
 }
 
 /// One line for the approval log: amounts and recipients.
-fn tx_summary(r: &illidium_core::device::Review) -> String {
+fn tx_summary(r: &gallium_core::device::Review) -> String {
     let short = |a: &str| {
         if a.chars().count() > 16 {
             let head: String = a.chars().take(8).collect();
@@ -2957,7 +2953,7 @@ fn tx_summary(r: &illidium_core::device::Review) -> String {
 
 /// What a transaction the policy refuses shows: what it would do, then
 /// each broken rule; ✓ or ✕ end it, nothing is signed.
-fn refusal_pages(r: &illidium_core::device::Review, violations: &[Violation]) -> Vec<Page> {
+fn refusal_pages(r: &gallium_core::device::Review, violations: &[Violation]) -> Vec<Page> {
     let mut pages = vec![warn(text(
         "REQUEST",
         "Sign transaction",
@@ -2980,7 +2976,7 @@ fn refusal_pages(r: &illidium_core::device::Review, violations: &[Violation]) ->
 
 /// The review screens for a transaction, from the signer's own analysis
 /// of the PSBT: payments to others, payments to ourselves, change, fee.
-fn review_pages(r: &illidium_core::device::Review) -> Vec<Page> {
+fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
     // Payments (someone else's address), payments to ourselves (our
     // own receive addresses, proven by derivation), and change.
     let payments: Vec<_> = r.outputs.iter().filter(|o| o.ours.is_none()).collect();
@@ -3115,10 +3111,10 @@ mod tests {
     use super::*;
     use bitcoin::hashes::Hash;
     use bitcoin::{Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness};
-    use illidium_core::builder::{CoinChoice, Recipient, SendPolicy, SendRequest};
-    use illidium_core::events::{ChainEvent, TxStatus};
-    use illidium_core::types::Chain;
-    use illidium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+    use gallium_core::builder::{CoinChoice, Recipient, SendPolicy, SendRequest};
+    use gallium_core::events::{ChainEvent, TxStatus};
+    use gallium_core::types::Chain;
+    use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
 
     fn fund(w: &mut Wallet, spk: &ScriptBuf, sats: u64) -> OutPoint {
         let tx = Transaction {
@@ -3181,7 +3177,7 @@ mod tests {
             .unwrap();
         // Through base64, as it travels over the pipe.
         let psbt = Psbt::from_str(&d.psbt.to_string()).unwrap();
-        let r = illidium_core::device::review(&psbt, &secrets, w.network()).unwrap();
+        let r = gallium_core::device::review(&psbt, &secrets, w.network()).unwrap();
         review_pages(&r)
             .iter()
             .map(|p| p.title.to_string())

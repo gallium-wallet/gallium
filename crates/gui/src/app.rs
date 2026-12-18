@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 use bitcoin::bip32::DerivationPath;
 use bitcoin::hashes::Hash as _;
 use bitcoin::{Address, Amount, OutPoint, Txid};
-use illidium_chain::ChainSource;
-use illidium_chain::demo::{DemoChain, DemoClient};
-use illidium_chain::net::{Proxy, Target};
-use illidium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
-use illidium_core::keys::KeychainId;
-use illidium_core::message::verify_message;
-use illidium_core::types::{Chain, CompartmentId, ScriptType};
-use illidium_core::wallet::{AddrId, Flow, Owner, Wallet};
+use gallium_chain::ChainSource;
+use gallium_chain::demo::{DemoChain, DemoClient};
+use gallium_chain::net::{Proxy, Target};
+use gallium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
+use gallium_core::keys::KeychainId;
+use gallium_core::message::verify_message;
+use gallium_core::types::{Chain, CompartmentId, ScriptType};
+use gallium_core::wallet::{AddrId, Flow, Owner, Wallet};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::fmt::{self, Unit};
@@ -31,8 +31,8 @@ use crate::{
     TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
     lookup, qr,
 };
-use illidium_core::persist::WalletData;
-use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
+use gallium_core::persist::WalletData;
+use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
 
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
@@ -58,14 +58,14 @@ impl ChainSource for NoServer {
         self.0.into()
     }
     fn watch(&mut self, _: &[bitcoin::ScriptBuf]) {}
-    fn poll(&mut self) -> Vec<illidium_core::events::ChainEvent> {
+    fn poll(&mut self) -> Vec<gallium_core::events::ChainEvent> {
         Vec::new()
     }
     fn broadcast(&mut self, _: &bitcoin::Transaction) -> Result<Txid, String> {
         Err("no Electrum server configured (Settings)".into())
     }
-    fn fee_estimates(&self) -> illidium_core::events::FeeEstimates {
-        illidium_core::events::FeeEstimates {
+    fn fee_estimates(&self) -> gallium_core::events::FeeEstimates {
+        gallium_core::events::FeeEstimates {
             fast: 10.0,
             normal: 5.0,
             slow: 2.0,
@@ -433,8 +433,8 @@ pub struct App {
     /// The multisig keys in the wizard.
     ms: Vec<MsRow>,
     /// A brain wallet's coins being looked up, and the ones found.
-    sweep_rx: Option<Receiver<Result<Vec<illidium_core::sweep::SweepCoin>, String>>>,
-    sweep_coins: Vec<illidium_core::sweep::SweepCoin>,
+    sweep_rx: Option<Receiver<Result<Vec<gallium_core::sweep::SweepCoin>, String>>>,
+    sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
     /// A sweep signed on the signer: its draft and destination session.
     sweep: Option<(bitcoin::Psbt, usize)>,
     about: Option<AboutDialog>,
@@ -960,12 +960,12 @@ impl App {
             return Box::new(DemoClient::new(self.chain.clone()));
         }
         let mut c: Box<dyn ChainSource> = match self.server_targets(w.chain) {
-            Ok(mut t) if t.len() == 1 => Box::new(illidium_chain::electrum::ElectrumClient::new(
+            Ok(mut t) if t.len() == 1 => Box::new(gallium_chain::electrum::ElectrumClient::new(
                 t.remove(0),
                 w.chain,
             )),
             Ok(t) => {
-                use illidium_chain::multi::{Mode, MultiClient, Privacy};
+                use gallium_chain::multi::{Mode, MultiClient, Privacy};
                 let tag = wallet_tag(w);
                 // Decoys are paused (see PLAN.md): too costly for the server
                 // as built; the setting is kept but not offered or used.
@@ -1080,7 +1080,7 @@ impl App {
                 Err(e) => self.answer(
                     d.purpose,
                     Response::Error {
-                        code: illidium_pipe::ErrorCode::Failed,
+                        code: gallium_pipe::ErrorCode::Failed,
                         message: e.clone(),
                     },
                 ),
@@ -1289,7 +1289,7 @@ impl App {
             }
             (Purpose::Open { file }, _) => {
                 let e = error.unwrap_or_else(|| "unexpected answer".into());
-                eprintln!("illidium: opening {file}: {e}");
+                eprintln!("gallium: opening {file}: {e}");
                 self.ui.set_files_busy(false);
                 self.ui.set_files_message(e.as_str().into());
             }
@@ -1491,11 +1491,11 @@ impl App {
                         }
                     }
                     Purpose::Save { file, .. } => {
-                        eprintln!("illidium: saving {file}: {e}");
+                        eprintln!("gallium: saving {file}: {e}");
                         self.set_note(format!("Saving failed: {e}"));
                     }
                     Purpose::Reattach { file } => {
-                        eprintln!("illidium: reopening {file} in the signer: {e}");
+                        eprintln!("gallium: reopening {file} in the signer: {e}");
                         self.reattaching.remove(&file);
                         self.set_note(format!("Not open in the signer: {e}"));
                         self.run_deferred(&file, Err(e));
@@ -1549,7 +1549,7 @@ impl App {
         file: &str,
         types: &[ScriptType],
         compartment: CompartmentId,
-        keys: Vec<illidium_pipe::Imported>,
+        keys: Vec<gallium_pipe::Imported>,
     ) {
         let mut ok = 0;
         let mut errors = Vec::new();
@@ -1880,7 +1880,7 @@ impl App {
         let now = if w.demo {
             self.chain.borrow().tip_time()
         } else {
-            illidium_chain::electrum::now().max(w.tip_time())
+            gallium_chain::electrum::now().max(w.tip_time())
         };
         match crate::chart::build(w.history(), now, unit) {
             Some(c) => {
@@ -2276,10 +2276,10 @@ impl App {
         let g = self.ui.global::<WalletUi>();
         let text = g.get_send_to();
         let line = text.trim();
-        if !illidium_core::uri::is_uri(line) || line.contains('\n') {
+        if !gallium_core::uri::is_uri(line) || line.contains('\n') {
             return;
         }
-        match illidium_core::uri::parse(line) {
+        match gallium_core::uri::parse(line) {
             Ok(u) => {
                 let addr = u.address.assume_checked_ref().to_string();
                 let mut note = vec!["bitcoin: link".to_string()];
@@ -2429,7 +2429,7 @@ impl App {
                 && let Some(t) = w.tx(&p)
             {
                 let pfee = w.summary(&p).and_then(|s| s.fee);
-                let rate = illidium_core::bump::package_rate(
+                let rate = gallium_core::bump::package_rate(
                     pfee.unwrap_or(0),
                     t.tx.vsize() as f64,
                     &draft,
@@ -2453,7 +2453,7 @@ impl App {
             ));
             fields.push(field(
                 "Signer",
-                "Illidium Signer: check it there, then hold ✓ to sign",
+                "Gallium Signer: check it there, then hold ✓ to sign",
             ));
             d.set_fields(vm(fields));
             d.set_warnings(vm(draft
@@ -2611,10 +2611,10 @@ impl App {
         Some(
             match b.mode {
                 BumpMode::Rbf => {
-                    w.replace(&b.txid, illidium_core::bump::Replace::SpeedUp, rate, policy)
+                    w.replace(&b.txid, gallium_core::bump::Replace::SpeedUp, rate, policy)
                 }
                 BumpMode::Cancel => {
-                    w.replace(&b.txid, illidium_core::bump::Replace::Cancel, rate, policy)
+                    w.replace(&b.txid, gallium_core::bump::Replace::Cancel, rate, policy)
                 }
                 BumpMode::Cpfp => w.cpfp(&b.txid, rate, policy),
             }
@@ -2669,7 +2669,7 @@ impl App {
                     }
                     BumpMode::Cpfp => {
                         if let Some(t) = w.tx(&b.txid) {
-                            let r = illidium_core::bump::package_rate(
+                            let r = gallium_core::bump::package_rate(
                                 old_fee.unwrap_or(0),
                                 t.tx.vsize() as f64,
                                 &d,
@@ -2794,7 +2794,7 @@ impl App {
                 .set_error(format!("Could not combine the signatures: {e}").into());
             return;
         }
-        let complete = illidium_core::device::finalize(&mut merged);
+        let complete = gallium_core::device::finalize(&mut merged);
         r.psbt = merged.clone();
         if !complete {
             r.dialog.set_error("".into());
@@ -2886,7 +2886,7 @@ impl App {
                 s.wallet.borrow_mut().record_own(
                     &tx,
                     &r.draft.prevouts,
-                    illidium_chain::demo::now(),
+                    gallium_chain::demo::now(),
                 );
                 let label = r.dialog.get_label();
                 if !label.trim().is_empty() {
@@ -3392,7 +3392,7 @@ impl App {
             ),
             field(
                 "Keys",
-                "only in Illidium Signer, which opens and saves the file; \
+                "only in Gallium Signer, which opens and saves the file; \
                  this app never sees them (Wallet → Lock keys now)",
             ),
             field("Gap limit", w.gap_limit.to_string()),
@@ -3665,7 +3665,7 @@ impl App {
     }
 
     /// The server to look things up on for the wizard (none in demo mode).
-    fn wizard_target(&self, chain: Chain) -> Result<illidium_chain::net::Target, &'static str> {
+    fn wizard_target(&self, chain: Chain) -> Result<gallium_chain::net::Target, &'static str> {
         if self.demo_mode {
             Err("demo mode")
         } else {
@@ -3680,7 +3680,7 @@ impl App {
         seed: SeedId,
         fingerprint: &str,
         passphrase: bool,
-        accounts: Vec<illidium_pipe::AccountKey>,
+        accounts: Vec<gallium_pipe::AccountKey>,
     ) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             // The wizard was closed meanwhile.
@@ -3730,7 +3730,7 @@ impl App {
         brain: bool,
         chain: Chain,
         seed: SeedId,
-        keys: &[illidium_pipe::HeldKey],
+        keys: &[gallium_pipe::HeldKey],
     ) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             self.forget_seed(seed);
@@ -3766,7 +3766,7 @@ impl App {
     }
 
     /// The brain wallet's coins, found (or not).
-    fn sweep_found(&mut self, r: Result<Vec<illidium_core::sweep::SweepCoin>, String>) {
+    fn sweep_found(&mut self, r: Result<Vec<gallium_core::sweep::SweepCoin>, String>) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
@@ -3904,7 +3904,7 @@ impl App {
     /// The BIP48 path for seeds on the signer, e.g. `48'/0'/0'/2'`.
     fn ms_path(d: &WalletWizard) -> String {
         let chain = Self::wizard_chain(d);
-        illidium_core::multisig::bip48_path(
+        gallium_core::multisig::bip48_path(
             chain.coin_type(),
             d.get_account().max(0) as u32,
             Self::ms_script(d),
@@ -3975,7 +3975,7 @@ impl App {
             return;
         };
         r.text = t.to_string();
-        match illidium_core::multisig::parse_key(t) {
+        match gallium_core::multisig::parse_key(t) {
             Ok(k) => {
                 r.key = Some(k.expr());
                 r.status = String::new();
@@ -4077,7 +4077,7 @@ impl App {
             return;
         };
         let chain = Self::wizard_chain(&d);
-        match illidium_core::multisig::parse_descriptor(text, chain.network()) {
+        match gallium_core::multisig::parse_descriptor(text, chain.network()) {
             Ok(p) => {
                 for r in std::mem::take(&mut self.ms) {
                     if let Some(seed) = r.seed {
@@ -4116,7 +4116,7 @@ impl App {
     }
 
     /// The policy the rows make, if complete.
-    fn ms_policy(&self, d: &WalletWizard) -> Result<illidium_core::multisig::Policy, String> {
+    fn ms_policy(&self, d: &WalletWizard) -> Result<gallium_core::multisig::Policy, String> {
         let chain = Self::wizard_chain(d);
         let keys = self
             .ms
@@ -4127,10 +4127,10 @@ impl App {
                     .key
                     .as_deref()
                     .ok_or_else(|| format!("key {} is missing", i + 1))?;
-                illidium_core::multisig::parse_key(k).map_err(|e| format!("key {}: {e}", i + 1))
+                gallium_core::multisig::parse_key(k).map_err(|e| format!("key {}: {e}", i + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        illidium_core::multisig::Policy::new(
+        gallium_core::multisig::Policy::new(
             d.get_threshold().max(1) as usize,
             keys,
             Self::ms_script(d),
@@ -4286,13 +4286,13 @@ impl App {
                 .copied()
                 .ok_or("That wallet has no account to receive into.")?;
             let a = w
-                .reveal(kc, false, illidium_core::wallet::DEFAULT_COMPARTMENT)
+                .reveal(kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT)
                 .ok_or("That wallet has no fresh address.")?;
             w.addr(a).address.clone()
         };
         let rate = s.client.fee_estimates().normal.max(1.0);
         let tip = s.wallet.borrow().tip();
-        let sweep = illidium_core::sweep::build(&self.sweep_coins, &to, rate, tip)?;
+        let sweep = gallium_core::sweep::build(&self.sweep_coins, &to, rate, tip)?;
         let psbt = sweep.psbt.to_string();
         let dest_wallet = s.wallet_id;
         self.sweep = Some((sweep.psbt, idx));
@@ -4328,7 +4328,7 @@ impl App {
             if p.unsigned_tx != built.unsigned_tx {
                 return Err("the signer returned a different transaction".to_string());
             }
-            if !illidium_core::device::finalize(&mut p) {
+            if !gallium_core::device::finalize(&mut p) {
                 return Err("not every input is signed".into());
             }
             let tx = p.extract_tx_unchecked_fee_rate();
@@ -4423,7 +4423,7 @@ impl App {
         text: &str,
         xpub_type: i32,
     ) -> Result<(), String> {
-        let (items, errors) = illidium_core::watch::parse_list(text, chain);
+        let (items, errors) = gallium_core::watch::parse_list(text, chain);
         if !errors.is_empty() {
             let e: Vec<String> = errors
                 .iter()
@@ -4477,7 +4477,7 @@ impl App {
     fn watched(
         &mut self,
         file: &str,
-        keychains: &[illidium_core::persist::KeychainData],
+        keychains: &[gallium_core::persist::KeychainData],
         mut errors: Vec<String>,
     ) {
         let mut added = 0;
@@ -4871,7 +4871,7 @@ fn signatures_left(psbt: &bitcoin::Psbt) -> String {
         let Some((m, keys)) = i
             .witness_script
             .as_ref()
-            .and_then(|w| illidium_core::multisig::parse_script(w))
+            .and_then(|w| gallium_core::multisig::parse_script(w))
         else {
             continue;
         };
@@ -4898,7 +4898,7 @@ fn spendable_text(
     policy: &SendPolicy,
     unit: Unit,
 ) -> String {
-    let coins: Vec<&illidium_core::wallet::Utxo> = if chosen.is_empty() {
+    let coins: Vec<&gallium_core::wallet::Utxo> = if chosen.is_empty() {
         w.utxos().filter(|u| u.compartment == comp).collect()
     } else {
         chosen.iter().filter_map(|op| w.utxo(op)).collect()
@@ -4948,7 +4948,7 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
         .unwrap_or(1)
         .max(1) as f32;
     let weight = |a: Option<u64>| (a.unwrap_or(0) as f32 / max).sqrt();
-    let card = |it: &illidium_core::wallet::FlowItem, input: bool| {
+    let card = |it: &gallium_core::wallet::FlowItem, input: bool| {
         let (tag, color) = match it.owner {
             Owner::Mine {
                 compartment,
@@ -5071,7 +5071,7 @@ impl App {
         };
         self.chain
             .borrow_mut()
-            .inject_history(illidium_chain::demo::generate_history(
+            .inject_history(gallium_chain::demo::generate_history(
                 &ours, 3000, tip, time,
             ));
         self.chain.borrow_mut().mine(2);
@@ -5113,7 +5113,7 @@ impl App {
         let addr = {
             let w = self.sessions[0].wallet.borrow();
             let a = Address::from_script(
-                &illidium_chain::demo::random_external_spk(ScriptType::P2tr),
+                &gallium_chain::demo::random_external_spk(ScriptType::P2tr),
                 w.network(),
             )
             .expect("valid script");
@@ -5208,9 +5208,9 @@ impl App {
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).expect("seed");
         let master = s.master.expect("master");
-        let path = illidium_core::multisig::bip48_path(0, 0, ScriptType::P2wshMulti).expect("path");
+        let path = gallium_core::multisig::bip48_path(0, 0, ScriptType::P2wshMulti).expect("path");
         let x = master.derive_priv(&secp, &path).expect("derive");
-        illidium_core::multisig::MultiKey {
+        gallium_core::multisig::MultiKey {
             fingerprint: master.fingerprint(&secp),
             path,
             xpub: bitcoin::bip32::Xpub::from_priv(&secp, &x),
@@ -5238,7 +5238,7 @@ impl App {
                 let keys = ScriptType::ALL
                     .iter()
                     .flat_map(|t| {
-                        (0..5).map(move |n| illidium_pipe::AccountKey {
+                        (0..5).map(move |n| gallium_pipe::AccountKey {
                             script_type: t.short().into(),
                             account: n,
                             path: format!("{}'/0'/{n}'", t.purpose()),
@@ -5309,14 +5309,14 @@ impl App {
                 d.set_seed_status("2 keys kept on the signer.".into());
                 d.set_name("Paper wallets".into());
                 let secp = bitcoin::secp256k1::Secp256k1::new();
-                let keys: Vec<illidium_pipe::HeldKey> = [[7u8; 32], [9u8; 32]]
+                let keys: Vec<gallium_pipe::HeldKey> = [[7u8; 32], [9u8; 32]]
                     .iter()
                     .enumerate()
                     .map(|(i, b)| {
                         let sk = bitcoin::secp256k1::SecretKey::from_slice(b).expect("key");
                         let mut k = bitcoin::PrivateKey::new(sk, bitcoin::Network::Bitcoin);
                         k.compressed = i == 0;
-                        illidium_pipe::HeldKey {
+                        gallium_pipe::HeldKey {
                             pubkey: k.public_key(&secp).to_string(),
                             compressed: k.compressed,
                         }
@@ -5358,7 +5358,7 @@ impl App {
         self.open_start_tab();
         let files = (1..=3)
             .map(|i| WalletFile {
-                file: format!("demo-wallet-{i}-a1b2c{i}.illidium"),
+                file: format!("demo-wallet-{i}-a1b2c{i}.gallium"),
                 name: format!("Demo wallet {i}"),
                 network: "mainnet".into(),
                 demo: true,
@@ -5367,7 +5367,7 @@ impl App {
             })
             .collect();
         self.fill_open_dialog(
-            "~/Library/Application Support/Illidium/wallets".into(),
+            "~/Library/Application Support/Gallium/wallets".into(),
             files,
         );
     }
@@ -5390,7 +5390,7 @@ impl App {
         .iter()
         .enumerate()
         .map(|(i, (name, net, demo))| WalletFile {
-            file: format!("w{i}.illidium"),
+            file: format!("w{i}.gallium"),
             name: name.to_string(),
             network: net.to_string(),
             demo: *demo,
@@ -5399,7 +5399,7 @@ impl App {
         })
         .collect();
         self.fill_open_dialog(
-            "~/Library/Application Support/Illidium/wallets".into(),
+            "~/Library/Application Support/Gallium/wallets".into(),
             files,
         );
     }
@@ -5447,7 +5447,7 @@ impl App {
             self.sessions[0].wallet.borrow_mut().record_own(
                 &r.draft.psbt.unsigned_tx,
                 &r.draft.prevouts,
-                illidium_chain::demo::now(),
+                gallium_chain::demo::now(),
             );
         }
         let spk = {
@@ -5459,7 +5459,7 @@ impl App {
             self.chain.borrow_mut().incoming(
                 &spk,
                 Amount::from_sat(420_000),
-                illidium_core::types::ScriptType::P2wpkh,
+                gallium_core::types::ScriptType::P2wpkh,
             );
             self.tick();
         }
@@ -5486,7 +5486,7 @@ impl App {
             .history()
             .iter()
             .rev()
-            .find(|s| s.kind == illidium_core::wallet::TxKind::Outgoing)
+            .find(|s| s.kind == gallium_core::wallet::TxKind::Outgoing)
             .map(|s| s.txid.to_string());
         if let Some(t) = txid {
             self.open_tx(&t);

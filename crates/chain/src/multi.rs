@@ -37,8 +37,8 @@ use bitcoin::consensus::deserialize;
 use bitcoin::hashes::{Hash, HashEngine, Hmac, HmacEngine, sha256};
 use bitcoin::hex::FromHex;
 use bitcoin::{ScriptBuf, Transaction, Txid};
-use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
-use illidium_core::types::Chain;
+use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
+use gallium_core::types::Chain;
 use serde_json::{Value, json};
 
 use crate::ChainSource;

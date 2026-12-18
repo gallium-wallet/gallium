@@ -154,7 +154,7 @@ mod tests {
     /// AF_UNIX sockets work, internet sockets and exec do not.
     #[test]
     fn filter_blocks_network_and_exec() {
-        if std::env::var_os("ILLIDIUM_SECCOMP_CHILD").is_some() {
+        if std::env::var_os("GALLIUM_SECCOMP_CHILD").is_some() {
             seccomp().expect("install");
             assert!(std::os::unix::net::UnixDatagram::unbound().is_ok());
             assert!(std::net::UdpSocket::bind("127.0.0.1:0").is_err());
@@ -168,7 +168,7 @@ mod tests {
                 "linux::tests::filter_blocks_network_and_exec",
                 "--nocapture",
             ])
-            .env("ILLIDIUM_SECCOMP_CHILD", "1")
+            .env("GALLIUM_SECCOMP_CHILD", "1")
             .output()
             .unwrap();
         assert!(

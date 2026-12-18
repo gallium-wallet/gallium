@@ -118,7 +118,7 @@ exercised by the demo's "lying server" buttons:
 | Double spends | Resolved locally: confirmed > our own (newest wins, i.e. our fee bump) > others. A validly signed spend of our coins that this wallet did not make raises an alert (seed used elsewhere?). |
 | Unconfirmed incoming payments | Shown as unconfirmed and not spent by automatic coin selection (configurable). |
 | Server's transactions (`ElectrumClient`) | Fetched by txid and dropped unless the computed txid matches; parents fetched too, so input amounts are verified. |
-| Confirmations (milestone 2, **not yet**: until then a confirmation is the server's word) | Merkle proof against headers whose proof of work and chain linkage are checked; tip compared across servers. A valid inclusion proof implies miners validated the signatures. |
+| Confirmations (**done** on mainnet) | Merkle proof against checked headers. The app ships a checkpoint (`crates/chain/src/checkpoints/mainnet.bin`): the header at a recent height C plus the hash of every 2016th block, made by `examples/spv_checkpoint.rs` from a full check of every header since genesis (links, proof of work, difficulty adjustments, median time) and compared with two block explorers. Headers after C must extend it under those rules; a block before C is checked by linking its headers to the next listed hash (electrs has no `cp_height` proofs). Until proven a transaction is reported unconfirmed and the status line counts it. Proofs are saved with the wallet; those within 6 blocks of the tip are checked again on each connection. A valid inclusion proof implies miners validated the signatures. Still open: comparing tips across servers; refreshing the checkpoint each release; testnet/signet checkpoints (there, confirmations are the server's word, said in the status line). |
 | Broadcast | The returned txid must equal the computed one. |
 | Fee estimates (milestone 2) | Bounded and compared across servers; high fees warned about (configurable thresholds). |
 
@@ -324,7 +324,7 @@ Control panel:
 |---|---|---|
 | 0 | Domain model, `ChainSource` + `Signer` traits, `DemoChain`, full GUI, CI builds for 3 platforms | demo features above work; 50k-tx history scrolls smoothly |
 | 1 | Real keys & storage | BIP39/Electrum seeds, custom paths, WIF import, descriptors, encrypted SQLite, all 4 networks |
-| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched) → SPV checks (headers + merkle) → TLS → Tor → testnet4/signet |
+| 2 | Electrum backend | `enas.galaxy` mainnet watch-only (**done**: TCP client, subscriptions, verified parents, reconnect; watch-only wallets; resync from the transactions in the wallet file, only new ones fetched; SPV checks of headers and merkle proofs from a shipped checkpoint) → TLS → Tor → testnet4/signet |
 | 3 | Spending | coin control, compartments enforced, PSBT import/export, broadcast, RBF/CPFP, sweep |
 | 4 | Hardware & hardening | Passport → BitBox02 → Trezor → Tangem; fuzzing; dependency audit |
 | 5 | Multisig | sortedmulti, cosigner workflow, device registration |

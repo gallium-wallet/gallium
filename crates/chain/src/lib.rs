@@ -6,6 +6,7 @@ use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 
 pub mod demo;
 pub mod electrum;
+pub mod spv;
 
 pub trait ChainSource {
     /// Shown in the status bar, e.g. "demo chain" or "enas.galaxy:50001".

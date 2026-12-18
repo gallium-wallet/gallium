@@ -2435,6 +2435,7 @@ dependencies = [
  "bitcoin",
  "illidium-core",
  "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

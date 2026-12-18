@@ -13,13 +13,13 @@ use illidium_core::types::{Chain, ScriptType};
 use illidium_core::wallet::Wallet;
 use illidium_core::watch::parse_item;
 
-const BACKEND: &str = "electrum";
+const BACKEND: &str = "electrum-spv";
 const QUIET: Duration = Duration::from_secs(3);
 
 /// Syncs until the client has been quiet for a while; returns the number
 /// of events, the time taken and the client's description.
 fn sync(w: &mut Wallet, host: &str, port: u16) -> (usize, Duration, String) {
-    let mut c = ElectrumClient::new(host, port, false);
+    let mut c = ElectrumClient::new(host, port, false, Chain::Mainnet);
     c.resume(w.known_txs());
     let start = Instant::now();
     let mut quiet = Instant::now();

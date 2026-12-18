@@ -12,17 +12,22 @@
 //!   too, so the wallet can take input amounts from verified data;
 //! - a transaction that is in no history any more is reported dropped
 //!   (the wallet keeps its own ones anyway);
-//! - confirmation times come from block headers.
+//! - confirmations are checked (SPV, see [`crate::spv`]): block headers
+//!   must extend the shipped checkpoint under the consensus rules (older
+//!   ones must link to its list of hashes), and each confirmed transaction
+//!   needs a merkle branch to its block's header. Until that holds, a
+//!   transaction is reported unconfirmed. Networks without a checkpoint
+//!   take confirmations on the server's word (the status line says so).
 //!
 //! A reopened wallet hands over the transactions from its file
 //! ([`ChainSource::resume`]): they are not fetched or reported again, so a
 //! restart costs one subscription and one history per used script, plus
 //! only the new transactions.
 //!
-//! Not yet: merkle proofs against a checked header chain (until then a
-//! confirmation is the server's word), TLS, Tor.
+//! Not yet: TLS, Tor, a second server to compare with (a server can still
+//! leave transactions out).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::str::FromStr;
@@ -31,14 +36,17 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bitcoin::block::Header;
 use bitcoin::consensus::{deserialize, serialize};
-use bitcoin::hashes::{Hash, sha256};
+use bitcoin::hashes::{Hash, sha256, sha256d};
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::{ScriptBuf, Transaction, Txid};
 use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
+use illidium_core::types::Chain;
 use serde_json::{Value, json};
 
 use crate::ChainSource;
+use crate::spv::{self, Checkpoint, HeaderChain, INTERVAL, SpvError};
 
 /// Requests written before waiting for answers.
 const CHUNK: usize = 500;
@@ -47,6 +55,9 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(60);
+/// Proofs for blocks this close to the tip are checked again on every
+/// connection (a reorg may have replaced them while the app was closed).
+const RECHECK_DEPTH: u32 = 6;
 /// Lines longer than this end the connection (hostile server).
 const MAX_LINE: usize = 64 * 1024 * 1024;
 
@@ -93,8 +104,9 @@ pub struct ElectrumClient {
 }
 
 impl ElectrumClient {
-    /// Starts connecting to `host:port` in the background.
-    pub fn new(host: &str, port: u16, tls: bool) -> Self {
+    /// Starts connecting to `host:port` in the background, for a wallet on
+    /// `chain` (whose checkpoint the server's chain must contain).
+    pub fn new(host: &str, port: u16, tls: bool, chain: Chain) -> Self {
         let server = format!("{host}:{port}");
         let (input, rx) = channel();
         let (ev_tx, events) = channel();
@@ -122,6 +134,13 @@ impl ElectrumClient {
             reported: HashMap::new(),
             header_time: HashMap::new(),
             dirty: HashSet::new(),
+            checkpoint: spv::checkpoint(chain),
+            headers: spv::checkpoint(chain)
+                .map(|cp| HeaderChain::new(chain.network(), cp.height, cp.header)),
+            old_headers: HashMap::new(),
+            proven: HashMap::new(),
+            unproven: 0,
+            synced: false,
         };
         thread::Builder::new()
             .name("electrum".into())
@@ -233,6 +252,18 @@ struct Worker {
     header_time: HashMap<u32, u64>,
     /// Script hashes whose history must be fetched again.
     dirty: HashSet<String>,
+    /// None: no checkpoint for this network, confirmations unchecked.
+    checkpoint: Option<&'static Checkpoint>,
+    /// Checked headers from the checkpoint to the server's tip.
+    headers: Option<HeaderChain>,
+    /// Checked headers below the checkpoint, where transactions are.
+    old_headers: HashMap<u32, Header>,
+    /// Transactions whose merkle branch was checked, with the height.
+    proven: HashMap<Txid, u32>,
+    /// Confirmed (says the server) but not proven.
+    unproven: usize,
+    /// Histories were fetched at least once: reporting may begin.
+    synced: bool,
 }
 
 impl Worker {
@@ -295,16 +326,19 @@ impl Worker {
         new
     }
 
-    /// Takes the wallet's own transactions as fetched and reported: only
+    /// Takes the wallet's own transactions as fetched, proven and reported: only
     /// a different status (or their absence from every history) is sent
     /// back. Their confirmation times also stand in for header lookups.
     fn add_known(&mut self, known: Vec<(Transaction, TxStatus)>) {
         for (tx, st) in known {
             let txid = tx.compute_txid();
-            if let TxStatus::Confirmed { height, time } = st
-                && time > 0
-            {
-                self.header_time.entry(height).or_insert(time);
+            if let TxStatus::Confirmed { height, time } = st {
+                // Proven before it was saved (the cache only holds what
+                // this client reported).
+                self.proven.entry(txid).or_insert(height);
+                if time > 0 {
+                    self.header_time.entry(height).or_insert(time);
+                }
             }
             self.reported.entry(txid).or_insert(st);
             self.txs.entry(txid).or_insert(tx);
@@ -439,6 +473,10 @@ impl Worker {
             .call("blockchain.headers.subscribe", json!([]))?
             .map_err(conn)?;
         self.on_header(&tip)?;
+        if let Some(c) = &self.headers {
+            let t = c.tip_height();
+            self.proven.retain(|_, h| *h + RECHECK_DEPTH <= t);
+        }
         self.update_fees()?;
         // Everything is subscribed again after a reconnect.
         self.status.clear();
@@ -447,9 +485,18 @@ impl Worker {
         self.refresh()?;
         let mut last_ping = Instant::now();
         loop {
+            let checks = match &self.headers {
+                None => ", confirmations not checked (no checkpoint)".to_string(),
+                Some(c) if self.unproven > 0 => format!(
+                    ", headers checked to {}, {} confirmations not proven",
+                    c.tip_height(),
+                    self.unproven
+                ),
+                Some(c) => format!(", headers checked to {}", c.tip_height()),
+            };
             self.set_status(
                 format!(
-                    "connected (protocol {version}), {} scripts",
+                    "connected (protocol {version}), {} scripts{checks}",
                     self.scripts.len()
                 ),
                 true,
@@ -517,16 +564,84 @@ impl Worker {
         Ok(())
     }
 
+    /// A new tip from the server. With a checkpoint, the tip reported to
+    /// the wallet is the end of the checked header chain.
     fn on_header(&mut self, v: &Value) -> Res<()> {
         let height = v
             .get("height")
             .and_then(Value::as_u64)
             .ok_or_else(|| conn("bad header notification"))? as u32;
         let hex = v.get("hex").and_then(Value::as_str).unwrap_or("");
-        let time = header_time(hex).ok_or_else(|| conn("bad header"))?;
-        self.header_time.insert(height, time);
-        let _ = self.events.send(ChainEvent::Tip { height, time });
+        let header: Header = Vec::<u8>::from_hex(hex)
+            .ok()
+            .and_then(|b| deserialize(&b).ok())
+            .ok_or_else(|| conn("bad header"))?;
+        let Some(mut chain) = self.headers.take() else {
+            let time = header.time as u64;
+            self.header_time.insert(height, time);
+            let _ = self.events.send(ChainEvent::Tip { height, time });
+            return Ok(());
+        };
+        let r = self.sync_headers(&mut chain, height, &header);
+        let (tip, time) = (chain.tip_height(), chain.tip().time as u64);
+        self.headers = Some(chain);
+        if let Some(fork) = r? {
+            // Proofs above the fork were for blocks that may be gone.
+            self.proven.retain(|_, h| *h <= fork);
+            self.header_time.retain(|h, _| *h <= fork);
+            let _ = self.events.send(ChainEvent::Tip { height: tip, time });
+            self.report()?;
+        }
         Ok(())
+    }
+
+    /// Brings `chain` up to the server's tip (`height`, `header`). Returns
+    /// the height below which nothing changed, if anything did.
+    fn sync_headers(
+        &mut self,
+        chain: &mut HeaderChain,
+        height: u32,
+        header: &Header,
+    ) -> Res<Option<u32>> {
+        if height <= chain.tip_height() && chain.hash(height) == Some(header.block_hash()) {
+            return Ok(None);
+        }
+        let old_tip = chain.tip_height();
+        let mut fork = old_tip.min(height.saturating_sub(1));
+        chain.truncate(fork);
+        let mut back = 1;
+        loop {
+            let from = chain.tip_height() + 1;
+            self.set_status(format!("checking headers from {from}…"), true);
+            let res = self
+                .call("blockchain.block.headers", json!([from, INTERVAL]))?
+                .map_err(conn)?;
+            let headers = res
+                .get("hex")
+                .and_then(Value::as_str)
+                .and_then(|h| Vec::<u8>::from_hex(h).ok())
+                .and_then(|b| spv::parse_headers(&b).ok())
+                .ok_or_else(|| conn("bad headers answer"))?;
+            if headers.is_empty() {
+                break;
+            }
+            match chain.extend(&headers) {
+                Ok(()) if headers.len() < INTERVAL as usize => break,
+                Ok(()) => {}
+                // The server's chain forked below our tip: step back.
+                Err(SpvError::Unlinked(h)) if h == from => {
+                    if chain.tip_height() == chain.start() {
+                        return Err(conn("the server's chain does not contain our checkpoint"));
+                    }
+                    let t = chain.tip_height().saturating_sub(back);
+                    chain.truncate(t);
+                    fork = fork.min(chain.tip_height());
+                    back *= 2;
+                }
+                Err(e) => return Err(conn(format!("the server sent an invalid header: {e}"))),
+            }
+        }
+        Ok((fork < old_tip || chain.tip_height() != old_tip).then_some(fork))
     }
 
     fn update_fees(&mut self) -> Res<()> {
@@ -645,17 +760,44 @@ impl Worker {
             );
         }
         self.fetch_txs(&parents)?;
-        let heights: Vec<u32> = all
-            .values()
-            .filter(|h| **h > 0)
-            .map(|h| *h as u32)
-            .filter(|h| !self.header_time.contains_key(h))
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        self.fetch_headers(&heights)?;
+        if self.headers.is_none() {
+            // Unchecked: times from the server's headers.
+            let heights: Vec<u32> = all
+                .values()
+                .filter(|h| **h > 0)
+                .map(|h| *h as u32)
+                .filter(|h| !self.header_time.contains_key(h))
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+            self.fetch_headers(&heights)?;
+        }
+        self.synced = true;
+        self.report()
+    }
 
-        // Report.
+    /// Every transaction in any history, with its height (≤ 0: mempool).
+    fn listed(&self) -> HashMap<Txid, i64> {
+        let mut all = HashMap::new();
+        for m in self.history.values() {
+            for (t, h) in m {
+                all.insert(*t, *h);
+            }
+        }
+        all
+    }
+
+    /// Proves what needs it and tells the wallet what changed.
+    fn report(&mut self) -> Res<()> {
+        if !self.synced {
+            return Ok(());
+        }
+        let all = self.listed();
+        if self.headers.is_some() {
+            self.prove(&all)?;
+        }
+        let checked = self.headers.is_some();
+        let mut unproven = 0;
         let mut events = Vec::new();
         let mut order: Vec<(&Txid, &i64)> = all.iter().collect();
         // Parents before children, roughly: by height, mempool last.
@@ -664,10 +806,14 @@ impl Worker {
             let Some(tx) = self.txs.get(txid) else {
                 continue;
             };
-            let status = if *h > 0 {
+            let proven = !checked || self.proven.get(txid) == Some(&(*h as u32));
+            if *h > 0 && !proven {
+                unproven += 1;
+            }
+            let status = if *h > 0 && proven {
                 TxStatus::Confirmed {
                     height: *h as u32,
-                    time: self.header_time.get(&(*h as u32)).copied().unwrap_or(0),
+                    time: self.block_time(*h as u32),
                 }
             } else {
                 TxStatus::Mempool
@@ -710,6 +856,111 @@ impl Worker {
         }
         for e in events {
             let _ = self.events.send(e);
+        }
+        self.unproven = unproven;
+        Ok(())
+    }
+
+    /// The timestamp of block `h`: from a checked header where there is
+    /// one, else as saved or fetched.
+    fn block_time(&self, h: u32) -> u64 {
+        self.headers
+            .as_ref()
+            .and_then(|c| c.get(h))
+            .or_else(|| self.old_headers.get(&h))
+            .map(|hd| hd.time as u64)
+            .or_else(|| self.header_time.get(&h).copied())
+            .unwrap_or(0)
+    }
+
+    /// Checks merkle branches for confirmed transactions not proven at
+    /// their current height. Headers below the checkpoint are fetched up to
+    /// the next listed hash and must link to it.
+    fn prove(&mut self, all: &HashMap<Txid, i64>) -> Res<()> {
+        let (Some(chain), Some(cp)) = (&self.headers, self.checkpoint) else {
+            return Ok(());
+        };
+        let (start, tip) = (chain.start(), chain.tip_height());
+        let need: Vec<(Txid, u32)> = all
+            .iter()
+            .filter(|(_, h)| **h > 0 && **h as u32 <= tip)
+            .map(|(t, h)| (*t, *h as u32))
+            .filter(|(t, h)| self.proven.get(t) != Some(h) && self.txs.contains_key(t))
+            .collect();
+        if need.is_empty() {
+            return Ok(());
+        }
+        self.set_status(format!("proving {} confirmations…", need.len()), true);
+
+        // Old headers: one request per difficulty period, from the lowest
+        // height needed up to the period's listed hash.
+        let mut periods: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (_, h) in &need {
+            if *h < start && !self.old_headers.contains_key(h) {
+                periods.entry(spv::next_anchor(*h)).or_default().push(*h);
+            }
+        }
+        let ranges: Vec<(u32, u32, Vec<u32>)> = periods
+            .into_iter()
+            .map(|(end, hs)| (*hs.iter().min().expect("non-empty"), end, hs))
+            .collect();
+        let reqs: Vec<(&str, Value)> = ranges
+            .iter()
+            .map(|(from, end, _)| ("blockchain.block.headers", json!([from, end - from + 1])))
+            .collect();
+        let answers = self.call_many(&reqs)?;
+        for ((from, _, hs), a) in ranges.into_iter().zip(answers) {
+            let headers = a
+                .ok()
+                .as_ref()
+                .and_then(|v| v.get("hex"))
+                .and_then(Value::as_str)
+                .and_then(|h| Vec::<u8>::from_hex(h).ok())
+                .and_then(|b| spv::parse_headers(&b).ok());
+            if let Some(headers) = headers
+                && spv::link_to_anchor(cp, from, &headers).is_ok()
+            {
+                for h in hs {
+                    self.old_headers.insert(h, headers[(h - from) as usize]);
+                }
+            }
+        }
+
+        // Merkle branches.
+        let reqs: Vec<(&str, Value)> = need
+            .iter()
+            .map(|(t, h)| {
+                (
+                    "blockchain.transaction.get_merkle",
+                    json!([t.to_string(), h]),
+                )
+            })
+            .collect();
+        let answers = self.call_many(&reqs)?;
+        for ((txid, h), a) in need.into_iter().zip(answers) {
+            let Ok(v) = a else { continue };
+            let branch: Option<Vec<sha256d::Hash>> = v
+                .get("merkle")
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .map(|x| x.as_str().and_then(|s| sha256d::Hash::from_str(s).ok()))
+                        .collect()
+                })
+                .and_then(|l: Vec<Option<_>>| l.into_iter().collect());
+            let pos = v.get("pos").and_then(Value::as_u64);
+            let header = self
+                .headers
+                .as_ref()
+                .and_then(|c| c.get(h))
+                .or_else(|| self.old_headers.get(&h));
+            if let (Some(branch), Some(pos), Some(header), Some(tx)) =
+                (branch, pos, header, self.txs.get(&txid))
+                && pos <= u32::MAX as u64
+                && spv::tx_in_block(tx, header, &branch, pos as u32)
+            {
+                self.proven.insert(txid, h);
+            }
         }
         Ok(())
     }
@@ -826,6 +1077,154 @@ mod tests {
         assert_eq!(
             script_hash(&spk),
             "8b01df4e368ea28f8dc0423bcf7a4923e3a12d307c875e47a0cfbf90b5c39161"
+        );
+    }
+
+    use std::net::TcpListener;
+
+    use bitcoin::absolute::LockTime;
+    use bitcoin::transaction::Version;
+    use bitcoin::{Amount, OutPoint, Sequence, TxIn, TxOut, Witness};
+
+    /// A server that lies: it claims `tx` confirmed at `tx_height`, offers
+    /// `tip` (at `tip_height`) as its chain, and an empty merkle branch.
+    fn lying_server(tip_height: u32, tip: Header, tx: Transaction, tx_height: u32) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in l.incoming() {
+                let Ok(stream) = stream else { return };
+                let mut w = stream.try_clone().unwrap();
+                let tx = tx.clone();
+                thread::spawn(move || {
+                    let tip_hex = serialize(&tip).to_lower_hex_string();
+                    for line in BufReader::new(stream).lines() {
+                        let Ok(line) = line else { return };
+                        let v: Value = serde_json::from_str(&line).unwrap();
+                        let result = match v["method"].as_str().unwrap() {
+                            "server.version" => json!(["fake", "1.4"]),
+                            "blockchain.headers.subscribe" => {
+                                json!({"height": tip_height, "hex": tip_hex})
+                            }
+                            "blockchain.block.headers" => {
+                                let from = v["params"][0].as_u64().unwrap() as u32;
+                                let hex = if from == tip_height {
+                                    tip_hex.clone()
+                                } else {
+                                    String::new()
+                                };
+                                json!({"count": hex.len() / 160, "hex": hex, "max": 2016})
+                            }
+                            "blockchain.estimatefee" => json!(-1),
+                            "blockchain.scripthash.subscribe" => json!("status"),
+                            "blockchain.scripthash.get_history" => json!([
+                                {"tx_hash": tx.compute_txid().to_string(), "height": tx_height}
+                            ]),
+                            "blockchain.transaction.get" => {
+                                if v["params"][0] == json!(tx.compute_txid().to_string()) {
+                                    json!(serialize(&tx).to_lower_hex_string())
+                                } else {
+                                    Value::Null
+                                }
+                            }
+                            "blockchain.transaction.get_merkle" => {
+                                json!({"block_height": tx_height, "merkle": [], "pos": 0})
+                            }
+                            _ => Value::Null,
+                        };
+                        let mut out = serde_json::to_vec(
+                            &json!({"jsonrpc": "2.0", "id": v["id"], "result": result}),
+                        )
+                        .unwrap();
+                        out.push(b'\n');
+                        if w.write_all(&out).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    fn payment(spk: &ScriptBuf) -> Transaction {
+        Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([7; 32]), 0),
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(50_000),
+                script_pubkey: spk.clone(),
+            }],
+        }
+    }
+
+    /// Polls until `done` holds for the events and description so far.
+    fn wait_for(
+        c: &mut ElectrumClient,
+        done: impl Fn(&[ChainEvent], &str) -> bool,
+    ) -> (Vec<ChainEvent>, String) {
+        let mut events = Vec::new();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            events.extend(c.poll());
+            let d = c.description();
+            if done(&events, &d) {
+                return (events, d);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!("timed out: {events:?} / {}", c.description());
+    }
+
+    #[test]
+    fn unproven_confirmations_are_reported_unconfirmed() {
+        let cp = spv::checkpoint(Chain::Mainnet).unwrap();
+        let spk = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
+        let tx = payment(&spk);
+        // Claimed in the checkpoint block, whose header we trust: but the
+        // transaction is not under its merkle root.
+        let port = lying_server(cp.height, cp.header, tx.clone(), cp.height);
+        let mut c = ElectrumClient::new("127.0.0.1", port, false, Chain::Mainnet);
+        c.watch(std::slice::from_ref(&spk));
+        let (events, d) = wait_for(&mut c, |e, d| {
+            d.contains("not proven") && e.iter().any(|e| matches!(e, ChainEvent::Tx { .. }))
+        });
+        let status = events.iter().find_map(|e| match e {
+            ChainEvent::Tx { status, .. } => Some(*status),
+            _ => None,
+        });
+        assert_eq!(status, Some(TxStatus::Mempool), "{d}");
+        assert!(d.contains("1 confirmations not proven"), "{d}");
+    }
+
+    #[test]
+    fn forged_headers_are_refused() {
+        let cp = spv::checkpoint(Chain::Mainnet).unwrap();
+        // A block on top of the checkpoint, without the work.
+        let forged = Header {
+            prev_blockhash: cp.header.block_hash(),
+            time: cp.header.time + 600,
+            nonce: 0,
+            ..cp.header
+        };
+        let spk = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
+        let tx = payment(&spk);
+        let port = lying_server(cp.height + 1, forged, tx, cp.height + 1);
+        let mut c = ElectrumClient::new("127.0.0.1", port, false, Chain::Mainnet);
+        c.watch(std::slice::from_ref(&spk));
+        let (events, d) = wait_for(&mut c, |_, d| d.contains("disconnected"));
+        assert!(d.contains("does not meet its proof of work"), "{d}");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, ChainEvent::Tip { .. } | ChainEvent::Tx { .. })),
+            "{events:?}"
         );
     }
 

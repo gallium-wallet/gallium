@@ -39,7 +39,8 @@ const TAB_COINS: i32 = 4;
 /// Chain backend tags for saved transaction caches: a cache is only used
 /// with the backend it came from.
 const BACKEND_DEMO: &str = "demo";
-const BACKEND_ELECTRUM: &str = "electrum";
+/// "-spv": caches from before confirmations were checked are dropped.
+const BACKEND_ELECTRUM: &str = "electrum-spv";
 
 fn backend_of(demo: bool) -> &'static str {
     if demo { BACKEND_DEMO } else { BACKEND_ELECTRUM }
@@ -865,7 +866,7 @@ impl App {
         }
         let mut c: Box<dyn ChainSource> = match self.settings.servers.first() {
             Some(srv) => Box::new(illidium_chain::electrum::ElectrumClient::new(
-                &srv.host, srv.port, srv.tls,
+                &srv.host, srv.port, srv.tls, w.chain,
             )),
             None => Box::new(NoServer),
         };

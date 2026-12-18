@@ -70,12 +70,11 @@ pub fn run(dir: &str) {
     .expect("platform");
 
     let (app, _ui, _timer) = crate::app::start(true, true).expect("start");
-    // Window 0: main, window 1: demo controls.
+    // Window 0: main; dialogs follow.
     let main = || windows.borrow()[0].clone();
     let main_size = (1240, 780);
 
     app.borrow_mut().shot_scenario();
-    save(&windows.borrow()[1], (440, 720), &dir.join("demo.png"));
 
     for (tab, name) in [
         (0, "history"),

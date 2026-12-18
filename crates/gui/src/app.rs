@@ -4,14 +4,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::str::FromStr;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use bitcoin::bip32::DerivationPath;
 use bitcoin::hashes::Hash as _;
 use bitcoin::{Address, Amount, OutPoint, Txid};
 use illidium_chain::ChainSource;
-use illidium_chain::demo::{DemoChain, DemoClient, GenTx, generate_history};
+use illidium_chain::demo::{DemoChain, DemoClient};
 use illidium_chain::net::{Proxy, Target};
 use illidium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
 use illidium_core::keys::KeychainId;
@@ -26,10 +26,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    ChartPoint, ChartTick, Choice, CompRow, DemoWindow, Field, FlowCard, ImportKeysDialog,
-    MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard,
-    WatchDialog, lookup, qr,
+    ChartPoint, ChartTick, Choice, CompRow, Field, FlowCard, ImportKeysDialog, MainWindow,
+    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
+    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
+    lookup, qr,
 };
 use illidium_core::persist::WalletData;
 use illidium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -98,9 +98,6 @@ const AUTOSAVE_SECS: u64 = 5;
 
 /// How long a note from the signer stays in the status bar.
 const NOTE_SECS: u64 = 10;
-
-/// Order of the script-type combo boxes in the demo window.
-const TYPES: [ScriptType; 4] = ScriptType::ALL;
 
 fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
@@ -408,12 +405,6 @@ struct Review {
     signed: Option<bitcoin::Transaction>,
 }
 
-struct Generation {
-    rx: Receiver<Vec<GenTx>>,
-    count: usize,
-    started: Instant,
-}
-
 pub struct App {
     me: Weak<RefCell<App>>,
     ui: MainWindow,
@@ -422,8 +413,6 @@ pub struct App {
     active: usize,
     unit: Rc<Cell<Unit>>,
     clipboard: Option<arboard::Clipboard>,
-    demo: Option<DemoWindow>,
-    generation: Option<Generation>,
     review: Option<Review>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
@@ -467,7 +456,7 @@ pub struct App {
     start_files: Vec<String>,
     /// A short message for the status bar.
     note: Option<(String, Instant)>,
-    /// Started with `--demo`: keep the demo controls at hand.
+    /// Started with `--demo` (no server lookups).
     demo_mode: bool,
     /// Wallets being opened again in a new signer session, and the calls
     /// about them that wait for it.
@@ -522,8 +511,6 @@ pub fn start(
                 Unit::Btc
             })),
             clipboard: arboard::Clipboard::new().ok(),
-            demo: None,
-            generation: None,
             review: None,
             bump: None,
             tx_dialogs: Vec::new(),
@@ -569,9 +556,6 @@ pub fn start(
             // Nothing is opened by itself: the start screen lists the
             // wallet files (the signer only reads their headers).
             a.list_wallets();
-        }
-        if demo {
-            a.open_demo();
         }
     }
     app.borrow_mut().refresh();
@@ -841,7 +825,6 @@ impl App {
                 }
             }
             "message" => self.open_message(None),
-            "demo" => self.open_demo(),
             "signer" => {
                 self.signer.show();
                 self.refresh_status();
@@ -878,16 +861,6 @@ impl App {
         self.active = i;
         self.sessions[i].ui.load(&g);
         self.refresh();
-        self.demo_follow_active();
-    }
-
-    /// The demo controls act on the wallet whose tab is active.
-    fn demo_follow_active(&self) {
-        if let Some(d) = &self.demo {
-            d.set_wallet(self.active as i32);
-            d.set_compartment(0);
-        }
-        self.refresh_demo_wallets();
     }
 
     /// Form state for a new wallet tab, from the settings.
@@ -949,12 +922,6 @@ impl App {
         self.fresh_ui_state().load(&g);
         self.sessions[self.active].sync();
         self.refresh();
-        self.demo_follow_active();
-        // Wallets now open after the signer answers (and its window comes
-        // to the front for passwords): bring the demo controls back up.
-        if self.demo_mode {
-            self.open_demo();
-        }
     }
 
     /// Where the first configured Electrum server is. A proxy that cannot
@@ -1656,7 +1623,6 @@ impl App {
             s.ui.load(&self.ui.global::<WalletUi>());
         }
         self.refresh();
-        self.refresh_demo_wallets();
     }
 
     fn tick(&mut self) {
@@ -1703,41 +1669,6 @@ impl App {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if let Some(g) = &self.generation {
-            match g.rx.try_recv() {
-                Ok(txs) => {
-                    let msg = format!(
-                        "Generated {} transactions in {:.1}s.",
-                        g.count,
-                        g.started.elapsed().as_secs_f32()
-                    );
-                    self.chain.borrow_mut().inject_history(txs);
-                    self.generation = None;
-                    if let Some(d) = &self.demo {
-                        d.set_generating(false);
-                        d.set_message(msg.into());
-                    }
-                }
-                Err(TryRecvError::Empty) => {
-                    if let Some(d) = &self.demo {
-                        d.set_generating_text(
-                            format!(
-                                "Generating {} transactions… {:.0}s",
-                                g.count,
-                                g.started.elapsed().as_secs_f32()
-                            )
-                            .into(),
-                        );
-                    }
-                }
-                Err(TryRecvError::Disconnected) => {
-                    self.generation = None;
-                    if let Some(d) = &self.demo {
-                        d.set_generating(false);
-                    }
-                }
-            }
-        }
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
@@ -1771,7 +1702,6 @@ impl App {
             self.refresh();
         }
         self.refresh_status();
-        self.refresh_demo_info();
     }
 
     // ------------------------------------------------------------ refresh
@@ -4864,233 +4794,6 @@ impl App {
         self.open_tx(r.txid.as_str());
     }
 
-    // ------------------------------------------------------------ demo
-
-    fn open_demo(&mut self) {
-        if self.demo.is_none() {
-            let d = DemoWindow::new().expect("window");
-            d.on_wallet_changed(with_app!(self.me, |a| a.refresh_demo_wallets()));
-            d.on_receive(with_app!(self.me, |a, confirm: bool| a.demo_receive(confirm)));
-            d.on_mine(with_app!(self.me, |a, n: i32| a
-                .chain
-                .borrow_mut()
-                .mine(n.max(1) as u32)));
-            d.on_network_changed(with_app!(self.me, |a| {
-                if let Some(d) = &a.demo {
-                    let mut c = a.chain.borrow_mut();
-                    c.fee_spike = d.get_fee_spike();
-                    c.offline = d.get_offline();
-                }
-                a.refresh_send();
-            }));
-            d.on_dust(with_app!(self.me, |a| a.demo_dust()));
-            d.on_generate(with_app!(self.me, |a, n: i32| a.demo_generate(n.max(1) as usize)));
-            d.on_lie(with_app!(self.me, |a, what: SharedString| a.demo_lie(what.as_str())));
-            self.demo = Some(d);
-        }
-        self.refresh_demo_wallets();
-        self.refresh_demo_info();
-        if let Some(d) = &self.demo {
-            let _ = d.show();
-        }
-    }
-
-    fn demo_session(&self) -> Option<usize> {
-        let i = self.demo.as_ref()?.get_wallet().max(0) as usize;
-        (i < self.sessions.len()).then_some(i)
-    }
-
-    fn refresh_demo_wallets(&self) {
-        let Some(d) = &self.demo else { return };
-        d.set_wallets(vm(self
-            .sessions
-            .iter()
-            .map(|s| SharedString::from(s.wallet.borrow().name.as_str()))
-            .collect()));
-        if d.get_wallet() as usize >= self.sessions.len() {
-            d.set_wallet(0);
-        }
-        let comps = self
-            .demo_session()
-            .map(|i| {
-                self.sessions[i]
-                    .wallet
-                    .borrow()
-                    .compartments()
-                    .iter()
-                    .map(|c| SharedString::from(c.name.as_str()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        d.set_compartments(vm(comps));
-    }
-
-    fn refresh_demo_info(&self) {
-        let Some(d) = &self.demo else { return };
-        let c = self.chain.borrow();
-        let f = c.fee_estimates();
-        d.set_chain_info(
-            format!(
-                "block {}  ·  mempool {} tx\nfees {:.0} / {:.0} / {:.0} sat/vB",
-                c.height(),
-                c.mempool_len(),
-                f.slow,
-                f.normal,
-                f.fast
-            )
-            .into(),
-        );
-    }
-
-    fn demo_receive(&mut self, confirm: bool) {
-        let (Some(d), Some(i)) = (&self.demo, self.demo_session()) else {
-            return;
-        };
-        let Ok(sats) = d.get_amount().trim().replace([' ', '_'], "").parse::<u64>() else {
-            d.set_message("Amount must be a number of satoshis.".into());
-            return;
-        };
-        let from = TYPES[d.get_from_type().clamp(0, 3) as usize];
-        let s = &self.sessions[i];
-        let spk = if d.get_to_address().trim().is_empty() {
-            let mut w = s.wallet.borrow_mut();
-            let to = TYPES[d.get_to_type().clamp(0, 3) as usize];
-            let comp = w
-                .compartments()
-                .get(d.get_compartment().max(0) as usize)
-                .map(|c| c.id)
-                .unwrap_or(0);
-            let kc = w
-                .keychains()
-                .iter()
-                .find(|k| k.script_type() == Some(to))
-                .map(|k| k.id);
-            match kc.and_then(|kc| w.reveal(kc, false, comp)) {
-                Some(id) => w.addr(id).spk.clone(),
-                None => {
-                    d.set_message("This wallet has no account of that type.".into());
-                    return;
-                }
-            }
-        } else {
-            let network = s.wallet.borrow().network();
-            match Address::from_str(d.get_to_address().trim())
-                .map_err(|e| e.to_string())
-                .and_then(|a| a.require_network(network).map_err(|e| e.to_string()))
-            {
-                Ok(a) => a.script_pubkey(),
-                Err(e) => {
-                    d.set_message(format!("Bad address: {e}").into());
-                    return;
-                }
-            }
-        };
-        let mut c = self.chain.borrow_mut();
-        c.incoming(&spk, Amount::from_sat(sats), from);
-        if confirm {
-            c.mine(1);
-        }
-        d.set_message(format!("Sent {} to the wallet.", fmt::sats(sats)).into());
-    }
-
-    fn demo_dust(&mut self) {
-        let (Some(d), Some(i)) = (&self.demo, self.demo_session()) else {
-            return;
-        };
-        let targets: Vec<_> = self.sessions[i]
-            .wallet
-            .borrow()
-            .addresses()
-            .iter()
-            .filter(|a| a.tx_count > 0)
-            .take(5)
-            .map(|a| (a.spk.clone(), Amount::from_sat(546)))
-            .collect();
-        if targets.is_empty() {
-            d.set_message("Receive something first: dust goes to used addresses.".into());
-            return;
-        }
-        self.chain
-            .borrow_mut()
-            .incoming_many(&targets, ScriptType::P2wpkh);
-        d.set_message(format!("Dust sent to {} addresses.", targets.len()).into());
-    }
-
-    fn demo_lie(&mut self, what: &str) {
-        let (Some(d), Some(i)) = (&self.demo, self.demo_session()) else {
-            return;
-        };
-        let w = self.sessions[i].wallet.borrow();
-        let mut chain = self.chain.borrow_mut();
-        let msg = match what {
-            "parent" => {
-                let spk = w
-                    .addresses()
-                    .iter()
-                    .find(|a| a.revealed)
-                    .map(|a| a.spk.clone());
-                match spk {
-                    Some(spk) => {
-                        chain.lie_tampered_parent(&spk, Amount::from_sat(120_000));
-                        "Sent a real payment, with a tampered parent transaction."
-                    }
-                    None => "Receive something first.",
-                }
-            }
-            "forge" => match w.utxos().next().map(|u| u.outpoint) {
-                Some(op) => {
-                    chain.lie_forged_spend(op);
-                    "The server claims one of your coins was spent (unsigned)."
-                }
-                None => "The wallet has no coins to attack.",
-            },
-            "drop" => {
-                let last = w
-                    .history()
-                    .iter()
-                    .rev()
-                    .find(|s| s.ours && s.height.is_none())
-                    .map(|s| s.txid);
-                match last {
-                    Some(t) => {
-                        chain.lie_dropped(t);
-                        "The server claims your last unconfirmed transaction is gone."
-                    }
-                    None => "Send something first (and do not mine it).",
-                }
-            }
-            _ => "",
-        };
-        d.set_message(msg.into());
-    }
-
-    fn demo_generate(&mut self, n: usize) {
-        if self.generation.is_some() {
-            return;
-        }
-        let Some(i) = self.demo_session() else { return };
-        let ours = self.sessions[i]
-            .wallet
-            .borrow_mut()
-            .demo_addresses((n / 400).clamp(5, 150));
-        let (tip, time) = {
-            let c = self.chain.borrow();
-            (c.height(), c.tip_time())
-        };
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(generate_history(&ours, n, tip, time));
-        });
-        self.generation = Some(Generation {
-            rx,
-            count: n,
-            started: Instant::now(),
-        });
-        if let Some(d) = &self.demo {
-            d.set_generating(true);
-        }
-    }
-
     // ------------------------------------------------------------ status
 
     fn refresh_status(&self) {
@@ -5305,36 +5008,60 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
     (ins, outs)
 }
 
-#[cfg(feature = "screenshot")]
-trait CloneOpt {
-    fn clone_strong_opt(&self) -> Option<DemoWindow>;
-}
-
-#[cfg(feature = "screenshot")]
-impl CloneOpt for Option<DemoWindow> {
-    fn clone_strong_opt(&self) -> Option<DemoWindow> {
-        self.as_ref().map(|d| d.clone_strong())
-    }
-}
-
 /// Scripted steps for `--screenshot` (headless rendering of every window).
 #[cfg(feature = "screenshot")]
 impl App {
+    /// A payment from someone else on the demo chain to a fresh address
+    /// of the first wallet (compartment `comp`, script type `ty`).
+    fn shot_pay(&mut self, comp: usize, ty: ScriptType, sats: u64, confirm: bool) {
+        let spk = {
+            let mut w = self.sessions[0].wallet.borrow_mut();
+            let comp = w.compartments().get(comp).map(|c| c.id).unwrap_or(0);
+            let kc = w
+                .keychains()
+                .iter()
+                .find(|k| k.script_type() == Some(ty))
+                .map(|k| k.id);
+            match kc.and_then(|kc| w.reveal(kc, false, comp)) {
+                Some(id) => w.addr(id).spk.clone(),
+                None => return,
+            }
+        };
+        let mut c = self.chain.borrow_mut();
+        c.incoming(&spk, Amount::from_sat(sats), ScriptType::P2wpkh);
+        if confirm {
+            c.mine(1);
+        }
+    }
+
+    /// Dust (546 sat) to up to five used addresses of the first wallet.
+    fn shot_dust(&mut self) {
+        let targets: Vec<_> = self.sessions[0]
+            .wallet
+            .borrow()
+            .addresses()
+            .iter()
+            .filter(|a| a.tx_count > 0)
+            .take(5)
+            .map(|a| (a.spk.clone(), Amount::from_sat(546)))
+            .collect();
+        if !targets.is_empty() {
+            self.chain
+                .borrow_mut()
+                .incoming_many(&targets, ScriptType::P2wpkh);
+        }
+    }
+
     pub fn shot_scenario(&mut self) {
         // Some payments to different compartments and types, some confirmed.
-        if let Some(d) = self.demo.clone_strong_opt() {
-            for (comp, ty, amount, confirm) in [
-                (0, 0, "1250000", true),
-                (1, 1, "48000000", true),
-                (2, 2, "3300000", true),
-                (3, 3, "760000", false),
-                (1, 0, "15000000", true),
-            ] {
-                d.set_compartment(comp);
-                d.set_to_type(ty);
-                d.set_amount(amount.into());
-                self.demo_receive(confirm);
-            }
+        for (comp, ty, sats, confirm) in [
+            (0, 0, 1_250_000, true),
+            (1, 1, 48_000_000, true),
+            (2, 2, 3_300_000, true),
+            (3, 3, 760_000, false),
+            (1, 0, 15_000_000, true),
+        ] {
+            self.shot_pay(comp, ScriptType::ALL[ty], sats, confirm);
         }
         // Bulk history, synchronously.
         let ours = self.sessions[0].wallet.borrow_mut().demo_addresses(10);
@@ -5344,10 +5071,12 @@ impl App {
         };
         self.chain
             .borrow_mut()
-            .inject_history(generate_history(&ours, 3000, tip, time));
+            .inject_history(illidium_chain::demo::generate_history(
+                &ours, 3000, tip, time,
+            ));
         self.chain.borrow_mut().mine(2);
         self.tick();
-        self.demo_dust();
+        self.shot_dust();
         self.tick();
         self.tick();
     }
@@ -5396,12 +5125,23 @@ impl App {
         self.refresh_send();
     }
 
+    /// The server lies: a forged spend of a coin, a tampered parent.
     pub fn shot_lies(&mut self) {
-        if let Some(d) = &self.demo {
-            d.set_wallet(0);
+        {
+            let w = self.sessions[0].wallet.borrow();
+            let mut chain = self.chain.borrow_mut();
+            if let Some(op) = w.utxos().next().map(|u| u.outpoint) {
+                chain.lie_forged_spend(op);
+            }
+            if let Some(spk) = w
+                .addresses()
+                .iter()
+                .find(|a| a.revealed)
+                .map(|a| a.spk.clone())
+            {
+                chain.lie_tampered_parent(&spk, Amount::from_sat(120_000));
+            }
         }
-        self.demo_lie("forge");
-        self.demo_lie("parent");
         self.tick();
         self.tick();
     }

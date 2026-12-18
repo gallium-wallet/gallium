@@ -482,15 +482,11 @@ visible backup status.
 `DemoChain` implements `ChainSource`. Keys, signing and message signing are
 real; only the chain is simulated.
 
-Control panel:
-- incoming payment (to a compartment or address, any script type)
-- mine 1 / 6 blocks
-- fee spike
-- dust attack (→ auto-freeze)
-- generate history (1k / 10k / 50k)
-- later: RBF replacement of an incoming tx, double spend, reorg of depth N,
-  server disconnect, save/load demo state, fake hardware signer with
-  "confirm on device" and animated-QR PSBT round trip.
+The demo controls window (incoming payments, mining, fee spikes, dust,
+generated history, a lying server) was removed on 2026-12-18 at the user's
+request. Demo wallets stay (`--demo`, File → New demo wallet…); the
+simulated chain now serves the screenshot tool (`./build.sh shots`), which
+drives it directly, and tests.
 
 ## Milestones
 

@@ -16,7 +16,6 @@ import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
 export { AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, AlertRow, ServerRow, NewWalletDialog, WalletFileRow } from "dialogs.slint";
-export { DemoWindow } from "demo.slint";
 export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
 
 component WalletTabButton inherits Rectangle {
@@ -226,10 +225,6 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: "Signer";
                 activated => { root.menu("signer"); }
-            }
-            MenuItem {
-                title: "Demo controls";
-                activated => { root.menu("demo"); }
             }
         }
         Menu {

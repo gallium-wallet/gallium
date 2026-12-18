@@ -11,6 +11,7 @@ use bitcoin::bip32::DerivationPath;
 use bitcoin::{Address, Amount, OutPoint, Txid};
 use illidium_chain::ChainSource;
 use illidium_chain::demo::{DemoChain, DemoClient, GenTx, generate_history};
+use illidium_chain::net::{Proxy, Target};
 use illidium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
 use illidium_core::keys::KeychainId;
 use illidium_core::message::verify_message;
@@ -46,12 +47,13 @@ fn backend_of(demo: bool) -> &'static str {
     if demo { BACKEND_DEMO } else { BACKEND_ELECTRUM }
 }
 
-/// Stands in for a server while none is configured.
-struct NoServer;
+/// Stands in for a server while none is configured (or the settings
+/// cannot be used): the text says why.
+struct NoServer(&'static str);
 
 impl ChainSource for NoServer {
     fn description(&self) -> String {
-        "no Electrum server: add one in Settings".into()
+        self.0.into()
     }
     fn watch(&mut self, _: &[bitcoin::ScriptBuf]) {}
     fn poll(&mut self) -> Vec<illidium_core::events::ChainEvent> {
@@ -865,10 +867,23 @@ impl App {
             return Box::new(DemoClient::new(self.chain.clone()));
         }
         let mut c: Box<dyn ChainSource> = match self.settings.servers.first() {
-            Some(srv) => Box::new(illidium_chain::electrum::ElectrumClient::new(
-                &srv.host, srv.port, srv.tls, w.chain,
-            )),
-            None => Box::new(NoServer),
+            // A proxy that cannot be used means no connection, never a
+            // direct one.
+            Some(srv) => match Proxy::parse(&self.settings.tor_proxy) {
+                Ok(proxy) => Box::new(illidium_chain::electrum::ElectrumClient::new(
+                    Target {
+                        host: srv.host.clone(),
+                        port: srv.port,
+                        tls: srv.tls,
+                        pin: srv.cert.clone(),
+                        proxy,
+                        isolation: String::new(),
+                    },
+                    w.chain,
+                )),
+                Err(_) => Box::new(NoServer("the proxy setting is invalid: fix it in Settings")),
+            },
+            None => Box::new(NoServer("no Electrum server: add one in Settings")),
         };
         c.resume(w.known_txs());
         c
@@ -1536,6 +1551,12 @@ impl App {
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
+            if let Some(pin) = s.client.learned_pin()
+                && !s.wallet.borrow().demo
+            {
+                self.pin_certificate(pin);
+            }
+            let s = &mut self.sessions[i];
             if s.dirty()
                 && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS)
                 && !self.signer.saving(&s.file)
@@ -3146,6 +3167,7 @@ impl App {
                     host: s.host.as_str().into(),
                     port: s.port as i32,
                     tls: s.tls,
+                    cert: s.cert.clone().unwrap_or_default().into(),
                 })
                 .collect::<Vec<_>>(),
         ));
@@ -3167,6 +3189,7 @@ impl App {
                         host: host.into(),
                         port: port as i32,
                         tls: d.get_new_tls(),
+                        cert: Default::default(),
                     });
                     d.set_new_host("".into());
                     d.set_ok(true);
@@ -3204,8 +3227,14 @@ impl App {
                 host: r.host.to_string(),
                 port: r.port as u16,
                 tls: r.tls,
+                cert: Some(r.cert.to_string()).filter(|c| !c.is_empty()),
             })
             .collect();
+        if let Err(e) = Proxy::parse(&d.get_tor_proxy()) {
+            d.set_ok(false);
+            d.set_message(e.into());
+            return;
+        }
         let st = Settings {
             unit_sat: d.get_unit() == 1,
             rbf: d.get_rbf(),
@@ -3230,7 +3259,11 @@ impl App {
                 d.set_message(format!("Could not save: {e}").into());
             }
         }
-        let servers_changed = st.servers.first() != self.settings.servers.first();
+        let first = |s: &Settings| s.servers.first().cloned();
+        let servers_changed = match (first(&st), first(&self.settings)) {
+            (Some(a), Some(b)) => !a.same_endpoint(&b) || a.cert != b.cert,
+            (a, b) => a.is_some() != b.is_some(),
+        } || st.tor_proxy != self.settings.tor_proxy;
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
         for s in &self.sessions {
@@ -3239,7 +3272,7 @@ impl App {
         }
         self.settings = st;
         if servers_changed {
-            // Reconnect every non-demo wallet to the new first server.
+            // Reconnect every non-demo wallet (new first server or proxy).
             for i in 0..self.sessions.len() {
                 let demo = self.sessions[i].wallet.borrow().demo;
                 if !demo {
@@ -3251,6 +3284,24 @@ impl App {
             }
         }
         self.refresh();
+    }
+
+    /// Saves the certificate a client pinned on first use with the first
+    /// server (the one clients connect to).
+    fn pin_certificate(&mut self, pin: String) {
+        let Some(srv) = self.settings.servers.first_mut() else {
+            return;
+        };
+        if !srv.tls || srv.cert.as_ref() == Some(&pin) {
+            return;
+        }
+        if srv.cert.is_some() {
+            // A client made before a change: it pinned what it saw first,
+            // and the saved pin stays.
+            return;
+        }
+        srv.cert = Some(pin);
+        let _ = self.settings.save();
     }
 
     fn open_alerts(&mut self) {
@@ -3787,16 +3838,19 @@ impl App {
                 host: "electrum.example.org".into(),
                 port: 50002,
                 tls: true,
+                cert: Some("ab".repeat(32)),
             },
             Server {
                 host: "10.0.0.5".into(),
                 port: 50001,
                 tls: false,
+                cert: None,
             },
             Server {
                 host: "fulcrum.example.net".into(),
                 port: 50002,
                 tls: true,
+                cert: None,
             },
         ];
         self.open_settings();

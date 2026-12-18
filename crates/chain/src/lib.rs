@@ -6,6 +6,7 @@ use illidium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 
 pub mod demo;
 pub mod electrum;
+pub mod net;
 pub mod spv;
 
 pub trait ChainSource {
@@ -21,6 +22,11 @@ pub trait ChainSource {
     /// the first `watch`: a client may skip fetching and reporting them
     /// again, and reports only what changed.
     fn resume(&mut self, _known: Vec<(Transaction, TxStatus)>) {}
+    /// A server certificate pinned on first use (SHA-256 hex), for the
+    /// app to save with the server.
+    fn learned_pin(&self) -> Option<String> {
+        None
+    }
     /// Whether the backend currently reaches its chain.
     fn connected(&self) -> bool {
         true

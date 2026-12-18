@@ -614,6 +614,8 @@ export struct ServerRow {
     host: string,
     port: int,
     tls: bool,
+    /// SHA-256 of a pinned self-signed certificate; empty: none.
+    cert: string,
 }
 
 export component SettingsDialog inherits Window {
@@ -749,7 +751,7 @@ export component SettingsDialog inherits Window {
 
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Network"; }
-                Muted { text: "Used when connecting to real Electrum servers (milestone 2). The demo chain ignores these settings."; }
+                Muted { text: "Wallets connect to the first server. The demo chain ignores these settings."; }
                 // Servers: a fixed-height list, so the window never grows.
                 Rectangle {
                     height: 150px;
@@ -765,7 +767,7 @@ export component SettingsDialog inherits Window {
                                 spacing: Theme.s3;
                                 HeaderCell { text: "Server"; horizontal-stretch: 1; }
                                 HeaderCell { text: "Port"; width: 60px; numeric: true; }
-                                HeaderCell { text: "Transport"; width: 90px; }
+                                HeaderCell { text: "Transport"; width: 120px; }
                             }
                         }
                         ListView {
@@ -780,7 +782,11 @@ export component SettingsDialog inherits Window {
                                     spacing: Theme.s3;
                                     Cell { text: srv.host; font-family: Theme.mono; horizontal-stretch: 1; }
                                     Cell { text: srv.port; width: 60px; numeric: true; }
-                                    Cell { text: srv.tls ? "TLS" : "plain TCP"; width: 90px; dim: !srv.tls; }
+                                    Cell {
+                                        text: !srv.tls ? "plain TCP" : srv.cert != "" ? "TLS · pinned" : "TLS";
+                                        width: 120px;
+                                        dim: !srv.tls;
+                                    }
                                 }
                             }
                         }
@@ -827,13 +833,14 @@ export component SettingsDialog inherits Window {
                 }
                 HorizontalLayout {
                     spacing: Theme.s3;
-                    FieldLabel { text: "Tor SOCKS5 proxy"; width: 200px; }
+                    FieldLabel { text: "SOCKS5 proxy (Tor)"; width: 200px; }
                     LineEdit {
                         placeholder-text: "127.0.0.1:9050 (empty: direct)";
                         text <=> root.tor-proxy;
                         font-family: Theme.mono;
                     }
                 }
+                Muted { text: "Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A self-signed TLS certificate is pinned the first time; remove and add the server again to accept a new one."; }
                 HorizontalLayout {
                     spacing: Theme.s3;
                     FieldLabel { text: "Agree on chain tip across"; width: 200px; }

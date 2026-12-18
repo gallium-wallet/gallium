@@ -9,6 +9,17 @@ pub struct Server {
     pub host: String,
     pub port: u16,
     pub tls: bool,
+    /// SHA-256 of the server's self-signed TLS certificate, pinned on
+    /// first use (cleared by removing the server).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert: Option<String>,
+}
+
+impl Server {
+    /// Same server and transport (whatever was pinned).
+    pub fn same_endpoint(&self, o: &Server) -> bool {
+        self.host == o.host && self.port == o.port && self.tls == o.tls
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -31,7 +42,8 @@ pub struct Settings {
     pub dust_threshold: u64,
     /// Electrum servers (used from milestone 2).
     pub servers: Vec<Server>,
-    /// SOCKS5 proxy for Tor, e.g. "127.0.0.1:9050"; empty: direct.
+    /// SOCKS5 proxy, e.g. "127.0.0.1:9050" (Tor) or
+    /// "user:password@host:port"; empty: direct.
     pub tor_proxy: String,
     /// Compare the chain tip across this many servers before trusting it.
     pub min_servers: u32,

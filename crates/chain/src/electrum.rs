@@ -29,7 +29,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -46,13 +45,13 @@ use illidium_core::types::Chain;
 use serde_json::{Value, json};
 
 use crate::ChainSource;
+use crate::net::{self, Conn, Target};
 use crate::spv::{self, Checkpoint, HeaderChain, INTERVAL, SpvError};
 
 /// Requests written before waiting for answers.
 const CHUNK: usize = 500;
 /// Longest wait for an answer before the connection is given up.
 const TIMEOUT: Duration = Duration::from_secs(60);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(60);
 /// Proofs for blocks this close to the tip are checked again on every
@@ -82,6 +81,8 @@ struct Shared {
     status: String,
     connected: bool,
     fees: Option<FeeEstimates>,
+    /// A self-signed certificate seen first on this connection (SHA-256).
+    new_pin: Option<String>,
 }
 
 enum Input {
@@ -104,10 +105,17 @@ pub struct ElectrumClient {
 }
 
 impl ElectrumClient {
-    /// Starts connecting to `host:port` in the background, for a wallet on
-    /// `chain` (whose checkpoint the server's chain must contain).
-    pub fn new(host: &str, port: u16, tls: bool, chain: Chain) -> Self {
-        let server = format!("{host}:{port}");
+    /// Starts connecting in the background, for a wallet on `chain` (whose
+    /// checkpoint the server's chain must contain).
+    pub fn new(mut target: Target, chain: Chain) -> Self {
+        let server = format!("{}:{}", target.host, target.port);
+        if target.isolation.is_empty() {
+            // Its own Tor circuit (see `net`).
+            target.isolation = format!(
+                "illidium-{:016x}",
+                bitcoin::secp256k1::rand::random::<u64>()
+            );
+        }
         let (input, rx) = channel();
         let (ev_tx, events) = channel();
         let shared = Arc::new(Mutex::new(Shared {
@@ -115,15 +123,14 @@ impl ElectrumClient {
             ..Default::default()
         }));
         let w = Worker {
-            host: host.into(),
-            port,
-            tls,
+            target,
             input_tx: input.clone(),
             input: rx,
             events: ev_tx,
             shared: shared.clone(),
             conn_gen: 0,
             stream: None,
+            conn: None,
             next_id: 0,
             answers: HashMap::new(),
             later: Vec::new(),
@@ -198,6 +205,10 @@ impl ChainSource for ElectrumClient {
         self.shared.lock().map(|s| s.connected).unwrap_or(false)
     }
 
+    fn learned_pin(&self) -> Option<String> {
+        self.shared.lock().ok().and_then(|s| s.new_pin.clone())
+    }
+
     fn fee_estimates(&self) -> FeeEstimates {
         self.shared
             .lock()
@@ -225,16 +236,16 @@ fn conn(e: impl std::fmt::Display) -> Error {
 }
 
 struct Worker {
-    host: String,
-    port: u16,
-    tls: bool,
+    target: Target,
     input_tx: Sender<Input>,
     input: Receiver<Input>,
     events: Sender<ChainEvent>,
     shared: Arc<Mutex<Shared>>,
     /// Connection generation: lines of older connections are ignored.
     conn_gen: u64,
-    stream: Option<TcpStream>,
+    stream: Option<Box<dyn Write + Send>>,
+    /// The open connection (closed on reconnect, so its reader ends).
+    conn: Option<Conn>,
     next_id: u64,
     answers: HashMap<u64, Result<Value, String>>,
     /// Notifications and commands that arrived while waiting for answers.
@@ -278,6 +289,9 @@ impl Worker {
         loop {
             let r = self.connect().and_then(|()| self.session());
             self.stream = None;
+            if let Some(c) = self.conn.take() {
+                c.close();
+            }
             match r {
                 Err(Error::Stop) => return,
                 Err(Error::Conn(e)) => {
@@ -346,41 +360,36 @@ impl Worker {
     }
 
     fn connect(&mut self) -> Res<()> {
-        if self.tls {
-            return Err(conn(
-                "TLS is not supported yet: use the server's TCP port (e.g. 50001)",
-            ));
-        }
-        self.set_status("connecting…", false);
-        let addrs: Vec<_> = (self.host.as_str(), self.port)
-            .to_socket_addrs()
-            .map_err(|e| conn(format!("cannot resolve {}: {e}", self.host)))?
-            .collect();
-        let mut last = String::from("no address");
-        let mut stream = None;
-        for a in addrs {
-            match TcpStream::connect_timeout(&a, CONNECT_TIMEOUT) {
-                Ok(s) => {
-                    stream = Some(s);
-                    break;
-                }
-                Err(e) => last = e.to_string(),
+        self.set_status(
+            match &self.target.proxy {
+                Some(p) => format!("connecting via proxy {p}…"),
+                None => "connecting…".into(),
+            },
+            false,
+        );
+        let c = net::connect(&self.target).map_err(conn)?;
+        if let Some(pin) = &c.new_pin {
+            // Pinned from now on (the app saves it with the server).
+            self.target.pin = Some(pin.clone());
+            if let Ok(mut g) = self.shared.lock() {
+                g.new_pin = Some(pin.clone());
             }
         }
-        let stream = stream.ok_or_else(|| conn(last))?;
-        stream.set_nodelay(true).map_err(conn)?;
-        stream
-            .set_write_timeout(Some(Duration::from_secs(30)))
-            .map_err(conn)?;
         self.conn_gen += 1;
         let conn_gen = self.conn_gen;
-        let reader = stream.try_clone().map_err(conn)?;
         let tx = self.input_tx.clone();
+        let Conn { reader, writer, .. } = c;
+        let c = Conn {
+            reader: Box::new(std::io::empty()),
+            writer: Box::new(std::io::sink()),
+            ..c
+        };
         thread::Builder::new()
             .name("electrum-reader".into())
             .spawn(move || read_lines(reader, conn_gen, tx))
             .map_err(conn)?;
-        self.stream = Some(stream);
+        self.stream = Some(writer);
+        self.conn = Some(c);
         self.answers.clear();
         self.later.clear();
         Ok(())
@@ -469,6 +478,11 @@ impl Worker {
             .call("server.version", json!([CLIENT, "1.4"]))?
             .map_err(|e| conn(format!("server.version: {e}")))?;
         let version = v.get(1).and_then(Value::as_str).unwrap_or("?").to_string();
+        let transport = self
+            .conn
+            .as_ref()
+            .map(|c| c.summary.clone())
+            .unwrap_or_default();
         let tip = self
             .call("blockchain.headers.subscribe", json!([]))?
             .map_err(conn)?;
@@ -496,7 +510,7 @@ impl Worker {
             };
             self.set_status(
                 format!(
-                    "connected (protocol {version}), {} scripts{checks}",
+                    "connected ({transport}, protocol {version}), {} scripts{checks}",
                     self.scripts.len()
                 ),
                 true,
@@ -1036,7 +1050,7 @@ fn header_time(hex: &str) -> Option<u64> {
     Some(u32::from_le_bytes(b[68..72].try_into().ok()?) as u64)
 }
 
-fn read_lines(stream: TcpStream, conn_gen: u64, tx: Sender<Input>) {
+fn read_lines(stream: Box<dyn Read + Send>, conn_gen: u64, tx: Sender<Input>) {
     let mut r = BufReader::with_capacity(1 << 16, stream);
     let mut line = Vec::new();
     loop {
@@ -1147,6 +1161,17 @@ mod tests {
         port
     }
 
+    fn local(port: u16) -> Target {
+        Target {
+            host: "127.0.0.1".into(),
+            port,
+            tls: false,
+            pin: None,
+            proxy: None,
+            isolation: String::new(),
+        }
+    }
+
     fn payment(spk: &ScriptBuf) -> Transaction {
         Transaction {
             version: Version::TWO,
@@ -1190,7 +1215,7 @@ mod tests {
         // Claimed in the checkpoint block, whose header we trust: but the
         // transaction is not under its merkle root.
         let port = lying_server(cp.height, cp.header, tx.clone(), cp.height);
-        let mut c = ElectrumClient::new("127.0.0.1", port, false, Chain::Mainnet);
+        let mut c = ElectrumClient::new(local(port), Chain::Mainnet);
         c.watch(std::slice::from_ref(&spk));
         let (events, d) = wait_for(&mut c, |e, d| {
             d.contains("not proven") && e.iter().any(|e| matches!(e, ChainEvent::Tx { .. }))
@@ -1216,7 +1241,7 @@ mod tests {
         let spk = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
         let tx = payment(&spk);
         let port = lying_server(cp.height + 1, forged, tx, cp.height + 1);
-        let mut c = ElectrumClient::new("127.0.0.1", port, false, Chain::Mainnet);
+        let mut c = ElectrumClient::new(local(port), Chain::Mainnet);
         c.watch(std::slice::from_ref(&spk));
         let (events, d) = wait_for(&mut c, |_, d| d.contains("disconnected"));
         assert!(d.contains("does not meet its proof of work"), "{d}");

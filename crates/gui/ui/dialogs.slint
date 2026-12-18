@@ -203,10 +203,18 @@ export component ReviewDialog inherits Window {
     in property <bool> busy;
     // Signed by the signer, not broadcast yet.
     in property <bool> signed;
+    // Multisig: "1 of 2 signatures …"; empty otherwise.
+    in property <string> progress;
+    // The wallet holds keys the signer can sign with.
+    in property <bool> can-sign: true;
+    // Another open wallet that holds a key of this multisig ("" none).
+    in property <string> other-wallet;
     callback sign();
+    callback sign-other();
     callback broadcast();
     callback cancel();
     callback copy-psbt();
+    callback paste-psbt();
     callback copy-signed();
 
     VerticalLayout {
@@ -240,16 +248,31 @@ export component ReviewDialog inherits Window {
             color: Theme.warning;
             wrap: word-wrap;
         }
+        if root.progress != "" && !root.signed: Text {
+            text: root.progress;
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        if !root.can-sign && !root.signed: Text {
+            text: "This wallet has no keys here: Copy PSBT, sign it on the other device or wallet, then Paste signed PSBT (from the clipboard).";
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
         if root.signed: Text {
-            text: "✓ Signed on the signer. Not sent yet: Broadcast sends it to the network.";
+            text: "✓ Signed. Not sent yet: Broadcast sends it to the network.";
             color: Theme.positive;
             wrap: word-wrap;
         }
         HorizontalLayout {
             spacing: Theme.s2;
             if !root.signed: Button {
-                text: "Copy unsigned PSBT";
+                text: root.progress != "" ? "Copy PSBT" : "Copy unsigned PSBT";
                 clicked => { root.copy-psbt(); }
+            }
+            if !root.signed: Button {
+                text: "Paste signed PSBT";
+                enabled: !root.busy;
+                clicked => { root.paste-psbt(); }
             }
             if root.signed: Button {
                 text: "Copy signed transaction";
@@ -260,7 +283,12 @@ export component ReviewDialog inherits Window {
                 text: root.signed ? "Discard" : "Cancel";
                 clicked => { root.cancel(); }
             }
-            if !root.signed: Button {
+            if !root.signed && root.other-wallet != "": Button {
+                text: "Sign with " + root.other-wallet;
+                enabled: !root.busy;
+                clicked => { root.sign-other(); }
+            }
+            if !root.signed && root.can-sign: Button {
                 text: "Sign";
                 primary: true;
                 enabled: !root.busy;
@@ -363,7 +391,10 @@ export component WalletInfoDialog inherits Window {
     in-out property <string> custom-path;
     in property <string> message;
     in property <bool> ok;
+    // A multisig's descriptor (its backup), "" for other wallets.
+    in property <string> descriptor;
     callback show-seed();
+    callback copy-descriptor();
     callback add-standard();
     callback add-custom();
 
@@ -387,6 +418,20 @@ export component WalletInfoDialog inherits Window {
                 Muted {
                     text: "They appear only on the signer's screen, one word at a time.";
                     vertical-alignment: center;
+                }
+            }
+
+            if root.descriptor != "": VerticalLayout {
+                spacing: Theme.s2;
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Multisig descriptor"; }
+                Muted { text: "Seed words alone cannot restore a multisig: keep this list of all its keys with them (on paper, or a file you back up)."; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Copy descriptor";
+                        clicked => { root.copy-descriptor(); }
+                    }
                 }
             }
 
@@ -450,8 +495,7 @@ export component WalletInfoDialog inherits Window {
 export component ImportKeysDialog inherits Window {
     title: "Import private keys";
     preferred-width: 640px;
-    preferred-height: 420px;
-    in-out property <string> keys;
+    preferred-height: 300px;
     in property <[string]> compartments;
     in-out property <int> compartment: 0;
     in-out property <bool> legacy: true;
@@ -466,10 +510,9 @@ export component ImportKeysDialog inherits Window {
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
-        Muted { text: "One WIF key per line (K…, L… or 5…). Uncompressed keys (5…) can only be watched as legacy addresses."; }
-        TextEdit {
-            text <=> root.keys;
-            vertical-stretch: 1;
+        Text {
+            text: "The keys are pasted on Illidium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
+            wrap: word-wrap;
         }
         HorizontalLayout {
             spacing: Theme.s3;
@@ -503,7 +546,7 @@ export component ImportKeysDialog inherits Window {
                 clicked => { root.dismiss(); }
             }
             Button {
-                text: "Import";
+                text: "Enter keys on the signer";
                 primary: true;
                 clicked => { root.import(); }
             }
@@ -614,6 +657,8 @@ export struct ServerRow {
     host: string,
     port: int,
     tls: bool,
+    /// The network it serves ("Mainnet", "Testnet4", "Signet", "Regtest").
+    network: string,
     /// SHA-256 of a pinned self-signed certificate; empty: none.
     cert: string,
 }
@@ -635,6 +680,7 @@ export component SettingsDialog inherits Window {
     in-out property <string> new-host;
     in-out property <string> new-port: "50001";
     in-out property <bool> new-tls;
+    in-out property <int> new-network: 0;
     in-out property <string> tor-proxy;
     in-out property <int> min-servers: 1;
     in property <string> message;
@@ -751,7 +797,7 @@ export component SettingsDialog inherits Window {
 
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Network"; }
-                Muted { text: "Wallets connect to the first server. The demo chain ignores these settings."; }
+                Muted { text: "Each wallet connects to the first server of its network. The demo chain ignores these settings."; }
                 // Servers: a fixed-height list, so the window never grows.
                 Rectangle {
                     height: 150px;
@@ -766,6 +812,7 @@ export component SettingsDialog inherits Window {
                                 padding-right: Theme.s2 + 12px;
                                 spacing: Theme.s3;
                                 HeaderCell { text: "Server"; horizontal-stretch: 1; }
+                                HeaderCell { text: "Network"; width: 80px; }
                                 HeaderCell { text: "Port"; width: 60px; numeric: true; }
                                 HeaderCell { text: "Transport"; width: 120px; }
                             }
@@ -781,6 +828,7 @@ export component SettingsDialog inherits Window {
                                     padding-right: Theme.s2;
                                     spacing: Theme.s3;
                                     Cell { text: srv.host; font-family: Theme.mono; horizontal-stretch: 1; }
+                                    Cell { text: srv.network; width: 80px; dim: srv.network != "Mainnet"; }
                                     Cell { text: srv.port; width: 60px; numeric: true; }
                                     Cell {
                                         text: !srv.tls ? "plain TCP" : srv.cert != "" ? "TLS · pinned" : "TLS";
@@ -811,16 +859,21 @@ export component SettingsDialog inherits Window {
                 }
                 HorizontalLayout {
                     spacing: Theme.s2;
-                    FieldLabel { text: "Add server"; width: 200px; }
+                    FieldLabel { text: "Add server"; width: 120px; }
                     LineEdit {
                         placeholder-text: "host";
                         text <=> root.new-host;
                         font-family: Theme.mono;
                     }
                     LineEdit {
-                        width: 80px;
+                        width: 70px;
                         text <=> root.new-port;
                         horizontal-alignment: right;
+                    }
+                    ComboBox {
+                        width: 120px;
+                        model: ["Mainnet", "Testnet4", "Signet", "Regtest"];
+                        current-index <=> root.new-network;
                     }
                     CheckBox {
                         text: "TLS";
@@ -840,7 +893,7 @@ export component SettingsDialog inherits Window {
                         font-family: Theme.mono;
                     }
                 }
-                Muted { text: "Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A self-signed TLS certificate is pinned the first time; remove and add the server again to accept a new one."; }
+                Muted { text: "Test networks come with public servers (remove them if you run your own). Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A self-signed TLS certificate is pinned the first time; remove and add the server again to accept a new one."; }
                 HorizontalLayout {
                     spacing: Theme.s3;
                     FieldLabel { text: "Agree on chain tip across"; width: 200px; }
@@ -973,8 +1026,111 @@ export component NewWalletDialog inherits Window {
     }
 }
 
+/// The wallets in the signer's folder, with Open, Import and New: the
+/// start screen when no wallet is open, and the "+" dialog.
+export component WalletChooser inherits VerticalLayout {
+    in property <[WalletFileRow]> wallets;
+    in-out property <int> selected: -1;
+    in property <string> folder;
+    in property <bool> busy;
+    in property <string> message;
+    // In a dialog: a Cancel button.
+    in property <bool> cancel;
+    callback open();
+    callback import();
+    callback new();
+    callback dismiss();
+    spacing: Theme.s3;
+    Rectangle {
+        vertical-stretch: 1;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4px;
+        clip: true;
+        VerticalLayout {
+            TableHeader {
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    padding-right: Theme.s2 + 12px;
+                    spacing: Theme.s3;
+                    HeaderCell { text: ""; width: 20px; }
+                    HeaderCell { text: "Wallet"; horizontal-stretch: 1; }
+                    HeaderCell { text: "Network"; width: 90px; }
+                    HeaderCell { text: "Last saved"; width: 130px; }
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for w[i] in root.wallets: RowBase {
+                    index: i;
+                    selected: root.selected == i;
+                    clicked => { root.selected = i; }
+                    double-clicked => {
+                        root.selected = i;
+                        if !w.is-open && !root.busy { root.open(); }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s3;
+                        Cell { text: w.encrypted ? "🔒" : ""; width: 20px; }
+                        Cell {
+                            text: w.name + (w.demo ? "  (demo)" : "") + (w.is-open ? "  — open" : "");
+                            horizontal-stretch: 1;
+                            dim: w.is-open;
+                        }
+                        Cell { text: w.network; width: 90px; dim: true; }
+                        Cell { text: w.modified; width: 130px; dim: true; }
+                    }
+                }
+            }
+            if root.wallets.length == 0: Muted {
+                text: root.folder == "" ? "Asking the signer for the wallet files…" : "No saved wallets yet: make a new one or import one.";
+                horizontal-alignment: center;
+                height: 80px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.folder != "": Muted { text: "Folder: " + root.folder + " · encrypted wallets (🔒) ask for their password on the signer."; }
+    if root.message != "": Text {
+        text: root.message;
+        color: Theme.negative;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Theme.s2;
+        if root.busy: Text {
+            text: "Continue on the signer…";
+            color: Theme.warning;
+            vertical-alignment: center;
+        }
+        Rectangle { }
+        if root.cancel: Button {
+            text: "Cancel";
+            clicked => { root.dismiss(); }
+        }
+        Button {
+            text: "Import wallet…";
+            enabled: !root.busy;
+            clicked => { root.import(); }
+        }
+        Button {
+            text: "New wallet…";
+            enabled: !root.busy;
+            clicked => { root.new(); }
+        }
+        Button {
+            text: "Open wallet";
+            primary: true;
+            enabled: !root.busy && root.selected >= 0 && root.selected < root.wallets.length && !root.wallets[root.selected].is-open;
+            clicked => { root.open(); }
+        }
+    }
+}
+
 export component OpenWalletDialog inherits Window {
-    title: "Open wallet";
+    title: "Wallets";
     preferred-width: 760px;
     preferred-height: 460px;
     in property <[WalletFileRow]> wallets;
@@ -983,86 +1139,20 @@ export component OpenWalletDialog inherits Window {
     in property <bool> busy;
     in property <string> message;
     callback open();
+    callback import();
+    callback new();
     callback dismiss();
-    VerticalLayout {
+    WalletChooser {
         padding: Theme.s4;
-        spacing: Theme.s3;
-        Rectangle {
-            vertical-stretch: 1;
-            border-width: 1px;
-            border-color: Theme.line;
-            border-radius: 4px;
-            clip: true;
-            VerticalLayout {
-                TableHeader {
-                    HorizontalLayout {
-                        padding-left: Theme.s2;
-                        padding-right: Theme.s2 + 12px;
-                        spacing: Theme.s3;
-                        HeaderCell { text: ""; width: 20px; }
-                        HeaderCell { text: "Wallet"; horizontal-stretch: 1; }
-                        HeaderCell { text: "Network"; width: 90px; }
-                        HeaderCell { text: "Last saved"; width: 130px; }
-                    }
-                }
-                ListView {
-                    vertical-stretch: 1;
-                    for w[i] in root.wallets: RowBase {
-                        index: i;
-                        selected: root.selected == i;
-                        clicked => { root.selected = i; }
-                        double-clicked => {
-                            root.selected = i;
-                            if !w.is-open { root.open(); }
-                        }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2;
-                            spacing: Theme.s3;
-                            Cell { text: w.encrypted ? "🔒" : ""; width: 20px; }
-                            Cell {
-                                text: w.name + (w.demo ? "  (demo)" : "") + (w.is-open ? "  — open" : "");
-                                horizontal-stretch: 1;
-                                dim: w.is-open;
-                            }
-                            Cell { text: w.network; width: 90px; dim: true; }
-                            Cell { text: w.modified; width: 130px; dim: true; }
-                        }
-                    }
-                }
-                if root.wallets.length == 0: Muted {
-                    text: "No saved wallets yet.";
-                    horizontal-alignment: center;
-                    height: 80px;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        Muted { text: "Folder: " + root.folder; }
-        Muted { text: "Encrypted wallets (🔒) ask for their password on the signer."; }
-        Text {
-            text: root.message;
-            color: Theme.negative;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            spacing: Theme.s2;
-            alignment: end;
-            if root.busy: Text {
-                text: "Continue on the signer…";
-                color: Theme.warning;
-                vertical-alignment: center;
-            }
-            Button {
-                text: "Cancel";
-                clicked => { root.dismiss(); }
-            }
-            Button {
-                text: "Open";
-                primary: true;
-                enabled: !root.busy && root.selected >= 0 && root.selected < root.wallets.length && !root.wallets[root.selected].is-open;
-                clicked => { root.open(); }
-            }
-        }
+        wallets: root.wallets;
+        selected <=> root.selected;
+        folder: root.folder;
+        busy: root.busy;
+        message: root.message;
+        cancel: true;
+        open => { root.open(); }
+        import => { root.import(); }
+        new => { root.new(); }
+        dismiss => { root.dismiss(); }
     }
 }

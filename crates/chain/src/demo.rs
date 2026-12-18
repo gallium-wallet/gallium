@@ -66,7 +66,14 @@ pub fn random_external_spk(t: ScriptType) -> ScriptBuf {
     rng.fill_bytes(&mut b20);
     match t {
         ScriptType::P2pkh => ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array(b20)),
-        ScriptType::P2shP2wpkh => ScriptBuf::new_p2sh(&ScriptHash::from_byte_array(b20)),
+        ScriptType::P2shP2wpkh | ScriptType::P2shP2wshMulti => {
+            ScriptBuf::new_p2sh(&ScriptHash::from_byte_array(b20))
+        }
+        ScriptType::P2wshMulti => {
+            let mut b32 = [0u8; 32];
+            rng.fill_bytes(&mut b32);
+            ScriptBuf::new_p2wsh(&bitcoin::WScriptHash::from_byte_array(b32))
+        }
         ScriptType::P2wpkh => ScriptBuf::new_p2wpkh(&WPubkeyHash::from_byte_array(b20)),
         ScriptType::P2tr => {
             let mut b32 = [0u8; 32];

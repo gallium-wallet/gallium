@@ -55,13 +55,17 @@ impl Chain {
     }
 }
 
-/// Single-key script types. Multisig comes later through descriptors.
+/// Script types: the four single-key ones ([`ScriptType::ALL`]) and
+/// multisig behind P2WSH or P2SH-P2WSH (see `multisig`), whose addresses
+/// come from several keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ScriptType {
     P2pkh,
     P2shP2wpkh,
     P2wpkh,
     P2tr,
+    P2wshMulti,
+    P2shP2wshMulti,
 }
 
 impl ScriptType {
@@ -72,6 +76,8 @@ impl ScriptType {
         ScriptType::P2pkh,
     ];
 
+    pub const MULTI: [ScriptType; 2] = [ScriptType::P2wshMulti, ScriptType::P2shP2wshMulti];
+
     /// BIP purpose for the standard derivation path of this type.
     pub fn purpose(self) -> u32 {
         match self {
@@ -79,6 +85,7 @@ impl ScriptType {
             ScriptType::P2shP2wpkh => 49,
             ScriptType::P2wpkh => 84,
             ScriptType::P2tr => 86,
+            ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => 48,
         }
     }
 
@@ -88,10 +95,21 @@ impl ScriptType {
             ScriptType::P2shP2wpkh => "Nested SegWit (P2SH-P2WPKH)",
             ScriptType::P2wpkh => "Native SegWit (P2WPKH)",
             ScriptType::P2tr => "Taproot (P2TR)",
+            ScriptType::P2wshMulti => "Multisig (P2WSH)",
+            ScriptType::P2shP2wshMulti => "Nested multisig (P2SH-P2WSH)",
         }
     }
 
+    /// A short name (single-key and multisig types).
     pub fn parse(s: &str) -> Option<ScriptType> {
+        ScriptType::ALL
+            .into_iter()
+            .chain(ScriptType::MULTI)
+            .find(|t| t.short() == s)
+    }
+
+    /// A single-key type by its short name.
+    pub fn parse_single(s: &str) -> Option<ScriptType> {
         ScriptType::ALL.into_iter().find(|t| t.short() == s)
     }
 
@@ -101,7 +119,13 @@ impl ScriptType {
             ScriptType::P2shP2wpkh => "nested",
             ScriptType::P2wpkh => "segwit",
             ScriptType::P2tr => "taproot",
+            ScriptType::P2wshMulti => "multisig",
+            ScriptType::P2shP2wshMulti => "nested-multisig",
         }
+    }
+
+    pub fn is_multisig(self) -> bool {
+        matches!(self, ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti)
     }
 
     /// Whether an uncompressed public key may be used (only legacy P2PKH).
@@ -109,13 +133,17 @@ impl ScriptType {
         self == ScriptType::P2pkh
     }
 
-    /// Estimated virtual size of one input of this type, signed.
+    /// Estimated virtual size of one input of this type, signed (for
+    /// multisig a 2-of-3 guess: see `multisig::input_vbytes`).
     pub fn input_vbytes(self) -> f64 {
         match self {
             ScriptType::P2pkh => 148.0,
             ScriptType::P2shP2wpkh => 91.0,
             ScriptType::P2wpkh => 68.0,
             ScriptType::P2tr => 57.5,
+            ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
+                crate::multisig::input_vbytes(self, 2, 3)
+            }
         }
     }
 
@@ -124,7 +152,7 @@ impl ScriptType {
     }
 
     /// The address of `pk` in this script type, or `None` when the type cannot
-    /// use the key (segwit/taproot with an uncompressed key).
+    /// use the key (segwit/taproot with an uncompressed key, multisig).
     pub fn address<C: Verification>(
         self,
         secp: &Secp256k1<C>,
@@ -152,6 +180,7 @@ impl ScriptType {
                     network,
                 ))
             }
+            ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => None,
         }
     }
 }

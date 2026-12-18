@@ -6,6 +6,8 @@
 //! - single-key output descriptors of an account: `pkh(…)`, `sh(wpkh(…))`,
 //!   `wpkh(…)`, `tr(…)` with `…/<0;1>/*`, `…/0/*` or `…/1/*` (a checksum
 //!   `#…`, if present, must be right);
+//! - multisig descriptors: `wsh(sortedmulti(…))`, `sh(wsh(sortedmulti(…)))`
+//!   (see `multisig`);
 //! - addresses (P2PKH, P2SH, P2WPKH, P2TR).
 //!
 //! Error messages never repeat the input: a private key pasted by mistake
@@ -31,13 +33,17 @@ pub enum WatchItem {
         origin: Option<(Fingerprint, DerivationPath)>,
     },
     Address(Address),
+    /// A multisig account (all its keys).
+    Multisig(crate::multisig::Policy),
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WatchError {
     #[error("this is a private key; only public keys and addresses can be watched")]
     Private,
-    #[error("multisig extended keys (Ypub/Zpub) are not supported yet")]
+    #[error(
+        "a multisig key (Ypub/Zpub) alone is not enough: paste the multisig descriptor with all keys"
+    )]
     Multisig,
     #[error("for another network than this wallet's ({0})")]
     Network(&'static str),
@@ -70,9 +76,18 @@ fn looks_private(s: &str) -> bool {
     p && s.len() > 100
 }
 
-/// An extended public key in any SLIP-132 form, and the script type its
-/// prefix implies (`None` for xpub/tpub).
+/// An extended public key in any single-key SLIP-132 form, and the script
+/// type its prefix implies (`None` for xpub/tpub).
 pub fn parse_xpub(s: &str) -> Result<(Xpub, Option<ScriptType>), WatchError> {
+    match parse_any_xpub(s)? {
+        (_, Some(t)) if t.is_multisig() => Err(WatchError::Multisig),
+        r => Ok(r),
+    }
+}
+
+/// Like [`parse_xpub`], also taking the multisig forms (Ypub, Zpub, Upub,
+/// Vpub).
+pub fn parse_any_xpub(s: &str) -> Result<(Xpub, Option<ScriptType>), WatchError> {
     if looks_private(s) {
         return Err(WatchError::Private);
     }
@@ -88,7 +103,10 @@ pub fn parse_xpub(s: &str) -> Result<(Xpub, Option<ScriptType>), WatchError> {
         TPUB => (false, None),
         UPUB => (false, Some(ScriptType::P2shP2wpkh)),
         VPUB => (false, Some(ScriptType::P2wpkh)),
-        YPUB_MS | ZPUB_MS | UPUB_MS | VPUB_MS => return Err(WatchError::Multisig),
+        YPUB_MS => (true, Some(ScriptType::P2shP2wshMulti)),
+        ZPUB_MS => (true, Some(ScriptType::P2wshMulti)),
+        UPUB_MS => (false, Some(ScriptType::P2shP2wshMulti)),
+        VPUB_MS => (false, Some(ScriptType::P2wshMulti)),
         // xprv, yprv, zprv, tprv, uprv, vprv (and multisig forms).
         0x0488_ade4 | 0x049d_7878 | 0x04b2_430c | 0x0435_8394 | 0x044a_4e28 | 0x045f_18bc
         | 0x0295_b005 | 0x02aa_7a99 | 0x0242_85b5 | 0x0257_5048 => {
@@ -179,7 +197,10 @@ fn parse_key_expr(s: &str) -> Result<KeyExpr, WatchError> {
     Ok((x, st, origin))
 }
 
-fn parse_descriptor(s: &str) -> Result<WatchItem, WatchError> {
+fn parse_descriptor(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
+    if s.contains("multi(") {
+        return crate::multisig::parse_descriptor(s, chain.network()).map(WatchItem::Multisig);
+    }
     let body = match s.split_once('#') {
         Some((d, sum)) => {
             if descriptor_checksum(d).as_deref() != Some(sum) {
@@ -241,7 +262,7 @@ pub fn parse_item(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
         return Err(WatchError::Private);
     }
     let item = if s.contains('(') {
-        parse_descriptor(s)?
+        parse_descriptor(s, chain)?
     } else if s.starts_with('[') {
         let (xpub, script_type, origin) = parse_key_expr_plain(s)?;
         WatchItem::Account {

@@ -55,6 +55,11 @@ pub enum KeyId {
     Address {
         address: String,
     },
+    Multisig {
+        script_type: String,
+        threshold: u32,
+        keys: Vec<String>,
+    },
 }
 
 fn key_id(k: &KeychainData) -> Result<KeyId, String> {
@@ -74,6 +79,13 @@ fn key_id(k: &KeychainData) -> Result<KeyId, String> {
         }),
         "address" => Ok(KeyId::Address {
             address: s(&k.address)?,
+        }),
+        "multisig" => Ok(KeyId::Multisig {
+            script_type: s(&k.script_type)?,
+            threshold: k
+                .threshold
+                .ok_or_else(|| format!("keychain {}: incomplete", k.name))?,
+            keys: k.keys.clone(),
         }),
         other => Err(format!("unknown keychain kind {other}")),
     }
@@ -328,11 +340,7 @@ pub fn create_watch_only(
     check_name(name)?;
     let mut w = watch_only_wallet(name, chain, items, default_type)?;
     w.dust_threshold = bitcoin::Amount::from_sat(dust);
-    let secrets = Secrets {
-        mnemonic: None,
-        master: None,
-        imported: Vec::new(),
-    };
+    let secrets = Secrets::empty();
     let key = password
         .map(|pw| Key32::new(pw, kdf).map_err(err))
         .transpose()?;
@@ -365,9 +373,97 @@ impl HeldSeed {
                 mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
                 master: Some(master),
                 imported: Vec::new(),
+                more: Vec::new(),
             },
             chain,
             passphrase: !passphrase.is_empty(),
+        })
+    }
+
+    /// *Slow* only for high iteration exponents: a seed from SLIP-39
+    /// shares (`secret`, already decrypted with its passphrase).
+    pub fn from_master_secret(
+        secret: &[u8],
+        passphrase: bool,
+        chain: Chain,
+    ) -> Result<HeldSeed, String> {
+        let master = bitcoin::bip32::Xpriv::new_master(chain.network(), secret).map_err(err)?;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        Ok(HeldSeed {
+            fingerprint: master.fingerprint(&secp).to_string(),
+            secrets: Secrets {
+                mnemonic: None,
+                master: Some(master),
+                imported: Vec::new(),
+                more: Vec::new(),
+            },
+            chain,
+            passphrase,
+        })
+    }
+
+    /// Single private keys (no seed).
+    pub fn from_keys(keys: Vec<bitcoin::PrivateKey>, chain: Chain) -> HeldSeed {
+        HeldSeed {
+            fingerprint: String::new(),
+            secrets: Secrets {
+                mnemonic: None,
+                master: None,
+                imported: keys,
+                more: Vec::new(),
+            },
+            chain,
+            passphrase: false,
+        }
+    }
+
+    /// The public keys of kept private keys.
+    pub fn held_keys(&self) -> Vec<illidium_pipe::HeldKey> {
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        self.secrets
+            .imported
+            .iter()
+            .map(|k| {
+                let pk = k.public_key(&secp);
+                illidium_pipe::HeldKey {
+                    pubkey: pk.to_string(),
+                    compressed: pk.compressed,
+                }
+            })
+            .collect()
+    }
+
+    /// `[fingerprint/path]xpub` at `path` (a multisig key).
+    pub fn key_at(&self, path: &str) -> Result<String, String> {
+        let master = self.secrets.master.as_ref().ok_or("no seed")?;
+        let (_, dp) = parse_path(path)?;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let mut x = master.derive_priv(&secp, &dp).map_err(err)?;
+        let xpub = bitcoin::bip32::Xpub::from_priv(&secp, &x);
+        x.private_key.non_secure_erase();
+        Ok(illidium_core::multisig::MultiKey {
+            fingerprint: master.fingerprint(&secp),
+            path: dp,
+            xpub,
+        }
+        .expr())
+    }
+
+    /// Whether this seed derives one of `p`'s keys.
+    pub fn holds_key_of(&self, p: &illidium_core::multisig::Policy) -> bool {
+        let Some(master) = self.secrets.master.as_ref() else {
+            return false;
+        };
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let fp = master.fingerprint(&secp);
+        p.keys.iter().any(|k| {
+            k.fingerprint == fp
+                && master.derive_priv(&secp, &k.path).is_ok_and(|mut x| {
+                    let ok =
+                        bitcoin::bip32::Xpub::from_priv(&secp, &x).public_key == k.xpub.public_key;
+                    x.private_key.non_secure_erase();
+                    ok
+                })
         })
     }
 
@@ -435,7 +531,7 @@ pub fn seed_wallet(
     let mut w = Wallet::seeded(name, chain);
     let mut paths = Vec::new();
     for a in accounts {
-        let t = ScriptType::parse(&a.script_type)
+        let t = ScriptType::parse_single(&a.script_type)
             .ok_or_else(|| format!("unknown script type {}", a.script_type))?;
         let kc = match &a.path {
             Some(p) => {
@@ -460,6 +556,101 @@ pub fn seed_wallet(
     Ok(w)
 }
 
+/// *Slow* with a password: writes the new wallet `w` with `secrets` to a
+/// new file in `dir`.
+pub fn write_new(
+    dir: &Path,
+    kdf: KdfParams,
+    mut w: Wallet,
+    secrets: &Secrets,
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
+    check_name(&w.name)?;
+    w.dust_threshold = bitcoin::Amount::from_sat(dust);
+    let key = password
+        .map(|pw| Key32::new(pw, kdf).map_err(err))
+        .transpose()?;
+    let vault = Vault::for_new(secrets, w.network(), password, true, kdf)?;
+    let file = illidium_store::new_file_name(&w.name).map_err(err)?;
+    let path = dir.join(&file);
+    let public = w.snapshot(NO_CACHE);
+    let ow = OpenWallet::new(file, path, key, vault, public)?;
+    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
+    Ok(ow)
+}
+
+/// The wallet of kept private keys, each watched as its script types.
+pub fn keys_wallet(
+    name: &str,
+    chain: Chain,
+    secrets: &Secrets,
+    keys: &[illidium_pipe::KeySpec],
+) -> Result<Wallet, String> {
+    use std::str::FromStr;
+    check_name(name)?;
+    if keys.is_empty() || keys.len() > illidium_pipe::MAX_KEYS {
+        return Err(format!("1 to {} keys at a time", illidium_pipe::MAX_KEYS));
+    }
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let mut w = Wallet::watch_only(name, chain);
+    for k in keys {
+        let pk = bitcoin::PublicKey::from_str(&k.pubkey).map_err(err)?;
+        if !secrets.imported.iter().any(|s| s.public_key(&secp) == pk) {
+            return Err("a key the signer does not have".into());
+        }
+        let types = k
+            .script_types
+            .iter()
+            .map(|t| ScriptType::parse_single(t).ok_or_else(|| format!("unknown script type {t}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        if types.is_empty() {
+            return Err("each key needs at least one address type".into());
+        }
+        w.import_pubkey(pk, &types, 0).map_err(err)?;
+    }
+    w.recompute();
+    Ok(w)
+}
+
+/// A multisig wallet from its descriptor and the kept seeds that hold
+/// some of its keys; returns it with their secrets combined. Every seed
+/// must be one of the keys.
+pub fn multisig_wallet(
+    name: &str,
+    chain: Chain,
+    descriptor: &str,
+    seeds: &[&HeldSeed],
+) -> Result<(Wallet, Secrets), String> {
+    check_name(name)?;
+    let policy =
+        illidium_core::multisig::parse_descriptor(descriptor, chain.network()).map_err(err)?;
+    let mut secrets = Secrets::empty();
+    for (i, h) in seeds.iter().enumerate() {
+        if h.chain != chain {
+            return Err("a seed for another network".into());
+        }
+        if !h.holds_key_of(&policy) {
+            return Err(format!(
+                "seed {} [{}] is none of the multisig's keys",
+                i + 1,
+                h.fingerprint
+            ));
+        }
+        if seeds[..i].iter().any(|o| o.fingerprint == h.fingerprint) {
+            return Err(format!("seed [{}] twice", h.fingerprint));
+        }
+        secrets.absorb(h.secrets()?);
+    }
+    let mut w = if seeds.is_empty() {
+        Wallet::watch_only(name, chain)
+    } else {
+        Wallet::seeded(name, chain)
+    };
+    w.add_multisig(policy).map_err(err)?;
+    Ok((w, secrets))
+}
+
 /// *Slow* with a password: a new wallet from a seed with `accounts`,
 /// written to a new file in `dir`.
 #[allow(clippy::too_many_arguments)]
@@ -473,18 +664,8 @@ pub fn create_from_seed(
     dust: u64,
     password: Option<&str>,
 ) -> Result<OpenWallet, String> {
-    let mut w = seed_wallet(name, chain, secrets, accounts)?;
-    w.dust_threshold = bitcoin::Amount::from_sat(dust);
-    let key = password
-        .map(|pw| Key32::new(pw, kdf).map_err(err))
-        .transpose()?;
-    let vault = Vault::for_new(secrets, w.network(), password, true, kdf)?;
-    let file = illidium_store::new_file_name(name).map_err(err)?;
-    let path = dir.join(&file);
-    let public = w.snapshot(NO_CACHE);
-    let ow = OpenWallet::new(file, path, key, vault, public)?;
-    illidium_store::save(&ow.path, &ow.file_data()?, ow.key.as_ref()).map_err(err)?;
-    Ok(ow)
+    let w = seed_wallet(name, chain, secrets, accounts)?;
+    write_new(dir, kdf, w, secrets, dust, password)
 }
 
 /// A watch-only wallet with `items` (for creating one, and for showing
@@ -821,5 +1002,79 @@ mod tests {
         for bad in ["", " x", "x ", "a\nb", &"x".repeat(65)] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn multisig_and_keys_wallets() {
+        let dir = tmp();
+        let seed = |w: &str| {
+            HeldSeed::new(&bip39::Mnemonic::parse(w).unwrap(), "", Chain::Testnet4).unwrap()
+        };
+        let a = seed(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        );
+        let b = seed("legal winner thank year wave sausage worth useful legal winner thank yellow");
+        let c =
+            seed("letter advice cage absurd amount doctor acoustic avoid letter advice cage above");
+        let keys: Vec<String> = [&a, &b, &c]
+            .iter()
+            .map(|h| h.key_at("48'/1'/0'/2'").unwrap())
+            .collect();
+        assert!(keys[0].starts_with("[73c5da0a/48h/1h/0h/2h]tpub"));
+        let desc = format!("wsh(sortedmulti(2,{}))", keys.join(","));
+        // Two of the seeds here; the third key elsewhere.
+        let (w, secrets) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &b]).unwrap();
+        assert_eq!(secrets.masters().count(), 2);
+        assert!(!w.is_watch_only());
+        // A seed that is none of the keys is refused.
+        let d = seed("zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong");
+        assert!(multisig_wallet("Vault", Chain::Testnet4, &desc, &[&d]).is_err());
+        assert!(multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &a]).is_err());
+        let first = w.addr(w.peek_fresh(0, false).unwrap()).address.to_string();
+        let mut ow = write_new(&dir, KdfParams::TEST, w, &secrets, 546, Some("pw")).unwrap();
+        ow.update(ow.public().clone()).unwrap();
+        let back = open(&ow.path, &ow.file, Some("pw"), KdfParams::TEST).unwrap();
+        let bw = back.wallet().unwrap();
+        assert_eq!(
+            bw.addr(bw.peek_fresh(0, false).unwrap())
+                .address
+                .to_string(),
+            first
+        );
+        assert_eq!(back.secrets().unwrap().unwrap().masters().count(), 2);
+
+        // Kept keys.
+        let k1 =
+            bitcoin::PrivateKey::from_wif("cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy")
+                .unwrap();
+        let mut k2 = k1;
+        k2.compressed = false;
+        let h = HeldSeed::from_keys(vec![k1, k2], Chain::Testnet4);
+        let list = h.held_keys();
+        assert!(list[0].compressed && !list[1].compressed);
+        let spec = |i: usize, t: &[&str]| illidium_pipe::KeySpec {
+            pubkey: list[i].pubkey.clone(),
+            script_types: t.iter().map(|s| s.to_string()).collect(),
+        };
+        let w = keys_wallet(
+            "Keys",
+            Chain::Testnet4,
+            &h.secrets,
+            &[spec(0, &["segwit", "legacy"]), spec(1, &["legacy"])],
+        )
+        .unwrap();
+        assert_eq!(w.addresses().len(), 3);
+        // Uncompressed keys only as legacy; unknown keys refused.
+        assert!(keys_wallet("Keys", Chain::Testnet4, &h.secrets, &[spec(1, &["segwit"])]).is_err());
+        let other = HeldSeed::from_keys(vec![], Chain::Testnet4);
+        assert!(
+            keys_wallet(
+                "Keys",
+                Chain::Testnet4,
+                &other.secrets,
+                &[spec(0, &["segwit"])]
+            )
+            .is_err()
+        );
     }
 }

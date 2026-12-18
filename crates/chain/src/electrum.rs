@@ -1051,15 +1051,14 @@ pub struct ScriptUse {
     pub balance: i64,
 }
 
-/// Asks the server once for the history and balance of each of
-/// `scripts`, on a connection of its own that is closed afterwards.
-/// Blocking: run it off the UI thread. The whole lookup must finish
-/// within `limit`.
-pub fn look_up(
+/// Sends `reqs` (after `server.version`, which gets id 0; the others
+/// get 1, 2, … in order) on a connection of its own, closed afterwards,
+/// and returns the answers by id. Blocking; must finish within `limit`.
+fn one_shot(
     target: &Target,
-    scripts: &[ScriptBuf],
+    reqs: Vec<(&'static str, Value)>,
     limit: Duration,
-) -> Result<Vec<ScriptUse>, String> {
+) -> Result<HashMap<u64, Result<Value, String>>, String> {
     let deadline = Instant::now() + limit;
     let mut target = target.clone();
     if target.isolation.is_empty() {
@@ -1085,14 +1084,10 @@ pub fn look_up(
         let _ = sock.shutdown(std::net::Shutdown::Both);
         r
     };
-    let mut reqs = vec![("server.version", json!([CLIENT, "1.4"]))];
-    for spk in scripts {
-        let h = script_hash(spk);
-        reqs.push(("blockchain.scripthash.get_history", json!([h])));
-        reqs.push(("blockchain.scripthash.get_balance", json!([h])));
-    }
+    let mut all = vec![("server.version", json!([CLIENT, "1.4"]))];
+    all.extend(reqs);
     let mut answers: HashMap<u64, Result<Value, String>> = HashMap::new();
-    for (chunk_no, chunk) in reqs.chunks(CHUNK).enumerate() {
+    for (chunk_no, chunk) in all.chunks(CHUNK).enumerate() {
         let first = (chunk_no * CHUNK) as u64;
         let mut buf = Vec::new();
         for (i, (method, params)) in chunk.iter().enumerate() {
@@ -1131,6 +1126,25 @@ pub fn look_up(
     if let Some(Err(e)) = answers.get(&0) {
         return Err(format!("server.version: {e}"));
     }
+    Ok(answers)
+}
+
+/// Asks the server once for the history and balance of each of
+/// `scripts`, on a connection of its own that is closed afterwards.
+/// Blocking: run it off the UI thread. The whole lookup must finish
+/// within `limit`.
+pub fn look_up(
+    target: &Target,
+    scripts: &[ScriptBuf],
+    limit: Duration,
+) -> Result<Vec<ScriptUse>, String> {
+    let mut reqs = Vec::new();
+    for spk in scripts {
+        let h = script_hash(spk);
+        reqs.push(("blockchain.scripthash.get_history", json!([h])));
+        reqs.push(("blockchain.scripthash.get_balance", json!([h])));
+    }
+    let mut answers = one_shot(target, reqs, limit)?;
     let mut out = Vec::with_capacity(scripts.len());
     for i in 0..scripts.len() as u64 {
         let history = answers
@@ -1157,6 +1171,108 @@ pub fn look_up(
         out.push(ScriptUse { txids, balance });
     }
     Ok(out)
+}
+
+/// An unspent output of one of the scripts asked for, with its whole
+/// parent transaction (whose txid was checked, so the amount is real).
+#[derive(Clone, Debug)]
+pub struct Coin {
+    /// Index into the scripts asked for.
+    pub script: usize,
+    pub outpoint: bitcoin::OutPoint,
+    pub parent: bitcoin::Transaction,
+    /// Confirmed (block height), or in the mempool.
+    pub height: Option<u32>,
+}
+
+impl Coin {
+    pub fn txout(&self) -> &bitcoin::TxOut {
+        &self.parent.output[self.outpoint.vout as usize]
+    }
+}
+
+/// The unspent outputs of `scripts` (for a sweep), with their parents.
+/// The server can hide coins, but not invent or change them: each parent
+/// must hash to its txid and pay the script.
+pub fn unspent(
+    target: &Target,
+    scripts: &[ScriptBuf],
+    limit: Duration,
+) -> Result<Vec<Coin>, String> {
+    let start = Instant::now();
+    let reqs = scripts
+        .iter()
+        .map(|s| ("blockchain.scripthash.listunspent", json!([script_hash(s)])))
+        .collect();
+    let mut answers = one_shot(target, reqs, limit)?;
+    let mut found: Vec<(usize, bitcoin::OutPoint, Option<u32>)> = Vec::new();
+    for i in 0..scripts.len() {
+        let list = answers
+            .remove(&(1 + i as u64))
+            .unwrap_or(Ok(Value::Null))
+            .map_err(|e| format!("listunspent: {e}"))?;
+        for u in list.as_array().into_iter().flatten() {
+            let (Some(txid), Some(vout)) = (
+                u.get("tx_hash")
+                    .and_then(Value::as_str)
+                    .and_then(|t| Txid::from_str(t).ok()),
+                u.get("tx_pos").and_then(Value::as_u64),
+            ) else {
+                continue;
+            };
+            let height = u
+                .get("height")
+                .and_then(Value::as_i64)
+                .filter(|h| *h > 0)
+                .map(|h| h as u32);
+            let op = bitcoin::OutPoint::new(txid, vout as u32);
+            if !found.iter().any(|f| f.1 == op) {
+                found.push((i, op, height));
+            }
+        }
+    }
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut txids: Vec<Txid> = found.iter().map(|f| f.1.txid).collect();
+    txids.sort();
+    txids.dedup();
+    let reqs = txids
+        .iter()
+        .map(|t| ("blockchain.transaction.get", json!([t.to_string()])))
+        .collect();
+    let left = limit.saturating_sub(start.elapsed());
+    let mut answers = one_shot(target, reqs, left)?;
+    let mut parents = HashMap::new();
+    for (i, t) in txids.iter().enumerate() {
+        let hex = answers
+            .remove(&(1 + i as u64))
+            .unwrap_or(Ok(Value::Null))
+            .map_err(|e| format!("transaction: {e}"))?;
+        let tx: bitcoin::Transaction = hex
+            .as_str()
+            .and_then(|h| Vec::<u8>::from_hex(h).ok())
+            .and_then(|b| bitcoin::consensus::deserialize(&b).ok())
+            .ok_or("the server sent an unreadable transaction")?;
+        if tx.compute_txid() != *t {
+            return Err("the server sent a transaction that does not match its id".into());
+        }
+        parents.insert(*t, tx);
+    }
+    let mut coins = Vec::new();
+    for (i, op, height) in found {
+        let parent = parents[&op.txid].clone();
+        match parent.output.get(op.vout as usize) {
+            Some(o) if o.script_pubkey == scripts[i] => coins.push(Coin {
+                script: i,
+                outpoint: op,
+                parent,
+                height,
+            }),
+            _ => return Err("the server named a coin its transaction does not have".into()),
+        }
+    }
+    Ok(coins)
 }
 
 /// The timestamp of an 80-byte block header (hex).
@@ -1259,6 +1375,11 @@ mod tests {
                                     Value::Null
                                 }
                             }
+                            "blockchain.scripthash.listunspent" => json!([
+                                {"tx_hash": tx.compute_txid().to_string(), "tx_pos": 0, "height": tx_height, "value": 1},
+                                // A coin its transaction does not have.
+                                {"tx_hash": tx.compute_txid().to_string(), "tx_pos": 9, "height": tx_height, "value": 1}
+                            ]),
                             "blockchain.transaction.get_merkle" => {
                                 json!({"block_height": tx_height, "merkle": [], "pos": 0})
                             }
@@ -1387,6 +1508,26 @@ mod tests {
         let closed = l.local_addr().unwrap().port();
         drop(l);
         assert!(look_up(&local(closed), &[], Duration::from_secs(5)).is_err());
+    }
+
+    #[test]
+    fn unspent_checks_what_the_server_says() {
+        let spk = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
+        let tx = payment(&spk);
+        let genesis =
+            bitcoin::blockdata::constants::genesis_block(bitcoin::Network::Bitcoin).header;
+        let port = lying_server(10, genesis, tx.clone(), 5);
+        // The server names output 9, which does not exist: refused.
+        let e = unspent(
+            &local(port),
+            std::slice::from_ref(&spk),
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+        assert!(e.contains("does not have"), "{e}");
+        // Another script: the coin does not pay it.
+        let other = ScriptBuf::from_hex("0014000000000000000000000000000000000000ffff").unwrap();
+        assert!(unspent(&local(port), &[other], Duration::from_secs(10)).is_err());
     }
 
     #[test]

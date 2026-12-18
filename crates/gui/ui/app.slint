@@ -4,6 +4,7 @@ import "fonts/DejaVuSansMono-Bold.ttf";
 import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletTab } from "types.slint";
+import { WalletChooser, WalletFileRow } from "dialogs.slint";
 import { WalletUi } from "bridge.slint";
 import { Badge, Muted } from "widgets.slint";
 import { HistoryTab } from "history.slint";
@@ -16,7 +17,7 @@ import { CompartmentsTab } from "compartments.slint";
 export { WalletUi }
 export { AddressTxDialog, TxDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, ServerRow, NewWalletDialog, OpenWalletDialog, WalletFileRow } from "dialogs.slint";
 export { DemoWindow } from "demo.slint";
-export { FoundAccount, WalletWizard } from "wizards.slint";
+export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
 
 component WalletTabButton inherits Rectangle {
     in property <WalletTab> tab;
@@ -117,6 +118,13 @@ export component MainWindow inherits Window {
     in property <bool> signer-ok;
     in property <bool> demo;
     in property <int> alerts;
+    // The start screen (no wallet open): the wallet files.
+    in property <[WalletFileRow]> files;
+    in-out property <int> file-selected: -1;
+    in property <string> files-folder;
+    in property <bool> files-busy;
+    in property <string> files-message;
+    callback open-file();
     callback select-wallet(int);
     callback close-wallet(int);
     callback menu(string);
@@ -258,7 +266,7 @@ export component MainWindow inherits Window {
                 }
                 Button {
                     text: "+";
-                    clicked => { root.menu("new-demo"); }
+                    clicked => { root.menu("open"); }
                 }
             }
             Rectangle {
@@ -268,37 +276,26 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.wallets.length == 0: VerticalLayout {
+        if root.wallets.length == 0: HorizontalLayout {
             alignment: center;
-            spacing: Theme.s3;
-            Text {
-                text: "No wallet open";
-                font-size: Theme.font-title;
-                horizontal-alignment: center;
-            }
-            Muted {
-                text: "Demo wallets have real random seeds and are saved; they run on the simulated chain for now.";
-                horizontal-alignment: center;
-            }
-            HorizontalLayout {
-                alignment: center;
-                spacing: Theme.s2;
-                Button {
-                    text: "Open wallet…";
-                    clicked => { root.menu("open"); }
+            VerticalLayout {
+                max-width: 820px;
+                horizontal-stretch: 1;
+                padding: Theme.s4 * 2;
+                spacing: Theme.s3;
+                Text {
+                    text: "Wallets";
+                    font-size: Theme.font-title;
                 }
-                Button {
-                    text: "New demo wallet…";
-                    clicked => { root.menu("new-demo"); }
-                }
-                Button {
-                    text: "Import wallet…";
-                    clicked => { root.menu("import-wallet"); }
-                }
-                Button {
-                    text: "New wallet…";
-                    primary: true;
-                    clicked => { root.menu("new-wallet"); }
+                WalletChooser {
+                    wallets: root.files;
+                    selected <=> root.file-selected;
+                    folder: root.files-folder;
+                    busy: root.files-busy;
+                    message: root.files-message;
+                    open => { root.open-file(); }
+                    import => { root.menu("import-wallet"); }
+                    new => { root.menu("new-wallet"); }
                 }
             }
         }

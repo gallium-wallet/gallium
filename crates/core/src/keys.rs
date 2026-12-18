@@ -27,6 +27,9 @@ pub enum KeychainKind {
     },
     /// A single address, watched only: no key is known, nothing can sign.
     Watched { address: Address },
+    /// A multisig account: receive and change chains like an HD account,
+    /// each address from all of its keys.
+    Multisig(crate::multisig::Policy),
 }
 
 #[derive(Clone, Debug)]
@@ -54,14 +57,50 @@ fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
 }
 
 impl Keychain {
+    /// An HD keychain (single-key account or multisig): receive and
+    /// change chains.
     pub fn is_account(&self) -> bool {
-        matches!(self.kind, KeychainKind::Account { .. })
+        matches!(
+            self.kind,
+            KeychainKind::Account { .. } | KeychainKind::Multisig(_)
+        )
+    }
+
+    pub fn is_multisig(&self) -> bool {
+        matches!(self.kind, KeychainKind::Multisig(_))
+    }
+
+    pub fn policy(&self) -> Option<&crate::multisig::Policy> {
+        match &self.kind {
+            KeychainKind::Multisig(p) => Some(p),
+            _ => None,
+        }
     }
 
     pub fn script_type(&self) -> Option<ScriptType> {
         match &self.kind {
             KeychainKind::Account { script_type, .. } => Some(*script_type),
+            KeychainKind::Multisig(p) => Some(p.script_type),
             KeychainKind::Imported { .. } | KeychainKind::Watched { .. } => None,
+        }
+    }
+
+    /// The address at `change`/`index` of an HD keychain, and its public
+    /// key (none for multisig: it has several).
+    pub fn derive_address(
+        &self,
+        secp: &Secp256k1<All>,
+        change: bool,
+        index: u32,
+        network: bitcoin::Network,
+    ) -> Option<(Address, Option<PublicKey>)> {
+        match &self.kind {
+            KeychainKind::Account { script_type, .. } => {
+                let pk = self.public_key(secp, AddrPath::Derived { change, index })?;
+                Some((script_type.address(secp, &pk, network)?, Some(pk)))
+            }
+            KeychainKind::Multisig(p) => Some((p.address(secp, change, index, network)?, None)),
+            _ => None,
         }
     }
 
@@ -81,6 +120,10 @@ impl Keychain {
                 }
             }
             KeychainKind::Watched { .. } => "watched address (no key)".into(),
+            KeychainKind::Multisig(p) => {
+                let fps: Vec<String> = p.keys.iter().map(|k| k.fingerprint.to_string()).collect();
+                format!("multisig {} [{}]", p.size(), fps.join(", "))
+            }
         }
     }
 

@@ -18,16 +18,33 @@ pub struct Secrets {
     pub master: Option<Xpriv>,
     /// Imported keys; matched to keychains by public key.
     pub imported: Vec<PrivateKey>,
+    /// More seeds, for multisig wallets holding several of their keys
+    /// (matched to keys by master fingerprint).
+    pub more: Vec<MoreSeed>,
+}
+
+/// A further seed of a multisig wallet.
+pub struct MoreSeed {
+    /// BIP39 words; none for a seed from Shamir shares.
+    pub mnemonic: Option<Zeroizing<String>>,
+    pub master: Xpriv,
+}
+
+fn wipe(m: &mut Xpriv) {
+    m.private_key.non_secure_erase();
+    m.chain_code = bitcoin::bip32::ChainCode::from([0u8; 32]);
 }
 
 impl Drop for Secrets {
     fn drop(&mut self) {
         if let Some(m) = &mut self.master {
-            m.private_key.non_secure_erase();
-            m.chain_code = bitcoin::bip32::ChainCode::from([0u8; 32]);
+            wipe(m);
         }
         for k in &mut self.imported {
             k.inner.non_secure_erase();
+        }
+        for s in &mut self.more {
+            wipe(&mut s.master);
         }
     }
 }
@@ -38,6 +55,21 @@ pub struct SecretsData {
     pub mnemonic: Option<String>,
     pub master: Option<String>,
     pub imported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<MoreSeedData>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct MoreSeedData {
+    pub mnemonic: Option<String>,
+    pub master: String,
+}
+
+impl Drop for MoreSeedData {
+    fn drop(&mut self) {
+        self.mnemonic.zeroize();
+        self.master.zeroize();
+    }
 }
 
 impl Drop for SecretsData {
@@ -68,7 +100,33 @@ impl Secrets {
             mnemonic: None,
             master: None,
             imported: Vec::new(),
+            more: Vec::new(),
         }
+    }
+
+    /// Every master key: the first seed's and the further ones'.
+    pub fn masters(&self) -> impl Iterator<Item = &Xpriv> {
+        self.master
+            .iter()
+            .chain(self.more.iter().map(|m| &m.master))
+    }
+
+    /// Adds `other`'s seed(s) and keys to these (a multisig wallet made
+    /// from several seeds).
+    pub fn absorb(&mut self, mut other: Secrets) {
+        if let Some(master) = other.master.take() {
+            if self.master.is_none() {
+                self.master = Some(master);
+                self.mnemonic = other.mnemonic.take();
+            } else {
+                self.more.push(MoreSeed {
+                    mnemonic: other.mnemonic.take(),
+                    master,
+                });
+            }
+        }
+        self.more.append(&mut other.more);
+        self.imported.append(&mut other.imported);
     }
 
     pub fn to_data(&self, network: Network) -> SecretsData {
@@ -82,6 +140,14 @@ impl Secrets {
                     let mut k = *k;
                     k.network = network.into();
                     k.to_wif()
+                })
+                .collect(),
+            more: self
+                .more
+                .iter()
+                .map(|m| MoreSeedData {
+                    mnemonic: m.mnemonic.as_ref().map(|w| w.to_string()),
+                    master: m.master.to_string(),
                 })
                 .collect(),
         }
@@ -102,6 +168,17 @@ impl Secrets {
                 .iter()
                 .map(|w| PrivateKey::from_wif(w).map_err(|e| format!("imported key: {e}")))
                 .collect::<Result<_, _>>()?,
+            more: d
+                .more
+                .iter()
+                .map(|m| {
+                    Ok(MoreSeed {
+                        mnemonic: m.mnemonic.clone().map(Zeroizing::new),
+                        master: Xpriv::from_str(&m.master)
+                            .map_err(|e| format!("master key: {e}"))?,
+                    })
+                })
+                .collect::<Result<_, String>>()?,
         })
     }
 }

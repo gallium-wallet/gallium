@@ -45,6 +45,9 @@ impl Wallet {
             ScriptType::P2shP2wpkh => 35,
             ScriptType::P2wpkh => 39,
             ScriptType::P2tr => return Err(MessageError::Taproot),
+            ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
+                return Err(MessageError::NoKey);
+            }
         };
         let mut sk = self.keychains[info.keychain as usize]
             .private_key(&self.secp, info.path, secrets)

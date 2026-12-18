@@ -170,8 +170,7 @@ Illidium runs as two processes with no overlap:
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
 - **Open questions for hardening**: the signer finds its folder from
   `$HOME`/`%APPDATA%`, which the main app (its parent) sets; resolve it
-  from the OS account instead. Imported WIF keys are still typed in the
-  main app until the wizard takes them on the device. Opening an
+  from the OS account instead. Opening an
   encrypted file still runs Argon2 twice (file and vault salts) until
   the file-format step derives both keys from one run.
 - **Same-user isolation**: both processes non-dumpable on Linux (closes
@@ -190,7 +189,11 @@ Illidium runs as two processes with no overlap:
   status bar shows the signer's state (click: show or restart it).
 - **Look**: a virtual hardware device in a frameless window (skins are
   data: Graphite, Titanium, Signal Orange, Paper), physical ✕/✓ buttons,
-  hold-to-sign, keyboard drawer for passwords. Packaged as
+  hold-to-sign, keyboard drawer for passwords. It starts hidden (except
+  to show a new security phrase) and comes to the front, un-minimized,
+  for every device request; ✓/✕ rest while it is Ready. Top bar: ≡ menu
+  (theme, remembered in `<config>/Illidium/signer/skin`; Settings…,
+  empty so far), minimize, power. Packaged as
   `Illidium.app/Contents/Helpers/Illidium Signer.app` (own icon), one
   download.
 - **Later options**: bind the vault key to the Secure Enclave / TPM (stops
@@ -203,9 +206,11 @@ only on the device; security phrase; saves checked so the main app cannot
 change a wallet's keys; and, since the main app no longer has keys, a
 first device review + hold-to-sign for PSBTs and messages, seed words,
 accounts, key import and "show address (with QR)" through the signer; the
-app starts the signer on demand and reopens wallets after a restart) →
-**3. review and signing**: policy (compartment mixing, fee and spending
-limits) and an approval log in the signer, PSBT export for watch-only →
+app starts the signer with itself and opens nothing by itself: the start
+screen and the "+" window list the wallet files, with Open, Import and
+New) → **3. review and signing**: policy (compartment mixing, fee and
+spending limits) and an approval log in the signer (PSBT export and
+import: done with multisig) →
 file
 format and migration → new-wallet wizard (who signs: virtual signer /
 Passport / BitBox02 / Trezor / Tangem / watch-only; what keys: new seed,
@@ -329,8 +334,47 @@ Seeds (done 2026-12-18; pipe protocol 5):
 - **Create**: `CreateFromSeed` with the chosen accounts → the signer
   shows each account's first receive address, asks for the file's
   password, writes the wallet and forgets the seed.
-- Still prototype: SLIP-39 entry, multisig, hardware wallets, private
-  keys and brain wallets in the wizard.
+
+The rest of the wizard (done 2026-12-18; pipe protocol 6). The signer
+keeps up to 16 seeds or key sets at once (`SeedId`), each until it is
+used, the wizard closes (`ForgetSeed`) or it is replaced:
+- **SLIP-39 shares** (`EnterShares`): each share typed like seed words
+  (its own 1024-word list, random order, decoys); the signer shows what
+  is still missing (shares per group, groups) and combines them
+  (Shamir over GF(256), RS1024 checksum, Feistel/PBKDF2 decryption with
+  the passphrase), checked against Trezor's reference vectors. The
+  master secret is the BIP32 seed; the wallet has no words to show.
+- **Private keys** (`EnterKeys`): WIF keys pasted one at a time in a
+  password-style field on the signer, never in the app (Wallet → Import
+  keys now works the same way). Each key is looked up in every type it
+  can have (uncompressed: legacy only); used types are ticked, else
+  Native SegWit. `CreateFromKeys` writes the wallet.
+- **Brain wallet** (`EnterBrain`): SHA-256 of the phrase, compressed and
+  uncompressed. The app finds the coins (`electrum::unspent`: each
+  parent must hash to its txid and pay the script), builds one sweep
+  (`core::sweep`) to a fresh address of an open wallet at the normal fee
+  rate, the signer reviews it (outputs to that wallet shown as yours) and
+  signs (`SignHeld`), and the app broadcasts it. Nothing is saved.
+- **Multisig** (`core::multisig`): `sortedmulti` behind P2WSH or
+  P2SH-P2WSH, 2 to 15 keys. In the wizard each key is a new seed or seed
+  words on the signer (key at BIP48 m/48'/coin'/account'/script', via
+  `SeedKey`) or a pasted `[fp/path]xpub`; a whole descriptor can be
+  pasted too. `CreateMultisig` puts every seed made or typed here in one
+  file (`Secrets::more`; warned: fine for trying, not for savings). The
+  descriptor is shown to copy at the end and in Wallet → Information.
+  Watch-only wallets accept `wsh(sortedmulti(…))` descriptors.
+- **Signing multisig**: the signer adds a signature per key it holds
+  and finalizes once there are enough; change is ours only if one of the
+  wallet's own policies derives it. The review dialog combines
+  signatures: Sign (this wallet), Sign with another open wallet holding
+  a key, Copy PSBT / Paste signed PSBT (any other signer; also how
+  watch-only wallets spend now). Inputs are checked like single-key
+  ones when the transaction comes back (CHECKMULTISIG order).
+- **Servers per network**: each server has a network; a wallet uses the
+  first of its own. Test networks come with public TLS servers (Testnet4:
+  blackie.c3-soft.com:57010, fulcrum.theuplink.net:60002; Signet:
+  mempool.space:60602), added once.
+- Still mock-ups: hardware wallets (single and multisig).
 
 ## Lightning (postponed)
 

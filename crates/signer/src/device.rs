@@ -16,14 +16,15 @@ use illidium_core::keys::AddrPath;
 use illidium_core::types::{Chain, ScriptType};
 use illidium_core::watch::WatchItem;
 use illidium_pipe::{
-    AccountSpec, Call, ErrorCode, Imported, Outbox, Reply, Request, Response, SeedId, VERSION,
-    WalletData, WalletId,
+    AccountSpec, Call, ErrorCode, Imported, KeySpec, MAX_HELD, Outbox, Reply, Request, Response,
+    SeedId, VERSION, WalletData, WalletId,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use zeroize::Zeroizing;
 
 use crate::entropy;
 use crate::seed_entry::{self, SeedEntry};
+use crate::slip39;
 use crate::wallets::{self, HeldSeed, KeyId, OpenWallet, Wallets, key_ids};
 use crate::{Page, SignerWindow, page};
 
@@ -156,6 +157,13 @@ enum NewKind {
         items: Vec<WatchItem>,
         default_type: ScriptType,
     },
+    /// A wallet already put together (kept keys, multisig) with its
+    /// secrets; `seeds` are forgotten once it is written.
+    Built {
+        wallet: Box<illidium_core::wallet::Wallet>,
+        secrets: illidium_core::secrets::Secrets,
+        seeds: Vec<SeedId>,
+    },
 }
 
 /// Parses watch items; returns them and per-item errors (never echoing
@@ -239,6 +247,27 @@ fn keychain_pages(
                     .unwrap_or_default();
                 pages.push(address("WATCH ADDRESS", &n, &a.to_string(), t, false));
             }
+            KeychainKind::Multisig(p) => {
+                let first = w
+                    .peek_fresh(k.id, false)
+                    .map(|a| w.addr(a).address.to_string())
+                    .unwrap_or_default();
+                let fps: Vec<String> = p.keys.iter().map(|k| k.fingerprint.to_string()).collect();
+                pages.push(address(
+                    "MULTISIG",
+                    &n,
+                    &first,
+                    &format!(
+                        "{} · {}
+keys {}
+first receive address",
+                        p.size(),
+                        p.script_type.label(),
+                        fps.join(" ")
+                    ),
+                    false,
+                ));
+            }
             KeychainKind::Imported { .. } => {}
         }
     }
@@ -257,6 +286,7 @@ fn keychain_pages(
 type Then = Box<dyn FnOnce(&mut Device, u64)>;
 type OnPassword = Box<dyn FnOnce(&mut Device, u64, Zeroizing<String>)>;
 type OnWork = Box<dyn FnOnce(&mut Device, u64, Box<dyn Any + Send>)>;
+type KeysDone = Box<dyn FnOnce(&mut Device, u64, Vec<bitcoin::PrivateKey>)>;
 
 /// What the device is waiting for in the current device call.
 enum Step {
@@ -279,6 +309,14 @@ struct SeedStep {
     shuffled: bool,
     /// A new seed whose words are being asked back (a quiz).
     new_seed: Option<bip39::Mnemonic>,
+    /// SLIP-39 shares being typed: the ones in so far.
+    shares: Option<Box<Shares>>,
+}
+
+struct Shares {
+    collector: slip39::Collector,
+    /// Words per share (20 or 33).
+    words: usize,
 }
 
 struct EntropyStep {
@@ -357,7 +395,7 @@ pub struct Device {
     phrase_intro: bool,
     /// A seed entered or made for the wallet wizard, until its wallet is
     /// created, the wizard closes, or another seed replaces it.
-    held: Option<(SeedId, HeldSeed)>,
+    held: Vec<(SeedId, HeldSeed)>,
     next_seed: SeedId,
 }
 
@@ -378,7 +416,7 @@ impl Device {
             app: String::new(),
             flow: None,
             phrase_intro: new_phrase,
-            held: None,
+            held: Vec::new(),
             next_seed: 1,
         };
         if new_phrase {
@@ -397,6 +435,7 @@ impl Device {
     }
 
     fn show(&self, led: i32, pages: Vec<Page>) {
+        self.ui.set_idle(false);
         self.ui.set_password(SharedString::new());
         self.ui.set_page(0);
         self.ui.set_pages(ModelRc::new(VecModel::from(pages)));
@@ -422,6 +461,8 @@ impl Device {
         };
         self.ui.set_wallet(SharedString::new());
         self.show(LED_IDLE, vec![text("IDLE", big, &body)]);
+        // Nothing to answer: the buttons rest.
+        self.ui.set_idle(true);
     }
 
     fn reply(&self, id: u64, res: Response) {
@@ -432,8 +473,11 @@ impl Device {
         self.out.flush(Duration::from_secs(2));
     }
 
+    /// Shows the device (it starts hidden, and may be minimized) and
+    /// gives it the focus.
     pub fn bring_to_front(&self) {
         let _ = self.ui.show();
+        self.ui.window().set_minimized(false);
         use slint::winit_030::WinitWindowAccessor;
         self.ui.window().with_winit_window(|w| w.focus_window());
     }
@@ -593,6 +637,12 @@ impl Device {
             Request::CreateWallet { .. }
                 | Request::EnterSeed { .. }
                 | Request::NewSeed { .. }
+                | Request::EnterShares { .. }
+                | Request::EnterKeys { .. }
+                | Request::EnterBrain { .. }
+                | Request::CreateFromKeys { .. }
+                | Request::CreateMultisig { .. }
+                | Request::SignHeld { .. }
                 | Request::CreateFromSeed { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
@@ -608,6 +658,9 @@ impl Device {
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
             self.phrase_intro = false;
+            // Whatever the request, it is answered on the device: bring it
+            // up (it waits in the background otherwise).
+            self.bring_to_front();
         }
         if device_call && self.flow.is_some() {
             self.reply(
@@ -624,7 +677,9 @@ impl Device {
             let name = match &call.req {
                 Request::CreateWallet { name, .. }
                 | Request::CreateWatchOnly { name, .. }
-                | Request::CreateFromSeed { name, .. } => name.clone(),
+                | Request::CreateFromSeed { name, .. }
+                | Request::CreateFromKeys { name, .. }
+                | Request::CreateMultisig { name, .. } => name.clone(),
                 Request::OpenWallet { file } => self
                     .wallets
                     .find(file)
@@ -707,10 +762,34 @@ impl Device {
                 accounts,
                 dust,
             } => self.create_from_seed(id, seed, name, accounts, dust),
+            Request::EnterShares {
+                words,
+                passphrase,
+                network,
+            } => self.enter_shares(id, words, passphrase, &network),
+            Request::EnterKeys { network } => self.enter_keys(id, &network),
+            Request::EnterBrain { network } => self.enter_brain(id, &network),
+            Request::CreateFromKeys {
+                seed,
+                name,
+                keys,
+                dust,
+            } => self.create_from_keys(id, seed, name, keys, dust),
+            Request::SeedKey { seed, path } => self.held_seed(seed).and_then(|h| {
+                let key = h.key_at(&path)?;
+                self.reply(id, Response::SeedKey { key });
+                Ok(())
+            }),
+            Request::CreateMultisig {
+                name,
+                network,
+                descriptor,
+                seeds,
+                dust,
+            } => self.create_multisig(id, name, &network, descriptor, seeds, dust),
+            Request::SignHeld { seed, psbt, to } => self.sign_held(id, seed, psbt, to),
             Request::ForgetSeed { seed } => {
-                if self.held.as_ref().is_some_and(|(id, _)| *id == seed) {
-                    self.held = None;
-                }
+                self.held.retain(|(id, _)| *id != seed);
                 self.reply(id, Response::SeedForgotten);
                 Ok(())
             }
@@ -806,7 +885,7 @@ impl Device {
             return Err(format!("{words} words: a seed has 12, 15, 18, 21 or 24"));
         }
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
-        self.held = None;
+        self.room_to_hold()?;
         let intro = text(
             "IMPORT SEED",
             &format!("{words} words"),
@@ -822,6 +901,7 @@ impl Device {
                     chain,
                     shuffled: false,
                     new_seed: None,
+                    shares: None,
                 })),
             });
             d.ui.set_layout(seed_entry::layout_model(false));
@@ -926,8 +1006,12 @@ impl Device {
             passphrase,
             chain,
             new_seed,
+            shares,
             ..
         } = *s;
+        if let Some(sh) = shares {
+            return self.share_complete(call, entry, *sh, passphrase, chain);
+        }
         if let Some(m) = new_seed {
             // Every word asked back was right.
             return self.after_words(call, m, passphrase, chain, false);
@@ -1023,10 +1107,8 @@ impl Device {
             },
             move |d, call, r| match r {
                 Ok((held, accounts)) => {
-                    let seed = d.next_seed;
-                    d.next_seed += 1;
                     let (fingerprint, passphrase) = (held.fingerprint.clone(), held.passphrase);
-                    d.held = Some((seed, held));
+                    let seed = d.hold(held);
                     let body = if typed {
                         format!(
                             "Seed checked.\nfingerprint {fingerprint}\n\nIllidium looks up\nits accounts now."
@@ -1065,7 +1147,7 @@ impl Device {
             return Err(format!("{words} words: a seed has 12, 15, 18, 21 or 24"));
         }
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
-        self.held = None;
+        self.room_to_hold()?;
         let intro = text(
             "NEW SEED",
             &format!("{words} words"),
@@ -1202,12 +1284,537 @@ impl Device {
                     chain,
                     shuffled: false,
                     new_seed: Some(m),
+                    shares: None,
                 })),
             });
             d.ui.set_word(SharedString::new());
             d.ui.set_layout(seed_entry::layout_model(false));
             d.show_seed_entry("", "");
         });
+    }
+
+    // ---- kept seeds and keys
+
+    fn room_to_hold(&self) -> Result<(), String> {
+        if self.held.len() >= MAX_HELD {
+            return Err(format!(
+                "the signer keeps {MAX_HELD} seeds at most: close the wizard to forget them"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Keeps a seed (or keys) for the wizard; returns its number.
+    fn hold(&mut self, h: HeldSeed) -> SeedId {
+        let id = self.next_seed;
+        self.next_seed += 1;
+        if self.held.len() >= MAX_HELD {
+            self.held.remove(0);
+        }
+        self.held.push((id, h));
+        id
+    }
+
+    fn held_seed(&self, seed: SeedId) -> Result<&HeldSeed, String> {
+        self.held
+            .iter()
+            .find(|(id, _)| *id == seed)
+            .map(|(_, h)| h)
+            .ok_or_else(|| "the signer no longer has this seed: enter it again".into())
+    }
+
+    // ---- SLIP-39 shares
+
+    /// Shamir shares typed in one after another (each like a seed: random
+    /// order, decoys), until there are enough.
+    fn enter_shares(
+        &mut self,
+        call: u64,
+        words: u32,
+        passphrase: bool,
+        network: &str,
+    ) -> Result<(), String> {
+        if words != 20 && words != 33 {
+            return Err(format!("{words} words: a share has 20 or 33"));
+        }
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        self.room_to_hold()?;
+        let intro = text(
+            "SHAMIR BACKUP",
+            &format!("{words}-word shares"),
+            "Type one share, then the next,\nuntil there are enough.\nRandom order and decoys,\nlike seed words.",
+        );
+        self.bring_to_front();
+        let shares = Shares {
+            collector: slip39::Collector::default(),
+            words: words as usize,
+        };
+        self.pages(call, vec![intro], move |d, call| {
+            d.next_share(call, shares, passphrase, chain)
+        });
+        Ok(())
+    }
+
+    fn next_share(&mut self, call: u64, shares: Shares, passphrase: bool, chain: Chain) {
+        let n = shares.collector.count() + 1;
+        self.flow = Some(Flow {
+            call,
+            step: Step::Seed(Box::new(SeedStep {
+                entry: SeedEntry::share(shares.words, n),
+                passphrase,
+                chain,
+                shuffled: false,
+                new_seed: None,
+                shares: Some(Box::new(shares)),
+            })),
+        });
+        self.ui.set_word(SharedString::new());
+        self.ui.set_layout(seed_entry::layout_model(false));
+        self.show_seed_entry("", "");
+    }
+
+    /// A share's words are in: check it, then the next share or the seed.
+    fn share_complete(
+        &mut self,
+        call: u64,
+        entry: SeedEntry,
+        mut shares: Shares,
+        passphrase: bool,
+        chain: Chain,
+    ) {
+        let words = entry.words().unwrap_or_default();
+        let added = slip39::parse_share(&words).and_then(|s| shares.collector.add(s));
+        drop(words);
+        match added {
+            Err(e) => {
+                let p = warn(text(
+                    "SHARE REFUSED",
+                    "Not taken",
+                    &format!("{e}.\n✓ to type it again."),
+                ));
+                self.pages(call, vec![p], move |d, call| {
+                    d.next_share(call, shares, passphrase, chain)
+                });
+            }
+            Ok(progress) if !progress.complete() => {
+                let p = text(
+                    "SHARE IN",
+                    &format!("{} so far", shares.collector.count()),
+                    &format!("{}\n\n✓ for the next share.", progress.describe()),
+                );
+                self.pages(call, vec![p], move |d, call| {
+                    d.next_share(call, shares, passphrase, chain)
+                });
+            }
+            Ok(_) => {
+                if passphrase {
+                    self.share_passphrase(call, shares, chain, None);
+                } else {
+                    self.keep_shares(call, shares, Zeroizing::new(String::new()), chain);
+                }
+            }
+        }
+    }
+
+    fn share_passphrase(&mut self, call: u64, shares: Shares, chain: Chain, error: Option<String>) {
+        let page = password(
+            "PASSPHRASE",
+            "Type the backup's passphrase. A different one opens a different, empty wallet.",
+            error.as_deref(),
+        );
+        self.ask_password(call, page, move |d, call, pw| {
+            if pw.is_empty() {
+                let e = "empty: ✕ to cancel instead".to_string();
+                return d.share_passphrase(call, shares, chain, Some(e));
+            }
+            if let Err(e) = slip39::check_passphrase(&pw) {
+                return d.share_passphrase(call, shares, chain, Some(e));
+            }
+            d.keep_shares(call, shares, pw, chain);
+        });
+    }
+
+    /// Combines the shares (PBKDF2, off the UI thread) and keeps the seed.
+    fn keep_shares(&mut self, call: u64, shares: Shares, pw: Zeroizing<String>, chain: Chain) {
+        self.work(
+            call,
+            "combining the shares",
+            move || {
+                let secret = shares.collector.master_secret(&pw)?;
+                let held = HeldSeed::from_master_secret(&secret, !pw.is_empty(), chain)?;
+                let keys = held.account_keys(LOOKUP_ACCOUNTS)?;
+                Ok::<_, String>((held, keys))
+            },
+            move |d, call, r| match r {
+                Ok((held, accounts)) => {
+                    let (fingerprint, passphrase) = (held.fingerprint.clone(), held.passphrase);
+                    let seed = d.hold(held);
+                    d.finish(
+                        call,
+                        Response::SeedReady {
+                            seed,
+                            fingerprint: fingerprint.clone(),
+                            passphrase,
+                            accounts,
+                        },
+                        Some(result(
+                            true,
+                            &format!(
+                                "Shares combined.\nfingerprint {fingerprint}\n\nIllidium looks up\nits accounts now."
+                            ),
+                        )),
+                    )
+                }
+                Err(e) => d.finish(call, failed(e), None),
+            },
+        );
+    }
+
+    // ---- private keys
+
+    /// WIF keys, one per password-style page (pasted or typed; never
+    /// shown). An empty one ends the list.
+    fn enter_keys(&mut self, call: u64, network: &str) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        self.room_to_hold()?;
+        self.bring_to_front();
+        self.ask_key(
+            call,
+            chain,
+            Vec::new(),
+            None,
+            Box::new(move |d, call, keys| d.keys_done(call, chain, keys)),
+        );
+        Ok(())
+    }
+
+    fn ask_key(
+        &mut self,
+        call: u64,
+        chain: Chain,
+        keys: Vec<bitcoin::PrivateKey>,
+        error: Option<String>,
+        done: KeysDone,
+    ) {
+        let n = keys.len();
+        let body = if n == 0 {
+            "Paste or type a private key\n(WIF: 5…, K…, L…; c… or 9…\non test networks)."
+        } else {
+            "The next key, or nothing\nand ✓ when all are in."
+        };
+        let page = password(&format!("PRIVATE KEY {}", n + 1), body, None);
+        let page = Page {
+            unit: error.unwrap_or_default().into(),
+            ..page
+        };
+        self.ask_password(call, page, move |d, call, wif| {
+            let mut keys = keys;
+            if wif.trim().is_empty() {
+                if keys.is_empty() {
+                    let e = Some("no key yet: ✕ to cancel".into());
+                    return d.ask_key(call, chain, keys, e, done);
+                }
+                return done(d, call, keys);
+            }
+            let secp = bitcoin::secp256k1::Secp256k1::new();
+            match bitcoin::PrivateKey::from_wif(wif.trim()) {
+                Err(_) => {
+                    let e = Some("not a private key (WIF)".into());
+                    d.ask_key(call, chain, keys, e, done)
+                }
+                Ok(k) if k.network != chain.network().into() => {
+                    let e = Some(format!("a key for another network than {}", chain.name()));
+                    d.ask_key(call, chain, keys, e, done)
+                }
+                Ok(k)
+                    if keys
+                        .iter()
+                        .any(|o| o.public_key(&secp) == k.public_key(&secp)) =>
+                {
+                    let e = Some("this key is in already".into());
+                    d.ask_key(call, chain, keys, e, done)
+                }
+                Ok(_) if keys.len() >= illidium_pipe::MAX_KEYS => done(d, call, keys),
+                Ok(k) => {
+                    keys.push(k);
+                    d.ask_key(call, chain, keys, None, done)
+                }
+            }
+        });
+    }
+
+    fn keys_done(&mut self, call: u64, chain: Chain, keys: Vec<bitcoin::PrivateKey>) {
+        let n = keys.len();
+        let held = HeldSeed::from_keys(keys, chain);
+        let list = held.held_keys();
+        let seed = self.hold(held);
+        self.finish(
+            call,
+            Response::KeysReady { seed, keys: list },
+            Some(result(
+                true,
+                &format!(
+                    "{n} key{} kept.\n\nIllidium looks up\ntheir addresses now.",
+                    if n == 1 { "" } else { "s" }
+                ),
+            )),
+        );
+    }
+
+    /// A brain wallet: the key is SHA-256 of the phrase (as the old
+    /// brain wallet sites made it), compressed and uncompressed.
+    fn enter_brain(&mut self, call: u64, network: &str) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        self.room_to_hold()?;
+        let p = warn(text(
+            "BRAIN WALLET",
+            "Sweep only",
+            "Its coins are moved to your\nwallet right away. Never use\nthe phrase again.",
+        ));
+        self.bring_to_front();
+        self.pages(call, vec![p], move |d, call| {
+            d.ask_brain(call, chain, None);
+        });
+        Ok(())
+    }
+
+    fn ask_brain(&mut self, call: u64, chain: Chain, error: Option<&str>) {
+        let page = password(
+            "PHRASE",
+            "Type the phrase exactly:\nspaces and capitals count.",
+            error,
+        );
+        self.ask_password(call, page, move |d, call, phrase| {
+            if phrase.is_empty() {
+                return d.ask_brain(call, chain, Some("empty: ✕ to cancel"));
+            }
+            use bitcoin::hashes::{Hash, sha256};
+            let mut h = sha256::Hash::hash(phrase.as_bytes()).to_byte_array();
+            let sk = bitcoin::secp256k1::SecretKey::from_slice(&h);
+            h.iter_mut().for_each(|b| *b = 0);
+            let Ok(sk) = sk else {
+                return d.finish(call, failed("this phrase gives no valid key"), None);
+            };
+            let net = chain.network();
+            let compressed = bitcoin::PrivateKey::new(sk, net);
+            let mut uncompressed = compressed;
+            uncompressed.compressed = false;
+            let held = HeldSeed::from_keys(vec![compressed, uncompressed], chain);
+            let list = held.held_keys();
+            let seed = d.hold(held);
+            d.finish(
+                call,
+                Response::KeysReady { seed, keys: list },
+                Some(result(
+                    true,
+                    "Phrase taken.\n\nIllidium looks for\nits coins now.",
+                )),
+            );
+        });
+    }
+
+    /// A wallet of kept keys: each key's addresses, then the password.
+    fn create_from_keys(
+        &mut self,
+        call: u64,
+        seed: SeedId,
+        name: String,
+        keys: Vec<KeySpec>,
+        dust: u64,
+    ) -> Result<(), String> {
+        let held = self.held_seed(seed)?;
+        let preview = wallets::keys_wallet(&name, held.chain, &held.secrets, &keys)?;
+        let n = keys.len();
+        let mut pages = vec![text(
+            "NEW WALLET",
+            &name,
+            &format!(
+                "{n} private key{} on {}.\n\nCheck each one's\naddresses next.",
+                if n == 1 { "" } else { "s" },
+                held.chain.name()
+            ),
+        )];
+        for (i, k) in preview.keychains().iter().enumerate().take(WATCH_PAGES) {
+            let addrs: Vec<_> = preview
+                .addresses()
+                .iter()
+                .filter(|a| a.keychain == k.id)
+                .collect();
+            let Some(first) = addrs.first() else { continue };
+            let more: Vec<String> = addrs[1..]
+                .iter()
+                .map(|a| {
+                    format!(
+                        "{} {}…",
+                        a.script_type.short(),
+                        &a.address.to_string()[..10]
+                    )
+                })
+                .collect();
+            pages.push(address(
+                "KEY",
+                &format!("{} of {n}", i + 1),
+                &first.address.to_string(),
+                &format!(
+                    "{}{}",
+                    first.script_type.label(),
+                    if more.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\nalso {}", more.join(", "))
+                    }
+                ),
+                false,
+            ));
+        }
+        let secrets = held.secrets()?;
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            d.new_password(
+                call,
+                name,
+                dust,
+                NewKind::Built {
+                    wallet: Box::new(preview),
+                    secrets,
+                    seeds: vec![seed],
+                },
+                None,
+            )
+        });
+        Ok(())
+    }
+
+    // ---- multisig
+
+    fn create_multisig(
+        &mut self,
+        call: u64,
+        name: String,
+        network: &str,
+        descriptor: String,
+        seeds: Vec<SeedId>,
+        dust: u64,
+    ) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        let held: Vec<&HeldSeed> = seeds
+            .iter()
+            .map(|s| self.held_seed(*s))
+            .collect::<Result<_, _>>()?;
+        let here: Vec<String> = held.iter().map(|h| h.fingerprint.clone()).collect();
+        let (wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &held)?;
+        let p = wallet.keychains()[0]
+            .policy()
+            .ok_or("not multisig")?
+            .clone();
+        let keys: Vec<String> = p
+            .keys
+            .iter()
+            .map(|k| {
+                let f = k.fingerprint.to_string();
+                if here.contains(&f) {
+                    format!("{f} here")
+                } else {
+                    format!("{f} elsewhere")
+                }
+            })
+            .collect();
+        let mut pages = vec![text(
+            "MULTISIG",
+            &format!("{} · {name}", p.size()),
+            &format!(
+                "{}\non {}\nkeys:\n{}",
+                p.script_type.label(),
+                chain.name(),
+                keys.join("\n")
+            ),
+        )];
+        if held.len() > 1 {
+            pages.push(warn(text(
+                "SEVERAL KEYS",
+                &format!("{} keys here", held.len()),
+                "They go in one wallet file:\nwhoever opens it holds\nall of them. Fine for\ntrying; for savings, keep\nkeys on different devices.",
+            )));
+        }
+        pages.extend(keychain_pages(&wallet, 0, "MULTISIG"));
+        pages.push(text(
+            "BACKUP",
+            "Keep the descriptor",
+            "Seed words alone cannot\nrestore a multisig: save\nthe descriptor Illidium\nshows (all public keys).",
+        ));
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            d.new_password(
+                call,
+                name,
+                dust,
+                NewKind::Built {
+                    wallet: Box::new(wallet),
+                    secrets,
+                    seeds,
+                },
+                None,
+            )
+        });
+        Ok(())
+    }
+
+    // ---- sweep
+
+    /// Signs a sweep of kept keys (a brain wallet) after the review; the
+    /// outputs paying the open wallet `to` are shown as yours.
+    fn sign_held(
+        &mut self,
+        call: u64,
+        seed: SeedId,
+        psbt: String,
+        to: Option<WalletId>,
+    ) -> Result<(), String> {
+        let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
+        let held = self.held_seed(seed)?;
+        let net = held.chain.network();
+        let mut r =
+            illidium_core::device::review(&psbt, &held.secrets, net).map_err(|e| e.to_string())?;
+        if r.inputs.iter().any(|i| i.ours.is_none()) {
+            return Err("an input that is not from the kept keys".into());
+        }
+        if let Some(to) = to {
+            let w = self.wallets.get(to)?;
+            let name = w.name().to_string();
+            let wl = w.wallet()?;
+            for o in r.outputs.iter_mut() {
+                let spk = bitcoin::Address::from_str(&o.address)
+                    .ok()
+                    .map(|a| a.assume_checked().script_pubkey());
+                if spk.is_some_and(|spk| wl.addr_by_spk(&spk).is_some()) {
+                    o.ours = Some(format!("wallet {name}"));
+                }
+            }
+        }
+        let mut pages = vec![warn(text(
+            "SWEEP",
+            "Brain wallet",
+            "Everything its keys hold\nmoves in one transaction.",
+        ))];
+        pages.extend(review_pages(&r));
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let mut psbt = psbt;
+            let r = d.held_seed(seed).and_then(|h| {
+                illidium_core::device::sign(&mut psbt, &h.secrets, net).map_err(|e| e.to_string())
+            });
+            match r {
+                Ok(_) => d.finish(
+                    call,
+                    Response::PsbtSigned {
+                        psbt: psbt.to_string(),
+                    },
+                    Some(result(true, "Signed.\nIllidium sends it now.")),
+                ),
+                Err(e) => d.finish(call, failed(e), None),
+            }
+        });
+        Ok(())
     }
 
     // ---- wallet from a kept seed
@@ -1220,11 +1827,7 @@ impl Device {
         accounts: Vec<AccountSpec>,
         dust: u64,
     ) -> Result<(), String> {
-        let (_, held) = self
-            .held
-            .as_ref()
-            .filter(|(id, _)| *id == seed)
-            .ok_or("the signer no longer has this seed: enter it again")?;
+        let held = self.held_seed(seed)?;
         let preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
         let n = preview.keychains().len();
         let mut pages = vec![text(
@@ -1396,7 +1999,9 @@ impl Device {
             call,
             password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
-                let watch = matches!(kind, NewKind::Watch { .. });
+                let watch = matches!(kind, NewKind::Watch { .. })
+                    || matches!(&kind, NewKind::Built { secrets, .. }
+                        if secrets.masters().next().is_none() && secrets.imported.is_empty());
                 let body = format!("Repeat the password for\n{name}");
                 d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
                 if pw1 != pw2 {
@@ -1411,7 +2016,7 @@ impl Device {
                             let pw = (!pw1.is_empty()).then_some(pw1.as_str());
                             match kind {
                                 NewKind::Demo => {
-                                    wallets::create(&dir, kdf, &name, dust, pw).map(|w| (w, None))
+                                    wallets::create(&dir, kdf, &name, dust, pw).map(|w| (w, Vec::new()))
                                 }
                                 NewKind::Seed {
                                     chain,
@@ -1421,7 +2026,7 @@ impl Device {
                                 } => wallets::create_from_seed(
                                     &dir, kdf, &name, chain, &secrets, &accounts, dust, pw,
                                 )
-                                .map(|w| (w, Some(seed))),
+                                .map(|w| (w, vec![seed])),
                                 NewKind::Watch {
                                     chain,
                                     items,
@@ -1436,15 +2041,19 @@ impl Device {
                                     dust,
                                     pw,
                                 )
-                                .map(|w| (w, None)),
+                                .map(|w| (w, Vec::new())),
+                                NewKind::Built {
+                                    wallet,
+                                    secrets,
+                                    seeds,
+                                } => wallets::write_new(&dir, kdf, *wallet, &secrets, dust, pw)
+                                    .map(|w| (w, seeds)),
                             }
                         },
                         |d, call, r| match r {
-                            Ok((w, seed)) => {
-                                // The seed is in the wallet now.
-                                if seed.is_some() && d.held.as_ref().map(|(id, _)| *id) == seed {
-                                    d.held = None;
-                                }
+                            Ok((w, seeds)) => {
+                                // The seeds are in the wallet now.
+                                d.held.retain(|(id, _)| !seeds.contains(id));
                                 d.opened(call, w, "Created")
                             }
                             Err(e) => d.finish(call, failed(e), None),
@@ -1733,27 +2342,58 @@ impl Device {
             wallet,
             "Unlock to show the seed of",
             move |d, call| {
-                let words = match d.secrets(wallet).and_then(|s| {
-                    s.mnemonic
-                        .as_ref()
-                        .map(|m| m.split_whitespace().map(String::from).collect::<Vec<_>>())
-                        .ok_or_else(|| "this wallet has no seed".to_string())
+                // Every seed of the wallet: (fingerprint, words or none).
+                let seeds = match d.secrets(wallet).and_then(|s| {
+                    let secp = bitcoin::secp256k1::Secp256k1::new();
+                    let mut v = Vec::new();
+                    if let Some(m) = &s.master {
+                        v.push((m.fingerprint(&secp).to_string(), s.mnemonic.as_ref().map(|w| w.to_string())));
+                    }
+                    for m in &s.more {
+                        v.push((
+                            m.master.fingerprint(&secp).to_string(),
+                            m.mnemonic.as_ref().map(|w| w.to_string()),
+                        ));
+                    }
+                    if v.is_empty() {
+                        Err("this wallet has no seed".to_string())
+                    } else {
+                        Ok(v)
+                    }
                 }) {
-                    Ok(w) => Zeroizing::new(w),
+                    Ok(v) => Zeroizing::new(v),
                     Err(e) => return d.finish(call, failed(e), None),
                 };
-                let n = words.len();
                 let mut pages = vec![warn(text(
                     "BACKUP",
                     "Seed words",
                     "Make sure nobody can see the screen.\nWrite each word down on paper.",
                 ))];
-                for (i, w) in words.iter().enumerate() {
-                    pages.push(Page {
-                        big: w.as_str().into(),
-                        body: "never type these into a computer".into(),
-                        ..page(WORD, &format!("WORD {} OF {n}", i + 1))
-                    });
+                let several = seeds.len() > 1;
+                for (k, (fp, words)) in seeds.iter().enumerate() {
+                    let which = if several {
+                        format!("SEED {} [{fp}] · ", k + 1)
+                    } else {
+                        String::new()
+                    };
+                    let Some(words) = words else {
+                        pages.push(text(
+                            &format!("{which}NO WORDS"),
+                            "Shamir shares",
+                            "This seed came from Shamir\nshares: they are its backup.\nThe signer cannot show them.",
+                        ));
+                        continue;
+                    };
+                    let words: Zeroizing<Vec<String>> =
+                        Zeroizing::new(words.split_whitespace().map(String::from).collect());
+                    let n = words.len();
+                    for (i, w) in words.iter().enumerate() {
+                        pages.push(Page {
+                            big: w.as_str().into(),
+                            body: "never type these into a computer".into(),
+                            ..page(WORD, &format!("{which}WORD {} OF {n}", i + 1))
+                        });
+                    }
                 }
                 d.pages(call, pages, |d, call| {
                     d.finish(
@@ -1839,16 +2479,51 @@ impl Device {
         keys: Vec<String>,
         script_types: Vec<String>,
     ) -> Result<(), String> {
-        if keys.is_empty() || keys.len() > MAX_IMPORT {
+        if keys.len() > MAX_IMPORT {
             return Err(format!("import 1 to {MAX_IMPORT} keys at a time"));
         }
         let types = script_types
             .iter()
-            .map(|s| ScriptType::parse(s).ok_or("unknown script type"))
+            .map(|s| ScriptType::parse_single(s).ok_or("unknown script type"))
             .collect::<Result<Vec<_>, _>>()?;
         if types.is_empty() {
             return Err("choose at least one address type".into());
         }
+        if keys.is_empty() {
+            // Typed on the signer, never in the main app.
+            let w = self.wallets.get(wallet)?;
+            let chain = Chain::parse(&w.public().chain).ok_or("unknown network")?;
+            self.bring_to_front();
+            self.ask_key(
+                call,
+                chain,
+                Vec::new(),
+                None,
+                Box::new(move |d, call, keys| {
+                    let wifs: Vec<String> = keys.iter().map(|k| k.to_wif()).collect();
+                    let mut keys = keys;
+                    for k in &mut keys {
+                        k.inner.non_secure_erase();
+                    }
+                    if let Err(e) = d.import_confirmed(call, wallet, wifs, types) {
+                        d.finish(call, failed(e), None);
+                    }
+                }),
+            );
+            return Ok(());
+        }
+        self.import_confirmed(call, wallet, keys, types)
+    }
+
+    /// The import, once the keys are known: confirm, unlock, add.
+    fn import_confirmed(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        keys: Vec<String>,
+        types: Vec<ScriptType>,
+    ) -> Result<(), String> {
+        let keys = Zeroizing::new(keys);
         let name = self.wallets.get(wallet)?.name().to_string();
         let n = keys.len();
         let confirm = warn(text(
@@ -2084,7 +2759,13 @@ impl Device {
     fn review(&self, wallet: WalletId, psbt: &Psbt) -> Result<Vec<Page>, String> {
         let w = self.wallets.get(wallet)?;
         let secrets = self.secrets(wallet)?;
-        let r = illidium_core::device::review(psbt, &secrets, w.network())
+        let policies: Vec<_> = w
+            .wallet()?
+            .keychains()
+            .iter()
+            .filter_map(|k| k.policy().cloned())
+            .collect();
+        let r = illidium_core::device::review_with(psbt, &secrets, w.network(), &policies)
             .map_err(|e| e.to_string())?;
         if r.inputs.iter().all(|i| i.ours.is_none()) {
             return Err("no input of this wallet to sign".into());
@@ -2118,6 +2799,28 @@ fn review_pages(r: &illidium_core::device::Review) -> Vec<Page> {
     }
     parts.push("fee".to_string());
     let mut pages = vec![text("REQUEST", "Sign transaction", &parts.join(" · "))];
+    if let Some((have, need)) = r
+        .inputs
+        .iter()
+        .filter_map(|i| i.sigs)
+        .min_by_key(|(have, need)| have * 100 / need)
+    {
+        pages.push(if have >= need {
+            text(
+                "MULTISIG",
+                &format!("{have} of {need}"),
+                "signatures once signed here:
+complete.",
+            )
+        } else {
+            warn(text(
+                "MULTISIG",
+                &format!("{have} of {need}"),
+                "signatures once signed here.
+Another key must sign too.",
+            ))
+        });
+    }
     if r.foreign_inputs() > 0 {
         pages.push(warn(text(
             "OTHER INPUTS",

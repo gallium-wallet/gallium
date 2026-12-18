@@ -9,10 +9,18 @@ pub struct Server {
     pub host: String,
     pub port: u16,
     pub tls: bool,
+    /// The network it serves (a `Chain` name): wallets use the first
+    /// server of their own network.
+    #[serde(default = "mainnet")]
+    pub network: String,
     /// SHA-256 of the server's self-signed TLS certificate, pinned on
     /// first use (cleared by removing the server).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<String>,
+}
+
+fn mainnet() -> String {
+    "Mainnet".into()
 }
 
 impl Server {
@@ -21,6 +29,29 @@ impl Server {
         self.host == o.host && self.port == o.port && self.tls == o.tls
     }
 }
+
+/// Public servers for the test networks (from Electrum's lists; those
+/// answering over TLS on 2026-12-18), added once to the settings. Mainnet has none: use your
+/// own node.
+pub fn default_servers() -> Vec<Server> {
+    [
+        ("blackie.c3-soft.com", 57010, "Testnet4"),
+        ("fulcrum.theuplink.net", 60002, "Testnet4"),
+        ("mempool.space", 60602, "Signet"),
+    ]
+    .into_iter()
+    .map(|(h, p, n)| Server {
+        host: h.into(),
+        port: p,
+        tls: true,
+        network: n.into(),
+        cert: None,
+    })
+    .collect()
+}
+
+/// Version of the default server list in [`default_servers`].
+const DEFAULTS: u32 = 1;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,9 +78,10 @@ pub struct Settings {
     pub tor_proxy: String,
     /// Compare the chain tip across this many servers before trusting it.
     pub min_servers: u32,
-    /// Wallet files (names in the signer's wallets folder) open when the
-    /// app was last closed.
-    pub open_wallets: Vec<String>,
+    /// The default servers added so far (their list version), so ones
+    /// the user removed do not come back. Missing in older files: 0.
+    #[serde(default)]
+    pub default_servers: u32,
 }
 
 impl Default for Settings {
@@ -63,10 +95,10 @@ impl Default for Settings {
             warn_fee_rate: 200.0,
             warn_fee_percent: 10.0,
             dust_threshold: 1000,
-            servers: Vec::new(),
+            servers: default_servers(),
             tor_proxy: String::new(),
             min_servers: 1,
-            open_wallets: Vec::new(),
+            default_servers: DEFAULTS,
         }
     }
 }
@@ -90,10 +122,30 @@ pub fn path() -> Option<PathBuf> {
 
 impl Settings {
     pub fn load() -> Self {
-        path()
+        let mut s: Settings = path()
             .and_then(|p| std::fs::read(p).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        s.add_defaults();
+        s
+    }
+
+    /// Adds the default servers the settings do not have yet (once).
+    fn add_defaults(&mut self) {
+        if self.default_servers >= DEFAULTS {
+            return;
+        }
+        for d in default_servers() {
+            if !self.servers.iter().any(|s| s.same_endpoint(&d)) {
+                self.servers.push(d);
+            }
+        }
+        self.default_servers = DEFAULTS;
+    }
+
+    /// The first server for `network` (a `Chain` name).
+    pub fn server_for(&self, network: &str) -> Option<&Server> {
+        self.servers.iter().find(|s| s.network == network)
     }
 
     pub fn save(&self) -> Result<PathBuf, String> {
@@ -107,5 +159,57 @@ impl Settings {
         std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
         Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bitcoin::hashes::Hash;
+
+    #[test]
+    fn old_settings_get_the_test_servers_once() {
+        let old = r#"{"servers":[{"host":"node","port":50001,"tls":false}]}"#;
+        let mut s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.servers[0].network, "Mainnet");
+        s.add_defaults();
+        assert_eq!(s.server_for("Mainnet").unwrap().host, "node");
+        assert_eq!(
+            s.server_for("Testnet4").unwrap().host,
+            "blackie.c3-soft.com"
+        );
+        assert!(s.server_for("Signet").is_some());
+        // Removed by the user: not added again.
+        s.servers.truncate(1);
+        s.add_defaults();
+        assert_eq!(s.servers.len(), 1);
+    }
+
+    /// Connects to every default server (network needed): `cargo test -p
+    /// illidium-gui default_servers_answer -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn default_servers_answer() {
+        for s in default_servers() {
+            let t = illidium_chain::net::Target {
+                host: s.host.clone(),
+                port: s.port,
+                tls: s.tls,
+                pin: None,
+                proxy: None,
+                isolation: String::new(),
+            };
+            let spk =
+                bitcoin::ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array([7; 20]));
+            let r =
+                illidium_chain::electrum::look_up(&t, &[spk], std::time::Duration::from_secs(30));
+            eprintln!(
+                "{} {}:{} → {:?}",
+                s.network,
+                s.host,
+                s.port,
+                r.map(|u| u.len())
+            );
+        }
     }
 }

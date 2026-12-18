@@ -32,10 +32,9 @@ pub enum State {
 pub enum Purpose {
     List,
     Create,
-    /// Opening a wallet for a new tab (`queued`: from the last session).
+    /// Opening a wallet for a new tab.
     Open {
         file: String,
-        queued: bool,
     },
     /// Opening again after the signer restarted, for an existing tab.
     Reattach {
@@ -71,8 +70,26 @@ pub enum Purpose {
         typed: bool,
         chain: illidium_core::types::Chain,
     },
-    /// A wallet from the seed the signer keeps (wizard).
+    /// A wallet from what the signer keeps for the wizard (a seed, keys,
+    /// or a multisig's seeds).
     CreateSeed,
+    /// Private keys (or a brain wallet's phrase) entered on the signer.
+    WizardKeys {
+        brain: bool,
+        chain: illidium_core::types::Chain,
+    },
+    /// A seed for key `row` of a multisig in the wizard.
+    MsSeed {
+        row: usize,
+        chain: illidium_core::types::Chain,
+    },
+    /// The multisig key of the seed kept for `row`.
+    MsKey {
+        row: usize,
+        seed: illidium_pipe::SeedId,
+    },
+    /// A brain wallet sweep, signed by the signer.
+    SweepSign,
     /// More to watch in an open wallet.
     Watch {
         file: String,

@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -41,9 +41,17 @@ pub const MAX_NAME: usize = 64;
 /// An open wallet on the signer, numbered by the signer for this session.
 pub type WalletId = u32;
 
-/// A seed the signer keeps between [`Request::EnterSeed`] or
-/// [`Request::NewSeed`] and [`Request::CreateFromSeed`].
+/// A seed (or keys) the signer keeps for the wallet wizard: from
+/// [`Request::EnterSeed`], [`Request::EnterShares`], [`Request::NewSeed`],
+/// [`Request::EnterKeys`] or [`Request::EnterBrain`], until a wallet is
+/// made from it, it has swept, or [`Request::ForgetSeed`].
 pub type SeedId = u32;
+
+/// Most seeds the signer keeps at once (a multisig may use several).
+pub const MAX_HELD: usize = 16;
+
+/// Most keys in one [`Request::EnterKeys`].
+pub const MAX_KEYS: usize = 100;
 
 /// Most accounts in one [`Request::CreateFromSeed`].
 pub const MAX_ACCOUNTS: usize = 32;
@@ -68,6 +76,23 @@ pub struct AccountKey {
     pub path: String,
     pub xpub: String,
     pub fingerprint: String,
+}
+
+/// A private key the signer keeps: its public key (hex), for looking it
+/// up on the server.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeldKey {
+    pub pubkey: String,
+    pub compressed: bool,
+}
+
+/// A kept key to put in a new wallet, watched as these script types.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct KeySpec {
+    pub pubkey: String,
+    pub script_types: Vec<String>,
 }
 
 /// A call from the main app to the signer.
@@ -148,7 +173,59 @@ pub enum Request {
         accounts: Vec<AccountSpec>,
         dust: u64,
     },
-    /// The signer forgets a kept seed (the wizard was closed).
+    /// *Device*: SLIP-39 Shamir shares (`words` each: 20 or 33) typed on
+    /// the signer, one share after another until there are enough, then
+    /// the passphrase if any. Kept and answered like [`Request::EnterSeed`].
+    EnterShares {
+        words: u32,
+        passphrase: bool,
+        network: String,
+    },
+    /// *Device*: private keys (WIF) pasted or typed on the signer, one at
+    /// a time. Kept; answered with [`Response::KeysReady`].
+    EnterKeys {
+        network: String,
+    },
+    /// *Device*: a brain wallet's phrase, typed on the signer. Its key
+    /// (SHA-256 of the phrase) is kept, compressed and uncompressed, for
+    /// a sweep only. Answered with [`Response::KeysReady`].
+    EnterBrain {
+        network: String,
+    },
+    /// *Device*: a new wallet from kept keys, each watched as the given
+    /// script types. Shows the addresses, then asks for the password.
+    CreateFromKeys {
+        seed: SeedId,
+        name: String,
+        keys: Vec<KeySpec>,
+        dust: u64,
+    },
+    /// The extended public key of a kept seed at `path` (e.g.
+    /// `48'/0'/0'/2'`), as `[fingerprint/path]xpub`, for a multisig.
+    SeedKey {
+        seed: SeedId,
+        path: String,
+    },
+    /// *Device*: a new multisig wallet: `descriptor`
+    /// (`wsh(sortedmulti(…))` or `sh(wsh(sortedmulti(…)))`) with the kept
+    /// `seeds` that are some of its keys (their secrets go in the file;
+    /// the other keys sign elsewhere). Shows the keys and the first
+    /// address, then asks for the password.
+    CreateMultisig {
+        name: String,
+        network: String,
+        descriptor: String,
+        seeds: Vec<SeedId>,
+        dust: u64,
+    },
+    /// *Device*: reviews and signs a PSBT with kept keys (a brain wallet
+    /// sweep). Outputs paying the open wallet `to` are shown as going there.
+    SignHeld {
+        seed: SeedId,
+        psbt: String,
+        to: Option<WalletId>,
+    },
+    /// The signer forgets a kept seed or keys (the wizard was closed).
     ForgetSeed {
         seed: SeedId,
     },
@@ -186,8 +263,9 @@ pub enum Request {
         account: u32,
         path: Option<String>,
     },
-    /// *Device*: WIF keys to keep in the vault (until the new-wallet
-    /// wizard takes them on the device, they are typed in the main app).
+    /// *Device*: WIF keys to keep in the vault. Illidium sends none: the
+    /// signer asks for them on its own screen (keys given here are still
+    /// taken, for tests and scripts).
     ImportKeys {
         wallet: WalletId,
         keys: Vec<String>,
@@ -299,6 +377,15 @@ pub enum Response {
         fingerprint: String,
         passphrase: bool,
         accounts: Vec<AccountKey>,
+    },
+    /// Keys are kept on the signer as `seed`.
+    KeysReady {
+        seed: SeedId,
+        keys: Vec<HeldKey>,
+    },
+    /// A kept seed's key for a multisig: `[fingerprint/path]xpub`.
+    SeedKey {
+        key: String,
     },
     SeedForgotten,
     MessageSigned {

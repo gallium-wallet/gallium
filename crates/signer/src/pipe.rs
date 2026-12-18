@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::device::{self, Device, with_device};
 use crate::wallets::Wallets;
-use crate::{SignerWindow, phrase, skins};
+use crate::{SignerSettings, SignerWindow, phrase, skins};
 
 /// Sends the final replies, then leaves the event loop.
 fn quit() {
@@ -22,9 +22,15 @@ fn quit() {
 
 pub fn run() {
     let ui = SignerWindow::new().expect("window");
-    if let Some(s) = skins::builtin().first() {
-        ui.set_skin(s.to_skin());
-    }
+    let all = skins::builtin();
+    let chosen = skins::chosen(&all);
+    ui.set_skin(all[chosen].to_skin());
+    ui.set_skin_index(chosen as i32);
+    ui.set_skins(slint::ModelRc::new(slint::VecModel::from(
+        all.iter()
+            .map(|s| slint::SharedString::from(s.name.as_str()))
+            .collect::<Vec<_>>(),
+    )));
     let (phrase, new_phrase) = phrase::path()
         .ok_or_else(|| "no config directory".to_string())
         .and_then(|p| phrase::load_or_create(&p))
@@ -73,6 +79,46 @@ pub fn run() {
         closing();
         slint::CloseRequestResponse::HideWindow
     });
+    ui.on_pick_skin({
+        let weak = ui.as_weak();
+        move |i| {
+            let (Some(ui), Some(s)) = (weak.upgrade(), all.get(i as usize)) else {
+                return;
+            };
+            ui.set_skin(s.to_skin());
+            ui.set_skin_index(i);
+            skins::choose(s);
+        }
+    });
+    ui.on_minimize({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_minimized(true);
+            }
+        }
+    });
+    ui.on_open_settings(|| {
+        thread_local! {
+            static SETTINGS: std::cell::RefCell<Option<SignerSettings>> = const { std::cell::RefCell::new(None) };
+        }
+        SETTINGS.with(|cell| {
+            let mut c = cell.borrow_mut();
+            if c.is_none() {
+                let Ok(w) = SignerSettings::new() else { return };
+                let weak = w.as_weak();
+                w.on_dismiss(move || {
+                    if let Some(w) = weak.upgrade() {
+                        let _ = w.hide();
+                    }
+                });
+                *c = Some(w);
+            }
+            if let Some(w) = c.as_ref() {
+                let _ = w.show();
+            }
+        });
+    });
     ui.on_start_drag({
         let weak = ui.as_weak();
         move || {
@@ -118,6 +164,10 @@ pub fn run() {
         }
     });
 
-    ui.show().expect("show");
+    // The device waits in the background until a request needs it (or,
+    // on the first run, to show its new security phrase).
+    if new_phrase {
+        ui.show().expect("show");
+    }
     slint::run_event_loop_until_quit().expect("event loop");
 }

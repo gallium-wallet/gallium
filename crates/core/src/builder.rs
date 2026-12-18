@@ -152,7 +152,7 @@ impl Wallet {
                     if u.frozen {
                         return Err(BuildError::Frozen(*op));
                     }
-                    if self.addrs[u.addr].pubkey.is_none() {
+                    if !self.can_spend(u.addr) {
                         return Err(BuildError::Watched(*op));
                     }
                     if u.height.is_none() && u.external && !req.policy.spend_unconfirmed {
@@ -170,7 +170,7 @@ impl Wallet {
                     .utxos
                     .values()
                     .filter(|u| u.compartment == req.compartment && !u.frozen)
-                    .filter(|u| self.addrs[u.addr].pubkey.is_some())
+                    .filter(|u| self.can_spend(u.addr))
                     // Unconfirmed payments from others only exist on the server's word.
                     .filter(|u| u.height.is_some() || !u.external || req.policy.spend_unconfirmed)
                     .collect();
@@ -228,7 +228,7 @@ impl Wallet {
             tx_overhead_vbytes(segwit_any)
                 + inputs
                     .iter()
-                    .map(|u| self.addrs[u.addr].script_type.input_vbytes())
+                    .map(|u| self.input_vbytes(u.addr))
                     .sum::<f64>()
                 + fixed_out_vb
                 + change_vb * k as f64
@@ -370,6 +370,17 @@ impl Wallet {
             }
             // Everything a signer without the wallet needs (like a hardware
             // wallet): full parents for amounts, and where each key comes from.
+            if let Some((ws, keys)) = self.multisig_info(u.addr) {
+                pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
+                if a.script_type == ScriptType::P2shP2wshMulti {
+                    pin.redeem_script = Some(ScriptBuf::new_p2wsh(&ws.wscript_hash()));
+                }
+                pin.witness_script = Some(ws);
+                for (pk, fp, path) in keys {
+                    pin.bip32_derivation.insert(pk.inner, (fp, path));
+                }
+                continue;
+            }
             let origin = self.keychains[a.keychain as usize].full_path(a.path);
             let pubkey = a.pubkey.ok_or(BuildError::Watched(u.outpoint))?;
             if a.script_type != ScriptType::P2tr {
@@ -393,6 +404,17 @@ impl Wallet {
             let Some(a) = self.addr_by_spk(&txout.script_pubkey) else {
                 continue;
             };
+            if let Some((ws, keys)) = self.multisig_info(a.id) {
+                let pout = &mut psbt.outputs[vout];
+                if a.script_type == ScriptType::P2shP2wshMulti {
+                    pout.redeem_script = Some(ScriptBuf::new_p2wsh(&ws.wscript_hash()));
+                }
+                pout.witness_script = Some(ws);
+                for (pk, fp, path) in keys {
+                    pout.bip32_derivation.insert(pk.inner, (fp, path));
+                }
+                continue;
+            }
             let (Some(origin), Some(pubkey)) = (
                 self.keychains[a.keychain as usize].full_path(a.path),
                 a.pubkey,
@@ -528,6 +550,39 @@ impl Wallet {
             mixed,
             warnings,
         })
+    }
+
+    /// Estimated size of spending a coin of address `addr`, signed.
+    pub fn input_vbytes(&self, addr: AddrId) -> f64 {
+        let a = &self.addrs[addr];
+        match self.keychains[a.keychain as usize].policy() {
+            Some(p) => p.input_vbytes(),
+            None => a.script_type.input_vbytes(),
+        }
+    }
+
+    /// A multisig address's witness script and every key's origin.
+    #[allow(clippy::type_complexity)]
+    pub fn multisig_info(
+        &self,
+        addr: AddrId,
+    ) -> Option<(
+        ScriptBuf,
+        Vec<(
+            bitcoin::PublicKey,
+            bitcoin::bip32::Fingerprint,
+            bitcoin::bip32::DerivationPath,
+        )>,
+    )> {
+        let a = &self.addrs[addr];
+        let p = self.keychains[a.keychain as usize].policy()?;
+        let AddrPath::Derived { change, index } = a.path else {
+            return None;
+        };
+        Some((
+            p.witness_script(&self.secp, change, index)?,
+            p.derive(&self.secp, change, index)?,
+        ))
     }
 
     /// Up to `n` fresh addresses on a chain, in order.

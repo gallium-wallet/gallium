@@ -298,6 +298,7 @@ impl Wallet {
             mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
             master: Some(master),
             imported: Vec::new(),
+            more: Vec::new(),
         };
         let mut w = Wallet::empty(name, chain);
         w.has_seed = true;
@@ -399,6 +400,9 @@ impl Wallet {
         script_type: ScriptType,
         secrets: &Secrets,
     ) -> Result<KeychainId, WalletError> {
+        if script_type.is_multisig() {
+            return Err(WalletError::Key("multisig needs all its keys".into()));
+        }
         let master = secrets.master.as_ref().ok_or(WalletError::NoMaster)?;
         let mut account = master
             .derive_priv(&self.secp, &path)
@@ -463,6 +467,9 @@ impl Wallet {
         types: &[ScriptType],
         compartment: CompartmentId,
     ) -> Result<KeychainId, WalletError> {
+        if types.iter().any(|t| t.is_multisig()) {
+            return Err(WalletError::Key("a single key cannot be multisig".into()));
+        }
         if let Some(t) = types
             .iter()
             .find(|t| !pk.compressed && !t.allows_uncompressed())
@@ -546,6 +553,7 @@ impl Wallet {
                 self.recompute();
                 Ok(id)
             }
+            WatchItem::Multisig(p) => self.add_multisig(p.clone()),
             WatchItem::Address(address) => {
                 let t = crate::watch::address_script_type(address)
                     .ok_or_else(|| WalletError::Key("unsupported address type".into()))?;
@@ -580,6 +588,46 @@ impl Wallet {
                 Ok(id)
             }
         }
+    }
+
+    /// Adds a multisig account (its keys stay wherever they are: on the
+    /// signer, on devices, with other people).
+    pub fn add_multisig(
+        &mut self,
+        policy: crate::multisig::Policy,
+    ) -> Result<KeychainId, WalletError> {
+        if policy
+            .keys
+            .iter()
+            .any(|k| k.xpub.network != self.network().into())
+        {
+            return Err(WalletError::Key("a key is for another network".into()));
+        }
+        if self
+            .keychains
+            .iter()
+            .any(|k| k.policy().is_some_and(|p| *p == policy))
+        {
+            return Err(WalletError::Duplicate);
+        }
+        let id = self.keychains.len() as KeychainId;
+        self.keychains.push(Keychain {
+            id,
+            name: format!("Multisig {}", policy.size()),
+            kind: KeychainKind::Multisig(policy),
+            derived: [0, 0],
+        });
+        self.derive_to(id, false, self.gap_limit);
+        self.derive_to(id, true, self.gap_limit);
+        self.recompute();
+        Ok(id)
+    }
+
+    /// Whether this wallet can (with its signer or cosigners) spend from
+    /// an address: it has its key, or it is multisig.
+    pub fn can_spend(&self, addr: AddrId) -> bool {
+        let a = &self.addrs[addr];
+        a.pubkey.is_some() || self.keychains[a.keychain as usize].is_multisig()
     }
 
     /// True when nothing in this wallet has a key: it can only watch.
@@ -641,18 +689,15 @@ impl Wallet {
         }
         for index in have..count {
             let path = AddrPath::Derived { change, index };
-            let pk = self.keychains[kc as usize]
-                .public_key(&self.secp, path)
+            let (address, pk) = self.keychains[kc as usize]
+                .derive_address(&self.secp, change, index, self.chain.network())
                 .expect("account keys derive");
-            let address = script_type
-                .address(&self.secp, &pk, self.chain.network())
-                .expect("derived keys are compressed");
             let id = self.push_addr(
                 kc,
                 path,
                 script_type,
                 address,
-                Some(pk),
+                pk,
                 DEFAULT_COMPARTMENT,
                 false,
             );

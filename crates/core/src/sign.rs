@@ -21,6 +21,8 @@ pub enum SignError {
     BadChange,
     #[error("PSBT is not fully signed")]
     Incomplete,
+    #[error("{0}")]
+    Psbt(String),
     #[error("the signer returned a different transaction")]
     Different,
 }
@@ -57,14 +59,22 @@ impl Wallet {
         for &(vout, addr) in &draft.change {
             let info = &self.addrs[addr];
             let kc = &self.keychains[info.keychain as usize];
-            let pk = kc
-                .public_key(&self.secp, info.path)
-                .ok_or(SignError::BadChange)?;
-            let spk = info
-                .script_type
-                .address(&self.secp, &pk, self.network())
-                .ok_or(SignError::BadChange)?
-                .script_pubkey();
+            let spk = match info.path {
+                crate::keys::AddrPath::Derived { change, index } => kc
+                    .derive_address(&self.secp, change, index, self.network())
+                    .ok_or(SignError::BadChange)?
+                    .0
+                    .script_pubkey(),
+                _ => {
+                    let pk = kc
+                        .public_key(&self.secp, info.path)
+                        .ok_or(SignError::BadChange)?;
+                    info.script_type
+                        .address(&self.secp, &pk, self.network())
+                        .ok_or(SignError::BadChange)?
+                        .script_pubkey()
+                }
+            };
             if spk != draft.psbt.unsigned_tx.output[vout].script_pubkey || spk != info.spk {
                 return Err(SignError::BadChange);
             }

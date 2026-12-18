@@ -172,5 +172,46 @@ pub fn verify_input<C: Verification>(
             )
             .map_err(|_| InputError::BadSignature)
         }
+        ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
+            // Witness: empty, m signatures, the witness script; the script
+            // must be the one the output commits to (ours, for our address).
+            let w: Vec<&[u8]> = input.witness.iter().collect();
+            let Some((ws, rest)) = w.split_last() else {
+                return Err(InputError::Malformed);
+            };
+            let ws = ScriptBuf::from_bytes(ws.to_vec());
+            if crate::multisig::script_pubkey(st, &ws).as_ref() != Some(&prev.script_pubkey) {
+                return Err(InputError::WrongKey);
+            }
+            if st == ScriptType::P2shP2wshMulti {
+                let wsh = ScriptBuf::new_p2wsh(&ws.wscript_hash());
+                let p = pushes(&input.script_sig).ok_or(InputError::Malformed)?;
+                if p.as_slice() != [wsh.to_bytes()] {
+                    return Err(InputError::Malformed);
+                }
+            } else if !input.script_sig.is_empty() {
+                return Err(InputError::Malformed);
+            }
+            let (m, keys) = crate::multisig::parse_script(&ws).ok_or(InputError::Malformed)?;
+            let Some((empty, sigs)) = rest.split_first() else {
+                return Err(InputError::Malformed);
+            };
+            if !empty.is_empty() || sigs.len() != m {
+                return Err(InputError::Malformed);
+            }
+            // CHECKMULTISIG: signatures in key order, each key used once.
+            let mut k = keys.iter();
+            for s in sigs {
+                let sig = ecdsa::Signature::from_slice(s).map_err(|_| InputError::Malformed)?;
+                let h = cache
+                    .p2wsh_signature_hash(i, &ws, prev.value, sig.sighash_type)
+                    .map_err(|_| InputError::Malformed)?;
+                let msg = Message::from_digest(h.to_byte_array());
+                k.by_ref()
+                    .find(|pk| secp.verify_ecdsa(&msg, &sig.signature, &pk.inner).is_ok())
+                    .ok_or(InputError::BadSignature)?;
+            }
+            Ok(())
+        }
     }
 }

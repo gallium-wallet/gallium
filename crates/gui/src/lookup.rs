@@ -1,5 +1,6 @@
 //! "Accounts found" in the wallet wizard: a typed seed's standard accounts
-//! looked up on the server before its wallet exists.
+//! (or private keys' addresses) looked up on the server before its wallet
+//! exists.
 //!
 //! The signer sends the extended public keys of accounts 0 to 4 of every
 //! script type. Account 0 of each type is looked up first (its first 20
@@ -17,7 +18,7 @@ use illidium_chain::electrum::look_up;
 use illidium_chain::net::Target;
 use illidium_core::types::{Chain, ScriptType};
 use illidium_core::wallet::Wallet;
-use illidium_pipe::{AccountKey, AccountSpec};
+use illidium_pipe::{AccountKey, AccountSpec, HeldKey, KeySpec};
 
 use crate::FoundAccount;
 use crate::fmt::{self, Unit};
@@ -39,10 +40,13 @@ pub enum Look {
 
 #[derive(Clone, Debug)]
 pub struct Found {
+    /// The account (for a single key: only its script type is used).
     pub key: AccountKey,
     pub script: ScriptType,
     pub look: Look,
     pub checked: bool,
+    /// A single private key: its number in the list and public key.
+    pub single: Option<(usize, bitcoin::PublicKey)>,
 }
 
 impl Found {
@@ -55,6 +59,13 @@ impl Found {
         self.key.account == 0 || self.used()
     }
 
+    /// The address of a single key in this script type.
+    pub fn key_address(&self, chain: Chain) -> Option<bitcoin::Address> {
+        let (_, pk) = self.single?;
+        let secp = bitcoin::secp256k1::Secp256k1::verification_only();
+        self.script.address(&secp, &pk, chain.network())
+    }
+
     pub fn spec(&self) -> AccountSpec {
         AccountSpec {
             script_type: self.key.script_type.clone(),
@@ -65,6 +76,9 @@ impl Found {
 
     fn name(&self) -> String {
         let n = self.script.label().split(" (").next().unwrap_or_default();
+        if let Some((i, _)) = self.single {
+            return format!("Key {} {n}", i + 1);
+        }
         match self.key.account {
             0 => n.to_string(),
             a => format!("{n} #{a}"),
@@ -85,10 +99,60 @@ pub fn found(keys: Vec<AccountKey>) -> Vec<Found> {
                     Look::Skipped
                 },
                 checked: false,
+                single: None,
                 key,
             })
         })
         .collect()
+}
+
+/// Kept private keys, each in every script type it can have (an
+/// uncompressed key: legacy only), none looked up yet.
+pub fn found_keys(keys: &[HeldKey]) -> Vec<Found> {
+    let mut out = Vec::new();
+    for (i, k) in keys.iter().enumerate() {
+        let Ok(pk) = bitcoin::PublicKey::from_str(&k.pubkey) else {
+            continue;
+        };
+        let types: &[ScriptType] = if pk.compressed {
+            &ScriptType::ALL
+        } else {
+            &[ScriptType::P2pkh]
+        };
+        for &t in types {
+            out.push(Found {
+                key: AccountKey {
+                    script_type: t.short().into(),
+                    account: 0,
+                    path: String::new(),
+                    xpub: String::new(),
+                    fingerprint: String::new(),
+                },
+                script: t,
+                look: Look::Pending,
+                checked: false,
+                single: Some((i, pk)),
+            });
+        }
+    }
+    out
+}
+
+/// The ticked single keys, with their script types.
+pub fn key_specs(found: &[Found]) -> Vec<KeySpec> {
+    let mut out: Vec<KeySpec> = Vec::new();
+    for f in found.iter().filter(|f| f.checked) {
+        let Some((_, pk)) = f.single else { continue };
+        let pubkey = pk.to_string();
+        match out.iter_mut().find(|k| k.pubkey == pubkey) {
+            Some(k) => k.script_types.push(f.script.short().into()),
+            None => out.push(KeySpec {
+                pubkey,
+                script_types: vec![f.script.short().into()],
+            }),
+        }
+    }
+    out
 }
 
 /// Nothing to look up with (demo, no server): every account is
@@ -100,8 +164,31 @@ pub fn skip_all(found: &mut [Found]) {
     default_ticks(found);
 }
 
-/// Ticks the used accounts; with none, Native SegWit account 0.
+/// Ticks the used accounts; with none, Native SegWit account 0. Single
+/// keys: each key's used types; a key without history, Native SegWit
+/// (legacy if uncompressed).
 pub fn default_ticks(found: &mut [Found]) {
+    if found.iter().any(|f| f.single.is_some()) {
+        let used: Vec<usize> = found
+            .iter()
+            .filter(|f| f.used())
+            .filter_map(|f| f.single.map(|s| s.0))
+            .collect();
+        for f in found.iter_mut() {
+            let Some((i, pk)) = f.single else { continue };
+            f.checked = if used.contains(&i) {
+                f.used()
+            } else {
+                f.script
+                    == if pk.compressed {
+                        ScriptType::P2wpkh
+                    } else {
+                        ScriptType::P2pkh
+                    }
+            };
+        }
+        return;
+    }
     let any = found.iter().any(Found::used);
     for f in found.iter_mut() {
         f.checked = if any {
@@ -109,6 +196,18 @@ pub fn default_ticks(found: &mut [Found]) {
         } else {
             f.script == ScriptType::P2wpkh && f.key.account == 0
         };
+    }
+}
+
+/// The scripts to look up for an entry: a single key's one address, or
+/// an account's first 20 receive and 20 change addresses.
+fn entry_scripts(f: &Found, chain: Chain) -> Result<Vec<ScriptBuf>, String> {
+    match f.single {
+        Some(_) => Ok(f
+            .key_address(chain)
+            .map(|a| vec![a.script_pubkey()])
+            .unwrap_or_default()),
+        None => scripts(&f.key, chain),
     }
 }
 
@@ -126,30 +225,66 @@ fn scripts(k: &AccountKey, chain: Chain) -> Result<Vec<ScriptBuf>, String> {
 /// One finished account: its index in the list, transactions, balance.
 pub type Result1 = (usize, usize, i64);
 
-/// Looks the accounts up on a thread; the answer comes once, at the end.
+/// Looks the entries up on a thread; the answer comes once, at the end.
 pub fn start(
     target: Target,
     chain: Chain,
-    keys: Vec<AccountKey>,
+    found: Vec<Found>,
 ) -> Receiver<Result<Vec<Result1>, String>> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("account-lookup".into())
         .spawn(move || {
-            let _ = tx.send(run(&target, chain, &keys));
+            let _ = tx.send(run(&target, chain, &found));
         })
         .expect("spawn lookup");
     rx
 }
 
-fn run(target: &Target, chain: Chain, keys: &[AccountKey]) -> Result<Vec<Result1>, String> {
+/// The coins of single keys (a brain wallet), on a thread.
+pub fn start_coins(
+    target: Target,
+    chain: Chain,
+    found: Vec<Found>,
+) -> Receiver<Result<Vec<illidium_core::sweep::SweepCoin>, String>> {
+    let (tx, rx) = channel();
+    std::thread::Builder::new()
+        .name("sweep-lookup".into())
+        .spawn(move || {
+            let entries: Vec<(&Found, ScriptBuf)> = found
+                .iter()
+                .filter_map(|f| Some((f, f.key_address(chain)?.script_pubkey())))
+                .collect();
+            let scripts: Vec<ScriptBuf> = entries.iter().map(|e| e.1.clone()).collect();
+            let r = illidium_chain::electrum::unspent(&target, &scripts, LIMIT).map(|coins| {
+                coins
+                    .into_iter()
+                    .filter_map(|c| {
+                        let f = entries[c.script].0;
+                        Some(illidium_core::sweep::SweepCoin {
+                            outpoint: c.outpoint,
+                            parent: c.parent,
+                            key: f.single?.1,
+                            script_type: f.script,
+                        })
+                    })
+                    .collect()
+            });
+            let _ = tx.send(r);
+        })
+        .expect("spawn lookup");
+    rx
+}
+
+fn run(target: &Target, chain: Chain, found: &[Found]) -> Result<Vec<Result1>, String> {
+    let keys: Vec<&AccountKey> = found.iter().map(|f| &f.key).collect();
     let mut out = Vec::new();
     let mut round: Vec<usize> = (0..keys.len()).filter(|&i| keys[i].account == 0).collect();
     while !round.is_empty() {
         let mut all = Vec::new();
         let mut spans = Vec::new();
         for &i in &round {
-            let s = scripts(&keys[i], chain)?;
+            let s = entry_scripts(&found[i], chain)?;
             spans.push((i, all.len(), s.len()));
             all.extend(s);
         }
@@ -164,7 +299,7 @@ fn run(target: &Target, chain: Chain, keys: &[AccountKey]) -> Result<Vec<Result1
             txids.dedup();
             let balance = uses[from..from + n].iter().map(|u| u.balance).sum();
             out.push((i, txids.len(), balance));
-            if !txids.is_empty() {
+            if !txids.is_empty() && found[i].single.is_none() {
                 let k = &keys[i];
                 if let Some(j) = keys
                     .iter()
@@ -192,21 +327,28 @@ pub fn apply(found: &mut [Found], results: &[Result1]) {
     default_ticks(found);
 }
 
+/// The address prefix of a script type, for a row's round mark.
+pub fn mark(t: ScriptType, coin: u32) -> &'static str {
+    match (t, coin) {
+        (ScriptType::P2wpkh, 0) => "bc1q",
+        (ScriptType::P2tr, 0) => "bc1p",
+        (ScriptType::P2shP2wpkh, 0) => "3",
+        (ScriptType::P2pkh, 0) => "1",
+        (ScriptType::P2wpkh, _) => "tb1q",
+        (ScriptType::P2tr, _) => "tb1p",
+        (ScriptType::P2shP2wpkh, _) => "2",
+        (ScriptType::P2pkh, _) => "m/n",
+        (ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti, _) => "M",
+    }
+}
+
 /// The rows to show, and which entry of `found` each one is.
-pub fn rows(found: &[Found], coin: u32, unit: Unit) -> (Vec<FoundAccount>, Vec<usize>) {
+pub fn rows(found: &[Found], chain: Chain, unit: Unit) -> (Vec<FoundAccount>, Vec<usize>) {
+    let coin = chain.coin_type();
     let mut rows = Vec::new();
     let mut index = Vec::new();
     for (i, f) in found.iter().enumerate().filter(|(_, f)| f.shown()) {
-        let mark = match (f.script, coin) {
-            (ScriptType::P2wpkh, 0) => "bc1q",
-            (ScriptType::P2tr, 0) => "bc1p",
-            (ScriptType::P2shP2wpkh, 0) => "3",
-            (ScriptType::P2pkh, 0) => "1",
-            (ScriptType::P2wpkh, _) => "tb1q",
-            (ScriptType::P2tr, _) => "tb1p",
-            (ScriptType::P2shP2wpkh, _) => "2",
-            (ScriptType::P2pkh, _) => "m/n",
-        };
+        let mark = mark(f.script, coin);
         let detail = match &f.look {
             Look::Pending => "looking up…".to_string(),
             Look::Skipped => "not looked up".to_string(),
@@ -228,9 +370,19 @@ pub fn rows(found: &[Found], coin: u32, unit: Unit) -> (Vec<FoundAccount>, Vec<u
                 }
             }
         };
+        let title = match f.single {
+            Some(_) => format!(
+                "{} · {}",
+                f.name(),
+                f.key_address(chain)
+                    .map(|a| a.to_string())
+                    .unwrap_or_default()
+            ),
+            None => format!("{} · m/{}", f.name(), f.key.path),
+        };
         rows.push(FoundAccount {
             mark: mark.into(),
-            title: format!("{} · m/{}", f.name(), f.key.path).into(),
+            title: title.into(),
             detail: detail.into(),
             badge: if f.used() { "used" } else { "" }.into(),
             checked: f.checked,
@@ -306,11 +458,11 @@ mod tests {
         // Nothing used: native segwit 0.
         apply(&mut f, &[(0, 0, 0), (2, 0, 0), (3, 0, 0)]);
         assert!(f[0].checked && !f[2].checked);
-        assert_eq!(rows(&f, 0, Unit::Btc).0.len(), 3);
+        assert_eq!(rows(&f, Chain::Mainnet, Unit::Btc).0.len(), 3);
         // Nested and segwit #1 used: those, and segwit #1 is shown.
         apply(&mut f, &[(0, 0, 0), (1, 2, 1000), (2, 0, 0), (3, 5, 0)]);
         assert!(!f[0].checked && f[1].checked && f[3].checked);
-        let (r, idx) = rows(&f, 0, Unit::Sat);
+        let (r, idx) = rows(&f, Chain::Mainnet, Unit::Sat);
         assert_eq!(idx, vec![0, 1, 2, 3]);
         assert_eq!(r[1].badge, "used");
         assert!(r[1].detail.contains("2 transactions"));
@@ -353,9 +505,46 @@ mod tests {
             .collect();
         // Only account 0 has the real key; 1 and 2 reuse it (not looked
         // up unless the one before has history).
-        let r = run(&target, Chain::Mainnet, &keys).unwrap();
+        let r = run(&target, Chain::Mainnet, &found(keys)).unwrap();
         eprintln!("{r:?}");
         assert!(r[0].1 > 0, "the test seed has history");
+    }
+
+    #[test]
+    fn single_keys() {
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let sk = bitcoin::secp256k1::SecretKey::from_slice(&[7; 32]).unwrap();
+        let c = bitcoin::PrivateKey::new(sk, bitcoin::Network::Bitcoin);
+        let mut u = c;
+        u.compressed = false;
+        let held: Vec<HeldKey> = [c, u]
+            .iter()
+            .map(|k| HeldKey {
+                pubkey: k.public_key(&secp).to_string(),
+                compressed: k.compressed,
+            })
+            .collect();
+        let mut f = found_keys(&held);
+        assert_eq!(f.len(), 5);
+        // Nothing used: segwit for the compressed key, legacy for the other.
+        apply(&mut f, &[]);
+        let specs = key_specs(&f);
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].script_types, vec!["segwit"]);
+        assert_eq!(specs[1].script_types, vec!["legacy"]);
+        // The compressed key used as legacy and taproot: those two.
+        let legacy = f
+            .iter()
+            .position(|x| x.script == ScriptType::P2pkh)
+            .unwrap();
+        let tr = f.iter().position(|x| x.script == ScriptType::P2tr).unwrap();
+        apply(&mut f, &[(legacy, 1, 0), (tr, 2, 5)]);
+        let specs = key_specs(&f);
+        assert_eq!(specs[0].script_types, vec!["taproot", "legacy"]);
+        let (r, _) = rows(&f, Chain::Mainnet, Unit::Sat);
+        assert_eq!(r.len(), 5);
+        assert!(r[0].title.starts_with("Key 1 Native SegWit · bc1q"));
+        assert_eq!(summary(&f, ""), "Key 1 Taproot, Key 1 Legacy, Key 2 Legacy");
     }
 
     #[test]

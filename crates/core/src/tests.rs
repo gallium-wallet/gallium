@@ -1013,3 +1013,122 @@ fn spends_from_watched_addresses_are_verified() {
     assert!(watch.summary(&tx.compute_txid()).is_some());
     assert_eq!(watch.total_balance().confirmed, 0);
 }
+
+/// A 2-of-3 multisig wallet (P2WSH and P2SH-P2WSH) from three seeds; the
+/// vault holds two of them. One signer signs with one seed: partial. The
+/// other seed's signature is combined in; the transaction is valid.
+#[test]
+fn multisig_spend_with_partial_signatures() {
+    use crate::multisig::{MultiKey, Policy, bip48_path};
+    use crate::secrets::Secrets;
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let seeds = [
+        ABANDON,
+        "legal winner thank year wave sausage worth useful legal winner thank yellow",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+    ];
+    for st in ScriptType::MULTI {
+        let mut secrets = Vec::new();
+        let keys: Vec<MultiKey> = seeds
+            .iter()
+            .map(|words| {
+                let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).unwrap();
+                let master = s.master.unwrap();
+                let path = bip48_path(0, 0, st).unwrap();
+                let x = master.derive_priv(&secp, &path).unwrap();
+                secrets.push(s);
+                MultiKey {
+                    fingerprint: master.fingerprint(&secp),
+                    path,
+                    xpub: bitcoin::bip32::Xpub::from_priv(&secp, &x),
+                }
+            })
+            .collect();
+        let policy = Policy::new(2, keys, st, bitcoin::Network::Bitcoin).unwrap();
+        let mut w = Wallet::watch_only("ms", Chain::Mainnet);
+        let kc = w.add_multisig(policy.clone()).unwrap();
+        assert!(w.add_multisig(policy.clone()).is_err());
+
+        // Saved and restored, it derives the same addresses.
+        let snap = w.snapshot("x");
+        let (w2, _) = Wallet::restore(&snap, "x").unwrap();
+        let a0 = w.addr(w.peek_fresh(kc, false).unwrap()).address.clone();
+        assert_eq!(w2.addr(w2.peek_fresh(kc, false).unwrap()).address, a0);
+        // As a watch-only descriptor, too.
+        let item = crate::watch::parse_item(&policy.descriptor(), Chain::Mainnet).unwrap();
+        let mut w3 = Wallet::watch_only("ms3", Chain::Mainnet);
+        let kc3 = w3.add_watch(&item, ScriptType::P2wpkh, 0).unwrap();
+        assert_eq!(w3.addr(w3.peek_fresh(kc3, false).unwrap()).address, a0);
+
+        let spk = a0.script_pubkey();
+        let coin = fund(&mut w, &spk, 200_000, 1);
+        let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+            .unwrap()
+            .assume_checked();
+        let draft = w
+            .build(&SendRequest {
+                compartment: DEFAULT_COMPARTMENT,
+                coins: CoinChoice::Manual(vec![coin]),
+                recipients: vec![Recipient {
+                    address: dest,
+                    amount: Some(Amount::from_sat(50_000)),
+                }],
+                fee_rate: 3.0,
+                rbf: true,
+                allow_mixing: false,
+                policy: Default::default(),
+            })
+            .unwrap();
+        w.check_change(&draft).unwrap();
+
+        // Signer A holds seeds 0 (and nothing else): one signature.
+        let a = Secrets::from_data(&secrets[0].to_data(w.network())).unwrap();
+        let mut psbt = draft.psbt.clone();
+        let review =
+            crate::device::review_with(&psbt, &a, w.network(), std::slice::from_ref(&policy))
+                .unwrap();
+        assert_eq!(review.inputs[0].sigs, Some((1, 2)));
+        assert!(review.outputs.iter().any(|o| o.change && o.ours.is_some()));
+        // Without the policy the change is not recognised.
+        let blind = crate::device::review(&psbt, &a, w.network()).unwrap();
+        assert!(blind.outputs.iter().all(|o| o.ours.is_none()));
+        assert_eq!(crate::device::sign(&mut psbt, &a, w.network()).unwrap(), 1);
+        assert!(!crate::device::finalize(&mut psbt));
+        assert!(matches!(
+            w.finish_signed(&draft, psbt.clone()),
+            Err(crate::sign::SignError::Incomplete)
+        ));
+
+        // Signer B holds seeds 1 and 2 in one vault: signs on a fresh copy;
+        // the signatures are combined.
+        let mut b = Secrets::from_data(&secrets[1].to_data(w.network())).unwrap();
+        b.absorb(Secrets::from_data(&secrets[2].to_data(w.network())).unwrap());
+        let b = Secrets::from_data(&b.to_data(w.network())).unwrap();
+        assert_eq!(b.masters().count(), 2);
+        let mut other = draft.psbt.clone();
+        crate::device::sign(&mut other, &b, w.network()).unwrap();
+        // B alone has two keys: already complete.
+        assert!(other.inputs[0].final_script_witness.is_some());
+        psbt.combine(other).unwrap();
+        assert!(crate::device::finalize(&mut psbt));
+        let tx = w.finish_signed(&draft, psbt).unwrap();
+        tx.verify(|op| (*op == coin).then(|| draft.prevouts[0].clone()))
+            .expect("valid multisig signatures");
+        // Our verifier accepts it from the server.
+        let txid = tx.compute_txid();
+        w.apply(vec![ChainEvent::Tx {
+            tx: tx.clone(),
+            parents: vec![],
+            status: TxStatus::Mempool,
+            seen: 99,
+        }]);
+        assert!(w.alerts().is_empty(), "{:?}", w.alerts());
+        assert!(w.summary(&txid).is_some());
+        let real = tx.vsize() as f64;
+        assert!(
+            (real - draft.vsize).abs() < 6.0,
+            "{real} vs {}",
+            draft.vsize
+        );
+    }
+}

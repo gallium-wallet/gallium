@@ -32,6 +32,10 @@ pub enum Prompt {
 }
 
 pub struct SeedEntry {
+    /// The word list: BIP39 English, or SLIP-39's.
+    list: &'static [&'static str],
+    /// Title of the entry screens.
+    label: &'static str,
     count: usize,
     prompts: Vec<Prompt>,
     at: usize,
@@ -40,18 +44,22 @@ pub struct SeedEntry {
     expected: Option<Vec<&'static str>>,
 }
 
-fn list() -> &'static [&'static str; 2048] {
+fn list() -> &'static [&'static str] {
     Language::English.word_list()
 }
 
 /// Word-list words starting with `prefix` (none for an empty prefix).
+#[cfg(test)]
 pub fn suggestions(prefix: &str) -> Vec<&'static str> {
+    suggestions_in(list(), prefix)
+}
+
+fn suggestions_in(list: &'static [&'static str], prefix: &str) -> Vec<&'static str> {
     let prefix = prefix.trim().to_lowercase();
     if prefix.is_empty() {
         return Vec::new();
     }
-    list()
-        .iter()
+    list.iter()
         .filter(|w| w.starts_with(&prefix))
         .take(SUGGESTIONS)
         .copied()
@@ -61,14 +69,18 @@ pub fn suggestions(prefix: &str) -> Vec<&'static str> {
 /// The word meant by `typed`: an exact word, or a prefix only one word
 /// has (every word is unique by its first four letters).
 pub fn resolve(typed: &str) -> Option<&'static str> {
+    resolve_in(list(), typed)
+}
+
+fn resolve_in(list: &'static [&'static str], typed: &str) -> Option<&'static str> {
     let t = typed.trim().to_lowercase();
     if t.is_empty() {
         return None;
     }
-    if let Some(w) = list().iter().find(|w| **w == t) {
+    if let Some(w) = list.iter().find(|w| **w == t) {
         return Some(w);
     }
-    let mut m = list().iter().filter(|w| w.starts_with(&t));
+    let mut m = list.iter().filter(|w| w.starts_with(&t));
     match (m.next(), m.next()) {
         (Some(w), None) => Some(w),
         _ => None,
@@ -79,16 +91,34 @@ impl SeedEntry {
     /// `count` real words in a random order, with a third to a half as
     /// many decoys at random places.
     pub fn new(count: usize) -> SeedEntry {
+        SeedEntry::new_in(count, list(), "ENTER SEED")
+    }
+
+    /// The same for a SLIP-39 share (its own word list).
+    pub fn share(count: usize, n: usize) -> SeedEntry {
+        let label = match n {
+            1 => "ENTER SHARE 1",
+            2 => "ENTER SHARE 2",
+            3 => "ENTER SHARE 3",
+            4 => "ENTER SHARE 4",
+            _ => "ENTER SHARE",
+        };
+        SeedEntry::new_in(count, crate::slip39::words(), label)
+    }
+
+    fn new_in(count: usize, list: &'static [&'static str], label: &'static str) -> SeedEntry {
         let mut rng = bitcoin::secp256k1::rand::thread_rng();
         let mut prompts: Vec<Prompt> = (0..count).map(Prompt::Word).collect();
         prompts.shuffle(&mut rng);
         let decoys = rng.gen_range(count / 3..=count / 2);
         for _ in 0..decoys {
-            let w = list()[rng.gen_range(0..2048)];
+            let w = list[rng.gen_range(0..list.len())];
             let at = rng.gen_range(0..=prompts.len());
             prompts.insert(at, Prompt::Decoy(w));
         }
         SeedEntry {
+            list,
+            label,
             count,
             prompts,
             at: 0,
@@ -107,6 +137,8 @@ impl SeedEntry {
         positions.shuffle(&mut rng);
         positions.truncate(asks.min(expected.len()));
         Some(SeedEntry {
+            list: list(),
+            label: "CHECK BACKUP",
             count: expected.len(),
             prompts: positions.into_iter().map(Prompt::Word).collect(),
             at: 0,
@@ -137,7 +169,7 @@ impl SeedEntry {
         let Some(p) = self.current().cloned() else {
             return Err("all words are in");
         };
-        let w = resolve(typed).ok_or("not a word of the list")?;
+        let w = resolve_in(self.list, typed).ok_or("not a word of the list")?;
         match p {
             Prompt::Decoy(d) if d != w => return Err("type the word shown"),
             Prompt::Decoy(_) => {}
@@ -176,18 +208,18 @@ impl SeedEntry {
                     self.count
                 )
                 .into(),
-                ..page(ENTRY, "ENTER SEED")
+                ..page(ENTRY, self.label)
             },
             Prompt::Decoy(w) => Page {
                 big: format!("Type: {w}").into(),
                 body: "a decoy for keyloggers: type it as shown, it is not kept".into(),
                 tone: 2,
-                ..page(ENTRY, "ENTER SEED")
+                ..page(ENTRY, self.label)
             },
         };
         Some(Page {
             groups: ModelRc::new(VecModel::from(
-                suggestions(typed)
+                suggestions_in(self.list, typed)
                     .into_iter()
                     .map(SharedString::from)
                     .collect::<Vec<_>>(),
@@ -197,9 +229,17 @@ impl SeedEntry {
         })
     }
 
+    /// The words in order, once all are in (never for a quiz).
+    pub fn words(&self) -> Option<Vec<&'static str>> {
+        if self.is_quiz() {
+            return None;
+        }
+        self.words.iter().copied().collect()
+    }
+
     /// The phrase, once complete, if its checksum holds (never for a quiz).
     pub fn mnemonic(&self) -> Option<bip39::Mnemonic> {
-        if self.is_quiz() {
+        if self.is_quiz() || !std::ptr::eq(self.list, list()) {
             return None;
         }
         let words: Option<Vec<&str>> = self.words.iter().copied().collect();

@@ -154,4 +154,7 @@ pub fn run(dir: &str) {
     if let Some(w) = ws.get(before + 1) {
         save(w, (680, 460), &dir.join("message.png"));
     }
+    drop(ws);
+    app.borrow_mut().shot_start();
+    save(&main(), main_size, &dir.join("start.png"));
 }

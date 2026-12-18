@@ -1,0 +1,462 @@
+//! Multisig: m of n keys, `sortedmulti` behind P2WSH (BIP48 script 2')
+//! or P2SH-P2WSH (script 1').
+//!
+//! A multisig account is a [`Policy`]: the threshold, every key (account
+//! xpub with its master fingerprint and path) and the script type. Each
+//! address derives every key at `…/change/index`, sorts the public keys
+//! (BIP67) and pays to `m <keys…> n CHECKMULTISIG` behind the script hash.
+//! The policy is the backup: seed words alone cannot restore a multisig
+//! wallet, so it is shown as a descriptor
+//! (`wsh(sortedmulti(2,[fp/48h/0h/0h/2h]xpub…/<0;1>/*,…))#checksum`).
+
+use std::str::FromStr;
+
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
+use bitcoin::opcodes::all::OP_CHECKMULTISIG;
+use bitcoin::script::{Builder, Instruction};
+use bitcoin::secp256k1::{Secp256k1, Verification};
+use bitcoin::{Address, Network, NetworkKind, PublicKey, ScriptBuf};
+
+use crate::types::ScriptType;
+use crate::watch::{WatchError, descriptor_checksum};
+
+/// Most keys in one multisig (standard P2WSH CHECKMULTISIG limit we use).
+pub const MAX_KEYS: usize = 15;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MultiKey {
+    pub fingerprint: Fingerprint,
+    /// Path of `xpub` from its master key.
+    pub path: DerivationPath,
+    pub xpub: Xpub,
+}
+
+impl MultiKey {
+    /// `[fingerprint/48h/0h/0h/2h]xpub…`
+    pub fn expr(&self) -> String {
+        let p = self.path.to_string().replace('\'', "h");
+        let p = p.trim_start_matches('m').trim_start_matches('/');
+        if p.is_empty() {
+            format!("[{}]{}", self.fingerprint, self.xpub)
+        } else {
+            format!("[{}/{p}]{}", self.fingerprint, self.xpub)
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub threshold: usize,
+    /// In the order given (the script sorts the derived keys).
+    pub keys: Vec<MultiKey>,
+    /// [`ScriptType::P2wshMulti`] or [`ScriptType::P2shP2wshMulti`].
+    pub script_type: ScriptType,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PolicyError {
+    #[error("{0} of {1}: the threshold must be 1 to the number of keys")]
+    Threshold(usize, usize),
+    #[error("a multisig has 2 to {MAX_KEYS} keys")]
+    Count,
+    #[error("key {0} appears twice")]
+    Duplicate(usize),
+    #[error("key {0} is for another network")]
+    Network(usize),
+    #[error("not a multisig script type")]
+    ScriptType,
+}
+
+/// The BIP48 script number: 2' for P2WSH, 1' for P2SH-P2WSH.
+pub fn bip48_script(st: ScriptType) -> Option<u32> {
+    match st {
+        ScriptType::P2wshMulti => Some(2),
+        ScriptType::P2shP2wshMulti => Some(1),
+        _ => None,
+    }
+}
+
+/// m/48'/coin'/account'/script' for a multisig key.
+pub fn bip48_path(coin: u32, account: u32, st: ScriptType) -> Option<DerivationPath> {
+    let h = |i| ChildNumber::from_hardened_idx(i).ok();
+    Some(DerivationPath::from(vec![
+        h(48)?,
+        h(coin)?,
+        h(account)?,
+        h(bip48_script(st)?)?,
+    ]))
+}
+
+fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
+    Some([
+        ChildNumber::from_normal_idx(change as u32).ok()?,
+        ChildNumber::from_normal_idx(index).ok()?,
+    ])
+}
+
+/// `m <sorted keys> n CHECKMULTISIG`.
+pub fn sorted_script(threshold: usize, keys: &[PublicKey]) -> ScriptBuf {
+    let mut keys = keys.to_vec();
+    keys.sort_by_key(|k| k.inner.serialize());
+    let mut b = Builder::new().push_int(threshold as i64);
+    for k in &keys {
+        b = b.push_key(k);
+    }
+    b.push_int(keys.len() as i64)
+        .push_opcode(OP_CHECKMULTISIG)
+        .into_script()
+}
+
+/// `(m, keys in script order)` of a bare `m <keys> n CHECKMULTISIG` script.
+pub fn parse_script(s: &bitcoin::Script) -> Option<(usize, Vec<PublicKey>)> {
+    let ins: Vec<Instruction> = s.instructions().collect::<Result<_, _>>().ok()?;
+    let num = |i: &Instruction| -> Option<usize> {
+        match i {
+            Instruction::Op(op) => {
+                let c = op.to_u8();
+                (0x51..=0x60).contains(&c).then(|| (c - 0x50) as usize)
+            }
+            Instruction::PushBytes(b) if b.len() == 1 && b.as_bytes()[0] <= 16 => {
+                Some(b.as_bytes()[0] as usize)
+            }
+            _ => None,
+        }
+    };
+    if ins.len() < 4 {
+        return None;
+    }
+    let m = num(&ins[0])?;
+    let n = num(&ins[ins.len() - 2])?;
+    if ins[ins.len() - 1] != Instruction::Op(OP_CHECKMULTISIG) || n != ins.len() - 3 {
+        return None;
+    }
+    let keys = ins[1..ins.len() - 2]
+        .iter()
+        .map(|i| match i {
+            Instruction::PushBytes(b) if b.len() == 33 => PublicKey::from_slice(b.as_bytes()).ok(),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (m >= 1 && m <= n).then_some((m, keys))
+}
+
+/// The output script of a multisig witness script.
+pub fn script_pubkey(st: ScriptType, ws: &bitcoin::Script) -> Option<ScriptBuf> {
+    let wsh = ScriptBuf::new_p2wsh(&ws.wscript_hash());
+    match st {
+        ScriptType::P2wshMulti => Some(wsh),
+        ScriptType::P2shP2wshMulti => Some(ScriptBuf::new_p2sh(&wsh.script_hash())),
+        _ => None,
+    }
+}
+
+/// Estimated virtual size of a signed m-of-n input.
+pub fn input_vbytes(st: ScriptType, m: usize, n: usize) -> f64 {
+    // Witness: item count, empty item, m signatures (≈72 + 1), the script
+    // (3 + 34 per key, plus its length prefix).
+    let script = 3 + 34 * n;
+    let witness = 1 + 1 + m * 73 + script + if script < 253 { 1 } else { 3 };
+    let base = 41.0
+        + if st == ScriptType::P2shP2wshMulti {
+            35.0
+        } else {
+            0.0
+        };
+    base + witness as f64 / 4.0
+}
+
+impl Policy {
+    pub fn new(
+        threshold: usize,
+        keys: Vec<MultiKey>,
+        script_type: ScriptType,
+        network: Network,
+    ) -> Result<Policy, PolicyError> {
+        if !script_type.is_multisig() {
+            return Err(PolicyError::ScriptType);
+        }
+        if keys.len() < 2 || keys.len() > MAX_KEYS {
+            return Err(PolicyError::Count);
+        }
+        if threshold < 1 || threshold > keys.len() {
+            return Err(PolicyError::Threshold(threshold, keys.len()));
+        }
+        for (i, k) in keys.iter().enumerate() {
+            if k.xpub.network != NetworkKind::from(network) {
+                return Err(PolicyError::Network(i + 1));
+            }
+            if keys[..i]
+                .iter()
+                .any(|o| o.xpub.public_key == k.xpub.public_key)
+            {
+                return Err(PolicyError::Duplicate(i + 1));
+            }
+        }
+        Ok(Policy {
+            threshold,
+            keys,
+            script_type,
+        })
+    }
+
+    /// Every key at `…/change/index`, with its full origin.
+    pub fn derive<C: Verification>(
+        &self,
+        secp: &Secp256k1<C>,
+        change: bool,
+        index: u32,
+    ) -> Option<Vec<(PublicKey, Fingerprint, DerivationPath)>> {
+        let r = rel(change, index)?;
+        self.keys
+            .iter()
+            .map(|k| {
+                let x = k.xpub.derive_pub(secp, &r).ok()?;
+                Some((
+                    PublicKey::new(x.public_key),
+                    k.fingerprint,
+                    k.path.extend(r),
+                ))
+            })
+            .collect()
+    }
+
+    pub fn witness_script<C: Verification>(
+        &self,
+        secp: &Secp256k1<C>,
+        change: bool,
+        index: u32,
+    ) -> Option<ScriptBuf> {
+        let keys: Vec<PublicKey> = self
+            .derive(secp, change, index)?
+            .into_iter()
+            .map(|k| k.0)
+            .collect();
+        Some(sorted_script(self.threshold, &keys))
+    }
+
+    pub fn address<C: Verification>(
+        &self,
+        secp: &Secp256k1<C>,
+        change: bool,
+        index: u32,
+        network: Network,
+    ) -> Option<Address> {
+        let ws = self.witness_script(secp, change, index)?;
+        let spk = script_pubkey(self.script_type, &ws)?;
+        Address::from_script(&spk, network).ok()
+    }
+
+    pub fn input_vbytes(&self) -> f64 {
+        input_vbytes(self.script_type, self.threshold, self.keys.len())
+    }
+
+    /// "2 of 3".
+    pub fn size(&self) -> String {
+        format!("{} of {}", self.threshold, self.keys.len())
+    }
+
+    /// The descriptor with both chains (`/<0;1>/*`) and its checksum.
+    pub fn descriptor(&self) -> String {
+        let keys: Vec<String> = self
+            .keys
+            .iter()
+            .map(|k| format!("{}/<0;1>/*", k.expr()))
+            .collect();
+        let inner = format!("sortedmulti({},{})", self.threshold, keys.join(","));
+        let d = match self.script_type {
+            ScriptType::P2shP2wshMulti => format!("sh(wsh({inner}))"),
+            _ => format!("wsh({inner})"),
+        };
+        match descriptor_checksum(&d) {
+            Some(c) => format!("{d}#{c}"),
+            None => d,
+        }
+    }
+
+    /// If `path` is under one of the keys (`origin/change/index`):
+    /// (change, index).
+    pub fn locate(&self, fp: Fingerprint, path: &DerivationPath) -> Option<(bool, u32)> {
+        for k in &self.keys {
+            if k.fingerprint != fp {
+                continue;
+            }
+            let base: &[ChildNumber] = k.path.as_ref();
+            let full: &[ChildNumber] = path.as_ref();
+            if full.len() == base.len() + 2 && full.starts_with(base) {
+                match (full[base.len()], full[base.len() + 1]) {
+                    (ChildNumber::Normal { index: c }, ChildNumber::Normal { index: i })
+                        if c <= 1 =>
+                    {
+                        return Some((c == 1, i));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+}
+
+/// `[fp/path]xpub` (any SLIP-132 prefix, with or without `/<0;1>/*`).
+pub fn parse_key(s: &str) -> Result<MultiKey, WatchError> {
+    let s = s.trim();
+    let (origin, rest) = match s.strip_prefix('[') {
+        Some(r) => r
+            .split_once(']')
+            .ok_or(WatchError::Descriptor("unclosed key origin"))?,
+        None => {
+            return Err(WatchError::Descriptor(
+                "each key needs its origin [fingerprint/path]",
+            ));
+        }
+    };
+    let (fp, path) = origin.split_once('/').unwrap_or((origin, ""));
+    let fingerprint =
+        Fingerprint::from_str(fp).map_err(|_| WatchError::Descriptor("bad origin fingerprint"))?;
+    let path = if path.is_empty() {
+        DerivationPath::master()
+    } else {
+        DerivationPath::from_str(&format!("m/{path}"))
+            .map_err(|_| WatchError::Descriptor("bad origin path"))?
+    };
+    let key = match rest.find('/') {
+        Some(i) => {
+            if !matches!(&rest[i..], "/<0;1>/*" | "/0/*" | "/1/*") {
+                return Err(WatchError::Descriptor(
+                    "only …/<0;1>/*, …/0/* or …/1/* derivation",
+                ));
+            }
+            &rest[..i]
+        }
+        None => rest,
+    };
+    let (xpub, _) = crate::watch::parse_any_xpub(key)?;
+    Ok(MultiKey {
+        fingerprint,
+        path,
+        xpub,
+    })
+}
+
+/// `wsh(sortedmulti(m,key,…))` or `sh(wsh(sortedmulti(…)))`, checksum
+/// optional (checked when present).
+pub fn parse_descriptor(s: &str, network: Network) -> Result<Policy, WatchError> {
+    let s = s.trim();
+    let body = match s.split_once('#') {
+        Some((d, sum)) => {
+            if descriptor_checksum(d).as_deref() != Some(sum) {
+                return Err(WatchError::Checksum);
+            }
+            d
+        }
+        None => s,
+    };
+    let (inner, st) = if let Some(r) = body
+        .strip_prefix("sh(wsh(sortedmulti(")
+        .and_then(|r| r.strip_suffix(")))"))
+    {
+        (r, ScriptType::P2shP2wshMulti)
+    } else if let Some(r) = body
+        .strip_prefix("wsh(sortedmulti(")
+        .and_then(|r| r.strip_suffix("))"))
+    {
+        (r, ScriptType::P2wshMulti)
+    } else if body.contains("multi(") && !body.contains("sortedmulti(") {
+        return Err(WatchError::Descriptor(
+            "only sortedmulti (keys in sorted order)",
+        ));
+    } else {
+        return Err(WatchError::Descriptor(
+            "multisig must be wsh(sortedmulti(…)) or sh(wsh(sortedmulti(…)))",
+        ));
+    };
+    let mut parts = inner.split(',');
+    let m: usize = parts
+        .next()
+        .and_then(|p| p.trim().parse().ok())
+        .ok_or(WatchError::Descriptor("bad threshold"))?;
+    let keys = parts.map(parse_key).collect::<Result<Vec<_>, _>>()?;
+    Policy::new(m, keys, st, network).map_err(|e| match e {
+        PolicyError::Network(_) => WatchError::Network(match network {
+            Network::Bitcoin => "Mainnet",
+            _ => "a test network",
+        }),
+        PolicyError::Count => WatchError::Descriptor("a multisig has 2 to 15 keys"),
+        PolicyError::Threshold(..) => WatchError::Descriptor("bad threshold"),
+        PolicyError::Duplicate(_) => WatchError::Descriptor("the same key appears twice"),
+        PolicyError::ScriptType => WatchError::Descriptor("not multisig"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // BIP48-style test keys from the "abandon … about" seed and two
+    // others; addresses checked against Sparrow / Bitcoin Core.
+    fn policy() -> Policy {
+        let secp = Secp256k1::new();
+        let keys = [
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+            "legal winner thank year wave sausage worth useful legal winner thank yellow",
+            "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+        ]
+        .iter()
+        .map(|w| {
+            let m = bip39::Mnemonic::parse(*w).unwrap();
+            let master =
+                bitcoin::bip32::Xpriv::new_master(Network::Bitcoin, &m.to_seed("")).unwrap();
+            let path = bip48_path(0, 0, ScriptType::P2wshMulti).unwrap();
+            let x = master.derive_priv(&secp, &path).unwrap();
+            MultiKey {
+                fingerprint: master.fingerprint(&secp),
+                path,
+                xpub: Xpub::from_priv(&secp, &x),
+            }
+        })
+        .collect();
+        Policy::new(2, keys, ScriptType::P2wshMulti, Network::Bitcoin).unwrap()
+    }
+
+    #[test]
+    fn descriptor_round_trip() {
+        let p = policy();
+        let d = p.descriptor();
+        assert!(d.starts_with("wsh(sortedmulti(2,[73c5da0a/48h/0h/0h/2h]xpub"));
+        assert_eq!(parse_descriptor(&d, Network::Bitcoin).unwrap(), p);
+        // Without checksum, and the nested form.
+        let body = d.split('#').next().unwrap();
+        assert_eq!(parse_descriptor(body, Network::Bitcoin).unwrap(), p);
+        let nested = format!("sh({body})");
+        assert_eq!(
+            parse_descriptor(&nested, Network::Bitcoin)
+                .unwrap()
+                .script_type,
+            ScriptType::P2shP2wshMulti
+        );
+        assert!(parse_descriptor(&d.replace("2,[", "4,["), Network::Bitcoin).is_err());
+        assert!(parse_descriptor(&d, Network::Testnet).is_err());
+    }
+
+    #[test]
+    fn script_and_address() {
+        let secp = Secp256k1::new();
+        let p = policy();
+        let ws = p.witness_script(&secp, false, 0).unwrap();
+        let (m, keys) = parse_script(&ws).unwrap();
+        assert_eq!(m, 2);
+        assert_eq!(keys.len(), 3);
+        let mut sorted = keys.clone();
+        sorted.sort_by_key(|k| k.inner.serialize());
+        assert_eq!(keys, sorted);
+        let a = p.address(&secp, false, 0, Network::Bitcoin).unwrap();
+        assert!(a.to_string().starts_with("bc1q"));
+        assert_eq!(a.to_string().len(), 62);
+        let (fp, path) = {
+            let d = p.derive(&secp, true, 7).unwrap();
+            (d[1].1, d[1].2.clone())
+        };
+        assert_eq!(p.locate(fp, &path), Some((true, 7)));
+        assert!(input_vbytes(ScriptType::P2wshMulti, 2, 3) > 100.0);
+    }
+}

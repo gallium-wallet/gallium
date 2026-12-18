@@ -83,7 +83,7 @@ pub struct SealedVault {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KeychainData {
     pub name: String,
-    /// "account", "imported" or "address" (watched, no key).
+    /// "account", "imported", "address" (watched, no key) or "multisig".
     pub kind: String,
     pub path: Option<String>,
     pub script_type: Option<String>,
@@ -100,6 +100,11 @@ pub struct KeychainData {
     pub wif: Option<String>,
     pub script_types: Vec<String>,
     pub derived: [u32; 2],
+    /// Multisig: the threshold and every key as `[fp/path]xpub`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -261,7 +266,9 @@ impl Wallet {
         k: &KeychainData,
         legacy: Option<&Secrets>,
     ) -> Result<KeychainId, RestoreError> {
-        let st = |s: &str| ScriptType::parse(s).ok_or_else(|| corrupt(format!("script type {s}")));
+        let st = |s: &str| {
+            ScriptType::parse_single(s).ok_or_else(|| corrupt(format!("script type {s}")))
+        };
         match k.kind.as_str() {
             "account" => {
                 let path =
@@ -319,6 +326,27 @@ impl Wallet {
                 self.keychains[id as usize].name = k.name.clone();
                 Ok(id)
             }
+            "multisig" => {
+                let t = k
+                    .script_type
+                    .as_deref()
+                    .and_then(ScriptType::parse)
+                    .filter(|t| t.is_multisig())
+                    .ok_or_else(|| corrupt("multisig script type"))?;
+                let keys = k
+                    .keys
+                    .iter()
+                    .map(|e| crate::multisig::parse_key(e).map_err(corrupt))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let m = k.threshold.ok_or_else(|| corrupt("multisig threshold"))? as usize;
+                let p =
+                    crate::multisig::Policy::new(m, keys, t, self.network()).map_err(corrupt)?;
+                let id = self.add_multisig(p).map_err(corrupt)?;
+                self.keychains[id as usize].name = k.name.clone();
+                self.derive_to(id, false, k.derived[0]);
+                self.derive_to(id, true, k.derived[1]);
+                Ok(id)
+            }
             other => Err(corrupt(format!("keychain kind {other}"))),
         }
     }
@@ -347,6 +375,8 @@ impl Wallet {
                     wif: None,
                     script_types: Vec::new(),
                     derived: k.derived,
+                    threshold: None,
+                    keys: Vec::new(),
                 },
                 KeychainKind::Imported {
                     pubkey,
@@ -363,6 +393,23 @@ impl Wallet {
                     wif: None,
                     script_types: script_types.iter().map(|t| t.short().into()).collect(),
                     derived: k.derived,
+                    threshold: None,
+                    keys: Vec::new(),
+                },
+                KeychainKind::Multisig(p) => KeychainData {
+                    name: k.name.clone(),
+                    kind: "multisig".into(),
+                    path: None,
+                    script_type: Some(p.script_type.short().into()),
+                    xpub: None,
+                    fingerprint: None,
+                    pubkey: None,
+                    address: None,
+                    wif: None,
+                    script_types: Vec::new(),
+                    derived: k.derived,
+                    threshold: Some(p.threshold as u32),
+                    keys: p.keys.iter().map(|k| k.expr()).collect(),
                 },
                 KeychainKind::Watched { address } => KeychainData {
                     name: k.name.clone(),
@@ -376,6 +423,8 @@ impl Wallet {
                     wif: None,
                     script_types: Vec::new(),
                     derived: k.derived,
+                    threshold: None,
+                    keys: Vec::new(),
                 },
             })
             .collect();
@@ -579,5 +628,6 @@ pub fn legacy_secrets(d: &WalletData) -> Option<SecretsData> {
         mnemonic: d.mnemonic.clone(),
         master: d.master.clone(),
         imported: d.keychains.iter().filter_map(|k| k.wif.clone()).collect(),
+        more: Vec::new(),
     })
 }

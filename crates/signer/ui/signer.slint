@@ -58,6 +58,8 @@ global Mono {
 component Screen inherits Rectangle {
     in property <Skin> skin;
     in property <Page> page;
+    // Nothing to answer (Ready): no button hints.
+    in property <bool> idle;
     in property <int> index;
     in property <int> count;
     in property <float> hold;
@@ -646,14 +648,14 @@ component Screen inherits Rectangle {
         HorizontalLayout {
             height: 14px;
             Text {
-                text: root.page.kind == 6 ? "" : (root.index == 0 ? "✕ reject" : "✕ back");
+                text: root.idle || root.page.kind == 6 ? "" : (root.index == 0 ? "✕ reject" : "✕ back");
                 color: root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.idle ? "" : root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
@@ -677,7 +679,9 @@ component HwButton inherits Rectangle {
     in property <string> icon;
     in property <bool> ring;
     in property <float> progress;
+    in property <bool> enabled: true;
     out property <bool> pressed: ta.pressed;
+    opacity: root.enabled ? 1 : 0.4;
     callback clicked();
     // The button went down (before any `clicked`, which comes on release).
     callback pressed-down();
@@ -714,7 +718,8 @@ component HwButton inherits Rectangle {
         commands: root.icon == "x" ? "M 3 3 L 17 17 M 17 3 L 3 17" : "M 2 11 L 8 17 L 18 4";
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -877,6 +882,14 @@ component Device inherits Rectangle {
 
     // Only for screenshots on a solid background.
     in property <bool> drawn-shadow;
+    // Ready, nothing asked: ✓ and ✕ do nothing.
+    in property <bool> idle;
+    // The menu: themes (skins) and settings.
+    in property <[string]> skins;
+    in property <int> skin-index;
+    callback minimize();
+    callback pick-skin(int);
+    callback open-settings();
     property <Page> current: root.pages[root.page];
     // Keyboard shortcuts work on every page but the password one (whose
     // text field has the keyboard).
@@ -911,7 +924,7 @@ component Device inherits Rectangle {
     drop-shadow-color: #0000005a;
 
     function next() {
-        if root.current.kind == 4 { return; }
+        if root.idle || root.current.kind == 4 { return; }
         if root.current.kind == 5 || root.current.kind == 9 {
             root.submit-password(root.password);
             return;
@@ -923,6 +936,7 @@ component Device inherits Rectangle {
         if root.last { root.confirmed(); } else { root.page += 1; }
     }
     function back() {
+        if root.idle { return; }
         if root.page > 0 && root.current.kind != 6 { root.page -= 1; } else { root.rejected(); }
     }
 
@@ -1018,12 +1032,110 @@ component Device inherits Rectangle {
         letter-spacing: 4px;
     }
     Text {
-        x: parent.width - self.width - 52px;
+        x: parent.width - self.width - 100px;
         y: 20px;
         text: root.skin.model;
         color: root.skin.label;
         font-size: 12px;
         letter-spacing: 1px;
+    }
+    // Menu and minimize, left of power.
+    menu-btn := Rectangle {
+        x: parent.width - 88px;
+        y: 17px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: menu-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
+        border-width: 1px;
+        border-color: root.skin.button-edge;
+        Text {
+            text: "≡";
+            color: root.skin.button-ink;
+            font-size: 12px;
+        }
+        menu-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { menu.show(); }
+        }
+    }
+    Rectangle {
+        x: parent.width - 64px;
+        y: 17px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: min-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
+        border-width: 1px;
+        border-color: root.skin.button-edge;
+        Rectangle {
+            y: 12px;
+            width: 8px;
+            height: 1.5px;
+            background: root.skin.button-ink;
+        }
+        min-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.minimize(); }
+        }
+    }
+    menu := PopupWindow {
+        x: parent.width - 220px;
+        y: 42px;
+        width: 200px;
+        Rectangle {
+            background: root.skin.bezel;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.skin.button-edge;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000080;
+        }
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            Text {
+                text: "THEME";
+                color: root.skin.dim;
+                font-family: Mono.family;
+                font-size: 10px;
+                letter-spacing: 1px;
+            }
+            for s[i] in root.skins: Rectangle {
+                height: 24px;
+                border-radius: 4px;
+                background: item-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                Text {
+                    x: 8px;
+                    text: (i == root.skin-index ? "✓ " : "   ") + s;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                }
+                item-ta := TouchArea {
+                    clicked => { root.pick-skin(i); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: root.skin.dim.transparentize(0.6);
+            }
+            Rectangle {
+                height: 24px;
+                border-radius: 4px;
+                background: set-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                Text {
+                    x: 8px;
+                    text: "   Settings…";
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 12px;
+                }
+                set-ta := TouchArea {
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
     }
     // Power: hides the device (closes the preview).
     Rectangle {
@@ -1061,6 +1173,7 @@ component Device inherits Rectangle {
             height: parent.height - 16px;
             skin: root.skin;
             page: root.current;
+            idle: root.idle;
             index: root.page;
             count: root.pages.length;
             hold: root.hold;
@@ -1100,6 +1213,7 @@ component Device inherits Rectangle {
         y: 384px;
         skin: root.skin;
         icon: "x";
+        enabled: !root.idle;
         clicked => { root.back(); }
     }
     ok := HwButton {
@@ -1107,6 +1221,7 @@ component Device inherits Rectangle {
         y: 384px;
         skin: root.skin;
         icon: "check";
+        enabled: !root.idle;
         ring: root.current.kind == 4;
         progress: root.hold;
         pressed-down => { root.hold-fired = false; }
@@ -1191,6 +1306,12 @@ export component SignerWindow inherits Window {
     in property <float> entropy-mouse;
     in property <float> entropy-keys;
     callback entropy-move(float, float);
+    in property <bool> idle;
+    in property <[string]> skins;
+    in property <int> skin-index;
+    callback minimize();
+    callback pick-skin(int);
+    callback open-settings();
 
     Device {
         x: (parent.width - self.width) / 2;
@@ -1216,6 +1337,45 @@ export component SignerWindow inherits Window {
         entropy-mouse: root.entropy-mouse;
         entropy-keys: root.entropy-keys;
         entropy-move(x, y) => { root.entropy-move(x, y); }
+        idle: root.idle;
+        skins: root.skins;
+        skin-index: root.skin-index;
+        minimize => { root.minimize(); }
+        pick-skin(i) => { root.pick-skin(i); }
+        open-settings => { root.open-settings(); }
+    }
+}
+
+// The signer's settings (nothing to set yet).
+export component SignerSettings inherits Window {
+    title: "Illidium Signer settings";
+    background: #1c1d20;
+    preferred-width: 360px;
+    preferred-height: 180px;
+    callback dismiss();
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        Text {
+            text: "Settings";
+            color: #e8e8e8;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        Text {
+            text: "Nothing to set here yet. The theme is in the device's ≡ menu.";
+            color: #9a9a9a;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: end;
+            Chip {
+                text: "Close";
+                ink: #e8e8e8;
+                clicked => { root.dismiss(); }
+            }
+        }
     }
 }
 

@@ -13,6 +13,12 @@
 //! - an output is ours only if its derivation path derives, with our keys,
 //!   to exactly that output's script; it is change if that path is on the
 //!   internal (`…/1/n`) chain, else a payment to one of our own addresses.
+//!
+//! Multisig inputs carry their witness script and every key's origin; the
+//! signer adds a signature for each key it holds (several seeds may be in
+//! one wallet) and finalizes the input once there are enough. A multisig
+//! output is ours only if one of the wallet's own multisig policies (given
+//! by the caller, never taken from the PSBT) derives exactly its script.
 
 use bitcoin::bip32::{DerivationPath, Fingerprint};
 use bitcoin::hashes::Hash;
@@ -26,6 +32,7 @@ use bitcoin::{
     TxOut, Witness, ecdsa, taproot,
 };
 
+use crate::multisig;
 use crate::secrets::Secrets;
 use crate::types::ScriptType;
 
@@ -49,6 +56,8 @@ pub struct ReviewInput {
     pub amount: u64,
     /// Derivation path (or "imported key") if this signer can sign it.
     pub ours: Option<String>,
+    /// Multisig: (signatures once this signer has signed, signatures needed).
+    pub sigs: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -96,12 +105,15 @@ impl Review {
     }
 }
 
-fn master_fp(secp: &Secp256k1<All>, s: &Secrets) -> Option<Fingerprint> {
-    s.master.as_ref().map(|m| m.fingerprint(secp))
-}
-
-fn derive(secp: &Secp256k1<All>, s: &Secrets, path: &DerivationPath) -> Option<PrivateKey> {
-    let mut x = s.master.as_ref()?.derive_priv(secp, path).ok()?;
+/// The key at `path` of our master with fingerprint `fp`, if we have it.
+fn derive(
+    secp: &Secp256k1<All>,
+    s: &Secrets,
+    fp: Fingerprint,
+    path: &DerivationPath,
+) -> Option<PrivateKey> {
+    let master = s.masters().find(|m| m.fingerprint(secp) == fp)?;
+    let mut x = master.derive_priv(secp, path).ok()?;
     let k = x.to_priv();
     x.private_key.non_secure_erase();
     Some(k)
@@ -124,12 +136,8 @@ fn key_for(
     spk: &ScriptBuf,
     net: Network,
 ) -> Option<(PrivateKey, ScriptType, String)> {
-    let fp = master_fp(secp, s);
     for (pk, f, path) in input_paths {
-        if Some(*f) != fp {
-            continue;
-        }
-        let Some(mut k) = derive(secp, s, path) else {
+        let Some(mut k) = derive(secp, s, *f, path) else {
             continue;
         };
         // Compare x-only keys (taproot origins carry no parity); the script
@@ -216,8 +224,79 @@ fn prevout(psbt: &Psbt, i: usize) -> Result<TxOut, DeviceError> {
     }
 }
 
+/// A multisig input or output: its type, witness script, threshold and
+/// keys (script order), if the PSBT's scripts match `spk`.
+fn multi_of(
+    witness_script: Option<&ScriptBuf>,
+    spk: &ScriptBuf,
+) -> Option<(ScriptType, ScriptBuf, usize, Vec<PublicKey>)> {
+    let ws = witness_script?;
+    let (m, keys) = multisig::parse_script(ws)?;
+    ScriptType::MULTI
+        .into_iter()
+        .find(|&st| multisig::script_pubkey(st, ws).as_ref() == Some(spk))
+        .map(|st| (st, ws.clone(), m, keys))
+}
+
+/// Our keys among a multisig input's keys: (key, its origin path).
+fn our_multi_keys(
+    secp: &Secp256k1<All>,
+    s: &Secrets,
+    input: &Input,
+    keys: &[PublicKey],
+) -> Vec<(PrivateKey, String)> {
+    let mut out = Vec::new();
+    for (pk, (fp, path)) in &input.bip32_derivation {
+        let pk = PublicKey::new(*pk);
+        if !keys.contains(&pk) {
+            continue;
+        }
+        if let Some(mut k) = derive(secp, s, *fp, path) {
+            if k.public_key(secp) == pk {
+                out.push((k, format!("m/{path}")));
+            } else {
+                k.inner.non_secure_erase();
+            }
+        }
+    }
+    out
+}
+
+/// Is `spk` (with the output's derivation paths) an address of one of
+/// `policies`? Returns the path of the first key and whether it is change.
+fn multi_output_ours(
+    secp: &Secp256k1<All>,
+    policies: &[multisig::Policy],
+    paths: &[(PublicKey, Fingerprint, DerivationPath)],
+    spk: &ScriptBuf,
+) -> Option<(String, bool)> {
+    for p in policies {
+        for (_, fp, path) in paths {
+            let Some((change, index)) = p.locate(*fp, path) else {
+                continue;
+            };
+            let ws = p.witness_script(secp, change, index)?;
+            if multisig::script_pubkey(p.script_type, &ws).as_ref() == Some(spk) {
+                return Some((format!("multisig {} m/{path}", p.size()), change));
+            }
+        }
+    }
+    None
+}
+
 /// Everything the device needs to show, worked out from the PSBT.
 pub fn review(psbt: &Psbt, s: &Secrets, net: Network) -> Result<Review, DeviceError> {
+    review_with(psbt, s, net, &[])
+}
+
+/// [`review`], also recognising outputs of the wallet's own multisig
+/// `policies` as ours.
+pub fn review_with(
+    psbt: &Psbt,
+    s: &Secrets,
+    net: Network,
+    policies: &[multisig::Policy],
+) -> Result<Review, DeviceError> {
     let secp = Secp256k1::new();
     let tx: &Transaction = &psbt.unsigned_tx;
     let mut inputs = Vec::new();
@@ -230,6 +309,34 @@ pub fn review(psbt: &Psbt, s: &Secrets, net: Network) -> Result<Review, DeviceEr
     for i in 0..tx.input.len() {
         let prev = prevout(psbt, i)?;
         total_in += prev.value.to_sat();
+        let input = &psbt.inputs[i];
+        if let Some((st, _, m, keys)) = multi_of(input.witness_script.as_ref(), &prev.script_pubkey)
+        {
+            let mine = our_multi_keys(&secp, s, input, &keys);
+            let have = input
+                .partial_sigs
+                .keys()
+                .filter(|k| keys.contains(k))
+                .count();
+            let new = mine
+                .iter()
+                .filter(|(k, _)| !input.partial_sigs.contains_key(&k.public_key(&secp)))
+                .count();
+            let ours = mine
+                .first()
+                .map(|(_, p)| format!("multisig {m} of {} {p}", keys.len()));
+            for (mut k, _) in mine {
+                k.inner.non_secure_erase();
+            }
+            vsize += multisig::input_vbytes(st, m, keys.len());
+            inputs.push(ReviewInput {
+                outpoint: tx.input[i].previous_output,
+                amount: prev.value.to_sat(),
+                ours,
+                sigs: Some(((have + new).min(m), m)),
+            });
+            continue;
+        }
         let ours = key_for(
             &secp,
             s,
@@ -249,6 +356,7 @@ pub fn review(psbt: &Psbt, s: &Secrets, net: Network) -> Result<Review, DeviceEr
             outpoint: tx.input[i].previous_output,
             amount: prev.value.to_sat(),
             ours,
+            sigs: None,
         });
     }
     let total_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
@@ -260,23 +368,23 @@ pub fn review(psbt: &Psbt, s: &Secrets, net: Network) -> Result<Review, DeviceEr
         .iter()
         .zip(&psbt.outputs)
         .map(|(o, meta)| {
-            let ours = key_for(
-                &secp,
-                s,
-                &paths(&meta.bip32_derivation, &meta.tap_key_origins),
-                &o.script_pubkey,
-                net,
-            )
-            .map(|(mut k, _, origin)| {
-                k.inner.non_secure_erase();
-                origin
-            });
+            let out_paths = paths(&meta.bip32_derivation, &meta.tap_key_origins);
+            let multi = multi_output_ours(&secp, policies, &out_paths, &o.script_pubkey);
+            let ours = key_for(&secp, s, &out_paths, &o.script_pubkey, net)
+                .map(|(mut k, _, origin)| {
+                    k.inner.non_secure_erase();
+                    origin
+                })
+                .or_else(|| multi.as_ref().map(|(p, _)| p.clone()));
             // Change: a derived key on the internal chain (…/1/n). Imported
             // keys are ours but never change.
-            let change = ours.as_deref().is_some_and(|p| {
-                let parts: Vec<&str> = p.split('/').collect();
-                p.starts_with("m/") && parts.len() >= 2 && parts[parts.len() - 2] == "1"
-            });
+            let change = match &multi {
+                Some((_, change)) => *change,
+                None => ours.as_deref().is_some_and(|p| {
+                    let parts: Vec<&str> = p.split('/').collect();
+                    p.starts_with("m/") && parts.len() >= 2 && parts[parts.len() - 2] == "1"
+                }),
+            };
             ReviewOutput {
                 address: Address::from_script(&o.script_pubkey, net)
                     .map(|a| a.to_string())
@@ -307,6 +415,35 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
     let mut cache = SighashCache::new(&unsigned);
     let mut signed = 0;
     for (i, prev) in prevouts.iter().enumerate() {
+        let input = &psbt.inputs[i];
+        if input.final_script_witness.is_some() || input.final_script_sig.is_some() {
+            continue;
+        }
+        if let Some((_, ws, _, keys)) = multi_of(input.witness_script.as_ref(), &prev.script_pubkey)
+        {
+            let mine = our_multi_keys(&secp, s, input, &keys);
+            let mut added = 0;
+            for (mut sk, _) in mine {
+                let pk = sk.public_key(&secp);
+                let r = cache
+                    .p2wsh_signature_hash(i, &ws, prev.value, EcdsaSighashType::All)
+                    .map_err(|e| e.to_string());
+                let r = r.map(|h| ecdsa::Signature {
+                    signature: secp.sign_ecdsa(&Message::from_digest(h.to_byte_array()), &sk.inner),
+                    sighash_type: EcdsaSighashType::All,
+                });
+                sk.inner.non_secure_erase();
+                let sig = r.map_err(|e| DeviceError::Sign(i, e))?;
+                if psbt.inputs[i].partial_sigs.insert(pk, sig).is_none() {
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                signed += 1;
+            }
+            finalize_input(&mut psbt.inputs[i], &prev.script_pubkey);
+            continue;
+        }
         let Some((mut sk, st, _)) = key_for(
             &secp,
             s,
@@ -330,6 +467,109 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
         signed += 1;
     }
     Ok(signed)
+}
+
+/// Finalizes every input that has enough signatures (multisig partial
+/// signatures, or single-key ones from another signer). Returns whether
+/// every input is final. Needs no secrets: the main app runs it after
+/// combining signatures.
+pub fn finalize(psbt: &mut Psbt) -> bool {
+    let spks: Vec<Option<ScriptBuf>> = (0..psbt.inputs.len())
+        .map(|i| {
+            let input = &psbt.inputs[i];
+            input
+                .witness_utxo
+                .as_ref()
+                .map(|w| w.script_pubkey.clone())
+                .or_else(|| {
+                    let op = psbt.unsigned_tx.input[i].previous_output;
+                    input
+                        .non_witness_utxo
+                        .as_ref()
+                        .and_then(|t| t.output.get(op.vout as usize))
+                        .map(|o| o.script_pubkey.clone())
+                })
+        })
+        .collect();
+    let mut all = true;
+    for (input, spk) in psbt.inputs.iter_mut().zip(spks) {
+        if let Some(spk) = spk {
+            finalize_input(input, &spk);
+        }
+        all &= input.final_script_witness.is_some() || input.final_script_sig.is_some();
+    }
+    all
+}
+
+/// Multisig with enough signatures, or a single key with its signature:
+/// the final script and witness.
+fn finalize_input(input: &mut Input, spk: &ScriptBuf) {
+    if input.final_script_witness.is_some() || input.final_script_sig.is_some() {
+        return;
+    }
+    if let Some((st, ws, m, keys)) = multi_of(input.witness_script.as_ref(), spk) {
+        let sigs: Vec<Vec<u8>> = keys
+            .iter()
+            .filter_map(|k| input.partial_sigs.get(k))
+            .take(m)
+            .map(|s| s.to_vec())
+            .collect();
+        if sigs.len() < m {
+            return;
+        }
+        let mut w = Witness::new();
+        w.push([]);
+        for s in &sigs {
+            w.push(s);
+        }
+        w.push(ws.as_bytes());
+        input.final_script_witness = Some(w);
+        if st == ScriptType::P2shP2wshMulti {
+            let wsh = ScriptBuf::new_p2wsh(&ws.wscript_hash());
+            let redeem = PushBytesBuf::try_from(wsh.to_bytes()).expect("34 bytes");
+            input.final_script_sig = Some(Builder::new().push_slice(redeem).into_script());
+        }
+        input.partial_sigs.clear();
+        return;
+    }
+    if spk.is_p2tr() {
+        if let Some(sig) = input.tap_key_sig {
+            input.final_script_witness = Some(Witness::p2tr_key_spend(&sig));
+        }
+        return;
+    }
+    // Single key: the one partial signature whose key pays `spk`.
+    let found = input.partial_sigs.iter().find_map(|(pk, sig)| {
+        let c = CompressedPublicKey::try_from(*pk).ok();
+        if spk.is_p2pkh() && *spk == ScriptBuf::new_p2pkh(&pk.pubkey_hash()) {
+            return Some((*pk, *sig, 0));
+        }
+        let c = c?;
+        let wpkh = ScriptBuf::new_p2wpkh(&c.wpubkey_hash());
+        if *spk == wpkh {
+            return Some((*pk, *sig, 1));
+        }
+        if *spk == ScriptBuf::new_p2sh(&wpkh.script_hash()) {
+            return Some((*pk, *sig, 2));
+        }
+        None
+    });
+    let Some((pk, sig, kind)) = found else {
+        return;
+    };
+    if kind == 0 {
+        let b = PushBytesBuf::try_from(sig.to_vec()).expect("signature fits");
+        input.final_script_sig = Some(Builder::new().push_slice(b).push_key(&pk).into_script());
+    } else {
+        input.final_script_witness = Some(Witness::p2wpkh(&sig, &pk.inner));
+        if kind == 2 {
+            let c = CompressedPublicKey::try_from(pk).expect("checked");
+            let wpkh = ScriptBuf::new_p2wpkh(&c.wpubkey_hash());
+            let redeem = PushBytesBuf::try_from(wpkh.to_bytes()).expect("22 bytes");
+            input.final_script_sig = Some(Builder::new().push_slice(redeem).into_script());
+        }
+    }
+    input.partial_sigs.clear();
 }
 
 /// Signs one input of type `st` with `sk` and writes the final script/witness.
@@ -393,6 +633,9 @@ pub(crate) fn sign_input(
             }));
             tweaked.non_secure_erase();
             keypair.non_secure_erase();
+        }
+        ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
+            return Err("multisig inputs are signed through their witness script".into());
         }
     }
     Ok(())

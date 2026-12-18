@@ -16,6 +16,7 @@ mod seed_entry;
 #[cfg(feature = "screenshot")]
 mod shot;
 mod skins;
+mod slip39;
 mod vault;
 mod wallets;
 
@@ -242,6 +243,45 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ),
         // Filled in live by `Preview` (a quiz on the sample words).
         ("Check backup", 1, vec![page(8, "CHECK BACKUP")]),
+        // Filled in live: a Shamir share's words.
+        ("Shamir share", 1, vec![page(8, "ENTER SHARE 1")]),
+        // As `device::share_complete` shows it.
+        (
+            "Share in",
+            1,
+            vec![Page {
+                big: "1 so far".into(),
+                body: "group 1: 1 of 2\ngroup 2: 0 of 3\n0 of 2 groups complete\n\n✓ for the next share."
+                    .into(),
+                ..page(0, "SHARE IN")
+            }],
+        ),
+        // As `device::create_multisig` shows it.
+        (
+            "Multisig",
+            1,
+            vec![
+                Page {
+                    big: "2 of 3 · Family vault".into(),
+                    body: "Multisig (P2WSH)\non Mainnet\nkeys:\n73c5da0a here\nb8688df1 here\n28645006 elsewhere".into(),
+                    ..page(0, "MULTISIG")
+                },
+                Page {
+                    big: "2 of 2".into(),
+                    body: "signatures once signed here:\ncomplete.".into(),
+                    ..page(0, "MULTISIG")
+                },
+            ],
+        ),
+        // As `device::ask_key` shows it.
+        (
+            "Private key",
+            1,
+            vec![Page {
+                body: "The next key, or nothing\nand ✓ when all are in.".into(),
+                ..page(5, "PRIVATE KEY 2")
+            }],
+        ),
     ]
 }
 
@@ -301,6 +341,18 @@ impl Preview {
                 }
             });
         }
+        p.ui.set_skins(ModelRc::new(VecModel::from(
+            p.skins
+                .iter()
+                .map(|s| SharedString::from(s.name.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        let w = Rc::downgrade(&p);
+        p.ui.on_pick_skin(move |i| {
+            if let Some(p) = w.upgrade() {
+                p.set_skin(i as usize);
+            }
+        });
         p.ui.set_phrase("amber falcon".into());
         p.ui.set_wallet("Demo wallet 1".into());
         p.set_skin(0);
@@ -378,6 +430,7 @@ impl Preview {
     pub fn set_skin(&self, i: usize) {
         if let Some(s) = self.skins.get(i) {
             self.ui.set_skin(s.to_skin());
+            self.ui.set_skin_index(i as i32);
             if let Some(c) = &self.controls {
                 c.set_skin_index(i as i32);
             }
@@ -386,8 +439,10 @@ impl Preview {
 
     pub fn set_scenario(&self, i: usize) {
         if let Some((name, led, pages)) = self.scenarios.get(i) {
+            self.ui.set_idle(*name == "Ready");
             *self.entry.borrow_mut() = match *name {
                 "Seed entry" => Some(seed_entry::SeedEntry::new(12)),
+                "Shamir share" => Some(seed_entry::SeedEntry::share(20, 1)),
                 "Check backup" => seed_entry::SeedEntry::quiz(
                     &[
                         "abandon", "ability", "able", "about", "above", "absent", "absorb",

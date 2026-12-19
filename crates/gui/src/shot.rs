@@ -170,7 +170,7 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_dialogs();
     let ws = windows.borrow();
     if let Some(w) = ws.get(before) {
-        save(w, (780, 620), &dir.join("info.png"));
+        save(w, (780, 1400), &dir.join("info.png"));
     }
     if let Some(w) = ws.get(before + 1) {
         save(w, (680, 460), &dir.join("message.png"));

@@ -26,10 +26,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    ChartPoint, ChartTick, Choice, CompRow, Field, FlowCard, ImportKeysDialog, MainWindow,
-    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
-    lookup, qr,
+    ChartPoint, ChartTick, Choice, CompRow, Field, FlowCard, ImportKeysDialog, KeychainInfo,
+    MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow,
+    SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard,
+    WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -3748,6 +3748,17 @@ impl App {
                 a.info_message("Descriptor copied.", true);
             }
         }));
+        d.on_copy_keychain(with_app!(self.me, |a, i: i32| {
+            let t = a
+                .info
+                .as_ref()
+                .and_then(|d| d.get_keychains().row_data(i as usize))
+                .map(|k| k.origin.to_string());
+            if let Some(t) = t {
+                a.copy(&t);
+                a.info_message("Copied.", true);
+            }
+        }));
         d.on_copy_backup(with_app!(self.me, |a| {
             if let Some(t) = a.info.as_ref().map(|d| d.get_backup().to_string()) {
                 a.copy(&t);
@@ -3843,22 +3854,48 @@ impl App {
             .map(|k| {
                 let derived = if k.is_account() {
                     format!(
-                        " · {} receive / {} change derived",
+                        "{} receive / {} change addresses derived",
                         k.derived[0], k.derived[1]
                     )
                 } else {
                     String::new()
                 };
                 match k.policy() {
-                    // The descriptor is the multisig's backup: shown whole.
-                    Some(p) => field(
-                        &k.name,
-                        format!(
-                            "{derived}\nDescriptor (keep it with the seeds): {}",
-                            p.descriptor()
-                        ),
-                    ),
-                    None => field(&k.name, format!("{}{derived}", k.origin())),
+                    // The descriptor is the multisig's backup.
+                    Some(p) => KeychainInfo {
+                        name: k.name.as_str().into(),
+                        origin: p.descriptor().into(),
+                        detail: format!("{derived} · keep the descriptor with the seeds").into(),
+                    },
+                    None => {
+                        use gallium_core::keys::KeychainKind as K;
+                        let origin = match &k.kind {
+                            K::Account {
+                                xpub,
+                                path,
+                                master_fingerprint,
+                                ..
+                            } => gallium_core::multisig::MultiKey {
+                                fingerprint: *master_fingerprint,
+                                path: path.clone(),
+                                xpub: *xpub,
+                            }
+                            .expr(),
+                            K::Imported { pubkey, .. } => pubkey.to_string(),
+                            K::Watched { address } => address.to_string(),
+                            K::Multisig(_) => k.origin(),
+                        };
+                        let detail = match &k.kind {
+                            K::Imported { .. } => "public key".to_string(),
+                            K::Watched { .. } => "watched address: no key".to_string(),
+                            _ => derived,
+                        };
+                        KeychainInfo {
+                            name: k.name.as_str().into(),
+                            origin: origin.into(),
+                            detail: detail.into(),
+                        }
+                    }
                 }
             })
             .collect()));

@@ -1,7 +1,7 @@
 // Secondary windows. Each is a real OS window.
 import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Field, FlowCard, HistoryRow } from "types.slint";
+import { Field, FlowCard, HistoryRow, KeychainInfo } from "types.slint";
 import { Cell, FieldLabel, FlowView, HeaderCell, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
 
 component FieldRow inherits HorizontalLayout {
@@ -528,7 +528,7 @@ export component WalletInfoDialog inherits Window {
     preferred-width: 780px;
     preferred-height: 620px;
     in property <[Field]> fields;
-    in property <[Field]> keychains;
+    in property <[KeychainInfo]> keychains;
     in property <bool> has-seed;
     in property <[string]> types;
     in-out property <int> acct-type: 0;
@@ -543,6 +543,7 @@ export component WalletInfoDialog inherits Window {
     callback show-seed();
     callback copy-descriptor();
     callback copy-backup();
+    callback copy-keychain(int);
     callback add-standard();
     callback add-custom();
 
@@ -606,9 +607,27 @@ export component WalletInfoDialog inherits Window {
 
             Rectangle { height: Theme.s3; }
             SectionTitle { text: "Keychains"; }
-            for k in root.keychains: FieldRow {
-                field: k;
-                key-width: 240px;
+            for k[i] in root.keychains: VerticalLayout {
+                spacing: Theme.s1;
+                padding-bottom: Theme.s2;
+                Text {
+                    text: k.name;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    LineEdit {
+                        text: k.origin;
+                        read-only: true;
+                        font-family: Theme.mono;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Copy";
+                        clicked => { root.copy-keychain(i); }
+                    }
+                }
+                if k.detail != "": Muted { text: k.detail; }
             }
 
             Rectangle { height: Theme.s3; }

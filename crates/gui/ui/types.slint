@@ -126,3 +126,11 @@ export struct Field {
     key: string,
     value: string,
 }
+
+// A keychain in the Information window: its name, what identifies it
+// (origin, key, address or descriptor: selectable), and a note.
+export struct KeychainInfo {
+    name: string,
+    origin: string,
+    detail: string,
+}

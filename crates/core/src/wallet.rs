@@ -1435,7 +1435,7 @@ impl Wallet {
         // Order: confirmed by height, then mempool; ties by first-seen time.
         // Transactions that lost a double spend are listed but not counted.
         let mut order: Vec<&WalletTx> = self.txs.values().collect();
-        order.sort_by(|a, b| tx_order(a, b));
+        order.sort_by(|a, b| tx_order(&self.txs, a, b));
 
         self.outputs.clear();
         for a in &mut self.addrs {
@@ -1623,10 +1623,25 @@ impl Wallet {
     }
 }
 
-fn tx_order(a: &WalletTx, b: &WalletTx) -> Ordering {
-    let key = |t: &WalletTx| match t.status {
-        TxStatus::Confirmed { height, .. } => (0u8, height),
-        TxStatus::Mempool => (1u8, 0),
+/// Confirmed by height, then mempool; ties by first-seen time. A
+/// transaction replaced by one of ours (fee bump, cancel) never confirms:
+/// it goes right before what replaced it, not among the newest forever.
+fn tx_order(txs: &HashMap<Txid, WalletTx>, a: &WalletTx, b: &WalletTx) -> Ordering {
+    let key = |t: &WalletTx| {
+        // Follow the replacements (a few at most) to the one that stands.
+        let (mut cur, mut depth) = (t, 0u8);
+        while let Some(next) = cur.replaced_by.and_then(|id| txs.get(&id))
+            && depth < 8
+        {
+            cur = next;
+            depth += 1;
+        }
+        let place = match cur.status {
+            TxStatus::Confirmed { height, .. } => (0u8, height, cur.seen),
+            TxStatus::Mempool => (1u8, 0, cur.seen),
+        };
+        // Replaced ones before their replacement.
+        (place, std::cmp::Reverse(depth))
     };
     key(a)
         .cmp(&key(b))

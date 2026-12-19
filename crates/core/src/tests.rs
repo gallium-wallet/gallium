@@ -1510,6 +1510,10 @@ fn cancel_pays_everything_back() {
     // when the server then says it left the mempool.
     let s = w.summary(&old).unwrap();
     assert!(s.conflicted && s.replaced_by.is_some());
+    // Listed right before its replacement, not after everything newer.
+    let new = d.psbt.unsigned_tx.compute_txid();
+    let pos = |t: &Txid| w.history().iter().position(|h| h.txid == *t).unwrap();
+    assert_eq!(pos(&old) + 1, pos(&new));
     w.apply(vec![ChainEvent::Dropped { txid: old }]);
     assert!(w.alerts().is_empty(), "{:?}", w.alerts());
     // Such alerts from older versions are dropped on the next look.

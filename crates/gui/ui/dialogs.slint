@@ -1,5 +1,5 @@
 // Secondary windows. Each is a real OS window.
-import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
 import { Cell, FieldLabel, FlowView, HeaderCell, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
@@ -930,7 +930,7 @@ export component WatchDialog inherits Window {
 export component AboutDialog inherits Window {
     title: "About Gallium";
     preferred-width: 360px;
-    preferred-height: 360px;
+    preferred-height: 280px;
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
@@ -950,8 +950,13 @@ export component AboutDialog inherits Window {
             horizontal-alignment: center;
         }
         Rectangle { height: Theme.s3; }
-        // Required by Slint's royalty-free license.
-        AboutSlint { }
+        // Credit only: Slint's royalty-free license is met by its badge
+        // on the download page instead of AboutSlint here.
+        Text {
+            text: "UI made with Slint (slint.dev)";
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
     }
 }
 

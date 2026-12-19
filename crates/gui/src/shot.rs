@@ -85,6 +85,9 @@ pub fn run(dir: &str) {
         app.borrow_mut().shot_tab(tab);
         save(&main(), main_size, &dir.join(format!("{name}.png")));
     }
+    app.borrow().shot_app_menu();
+    save(&main(), main_size, &dir.join("app-menu.png"));
+    app.borrow_mut().shot_tab(0);
     app.borrow_mut().shot_tab(2);
     app.borrow_mut().shot_receive();
     save(&main(), main_size, &dir.join("receive.png"));

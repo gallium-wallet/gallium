@@ -166,6 +166,10 @@ export component MainWindow inherits Window {
             root.scroll-to(root.wallets.length);
         }
     }
+    // Opens the app menu under its button.
+    public function show-app-menu() {
+        app-menu.show({ x: 0px, y: app-menu.height + 4px });
+    }
     function scroll-to(i: int) {
         let left = i * (220px + Theme.s1);
         if left < -flick.content-x {
@@ -316,8 +320,109 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                // The app menu (empty for now).
-                MenuButton { }
+                // The app menu.
+                app-menu := ContextMenuArea {
+                    width: 30px;
+                    Menu {
+                        Menu {
+                            title: "Wallet";
+                            MenuItem {
+                                title: "New wallet…";
+                                activated => { root.menu("new-wallet"); }
+                            }
+                            MenuItem {
+                                title: "Open wallet…";
+                                activated => { root.menu("open"); }
+                            }
+                            MenuItem {
+                                title: "Import wallet…";
+                                activated => { root.menu("import-wallet"); }
+                            }
+                            MenuItem {
+                                title: "New demo wallet…";
+                                activated => { root.menu("new-demo"); }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: "Information…";
+                                activated => { root.menu("info"); }
+                            }
+                            MenuItem {
+                                title: "Password…";
+                                activated => { root.menu("password"); }
+                            }
+                            MenuItem {
+                                title: "Import private keys…";
+                                activated => { root.menu("import"); }
+                            }
+                            MenuItem {
+                                title: "Sweep private key…";
+                                activated => { root.menu("sweep"); }
+                            }
+                            MenuItem {
+                                title: "Watch xpubs or addresses…";
+                                activated => { root.menu("watch"); }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: "Close wallet";
+                                activated => { root.menu("close"); }
+                            }
+                        }
+                        Menu {
+                            title: "Tools";
+                            MenuItem {
+                                title: "Load transaction (PSBT or hex)…";
+                                activated => { root.menu("cosign"); }
+                            }
+                            MenuItem {
+                                title: "Sign / verify message…";
+                                activated => { root.menu("message"); }
+                            }
+                            MenuItem {
+                                title: "Security alerts…";
+                                activated => { root.menu("alerts"); }
+                            }
+                        }
+                        Menu {
+                            title: "View";
+                            MenuItem {
+                                title: "Amounts in BTC";
+                                activated => { root.menu("unit-btc"); }
+                            }
+                            MenuItem {
+                                title: "Amounts in sat";
+                                activated => { root.menu("unit-sat"); }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: "Signer";
+                                activated => { root.menu("signer"); }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Settings…";
+                            activated => { root.menu("settings"); }
+                        }
+                        MenuItem {
+                            title: "Lock wallet";
+                            activated => { root.menu("lock"); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "About Gallium";
+                            activated => { root.menu("about"); }
+                        }
+                        MenuItem {
+                            title: "Quit";
+                            activated => { root.menu("quit"); }
+                        }
+                    }
+                    MenuButton {
+                        clicked => { root.show-app-menu(); }
+                    }
+                }
             }
             Rectangle {
                 y: parent.height - 1px;

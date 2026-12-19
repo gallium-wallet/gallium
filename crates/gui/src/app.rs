@@ -6741,6 +6741,11 @@ impl App {
         }
     }
 
+    /// The ☰ app menu, open.
+    pub fn shot_app_menu(&self) {
+        self.ui.invoke_show_app_menu();
+    }
+
     /// "+": the start tab next to the open wallets.
     pub fn shot_start_tab(&mut self) {
         self.open_start_tab();

@@ -593,6 +593,9 @@ fn disable_window_tabbing() {
 fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     ui.on_menu(with_app!(weak, |a, id: SharedString| a.menu(id.as_str())));
     ui.on_open_file(with_app!(weak, |a| a.open_start_file()));
+    ui.on_rename_file(with_app!(weak, |a, name: SharedString| a
+        .edit_start_file(Some(name.trim()))));
+    ui.on_delete_file(with_app!(weak, |a| a.edit_start_file(None)));
     ui.on_select_wallet(with_app!(weak, |a, i: i32| {
         a.leave_start_tab(false);
         a.switch_to(i as usize)
@@ -1217,6 +1220,32 @@ impl App {
         );
     }
 
+    /// Renames (`Some(new name)`) or deletes (`None`) the selected
+    /// start-screen wallet: the signer confirms either on its screen.
+    fn edit_start_file(&mut self, name: Option<&str>) {
+        if self.ui.get_files_busy() {
+            return;
+        }
+        let i = self.ui.get_file_selected();
+        let Some(file) = self.start_files.get(i.max(0) as usize).cloned() else {
+            return;
+        };
+        if self.sessions.iter().any(|s| s.file == file) {
+            return;
+        }
+        let req = match name {
+            Some("") => return,
+            Some(n) => Request::RenameWallet {
+                file,
+                name: n.to_string(),
+            },
+            None => Request::DeleteWallet { file },
+        };
+        self.ui.set_files_busy(true);
+        self.ui.set_files_message("".into());
+        self.signer.call(req, Purpose::FileEdit);
+    }
+
     /// Saves every changed wallet and waits (a few seconds at most) for the
     /// signer to write them. For closing the app.
     fn save_all(&mut self) {
@@ -1303,6 +1332,21 @@ impl App {
                 if let Err(e) = &r {
                     self.ui.set_files_message(e.as_str().into());
                 }
+            }
+            (Purpose::FileEdit, Response::Renamed { name }) => {
+                self.ui.set_files_busy(false);
+                self.set_note(format!("Renamed to “{name}”."));
+                self.list_wallets();
+            }
+            (Purpose::FileEdit, Response::Deleted { to }) => {
+                self.ui.set_files_busy(false);
+                self.set_note(format!("Deleted: the file is now {to}"));
+                self.list_wallets();
+            }
+            (Purpose::FileEdit, _) => {
+                let e = error.unwrap_or_else(|| "unexpected answer".into());
+                self.ui.set_files_busy(false);
+                self.ui.set_files_message(e.as_str().into());
             }
             (Purpose::Open { file }, _) => {
                 let e = error.unwrap_or_else(|| "unexpected answer".into());
@@ -1520,6 +1564,7 @@ impl App {
                     Purpose::Password { .. }
                     | Purpose::Ignore
                     | Purpose::List
+                    | Purpose::FileEdit
                     | Purpose::Open { .. } => {
                         self.set_note(e);
                     }

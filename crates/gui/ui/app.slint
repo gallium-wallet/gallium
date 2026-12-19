@@ -128,6 +128,9 @@ export component MainWindow inherits Window {
     in property <bool> start-tab;
     in property <bool> start-active;
     callback open-file();
+    // The selected start-screen wallet: renamed, deleted.
+    callback rename-file(string);
+    callback delete-file();
     callback select-start();
     callback close-start();
     callback select-wallet(int);
@@ -325,6 +328,8 @@ export component MainWindow inherits Window {
                     busy: root.files-busy;
                     message: root.files-message;
                     open => { root.open-file(); }
+                    rename(n) => { root.rename-file(n); }
+                    delete => { root.delete-file(); }
                     import => { root.menu("import-wallet"); }
                     new => { root.menu("new-wallet"); }
                 }

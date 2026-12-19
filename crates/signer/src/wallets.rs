@@ -822,6 +822,44 @@ pub fn open(
     Ok(ow)
 }
 
+/// *Slow* if encrypted: gives the wallet file at `path` a new name (the
+/// one in its header and data), keeping everything else and its key.
+pub fn rename(path: &Path, password: Option<&str>, name: &str) -> Result<(), String> {
+    check_name(name)?;
+    let (mut d, key) = gallium_store::load(path, password).map_err(err)?;
+    d.name = name.to_string();
+    gallium_store::save(path, &d, key.as_ref()).map_err(err)
+}
+
+/// Moves the wallet file at `path` (and its backup) into the `deleted`
+/// folder beside it, under a name with the time, so nothing is lost by
+/// mistake. Returns the new path.
+pub fn delete(path: &Path) -> Result<PathBuf, String> {
+    let dir = path.parent().ok_or("no folder")?.join("deleted");
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("bad file name")?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let to = dir.join(format!(
+        "{stem}-deleted-{secs}.{}",
+        gallium_store::EXTENSION
+    ));
+    std::fs::rename(path, &to).map_err(err)?;
+    let bak = path.with_extension(format!("{}.bak", gallium_store::EXTENSION));
+    if bak.exists() {
+        let _ = std::fs::rename(
+            &bak,
+            to.with_extension(format!("{}.bak", gallium_store::EXTENSION)),
+        );
+    }
+    Ok(to)
+}
+
 /// *Slow*: checks `password` against the file as it is on disk and returns
 /// the wallet's secrets (for changing the password of a locked wallet).
 pub fn check_password(
@@ -865,6 +903,35 @@ mod tests {
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn rename_and_delete_files() {
+        let dir = tmp();
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let w = create(&dir, ws.kdf(), "Old", 546, Some("pw")).unwrap();
+        let file = ws.list()[0].file.clone();
+        drop(w);
+        let (path, _) = ws.find(&file).unwrap();
+        // Encrypted: the name is protected, so the password is needed.
+        assert!(rename(&path, Some("wrong"), "New").is_err());
+        assert!(rename(&path, None, "New").is_err());
+        assert!(rename(&path, Some("pw"), " bad ").is_err());
+        rename(&path, Some("pw"), "New").unwrap();
+        assert_eq!(ws.list()[0].name, "New");
+        let back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
+        assert_eq!(back.name(), "New");
+        assert!(
+            back.secrets().unwrap().unwrap().mnemonic.is_some(),
+            "keys kept"
+        );
+        drop(back);
+
+        let to = delete(&path).unwrap();
+        assert!(!path.exists() && to.exists());
+        assert!(to.starts_with(dir.join("deleted")));
+        assert!(ws.list().is_empty(), "deleted files are not listed");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

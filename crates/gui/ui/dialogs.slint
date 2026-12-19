@@ -1295,8 +1295,9 @@ export component NewWalletDialog inherits Window {
     }
 }
 
-/// The wallets in the signer's folder, with Open, Import and New: the
-/// start screen when no wallet is open, and the "+" dialog.
+/// The wallets in the signer's folder, with Open, Import and New (and
+/// Rename and Delete for one not open): the start screen when no wallet
+/// is open, and the "+" dialog.
 export component WalletChooser inherits VerticalLayout {
     in property <[WalletFileRow]> wallets;
     in-out property <int> selected: -1;
@@ -1309,6 +1310,16 @@ export component WalletChooser inherits VerticalLayout {
     callback import();
     callback new();
     callback dismiss();
+    // The selected wallet's new name; deleting it (its name was typed).
+    callback rename(string);
+    callback delete();
+    // 0 the list, 1 renaming the selected wallet, 2 deleting it.
+    property <int> mode: 0;
+    property <string> new-name;
+    property <string> typed;
+    property <bool> chosen: root.selected >= 0 && root.selected < root.wallets.length;
+    property <string> chosen-name: root.chosen ? root.wallets[root.selected].name : "";
+    property <bool> can-edit: !root.busy && root.chosen && !root.wallets[root.selected].is-open;
     spacing: Theme.s3;
     Rectangle {
         vertical-stretch: 1;
@@ -1333,9 +1344,13 @@ export component WalletChooser inherits VerticalLayout {
                 for w[i] in root.wallets: RowBase {
                     index: i;
                     selected: root.selected == i;
-                    clicked => { root.selected = i; }
+                    clicked => {
+                        root.selected = i;
+                        root.mode = 0;
+                    }
                     double-clicked => {
                         root.selected = i;
+                        root.mode = 0;
                         if !w.is-open && !root.busy { root.open(); }
                     }
                     HorizontalLayout {
@@ -1367,8 +1382,92 @@ export component WalletChooser inherits VerticalLayout {
         color: Theme.negative;
         wrap: word-wrap;
     }
+    if root.mode == 1 && root.chosen: VerticalLayout {
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "New name"; width: 150px; }
+            name-edit := LineEdit {
+                text <=> root.new-name;
+                accepted => {
+                    if root.new-name != "" && root.new-name != root.chosen-name {
+                        root.mode = 0;
+                        root.rename(root.new-name);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Muted {
+                horizontal-stretch: 1;
+                text: root.wallets[root.selected].encrypted ? "Gallium Signer shows both names and asks for the wallet's password (the name is part of what is encrypted)." : "Gallium Signer shows both names to confirm.";
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.mode = 0; }
+            }
+            Button {
+                text: "Rename";
+                primary: true;
+                enabled: root.can-edit && root.new-name != "" && root.new-name != root.chosen-name;
+                clicked => {
+                    root.mode = 0;
+                    root.rename(root.new-name);
+                }
+            }
+        }
+    }
+    if root.mode == 2 && root.chosen: VerticalLayout {
+        spacing: Theme.s2;
+        Text {
+            text: "Delete “" + root.chosen-name + "”? The file moves to the wallets folder's “deleted” folder; Gallium Signer asks you to confirm on its screen. Without the file, only its seed words (or keys) bring the coins back.";
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Type its name"; width: 150px; }
+            LineEdit {
+                text <=> root.typed;
+                placeholder-text: root.chosen-name;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Cancel";
+                clicked => { root.mode = 0; }
+            }
+            Button {
+                text: "Delete wallet";
+                enabled: root.can-edit && root.typed == root.chosen-name;
+                clicked => {
+                    root.mode = 0;
+                    root.delete();
+                }
+            }
+        }
+    }
     HorizontalLayout {
         spacing: Theme.s2;
+        Button {
+            text: "Rename…";
+            enabled: root.can-edit && root.mode == 0;
+            clicked => {
+                root.new-name = root.chosen-name;
+                root.mode = 1;
+            }
+        }
+        Button {
+            text: "Delete…";
+            enabled: root.can-edit && root.mode == 0;
+            clicked => {
+                root.typed = "";
+                root.mode = 2;
+            }
+        }
         if root.busy: Text {
             text: "Continue on the signer…";
             color: Theme.warning;

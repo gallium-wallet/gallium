@@ -211,6 +211,14 @@ Gallium runs as two processes with no overlap:
   fee, recipients) and message, in the wallet file (last 1000), shown in
   Settings. The signature is sent to the main app only after the log
   entry is written to disk.
+- **Rename and delete** (start screen, pipe protocol 10): only wallets
+  not open. Rename changes the name inside the file (the file name
+  stays); the signer shows both names and, for an encrypted file, asks
+  its password (the header is authenticated data of the encryption) and
+  re-saves with the same key. Delete: the app asks to type the wallet's
+  name, the signer asks to hold ✓, and the file (with its `.bak`) moves
+  to the wallets folder's `deleted/` folder with the time in its name;
+  it is not listed and not erased.
 - **Limits**: the signer has no network, so it cannot watch the chain
   itself; it can only catch contradictions. Its inputs are treated as
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).

@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -250,6 +250,20 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
     },
+    /// *Device*: renames a wallet file that is not open (the name inside
+    /// it; the file name stays). The signer shows both names and, for an
+    /// encrypted file, asks for its password (the name is part of what
+    /// the encryption protects).
+    RenameWallet {
+        file: String,
+        name: String,
+    },
+    /// *Device*: deletes a wallet file that is not open, once confirmed on
+    /// the signer (hold ✓). The file is moved to the wallets folder's
+    /// `deleted` folder, not erased.
+    DeleteWallet {
+        file: String,
+    },
     /// Writes the wallet's public data. Its keys must be the ones the signer
     /// knows; the signer adds the vault. The chain cache is stored as is.
     SaveWallet {
@@ -369,6 +383,13 @@ pub enum Response {
     },
     Saved,
     Closed,
+    Renamed {
+        name: String,
+    },
+    /// Where the file went.
+    Deleted {
+        to: String,
+    },
     Locked,
     PasswordChanged {
         encrypted: bool,

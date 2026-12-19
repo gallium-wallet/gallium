@@ -780,6 +780,8 @@ impl Device {
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
                 | Request::OpenWallet { .. }
+                | Request::RenameWallet { .. }
+                | Request::DeleteWallet { .. }
                 | Request::ChangePassword { .. }
                 | Request::ShowSeed { .. }
                 | Request::AddAccount { .. }
@@ -813,7 +815,9 @@ impl Device {
                 | Request::CreateFromSeed { name, .. }
                 | Request::CreateFromKeys { name, .. }
                 | Request::CreateMultisig { name, .. } => name.clone(),
-                Request::OpenWallet { file, .. } => self
+                Request::OpenWallet { file, .. }
+                | Request::RenameWallet { file, .. }
+                | Request::DeleteWallet { file } => self
                     .wallets
                     .find(file)
                     .map(|(_, h)| h.name)
@@ -942,6 +946,8 @@ impl Device {
                 script_type,
             } => self.add_watch(id, wallet, items, script_type),
             Request::OpenWallet { file, .. } => self.open(id, file),
+            Request::RenameWallet { file, name } => self.rename(id, file, name),
+            Request::DeleteWallet { file } => self.delete(id, file),
             Request::ChangePassword { wallet } => self.change_password(id, wallet),
             Request::ShowSeed { wallet } => self.show_seed(id, wallet),
             Request::AddAccount {
@@ -2317,6 +2323,103 @@ impl Device {
             return Ok(());
         }
         self.open_encrypted(call, path, file, header.name, None);
+        Ok(())
+    }
+
+    /// Renames a closed wallet file after showing both names (and its
+    /// password, if encrypted).
+    fn rename(&mut self, call: u64, file: String, name: String) -> Result<(), String> {
+        if self.wallets.is_open(&file) {
+            return Err("close the wallet first".into());
+        }
+        wallets::check_name(&name)?;
+        let (path, header) = self.wallets.find(&file)?;
+        let page = text(
+            "RENAME",
+            &name,
+            &format!("New name for\n{}\n\n✓ renames it.", header.name),
+        );
+        let encrypted = header.encryption.is_some();
+        self.pages(call, vec![page], move |d, call| {
+            if encrypted {
+                d.rename_encrypted(call, path, header.name, name, None);
+            } else {
+                d.renamed(call, path, None, header.name, name);
+            }
+        });
+        Ok(())
+    }
+
+    fn rename_encrypted(
+        &mut self,
+        call: u64,
+        path: std::path::PathBuf,
+        old: String,
+        name: String,
+        error: Option<&str>,
+    ) {
+        let body = format!("Password of\n{old}");
+        self.ask_password(
+            call,
+            password("RENAME", &body, error),
+            move |d, call, pw| d.renamed(call, path, Some(pw), old, name),
+        );
+    }
+
+    /// *Slow* if encrypted: the rename itself, on a worker thread.
+    fn renamed(
+        &mut self,
+        call: u64,
+        path: std::path::PathBuf,
+        pw: Option<Zeroizing<String>>,
+        old: String,
+        name: String,
+    ) {
+        let (p2, n2) = (path.clone(), name.clone());
+        self.work(
+            call,
+            "Renaming…",
+            move || wallets::rename(&p2, pw.as_deref().map(String::as_str), &n2),
+            move |d, call, r| match r {
+                Ok(()) => d.finish(
+                    call,
+                    Response::Renamed { name: name.clone() },
+                    Some(result(true, &format!("Renamed to\n{name}"))),
+                ),
+                Err(e) if e.contains("wrong password") => {
+                    d.rename_encrypted(call, path, old, name, Some("wrong password"))
+                }
+                Err(e) => d.finish(call, failed(e), None),
+            },
+        );
+    }
+
+    /// Deletes a closed wallet file (moved aside) after a hold-to-confirm.
+    fn delete(&mut self, call: u64, file: String) -> Result<(), String> {
+        if self.wallets.is_open(&file) {
+            return Err("close the wallet first".into());
+        }
+        let (path, header) = self.wallets.find(&file)?;
+        let page = warn(Page {
+            big: header.name.as_str().into(),
+            body: "Delete this wallet?\nThe file moves to the\nwallets folder's \"deleted\"\nfolder. Hold ✓.".into(),
+            ..page(HOLD, "DELETE?")
+        });
+        self.pages(call, vec![page], move |d, call| {
+            match wallets::delete(&path) {
+                Ok(to) => d.finish(
+                    call,
+                    Response::Deleted {
+                        to: to.display().to_string(),
+                    },
+                    Some(result(
+                        true,
+                        &format!("Deleted.\nMoved to\n{}", to.display()),
+                    )),
+                ),
+                Err(e) => d.finish(call, failed(e), None),
+            }
+        });
         Ok(())
     }
 

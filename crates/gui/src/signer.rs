@@ -32,6 +32,8 @@ pub enum State {
 pub enum Purpose {
     List,
     Create,
+    /// Renaming or deleting a wallet file from the start screen.
+    FileEdit,
     /// Opening a wallet for a new tab.
     Open {
         file: String,

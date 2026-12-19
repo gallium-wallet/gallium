@@ -26,10 +26,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    ChartPoint, ChartTick, Choice, CompRow, Field, FlowCard, ImportKeysDialog, KeychainInfo,
-    MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
-    WalletWizard, WatchDialog, lookup, qr,
+    ChartPoint, ChartTick, Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog,
+    KeychainInfo, MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog,
+    ServerRow, SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab,
+    WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -536,6 +536,7 @@ pub struct App {
     unit: Rc<Cell<Unit>>,
     clipboard: Option<arboard::Clipboard>,
     review: Option<Review>,
+    cosign: Option<CosignDialog>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
@@ -639,6 +640,7 @@ pub fn start(
             })),
             clipboard: arboard::Clipboard::new().ok(),
             review: None,
+            cosign: None,
             bump: None,
             tx_dialogs: Vec::new(),
             addr_txs: None,
@@ -3015,23 +3017,42 @@ impl App {
     /// A cosigner's PSBT from the clipboard, reviewed and signed like one
     /// of ours; then Copy PSBT sends it back, or Broadcast if complete.
     fn open_cosign(&mut self) {
-        let text = self
-            .clipboard
-            .as_mut()
-            .and_then(|c| c.get_text().ok())
-            .unwrap_or_default();
-        let psbt = match bitcoin::Psbt::from_str(text.trim()) {
-            Ok(p) => p,
-            Err(_) => {
-                self.set_note("Copy the cosigner's PSBT (base64) first, then choose this again.");
-                return;
+        if self.session().is_none() {
+            return;
+        }
+        if let Some(d) = &self.cosign {
+            let _ = d.show();
+            return;
+        }
+        let d = CosignDialog::new().expect("dialog");
+        d.on_review(with_app!(self.me, |a| a.cosign_review()));
+        d.on_cancel(with_app!(self.me, |a| {
+            if let Some(d) = a.cosign.take() {
+                let _ = d.hide();
             }
+        }));
+        let _ = d.show();
+        self.cosign = Some(d);
+    }
+
+    fn cosign_review(&mut self) {
+        let Some(d) = self.cosign.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let text: String = d.get_psbt().split_whitespace().collect();
+        let psbt = match bitcoin::Psbt::from_str(&text) {
+            Ok(p) => p,
+            Err(e) => return d.set_error(format!("Not a PSBT (base64): {e}").into()),
         };
         let Some(s) = self.session() else { return };
         let draft = s.wallet.borrow().draft_from_psbt(psbt);
         match draft {
-            Ok(d) => self.open_review(d, "From a cosigner".into()),
-            Err(e) => self.set_note(format!("Cannot sign this PSBT: {e}")),
+            Ok(draft) => {
+                let _ = d.hide();
+                self.cosign = None;
+                self.open_review(draft, "From a cosigner".into());
+            }
+            Err(e) => d.set_error(format!("Cannot sign this here: {e}").into()),
         }
     }
 

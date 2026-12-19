@@ -15,7 +15,7 @@ import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
 export { WalletUi }
-export { AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, AlertRow, ServerRow, NewWalletDialog, WalletFileRow } from "dialogs.slint";
+export { CosignDialog, AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, AlertRow, ServerRow, NewWalletDialog, WalletFileRow } from "dialogs.slint";
 export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
 
 component WalletTabButton inherits Rectangle {
@@ -237,7 +237,7 @@ export component MainWindow inherits Window {
         Menu {
             title: "Tools";
             MenuItem {
-                title: "Sign a cosigner's transaction (PSBT from clipboard)…";
+                title: "Sign a cosigner's transaction (PSBT)…";
                 activated => { root.menu("cosign"); }
             }
             MenuItem {

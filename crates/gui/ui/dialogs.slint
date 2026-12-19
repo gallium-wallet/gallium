@@ -466,6 +466,49 @@ export component ReviewDialog inherits Window {
     }
 }
 
+// A cosigner's PSBT, pasted to review and sign.
+export component CosignDialog inherits Window {
+    title: "Sign a cosigner's transaction";
+    preferred-width: 620px;
+    preferred-height: 380px;
+    in-out property <string> psbt;
+    in property <string> error;
+    callback review();
+    callback cancel();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: "Paste the PSBT"; }
+        Muted { text: "The partly signed transaction (base64) your cosigner sent. Gallium shows where every coin goes before anything is signed."; }
+        TextEdit {
+            vertical-stretch: 1;
+            text <=> root.psbt;
+            wrap: char-wrap;
+            font-family: Theme.mono;
+        }
+        if root.error != "": Text {
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Review";
+                primary: true;
+                enabled: root.psbt != "";
+                clicked => { root.review(); }
+            }
+        }
+    }
+}
+
 export component MessageDialog inherits Window {
     title: "Sign / verify message";
     preferred-width: 680px;

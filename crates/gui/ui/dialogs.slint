@@ -150,6 +150,8 @@ export component TxDialog inherits Window {
     in-out property <string> label;
     // See HistoryRow.bump.
     in property <int> bump;
+    // The whole transaction, hex.
+    in property <string> raw;
     callback copy(string);
     callback save-label();
     callback bump-fee(string);
@@ -169,6 +171,10 @@ export component TxDialog inherits Window {
             Button {
                 text: "Copy";
                 clicked => { root.copy(root.txid); }
+            }
+            Button {
+                text: "Copy raw transaction";
+                clicked => { root.copy(root.raw); }
             }
         }
         for f in root.fields: FieldRow { field: f; }
@@ -341,6 +347,8 @@ export component ReviewDialog inherits Window {
     callback copy-psbt();
     callback paste-psbt();
     callback copy-signed();
+    // The transaction as it is so far (unsigned inputs empty), hex.
+    callback copy-raw();
     // An own address in the flow, to show on the signer.
     callback show-address(int);
 
@@ -426,6 +434,10 @@ export component ReviewDialog inherits Window {
             if root.signed: Button {
                 text: "Copy signed transaction";
                 clicked => { root.copy-signed(); }
+            }
+            if !root.signed: Button {
+                text: "Copy raw (hex)";
+                clicked => { root.copy-raw(); }
             }
             Rectangle { }
             Button {

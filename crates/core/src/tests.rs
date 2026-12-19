@@ -1678,7 +1678,16 @@ fn cosigner_psbt_reads_back_as_the_draft() {
     assert_eq!(w.draft_from_psbt(bare).unwrap().fee, d.fee);
     // Not this wallet's coins: refused.
     let mut other = d.psbt.clone();
+    other.inputs[0].non_witness_utxo = None;
     other.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey =
         bitcoin::ScriptBuf::new_op_return([1u8; 4]);
-    assert!(w.draft_from_psbt(other).is_err());
+    assert!(w.draft_from_psbt(other.clone()).is_err());
+    // …but it can be looked at.
+    let v = w.view_psbt(other.clone()).unwrap();
+    assert!(v.warnings[0].contains("No open wallet can sign"));
+    // Without any input amount: shown, fee unknown.
+    other.inputs[0].witness_utxo = None;
+    other.inputs[0].non_witness_utxo = None;
+    let v = w.view_psbt(other).unwrap();
+    assert!(v.flow.fee.is_none() && v.flow.inputs[0].amount.is_none());
 }

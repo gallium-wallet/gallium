@@ -723,20 +723,42 @@ impl Wallet {
     /// transaction), at least one must be this wallet's, and the
     /// transaction may not be one of ours already being replaced.
     pub fn draft_from_psbt(&self, psbt: Psbt) -> Result<Draft, String> {
+        self.psbt_draft(psbt, false)
+    }
+
+    /// Like [`Wallet::draft_from_psbt`], for looking only: none of its
+    /// inputs need be this wallet's, and an input without its amount
+    /// shows none (then the fee is unknown too, and `fee` is 0).
+    pub fn view_psbt(&self, psbt: Psbt) -> Result<Draft, String> {
+        self.psbt_draft(psbt, true)
+    }
+
+    fn psbt_draft(&self, psbt: Psbt, view: bool) -> Result<Draft, String> {
         let net = self.network();
         let tx = &psbt.unsigned_tx;
         let mut prevouts = Vec::new();
+        let mut known = Vec::new();
         for (txin, inp) in tx.input.iter().zip(&psbt.inputs) {
             let op = txin.previous_output;
-            let out = match (&inp.witness_utxo, &inp.non_witness_utxo) {
+            let from_parent = inp
+                .non_witness_utxo
+                .as_ref()
+                .filter(|prev| prev.compute_txid() == op.txid)
+                .and_then(|prev| prev.output.get(op.vout as usize).cloned());
+            let out = match (&inp.witness_utxo, from_parent) {
                 (Some(o), _) => o.clone(),
-                (None, Some(prev)) if prev.compute_txid() == op.txid => prev
-                    .output
-                    .get(op.vout as usize)
-                    .cloned()
-                    .ok_or("an input's previous output is missing")?,
+                (None, Some(o)) => o,
+                _ if view => {
+                    known.push(false);
+                    prevouts.push(TxOut {
+                        value: Amount::ZERO,
+                        script_pubkey: ScriptBuf::new(),
+                    });
+                    continue;
+                }
                 _ => return Err("the PSBT does not say what an input spends (no UTXO)".into()),
             };
+            known.push(true);
             prevouts.push(out);
         }
         let mut warnings = vec![
@@ -748,7 +770,16 @@ impl Wallet {
             .input
             .iter()
             .zip(&prevouts)
-            .map(|(txin, p)| {
+            .zip(&known)
+            .map(|((txin, p), &known)| {
+                if !known {
+                    return FlowItem {
+                        address: None,
+                        amount: None,
+                        owner: Owner::External,
+                        label: format!("{} (amount unknown)", txin.previous_output),
+                    };
+                }
                 let owner = self.owner_of_output(&txin.previous_output, &p.script_pubkey);
                 if let Owner::Mine {
                     addr, compartment, ..
@@ -768,13 +799,15 @@ impl Wallet {
                 }
             })
             .collect();
-        if comps.is_empty() {
+        if comps.is_empty() && !view {
             return Err("no input of this wallet: open the wallet whose coins it spends".into());
         }
-        if comps.len() < tx.input.len() {
+        if comps.is_empty() {
+            warnings = vec!["No open wallet can sign this: shown for looking only.".to_string()];
+        } else if comps.len() < tx.input.len() {
             warnings.push("Also spends coins that are not this wallet's.".into());
         }
-        let compartment = comps[0];
+        let compartment = comps.first().copied().unwrap_or_default();
         let mixed = comps.iter().any(|c| *c != compartment);
         if mixed {
             warnings.push(
@@ -818,9 +851,15 @@ impl Wallet {
             .collect::<Vec<_>>();
         let total_in: u64 = prevouts.iter().map(|p| p.value.to_sat()).sum();
         let total_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
-        let fee = total_in
-            .checked_sub(total_out)
-            .ok_or("it pays out more than it spends")?;
+        let all_known = known.iter().all(|k| *k);
+        let fee = match total_in.checked_sub(total_out) {
+            Some(f) if all_known => f,
+            _ if view => {
+                warnings.push("Some input amounts are unknown: so is the fee.".into());
+                0
+            }
+            _ => return Err("it pays out more than it spends".into()),
+        };
         let fee_rate = fee as f64 / vsize;
         if fee_rate > SendPolicy::default().warn_fee_rate {
             warnings.push(format!("Very high fee rate: {fee_rate:.1} sat/vB."));
@@ -831,7 +870,7 @@ impl Wallet {
             flow: Flow {
                 inputs: flow_inputs,
                 outputs: flow_outputs,
-                fee: Some(fee),
+                fee: all_known.then_some(fee),
                 vsize,
             },
             fee,

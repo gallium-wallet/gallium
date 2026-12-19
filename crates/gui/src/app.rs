@@ -437,6 +437,8 @@ struct Review {
     pending: Option<Option<String>>,
     /// The next step this computer can take (as `pending`).
     next: Option<Option<String>>,
+    /// A loaded transaction no open wallet can sign: shown only.
+    view_only: bool,
 }
 
 /// A multisig wallet's keys on hardware wallets and in key files, in key
@@ -2803,6 +2805,27 @@ impl App {
             }
         }));
         d.on_broadcast(with_app!(self.me, |a| a.review_broadcast()));
+        d.on_copy_raw(with_app!(self.me, |a| {
+            let hex = a.review.as_ref().map(|r| {
+                // Inputs signed so far carry their signatures.
+                let mut p = r.psbt.clone();
+                gallium_core::device::finalize(&mut p);
+                let mut tx = p.unsigned_tx.clone();
+                for (txin, pin) in tx.input.iter_mut().zip(&p.inputs) {
+                    if let Some(s) = &pin.final_script_sig {
+                        txin.script_sig = s.clone();
+                    }
+                    if let Some(w) = &pin.final_script_witness {
+                        txin.witness = w.clone();
+                    }
+                }
+                bitcoin::consensus::encode::serialize_hex(&tx)
+            });
+            if let Some(hex) = hex {
+                a.copy(&hex);
+                a.set_note("Raw transaction copied (hex).");
+            }
+        }));
         d.on_copy_signed(with_app!(self.me, |a| {
             let hex = a
                 .review
@@ -2828,6 +2851,7 @@ impl App {
             here_done: false,
             pending: None,
             next: None,
+            view_only: false,
         });
         self.review_devices();
         if let Some(i) = self.review_other()
@@ -3085,10 +3109,31 @@ impl App {
         let text: String = d.get_psbt().split_whitespace().collect();
         self.cosign_tx = None;
         d.set_can_broadcast(false);
-        let mut psbt = match parse_tx_text(&text) {
+        let psbt = match parse_tx_text(&text) {
             Ok(p) => p,
             Err(e) => return d.set_error(e.into()),
         };
+        // The open tab's wallet first, then any other open one that can
+        // sign it (its tab comes forward); else it is shown only.
+        let mut order: Vec<usize> = vec![self.active];
+        order.extend((0..self.sessions.len()).filter(|i| *i != self.active));
+        let found = order.into_iter().find_map(|i| {
+            let w = self.sessions.get(i)?.wallet.borrow();
+            let mut p = psbt.clone();
+            w.fill_psbt(&mut p);
+            w.draft_from_psbt(p.clone()).ok().map(|d| (i, p, d))
+        });
+        let view = found.is_none();
+        let (idx, filled, draft) = match found {
+            Some(f) => (f.0, f.1, Ok(f.2)),
+            None => {
+                let Some(s) = self.session() else { return };
+                let d = s.wallet.borrow().view_psbt(psbt.clone());
+                (self.active, psbt.clone(), d)
+            }
+        };
+        let mut psbt = filled;
+        self.switch_to(idx);
         let Some(s) = self.session() else { return };
         s.wallet.borrow().fill_psbt(&mut psbt);
         let signed = psbt.inputs.iter().any(|i| {
@@ -3100,12 +3145,15 @@ impl App {
             .inputs
             .iter()
             .all(|i| i.final_script_witness.is_some() || i.final_script_sig.is_some());
-        let draft = s.wallet.borrow().draft_from_psbt(psbt.clone());
         match draft {
             Ok(draft) => {
                 let _ = d.hide();
                 self.cosign = None;
                 self.open_review(draft, "Loaded transaction".into());
+                if view && let Some(r) = &mut self.review {
+                    r.view_only = true;
+                }
+                self.review_devices();
                 // Its signatures count: complete, it can be broadcast.
                 if signed {
                     self.review_add(&psbt.to_string());
@@ -3255,6 +3303,16 @@ impl App {
         let Some(s) = self.sessions.get(r.session) else {
             return;
         };
+        if r.view_only {
+            r.devices.clear();
+            r.next = None;
+            r.dialog.set_devices(vm(Vec::new()));
+            r.dialog.set_steps(vm(Vec::new()));
+            r.dialog.set_next_step("".into());
+            r.dialog.set_can_sign(false);
+            r.dialog.set_other_wallet("".into());
+            return;
+        }
         let all = key_devices(&s.wallet.borrow());
         let left: Vec<(String, String)> = all
             .into_iter()
@@ -3795,6 +3853,7 @@ impl App {
             .filter_map(|c| w.compartment(*c).map(|c| c.name.clone()))
             .collect();
         d.set_txid(txid.to_string().into());
+        d.set_raw(bitcoin::consensus::encode::serialize_hex(&wtx.tx).into());
         d.set_fields(vm(vec![
             field(
                 "Status",

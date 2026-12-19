@@ -365,7 +365,7 @@ distinct accent colour, always shown in the title bar).
 |---|---|---|---|
 | Foundation Passport | animated QR (BC-UR) both ways, microSD | `ur`, own AVFoundation capture (`crates/camera`), `rqrr` | done (single-sig, macOS camera); also covers SeedSigner/Keystone/Jade |
 | BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` | done (single-sig; simulator-tested, real device untested) |
-| Trezor | USB | `trezor-client` | own protocol, PSBT translation |
+| Trezor | USB (raw/WebUSB; HID for old Model One firmware) | own driver: protocol v1, THP via vendored `trezor-thp` | done (single-sig; all five models emulator-tested; real Model One, T, Safe 3, Safe 5 tested; Safe 7 real device not yet) |
 | Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
 | Ledger | USB HID (APDU) | Ledger's Rust Bitcoin-app client | testable on the Speculos emulator without a device |
 
@@ -390,13 +390,14 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   `Ui::cancelled` lets ✕ stop it. A driver call is one whole session on a
   worker thread (find, unlock, pair, work). Standard account paths.
 - `crates/usb` (`gallium-usb`): HID through `hidapi` (IOKit backend on
-  macOS, pure-Rust hidraw on Linux, Win32 on Windows); the only crate that
-  touches USB. Trezor (WebUSB, libusb) will add raw USB here.
+  macOS, pure-Rust hidraw on Linux, Win32 on Windows) and raw USB through
+  `nusb` (pure Rust: IOKit, usbfs, WinUSB; no libusb); the only crate
+  that touches USB.
 - `crates/hw-qr` (`gallium-hw-qr`): BC-UR (was `core::ur`) and a
   `Profile` per QR device (name, menu steps); Keystone, SeedSigner and
   Jade are a profile each. `crates/camera` stays the capture.
 - `crates/hw-bitbox` (`gallium-hw-bitbox`): the BitBox02 driver.
-  Later `hw-trezor`, `hw-ledger`, `hw-tangem` the same way.
+  `crates/hw-trezor` the same way; later `hw-ledger`, `hw-tangem`.
 - In the signer: `hw.rs` maps ids to drivers, each behind a cargo feature
   (`bitbox`, on by default); `device::on_device` runs a driver call and
   shows its prompts. `Account` (type + `AccountXpub`) moved to
@@ -424,6 +425,89 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   simulator's known seed, address on screen, a signed PSBT that verifies.
 - Not yet: multisig (script config registration), message signing, a
   real-device run, Linux udev rules note for users.
+
+### Trezor (done 2026-12-19; no pipe change)
+
+One driver (`crates/hw-trezor`, device id `trezor`) for Model One, Model
+T, Safe 3, Safe 5 and Safe 7, built on Trezor's protobuf messages
+(hand-written subset in `proto.rs`, prost) rather than `trezor-client`
+(libusb, debug-only THP pairing).
+
+- **Two wires, one set of messages.** The Safe 7 (T3W1) speaks only THP:
+  its firmware is built without the v1 codec (`thp` feature in its
+  `model.toml`), over USB as well as Bluetooth. Model One, T, Safe 3 and
+  5 speak v1 (`?##` packets). The driver sends a v1 Cancel first: THP
+  firmware answers "invalid protocol". Above the wire (`client.rs`,
+  `btc.rs`) everything is shared: button requests, PIN, passphrase,
+  failures, Bitcoin.
+- **THP** (`thp.rs`): Trezor's `trezor-thp` (MIT/Apache) vendored in
+  `vendor/trezor-thp` at trezor-firmware 92bae02 (crates.io's 0.1.1 lacks
+  the blocking host loop and later fixes), Noise XX (X25519, AES-GCM,
+  SHA-256). **Pairing**: code entry only: the Safe 7 shows 6 digits, they
+  are typed on the signer, CPace (`cpace.rs`: Elligator 2 on Curve25519,
+  constant-time field arithmetic with `crypto-bigint`, X25519) proves both
+  sides know them; the host also checks the Trezor's commitment and that
+  the code follows from its secret. Then the Trezor issues a credential
+  (asked for without autoconnect, so the user confirms each later
+  connection on the device), kept with this computer's key for it in
+  `<config>/Gallium/signer/trezor.json`, owner-only. QR and NFC pairing:
+  not done.
+- **PIN**: on the device (T, Safe; the signer says "Unlock on the
+  device"). Model One: `PinMatrixRequest` → the signer's blank 3×3 grid,
+  positions as numpad digits (7 8 9 on top), the PIN never on this
+  computer.
+- **Passphrase**: on the device for every model that can (capability
+  PassphraseEntry; THP sessions with `on_device`); Model One: typed on the
+  signer's password page (empty = standard wallet). A different
+  passphrase is a different fingerprint: signing then says the inputs are
+  not this Trezor's.
+- **Signer side**: `gallium_hw::Ui::ask` (`Ask::PinGrid`, `Passphrase`,
+  `PairingCode`): the worker thread waits on a channel; the signer shows
+  the page (`Device::hw_ask`), ✓ sends what was typed, ✕ cancels on the
+  device too. New prompts: `Passphrase` (on the device), `Allow` (the
+  device asks whether this computer may connect or pair).
+- **Accounts**: legacy, nested, segwit and taproot (taproot left out on
+  firmware without it), xpub/tpub forced (`ignore_xpub_magic`; SLIP-132
+  keys converted if sent anyway), root fingerprint from the device.
+- **Signing** (`btc.rs`): the PSBT becomes Trezor's `SignTx` exchange:
+  inputs by path and type, outputs by address, change by path (Trezor
+  checks it is its own), previous transactions from `non_witness_utxo`.
+  Every signature it returns is verified against the PSBT's own sighash
+  (ECDSA legacy/segwit v0, Schnorr key spend) before it goes in, so a
+  transaction other than the reviewed one cannot slip through.
+- **Show address** (chunked on the screen) and **message signing**
+  (legacy, nested, segwit; up to 1024 bytes; no BIP-322 so no taproot).
+- **Testing**: `./build.sh trezor-sim [MODEL…]` runs Trezor's release
+  emulators (x86-64, debug link; core 2.13.2, legacy 1.15.0, checksums
+  pinned in build.sh) in a Debian trixie container
+  (`packaging/trezor-emu`), the Safe 7 with Tropic Square's secure-element
+  model (`tvl` 2.5 and trezor-user-env's config, pinned). The example
+  `crates/hw-trezor/examples/emulator.rs` seeds the standard test mnemonic,
+  then checks accounts (all four types, against keys derived locally),
+  address, message signature, and a four-input PSBT (one input of each
+  type, change by path) that finalizes; screens confirmed over the debug
+  link, the Model One's PIN through the grid (device locked after
+  seeding), the Safe 7's pairing code read over the debug link, and its
+  second connection reusing the credential. All five pass (about 5 s
+  each).
+- **Sessions are kept** between calls, so the wallet stays open and the
+  passphrase (and the Model One's PIN) is asked once: v1 passes the last
+  `session_id` to `Initialize`; THP keeps the whole channel (keys, sync
+  state, session) and resumes it on a new USB connection, checked with
+  `GetFeatures`, falling back to a new channel if the device lost it.
+  Only in memory, one driver per device in the signer (`hw::driver`);
+  unplugging the Trezor ends its sessions. A failed call (other than
+  declined on the device) drops the kept session, so a mistyped
+  passphrase ("inputs are not this Trezor's") is asked again on the next
+  try. The emulator test checks both (one passphrase for every call, and
+  again after a refusal).
+- Not yet: multisig (needs the
+  multisig script structures), RBF original
+  transactions (`orig_hash`), QR/NFC pairing, Bluetooth (Safe 7), passphrase
+  entry on the signer for models that can take it on the device, a real
+  Safe 7 (the user's has its USB port turned off on purpose), Linux udev
+  rules note. Real Model One, T, Safe 3 and Safe 5: accounts and signing
+  tested by the user (2026-12-19), passphrase asked once.
 
 ### Foundation Passport (done 2026-12-19; pipe protocol 7)
 

@@ -21,6 +21,7 @@ gallium-camera.workspace = true
 gallium-hw.workspace = true
 gallium-hw-qr.workspace = true
 gallium-hw-bitbox = { workspace = true, optional = true }
+gallium-hw-trezor = { workspace = true, optional = true }
 rqrr.workspace = true
 bitcoin.workspace = true
 bip39.workspace = true
@@ -32,10 +33,11 @@ serde.workspace = true
 png = { version = "0.18", optional = true }
 
 [features]
-default = ["bitbox"]
+default = ["bitbox", "trezor"]
 # USB hardware wallets, one feature each (the driver crate and its vendor
 # library come with it).
 bitbox = ["dep:gallium-hw-bitbox"]
+trezor = ["dep:gallium-hw-trezor"]
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
 [dev-dependencies]

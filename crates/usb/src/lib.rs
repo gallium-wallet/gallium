@@ -1,8 +1,13 @@
-//! USB HID for hardware wallet drivers: list the devices with a vendor and
-//! product id, open one, write and read 64-byte reports.
+//! USB for hardware wallet drivers: list the devices with a vendor and
+//! product id, open one, write and read 64-byte reports or packets.
 //!
-//! The only crate that talks to USB. The system's HID library may only be
-//! open once per process, so it is kept here, opened on first use.
+//! Two kinds: HID ([`Hid`], BitBox02 and old Trezor One firmware), through
+//! the system's HID library, which may only be open once per process, so
+//! it is kept here, opened on first use; and raw USB ([`Raw`], current
+//! Trezors' vendor interface), through `nusb` (pure Rust: IOKit on macOS,
+//! usbfs on Linux, WinUSB on Windows).
+//!
+//! The only crate that talks to USB.
 
 use std::ffi::CString;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -101,5 +106,101 @@ impl Hid {
             .read_timeout(&mut buf, ms)
             .map_err(|_| Error::Gone)?;
         Ok(buf[..n].to_vec())
+    }
+}
+
+/// A USB device with a vendor interface (no class driver): what Trezor's
+/// firmware offers ("WebUSB"), with an interrupt endpoint each way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawInfo {
+    pub vendor: u16,
+    pub product: u16,
+    pub product_name: Option<String>,
+    pub serial: Option<String>,
+    /// The interface numbers it has.
+    pub interfaces: Vec<u8>,
+    id: nusb::DeviceId,
+}
+
+fn usb(e: impl std::fmt::Display) -> Error {
+    Error::Hid(e.to_string())
+}
+
+/// The devices with this vendor and product id, for raw USB access.
+pub fn list_raw(vendor: u16, product: u16) -> Result<Vec<RawInfo>, Error> {
+    use nusb::MaybeFuture;
+    Ok(nusb::list_devices()
+        .wait()
+        .map_err(usb)?
+        .filter(|d| d.vendor_id() == vendor && d.product_id() == product)
+        .map(|d| RawInfo {
+            vendor,
+            product,
+            product_name: d.product_string().map(str::to_string),
+            serial: d.serial_number().map(str::to_string),
+            interfaces: d.interfaces().map(|i| i.interface_number()).collect(),
+            id: d.id(),
+        })
+        .collect())
+}
+
+/// One claimed interface of a raw USB device: 64-byte packets out and in
+/// on its interrupt endpoints.
+pub struct Raw {
+    out: nusb::Endpoint<nusb::transfer::Interrupt, nusb::transfer::Out>,
+    inn: nusb::Endpoint<nusb::transfer::Interrupt, nusb::transfer::In>,
+}
+
+impl std::fmt::Debug for Raw {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Raw")
+    }
+}
+
+/// How long a packet may take to go out before the device counts as gone.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+impl Raw {
+    /// Claims `interface` of the device and its endpoints `out` and `inn`
+    /// (addresses, e.g. 0x01 and 0x81). Fails with [`Error::Gone`] if
+    /// another program has it.
+    pub fn open(info: &RawInfo, interface: u8, out: u8, inn: u8) -> Result<Raw, Error> {
+        use nusb::MaybeFuture;
+        let dev = nusb::list_devices()
+            .wait()
+            .map_err(usb)?
+            .find(|d| d.id() == info.id)
+            .ok_or(Error::Gone)?;
+        let dev = dev.open().wait().map_err(|_| Error::Gone)?;
+        let intf = dev
+            .claim_interface(interface)
+            .wait()
+            .map_err(|_| Error::Gone)?;
+        Ok(Raw {
+            out: intf.endpoint(out).map_err(usb)?,
+            inn: intf.endpoint(inn).map_err(usb)?,
+        })
+    }
+
+    /// Sends one packet.
+    pub fn write(&mut self, packet: &[u8]) -> Result<(), Error> {
+        let c = self
+            .out
+            .transfer_blocking(nusb::transfer::Buffer::from(packet), WRITE_TIMEOUT);
+        c.status.map_err(|_| Error::Gone)
+    }
+
+    /// Receives one packet, waiting at most `timeout`; empty if none came.
+    pub fn read(&mut self, timeout: Duration) -> Result<Vec<u8>, Error> {
+        use nusb::transfer::TransferError;
+        let len = self.inn.max_packet_size().max(1);
+        let c = self
+            .inn
+            .transfer_blocking(nusb::transfer::Buffer::new(len), timeout);
+        match c.status {
+            Ok(()) => Ok(c.buffer.into_vec()),
+            Err(TransferError::Cancelled) => Ok(Vec::new()),
+            Err(_) => Err(Error::Gone),
+        }
     }
 }

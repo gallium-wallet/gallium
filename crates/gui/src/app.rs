@@ -108,6 +108,7 @@ fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 fn wizard_device(card: i32) -> Option<&'static str> {
     match card {
         1 => Some("bitbox02"),
+        2 => Some("trezor"),
         4 => Some("passport"),
         _ => None,
     }

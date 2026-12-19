@@ -15,6 +15,10 @@
 #   ./build.sh sim        the BitBox02 driver against BitBox's firmware
 #                         simulator (downloaded once to dist/sim, checksum
 #                         checked; runs as x86-64 in Docker)
+#   ./build.sh trezor-sim [M…]  the Trezor driver against Trezor's emulators
+#                         (models T1B1 T2T1 T3B1 T3T1 T3W1, default all;
+#                         release builds downloaded once to dist/sim/trezor,
+#                         checksum checked; run as x86-64 in Docker)
 #   ./build.sh fuzz [T] [S]  run fuzz target T (default: all) for S seconds
 #                         each (default 60); crashes land in fuzz/artifacts/
 #   ./build.sh all        check, macos, linux, windows
@@ -57,7 +61,7 @@ build_check() {
                       GALLIUM_STYLE=cupertino cargo clippy -p gallium-gui --features screenshot --locked -- -D warnings
                       cargo clippy -p gallium-signer --features screenshot --locked -- -D warnings
                       # The camera only builds for macOS; USB has a macOS backend of its own.
-                      cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-hw-bitbox -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
+                      cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
     echo "== test";   cargo test --workspace --locked
   '
 }
@@ -82,6 +86,58 @@ build_sim() {
     debian:bookworm-slim /sim/bitbox02 >/dev/null
   trap 'docker rm -f gallium-bbsim >/dev/null 2>&1' EXIT
   RUN_NET=container:gallium-bbsim run 'timeout 180 /target/debug/examples/simulator'
+}
+
+# Trezor's emulators: release builds for x86-64 Linux (the debug link
+# included), with checksums taken when pinned. The Safe 7 also needs
+# Tropic Square's secure element model (tvl) and its configuration, as
+# trezor-user-env runs them.
+TREZOR_EMU=https://data.trezor.io/dev/firmware/releases/emulators-new
+TREZOR_EMUS="
+T1B1 trezor-emu-legacy-T1B1-v1.15.0 25a7c567ae05c00ea5d345417b9e62183750b761ea9bd915d41f4904ca9d5b79
+T2T1 trezor-emu-core-T2T1-v2.13.2 a5f70890c439e89b119916902f0cacdcf91e5eda892be0a10534abf36b1cdc13
+T3B1 trezor-emu-core-T3B1-v2.13.2 19c5d91082096328760ecd46af94c1bef1f135f90a703476b001ba12d09f5ce8
+T3T1 trezor-emu-core-T3T1-v2.13.2 d77c7699d66edd3c70c7134bba3e5d0aeea3d04bc57e4a8786901ef5c6abd806
+T3W1 trezor-emu-core-T3W1-v2.13.2 49c74dff627f3c7a0fb85620043a4435a13ff603a6e26f07eb64955188b1c1ef
+"
+TVL=https://github.com/tropicsquare/ts-tvl/releases/download/2.5/tvl-2.5-py3-none-any.whl
+TVL_SHA256=c51c5dd35a6e075d9dd71c17abba53f4669d54cb4b96500295ee279a9c192ed2
+TROPIC_CONFIG=https://raw.githubusercontent.com/trezor/trezor-user-env/a1aa2a2164f9b23b9894a419f9baffcbe494bab9/tropic_model/configs/current.yml
+TROPIC_CONFIG_SHA256=deae849d718309600696201a74c6013e772798b74ebd3ded640f02a2264109e3
+
+# fetch URL FILE SHA256: downloads once, then checks.
+fetch() {
+  [ -f "$2" ] || curl -sSfL -o "$2" "$1"
+  echo "$3  $2" | shasum -a 256 -c --quiet - || { rm -f "$2"; echo "checksum of $2 differs" >&2; exit 1; }
+}
+
+build_trezor_sim() {
+  builder
+  d=dist/sim/trezor
+  mkdir -p $d/tropic $d/image
+  models=${*:-T1B1 T2T1 T3B1 T3T1 T3W1}
+  for m in $models; do
+    line=$(echo "$TREZOR_EMUS" | grep "^$m ") || { echo "unknown Trezor model $m" >&2; exit 1; }
+    set -- $line
+    fetch "$TREZOR_EMU/$1/$2" "$d/$2" "$3"
+    chmod +x "$d/$2"
+  done
+  fetch "$TROPIC_CONFIG" $d/tropic/model.yml "$TROPIC_CONFIG_SHA256"
+  fetch "$TVL" $d/image/tvl-2.5-py3-none-any.whl "$TVL_SHA256"
+  cp packaging/trezor-emu/Dockerfile packaging/trezor-emu/run.sh $d/image/
+  docker build -q --platform linux/amd64 -t gallium-trezor-emu $d/image >/dev/null
+  run 'cargo build --locked -p gallium-hw-trezor --features emulator --example emulator'
+  trap 'docker rm -f gallium-trezor-emu >/dev/null 2>&1' EXIT
+  failed=
+  for m in $models; do
+    set -- $(echo "$TREZOR_EMUS" | grep "^$m ")
+    docker rm -f gallium-trezor-emu >/dev/null 2>&1 || true
+    docker run -d --name gallium-trezor-emu --platform linux/amd64 \
+      -v "$PWD/$d":/sim:ro gallium-trezor-emu "$2" >/dev/null
+    RUN_NET=container:gallium-trezor-emu run "timeout 600 /target/debug/examples/emulator $m" \
+      || { failed="$failed $m"; docker logs --tail 30 gallium-trezor-emu >&2; }
+  done
+  [ -z "$failed" ] || { echo "failed:$failed" >&2; exit 1; }
 }
 
 build_fuzz() {
@@ -189,6 +245,12 @@ build_windows() {
   '
 }
 
+if [ "${1:-}" = trezor-sim ]; then
+  shift
+  build_trezor_sim "$@"
+  exit
+fi
+
 if [ "${1:-}" = fuzz ]; then
   t=${2:-all}; [ "$t" = all ] && t=
   build_fuzz "$t" "${3:-60}"
@@ -209,6 +271,6 @@ for t in $targets; do
              -v gallium-cargo-registry:/usr/local/cargo/registry \
              -v gallium-cargo-git:/usr/local/cargo/git \
              -v gallium-target:/target -v gallium-cache:/root/.cache "$IMAGE" bash ;;
-    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, sim, fuzz, all or shell)" >&2; exit 2 ;;
+    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, sim, trezor-sim, fuzz, all or shell)" >&2; exit 2 ;;
   esac
 done

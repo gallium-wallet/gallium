@@ -397,7 +397,7 @@ export component WalletWizard inherits Window {
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
     // Devices whose accounts the signer reads so far (BitBox02, Passport).
-    property <bool> device-reads: root.device == 1 || root.device == 4;
+    property <bool> device-reads: root.device == 1 || root.device == 2 || root.device == 4;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
         : root.page == 3 ? root.source == 2 || root.ms-ready
@@ -950,11 +950,23 @@ export component WalletWizard inherits Window {
                         }
                     }
                 }
-                if root.page == 4 && root.source == 2 && root.device == 2: DevicePanel {
-                    device: "Trezor";
-                    howto: "Connect it with the USB cable and unlock it. Safe 3, 5, 7 and Model T take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places. Trezor Safe 7: the cable for now.";
-                    status: "Looking for a Trezor… (prototype: devices are not detected yet)";
-                    extra: "A Trezor passphrase (hidden wallet) is typed on the device and opens a different wallet.";
+                if root.page == 4 && root.source == 2 && root.device == 2: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "Trezor";
+                        howto: "Connect it with the USB cable (close Trezor Suite, which would hold it). Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN. Safe 7: the cable for now (Bluetooth later).";
+                        status: root.multisig ? "Multisig with Trezor comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
+                        extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy && !root.multisig;
+                            clicked => { root.scan-device(); }
+                        }
+                    }
                 }
                 if root.page == 4 && root.source == 2 && root.device == 3: DevicePanel {
                     device: "Ledger";

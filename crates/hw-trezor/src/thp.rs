@@ -1,0 +1,395 @@
+//! The Trezor Host Protocol (Safe 7): an encrypted channel (Noise XX over
+//! X25519, AES-GCM, SHA-256) built with Trezor's `trezor-thp`, the pairing
+//! of this computer with the Trezor (a 6-digit code shown on the Trezor,
+//! typed on the signer, checked with CPace), and sessions.
+//!
+//! The first connection pairs; the Trezor then issues a credential, kept in
+//! the pairing file, and later connections present it (the user still
+//! confirms each connection on the Trezor: no autoconnect).
+
+use std::sync::{Arc, Mutex};
+
+use gallium_hw::{Ask, Error, Prompt, Ui};
+use prost::Message;
+use trezor_thp::ChannelIO;
+use trezor_thp::channel::Phase;
+use trezor_thp::channel::blocking::{self, BlockingChannel, HandshakeError};
+use trezor_thp::credential::{CredentialStore, FoundCredential, credential_matches, public_key};
+use zeroize::Zeroizing;
+
+use crate::client::{Client, Device, SLICE, Wire, decode};
+use crate::link::{Link, PACKET};
+use crate::proto::{self, ty};
+use crate::{cpace, store};
+
+/// What the Trezor shows as asking to pair.
+const HOST_NAME: &str = "Gallium Signer";
+const APP_NAME: &str = "Gallium";
+
+/// The cryptography `trezor-thp` uses.
+pub struct Backend;
+
+impl trezor_thp::Backend for Backend {
+    type DH = trezor_noise_rust_crypto::X25519;
+    type Cipher = trezor_noise_rust_crypto::Aes256Gcm;
+    type Hash = trezor_noise_rust_crypto::Sha256;
+
+    fn random_bytes(dest: &mut [u8]) {
+        getrandom::fill(dest).expect("the system's random numbers");
+    }
+}
+
+fn random32() -> Zeroizing<[u8; 32]> {
+    let mut b = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut b[..]).expect("the system's random numbers");
+    b
+}
+
+struct ThpLink(Box<dyn Link>);
+
+impl blocking::Link for ThpLink {
+    type Error = Error;
+
+    fn write_packet(&mut self, packet: &[u8]) -> Result<(), Error> {
+        self.0.write(packet)
+    }
+
+    fn read_packet(&mut self, timeout: std::time::Duration) -> Result<Option<Vec<u8>>, Error> {
+        self.0.read(timeout)
+    }
+
+    fn packet_len(&self) -> usize {
+        PACKET
+    }
+}
+
+fn thp_error(e: blocking::Error<Error>) -> Error {
+    use trezor_thp::error::TransportError;
+    match e {
+        blocking::Error::Link(e) => e,
+        blocking::Error::Transport(TransportError::DeviceLocked) => {
+            Error::Device("the Trezor is locked: unlock it".into())
+        }
+        blocking::Error::Transport(TransportError::UnallocatedChannel) => {
+            Error::Device("the Trezor dropped the connection: try again".into())
+        }
+        blocking::Error::AllocationTimeout | blocking::Error::AckTimeout => {
+            Error::Device("the Trezor stopped answering".into())
+        }
+        e => Error::Device(format!("Trezor: {e}")),
+    }
+}
+
+/// The encrypted channel and the session its messages belong to.
+pub struct Channel {
+    chan: BlockingChannel<ThpLink, Backend>,
+    session: u8,
+}
+
+impl Channel {
+    pub fn send(&mut self, t: u16, data: &[u8]) -> Result<(), Error> {
+        self.chan.write(self.session, t, data).map_err(thp_error)
+    }
+
+    /// The next message of this session, if one comes within the slice.
+    pub fn poll(&mut self) -> Result<Option<(u16, Vec<u8>)>, Error> {
+        match self.chan.read() {
+            Ok((s, t, d)) if s == self.session => Ok(Some((t, d))),
+            // A late answer from another session: not ours.
+            Ok(_) => Ok(None),
+            Err(blocking::Error::Timeout) => Ok(None),
+            Err(e) => Err(thp_error(e)),
+        }
+    }
+
+    /// Resumes this channel on a new link (the same device plugged in
+    /// still): its session, and so the open wallet, carries on. Fails if
+    /// the device no longer has it (unplugged since, or another device).
+    pub fn resume<'a>(
+        mut self: Box<Self>,
+        link: Box<dyn Link>,
+        device: Device,
+        ui: &'a dyn Ui,
+    ) -> Result<Client<'a>, Error> {
+        self.chan.link_mut().0 = link;
+        let mut c = Client::new(Wire::Thp(self), ui);
+        c.device = device;
+        let features: proto::Features = c.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
+        c.device = Device::from_features(features);
+        crate::check_ready(&c.device, true)?;
+        Ok(c)
+    }
+
+    pub fn id(&self) -> u16 {
+        self.chan.channel().channel_id()
+    }
+
+    pub fn handshake_hash(&self) -> [u8; 32] {
+        *self.chan.channel().handshake_hash()
+    }
+}
+
+/// Finds this computer's key and credential for the Trezor in the
+/// handshake, or hands out a new key.
+struct Lookup {
+    creds: Vec<store::Credential>,
+    fresh: Zeroizing<[u8; 32]>,
+    /// The record used, if any.
+    used: Option<usize>,
+    payload: Vec<u8>,
+}
+
+impl CredentialStore for &mut Lookup {
+    fn lookup<'a>(
+        &mut self,
+        ephemeral: &[u8],
+        masked_static: &[u8],
+        dest: &'a mut [u8],
+    ) -> FoundCredential<'a> {
+        self.used = self
+            .creds
+            .iter()
+            .position(|c| credential_matches::<Backend>(&c.trezor, ephemeral, masked_static));
+        let (key, credential): (&[u8; 32], Vec<u8>) = match self.used {
+            Some(i) => {
+                let c = &self.creds[i];
+                let payload = proto::ThpHandshakeCompletionReqNoisePayload {
+                    host_pairing_credential: Some(c.credential.clone()),
+                }
+                .encode_to_vec();
+                (&c.host, payload)
+            }
+            None => (&self.fresh, Vec::new()),
+        };
+        self.payload = credential;
+        let (k, rest) = dest.split_at_mut(32);
+        k.copy_from_slice(key);
+        let n = self.payload.len().min(rest.len());
+        rest[..n].copy_from_slice(&self.payload[..n]);
+        let k: &'a [u8] = k;
+        FoundCredential {
+            local_static_privkey: k.try_into().expect("32 bytes"),
+            auth_credential: &rest[..n],
+        }
+    }
+}
+
+/// For the emulator test: the channel being paired, so it can read the
+/// code over the debug link.
+pub type PairingHook = Arc<Mutex<Option<(u16, [u8; 32])>>>;
+
+/// Opens the channel on `link`, pairs if needed, and starts a session.
+pub fn open<'a>(
+    link: Box<dyn Link>,
+    pairings: &store::Store,
+    ui: &'a dyn Ui,
+    hook: Option<&PairingHook>,
+    wallet: bool,
+) -> Result<Client<'a>, Error> {
+    let config = blocking::Config {
+        response_timeout: SLICE,
+        try_to_unlock: true,
+        protocol_version: |p| {
+            let p = proto::ThpDeviceProperties::decode(p).ok()?;
+            Some((
+                u8::try_from(p.protocol_version_major?).ok()?,
+                u8::try_from(p.protocol_version_minor?).ok()?,
+            ))
+        },
+        ..Default::default()
+    };
+    let mut lookup = Lookup {
+        creds: pairings.load(),
+        fresh: random32(),
+        used: None,
+        payload: Vec::new(),
+    };
+    let opening = blocking::allocate::<Backend, _, _>(ThpLink(link), &mut lookup, config)
+        .map_err(thp_error)?;
+    let props: proto::ThpDeviceProperties = decode(opening.device_properties())?;
+    // The handshake waits while the Trezor is locked: it asks for its PIN.
+    let mut opening = opening;
+    let mut asked = false;
+    let chan = loop {
+        match opening.handshake() {
+            Ok(c) => break c,
+            Err(HandshakeError::Timeout(o)) => {
+                if ui.cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                if !asked {
+                    ui.prompt(Prompt::Unlock);
+                    asked = true;
+                }
+                opening = *o;
+            }
+            Err(HandshakeError::Failed(e)) => return Err(thp_error(e)),
+        }
+    };
+    let paired = match chan.channel().phase() {
+        Phase::PairingCredential {
+            handshake_pairing_state,
+        } => Some(handshake_pairing_state.is_paired()),
+        Phase::EncryptedTransport => None,
+    };
+    let mut client = Client::new(Wire::Thp(Box::new(Channel { chan, session: 0 })), ui);
+    match paired {
+        // Already in encrypted transport (autoconnect).
+        None => {}
+        // A credential was taken: the user confirms the connection.
+        Some(true) if lookup.used.is_some() => {
+            client.button = Prompt::Allow;
+            client.call::<proto::Empty>(
+                ty::THP_END_REQUEST,
+                &proto::Empty {},
+                ty::THP_END_RESPONSE,
+            )?;
+            end_pairing(&mut client);
+        }
+        _ => pair(&mut client, &props, &lookup.fresh, pairings, hook)?,
+    }
+    client.button = Prompt::Confirm;
+    session(&mut client, wallet)?;
+    Ok(client)
+}
+
+fn channel<'c>(client: &'c mut Client) -> &'c mut Channel {
+    match &mut client.wire {
+        Wire::Thp(c) => c,
+        Wire::V1 { .. } => unreachable!("THP client"),
+    }
+}
+
+fn end_pairing(client: &mut Client) {
+    channel(client).chan.channel_mut().end_pairing();
+}
+
+/// Pairs with a code: the Trezor shows 6 digits, the user types them on
+/// the signer, CPace proves both know them; then the Trezor issues a
+/// credential for this computer's key.
+fn pair(
+    client: &mut Client,
+    props: &proto::ThpDeviceProperties,
+    host_key: &Zeroizing<[u8; 32]>,
+    pairings: &store::Store,
+    hook: Option<&PairingHook>,
+) -> Result<(), Error> {
+    if !props.pairing_methods.contains(&proto::PAIRING_CODE_ENTRY) {
+        return Err(Error::Device(
+            "the Trezor does not offer pairing with a code".into(),
+        ));
+    }
+    client.button = Prompt::Allow;
+    client.call::<proto::Empty>(
+        ty::THP_PAIRING_REQUEST,
+        &proto::ThpPairingRequest {
+            host_name: HOST_NAME.into(),
+            app_name: APP_NAME.into(),
+        },
+        ty::THP_PAIRING_REQUEST_APPROVED,
+    )?;
+    let commitment: proto::ThpCodeEntryCommitment = client.call(
+        ty::THP_SELECT_METHOD,
+        &proto::ThpSelectMethod {
+            selected_pairing_method: proto::PAIRING_CODE_ENTRY,
+        },
+        ty::THP_CODE_ENTRY_COMMITMENT,
+    )?;
+    let challenge = random32();
+    let trezor: proto::ThpCodeEntryCpaceTrezor = client.call(
+        ty::THP_CODE_ENTRY_CHALLENGE,
+        &proto::ThpCodeEntryChallenge {
+            challenge: challenge.to_vec(),
+        },
+        ty::THP_CODE_ENTRY_CPACE_TREZOR,
+    )?;
+    let trezor_public: [u8; 32] = trezor
+        .cpace_trezor_public_key
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::Device("Trezor: bad pairing key".into()))?;
+    let hh = channel(client).handshake_hash();
+    if let Some(h) = hook {
+        *h.lock().unwrap_or_else(|p| p.into_inner()) = Some((channel(client).id(), hh));
+    }
+
+    let code = client
+        .ui
+        .ask(Ask::PairingCode)
+        .inspect_err(|_| client.wire.cancel())?;
+    let code: Zeroizing<String> =
+        Zeroizing::new(code.chars().filter(|c| !c.is_whitespace()).collect());
+    if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        client.wire.cancel();
+        return Err(Error::Device("the pairing code has 6 digits".into()));
+    }
+    client.prompt(Prompt::Working);
+    let (host_public, shared) = cpace::cpace(code.as_bytes(), &hh, &trezor_public, &random32())
+        .ok_or_else(|| Error::Device("Trezor: bad pairing key".into()))?;
+    let secret: proto::ThpCodeEntrySecret = client.call(
+        ty::THP_CODE_ENTRY_CPACE_HOST_TAG,
+        &proto::ThpCodeEntryCpaceHostTag {
+            cpace_host_public_key: host_public.to_vec(),
+            tag: cpace::tag(&shared).to_vec(),
+        },
+        ty::THP_CODE_ENTRY_SECRET,
+    )?;
+    // The Trezor committed to its secret before seeing anything of ours,
+    // and the code follows from it: both must check out.
+    let committed: [u8; 32] = sha2::Digest::finalize(sha2::Digest::chain_update(
+        sha2::Sha256::default(),
+        &secret.secret,
+    ))
+    .into();
+    let expected = format!("{:06}", cpace::code(&hh, &secret.secret, &challenge[..]));
+    if committed[..] != commitment.commitment[..] || expected != *code {
+        return Err(Error::Device(
+            "the pairing code did not match: pair again".into(),
+        ));
+    }
+
+    let issued: proto::ThpCredentialResponse = client.call(
+        ty::THP_CREDENTIAL_REQUEST,
+        &proto::ThpCredentialRequest {
+            host_static_public_key: public_key::<Backend>(host_key).to_vec(),
+            autoconnect: Some(false),
+            credential: None,
+        },
+        ty::THP_CREDENTIAL_RESPONSE,
+    )?;
+    if let Ok(trezor) = <[u8; 32]>::try_from(issued.trezor_static_public_key.as_slice()) {
+        // Not kept: the next connection pairs again (no harm done).
+        let _ = pairings.save(&store::Credential {
+            trezor,
+            host: host_key.clone(),
+            credential: issued.credential,
+        });
+    }
+    client.call::<proto::Empty>(ty::THP_END_REQUEST, &proto::Empty {}, ty::THP_END_RESPONSE)?;
+    end_pairing(client);
+    Ok(())
+}
+
+/// Reads the features (no seed needed) and opens a wallet session: with
+/// the passphrase typed on the Trezor if it uses one. Without `wallet`, a
+/// device with no seed stays in the seedless session.
+fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
+    let features: proto::Features =
+        client.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
+    client.device = Device::from_features(features);
+    crate::check_ready(&client.device, wallet)?;
+    if client.device.features.initialized != Some(true) {
+        return Ok(());
+    }
+    channel(client).session = 1;
+    let on_device = client.device.features.passphrase_protection == Some(true);
+    client.call::<proto::Empty>(
+        ty::THP_CREATE_NEW_SESSION,
+        &proto::ThpCreateNewSession {
+            passphrase: None,
+            on_device: on_device.then_some(true),
+        },
+        ty::SUCCESS,
+    )?;
+    Ok(())
+}

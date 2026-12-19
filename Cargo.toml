@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/hw-bitbox"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/hw-bitbox", "crates/hw-trezor"]
+# Third-party code kept here as is (see each VENDORED.md): not linted or
+# tested as ours.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.0.1"
@@ -29,6 +32,7 @@ gallium-hw = { path = "crates/hw" }
 gallium-hw-qr = { path = "crates/hw-qr" }
 gallium-usb = { path = "crates/usb" }
 gallium-hw-bitbox = { path = "crates/hw-bitbox" }
+gallium-hw-trezor = { path = "crates/hw-trezor" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
 slint-build = "1.19"
 qrcode = { version = "0.14", default-features = false }

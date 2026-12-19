@@ -1,5 +1,5 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02 now; Trezor and Ledger later). Each device's driver is a crate
+//! (BitBox02, Trezor; Ledger later). Each device's driver is a crate
 //! of its own (`gallium-hw-bitbox`, …) holding its vendor library; the
 //! signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.
@@ -18,6 +18,7 @@ use bitcoin::bip32::{ChildNumber, DerivationPath};
 use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
 use gallium_core::types::ScriptType;
+pub use zeroize::Zeroizing;
 
 /// What the device waits for; the signer shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +34,27 @@ pub enum Prompt {
     Working,
     /// The device shows something to check and confirm on its screen.
     Confirm,
+    /// The wallet's passphrase goes in on the device.
+    Passphrase,
+    /// The device asks whether to let this computer connect (or pair):
+    /// the user allows it there.
+    Allow,
+}
+
+/// What a driver needs typed on the signer (see [`Ui::ask`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// Trezor Model One: the device shows its digits scrambled on a 3×3
+    /// grid; the answer is the positions clicked on a blank grid, as the
+    /// digits of a numpad (7 8 9 top row, 1 2 3 bottom), so this computer
+    /// never learns the PIN.
+    PinGrid,
+    /// The wallet's passphrase, for a device that cannot take it itself
+    /// (empty: the standard wallet).
+    Passphrase,
+    /// First connection to this computer: the 6-digit code the device
+    /// shows.
+    PairingCode,
 }
 
 /// The signer's side of a driver call.
@@ -41,6 +63,12 @@ pub trait Ui: Send + Sync {
     fn prompt(&self, p: Prompt);
     /// The user gave up (✕); the driver stops at the next chance.
     fn cancelled(&self) -> bool;
+    /// Asks the user to type `what` on the signer and waits for it.
+    /// [`Error::Cancelled`] when they give up.
+    fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
+        let _ = what;
+        Err(Error::Device("nothing can be typed here".into()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

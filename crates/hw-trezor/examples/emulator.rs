@@ -1,0 +1,421 @@
+//! The Trezor driver against Trezor's emulator (`./build.sh trezor-sim`):
+//! puts the standard test seed on it, then reads the accounts, shows an
+//! address, signs a message and a transaction with one input of each
+//! kind, and checks every answer against keys worked out here from the
+//! same seed. Screens are confirmed through the emulator's debug link; the
+//! Safe 7's pairing code and the Model One's PIN grid too.
+//!
+//!     emulator MODEL [ADDR]   (MODEL: T1B1 T2T1 T3B1 T3T1 T3W1)
+
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bitcoin::bip32::{DerivationPath, Xpriv, Xpub};
+use bitcoin::psbt::Psbt;
+use bitcoin::secp256k1::{All, Secp256k1};
+use bitcoin::{
+    Address, Amount, CompressedPublicKey, Network, OutPoint, ScriptBuf, Sequence, Transaction,
+    TxIn, TxOut, Txid, Witness, absolute, transaction,
+};
+use gallium_core::types::ScriptType;
+use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing, account_path};
+use gallium_hw_trezor::link::{Link, Udp};
+use gallium_hw_trezor::proto::{self, ty};
+use gallium_hw_trezor::{Trezor, thp, v1};
+use prost::Message;
+
+const SEED: &str = "all all all all all all all all all all all all";
+const NET: Network = Network::Testnet;
+/// The Model One gets a PIN, to go through the grid.
+const PIN: &str = "1234";
+
+/// The emulator's debug link (protocol v1 over UDP, always).
+struct Debug {
+    link: Udp,
+    reader: v1::Reader,
+}
+
+impl Debug {
+    fn send(&mut self, t: u16, m: &impl Message) {
+        v1::write(&mut self.link, t, &m.encode_to_vec()).expect("debug link");
+    }
+
+    fn call<R: Message + Default>(&mut self, t: u16, m: &impl Message, expect: u16) -> R {
+        self.send(t, m);
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until {
+            if let Some((got, d)) =
+                v1::read(&mut self.link, &mut self.reader, Duration::from_millis(200))
+                    .expect("debug link")
+                && got == expect
+            {
+                return R::decode(&d[..]).expect("debug message");
+            }
+        }
+        panic!("debug link: no answer {expect}");
+    }
+}
+
+struct TestUi {
+    debug: Mutex<Debug>,
+    hook: thp::PairingHook,
+    model_one: bool,
+    /// Press YES on the emulator while it waits for a button.
+    pressing: Arc<AtomicBool>,
+    codes_asked: AtomicUsize,
+    passphrases_asked: AtomicUsize,
+}
+
+impl Ui for TestUi {
+    fn prompt(&self, p: Prompt) {
+        println!("  prompt: {p:?}");
+        let press = matches!(
+            p,
+            Prompt::Confirm | Prompt::Allow | Prompt::Unlock | Prompt::Passphrase
+        );
+        self.pressing.store(press, Ordering::Relaxed);
+    }
+
+    fn cancelled(&self) -> bool {
+        false
+    }
+
+    fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
+        println!("  ask: {what:?}");
+        self.pressing.store(false, Ordering::Relaxed);
+        let mut d = self.debug.lock().unwrap();
+        Ok(Zeroizing::new(match what {
+            Ask::PinGrid => {
+                // The positions of the PIN's digits in the scrambled grid
+                // (as trezorlib's DebugLink.encode_pin).
+                let s: proto::DebugLinkState = d.call(
+                    ty::DEBUG_GET_STATE,
+                    &proto::DebugLinkGetState { wait_layout: None },
+                    ty::DEBUG_STATE,
+                );
+                let matrix = s.matrix.expect("PIN matrix");
+                PIN.chars()
+                    .map(|c| char::from(b'1' + matrix.find(c).expect("digit") as u8))
+                    .collect()
+            }
+            Ask::Passphrase => {
+                self.passphrases_asked.fetch_add(1, Ordering::Relaxed);
+                String::new()
+            }
+            Ask::PairingCode => {
+                self.codes_asked.fetch_add(1, Ordering::Relaxed);
+                let (id, hh) = self.hook.lock().unwrap().expect("pairing channel");
+                let info: proto::DebugLinkPairingInfo = d.call(
+                    ty::DEBUG_GET_PAIRING_INFO,
+                    &proto::DebugLinkGetPairingInfo {
+                        channel_id: Some(id.to_be_bytes().to_vec()),
+                        handshake_hash: Some(hh.to_vec()),
+                    },
+                    ty::DEBUG_PAIRING_INFO,
+                );
+                format!("{:06}", info.code_entry_code.expect("code"))
+            }
+        }))
+    }
+}
+
+/// Keys from the test seed, to check the device's answers.
+struct Keys {
+    secp: Secp256k1<All>,
+    master: Xpriv,
+}
+
+impl Keys {
+    fn new() -> Keys {
+        let seed = bip39::Mnemonic::parse(SEED).unwrap().to_seed("");
+        Keys {
+            secp: Secp256k1::new(),
+            master: Xpriv::new_master(NET, &seed).unwrap(),
+        }
+    }
+
+    fn path(t: ScriptType, rest: &str) -> DerivationPath {
+        let base = account_path(t, NET, 0);
+        DerivationPath::from_str(&format!("m/{base}/{rest}")).unwrap()
+    }
+
+    fn xpub(&self, path: &DerivationPath) -> Xpub {
+        Xpub::from_priv(
+            &self.secp,
+            &self.master.derive_priv(&self.secp, path).unwrap(),
+        )
+    }
+
+    fn pubkey(&self, path: &DerivationPath) -> CompressedPublicKey {
+        CompressedPublicKey(self.xpub(path).public_key)
+    }
+
+    fn address(&self, t: ScriptType, path: &DerivationPath) -> Address {
+        let pk = self.pubkey(path);
+        match t {
+            ScriptType::P2pkh => Address::p2pkh(pk, NET),
+            ScriptType::P2shP2wpkh => Address::p2shwpkh(&pk, NET),
+            ScriptType::P2wpkh => Address::p2wpkh(&pk, NET),
+            ScriptType::P2tr => Address::p2tr(&self.secp, pk.0.x_only_public_key().0, None, NET),
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn wait_for_emulator(addr: &str) {
+    let until = Instant::now() + Duration::from_secs(90);
+    let mut u = Udp::connect(addr).unwrap();
+    while Instant::now() < until {
+        let _ = u.write(b"PINGPING");
+        if let Ok(Some(p)) = u.read(Duration::from_millis(500))
+            && p.starts_with(b"PONGPONG")
+        {
+            return;
+        }
+    }
+    panic!("the emulator did not start");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let model = args.get(1).cloned().unwrap_or_else(|| "T3T1".into());
+    let addr = args
+        .get(2)
+        .cloned()
+        .unwrap_or_else(|| "127.0.0.1:21324".into());
+    let debug_addr = {
+        let (host, port) = addr.rsplit_once(':').unwrap();
+        format!("{host}:{}", port.parse::<u16>().unwrap() + 1)
+    };
+    wait_for_emulator(&addr);
+    println!("== {model}");
+
+    let dir = std::env::temp_dir().join(format!("gallium-trezor-sim-{}", std::process::id()));
+    let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr);
+    let model_one = model == "T1B1";
+    let ui = TestUi {
+        debug: Mutex::new(Debug {
+            link: Udp::connect(&debug_addr).unwrap(),
+            reader: v1::Reader::default(),
+        }),
+        hook,
+        model_one,
+        pressing: Arc::new(AtomicBool::new(false)),
+        codes_asked: AtomicUsize::new(0),
+        passphrases_asked: AtomicUsize::new(0),
+    };
+    // Presses YES every half second while the device waits for a button.
+    let pressing = ui.pressing.clone();
+    let mut presser = Debug {
+        link: Udp::connect(&debug_addr).unwrap(),
+        reader: v1::Reader::default(),
+    };
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            if pressing.load(Ordering::Relaxed) {
+                presser.send(
+                    ty::DEBUG_DECISION,
+                    &proto::DebugLinkDecision {
+                        button: Some(1),
+                        swipe: None,
+                        input: None,
+                    },
+                );
+            }
+        }
+    });
+
+    let t0 = Instant::now();
+    trezor
+        .load_test_seed(&ui, SEED, ui.model_one.then_some(PIN), ui.model_one)
+        .expect("seed");
+    println!("seeded ({:.1}s)", t0.elapsed().as_secs_f32());
+
+    let keys = Keys::new();
+    let fp = keys.master.fingerprint(&keys.secp);
+
+    // Accounts.
+    let wanted: Vec<(ScriptType, u32)> = ScriptType::ALL.iter().map(|&t| (t, 0)).collect();
+    let accounts = trezor.accounts(NET, &wanted, &ui).expect("accounts");
+    assert_eq!(accounts.len(), wanted.len(), "every single-key type");
+    for a in &accounts {
+        assert_eq!(a.key.fingerprint, fp, "fingerprint");
+        assert_eq!(
+            a.key.xpub,
+            keys.xpub(&a.key.path),
+            "{:?} key",
+            a.script_type
+        );
+        println!("account {} {}", a.script_type.short(), a.key.xpub);
+    }
+
+    // Address on the device.
+    let path = Keys::path(ScriptType::P2wpkh, "0/0");
+    let shown = trezor
+        .show_address(NET, ScriptType::P2wpkh, &path, &ui)
+        .expect("show address");
+    assert_eq!(shown, keys.address(ScriptType::P2wpkh, &path).to_string());
+    println!("address {shown}");
+
+    // Message.
+    let message = b"Gallium test";
+    let (recid, compact) = trezor
+        .sign_message(NET, ScriptType::P2wpkh, &path, message, &ui)
+        .expect("sign message");
+    let hash = bitcoin::sign_message::signed_msg_hash(std::str::from_utf8(message).unwrap());
+    let sig = bitcoin::secp256k1::ecdsa::RecoverableSignature::from_compact(
+        &compact,
+        bitcoin::secp256k1::ecdsa::RecoveryId::from_i32(i32::from(recid)).unwrap(),
+    )
+    .unwrap();
+    let msg = bitcoin::secp256k1::Message::from_digest(hash.to_byte_array());
+    let recovered = keys.secp.recover_ecdsa(&msg, &sig).unwrap();
+    assert_eq!(recovered, keys.pubkey(&path).0, "message signature key");
+    println!("message signed");
+
+    // A transaction spending one coin of each kind.
+    let mut psbt = test_psbt(&keys);
+    trezor.sign(&mut psbt, NET, &ui).expect("sign");
+    assert!(
+        gallium_core::device::finalize(&mut psbt),
+        "every input final"
+    );
+    let tx = psbt.extract_tx_unchecked_fee_rate();
+    println!("signed {}", tx.compute_txid());
+
+    // Safe 7: the pairing holds; the next connection asks no code.
+    if model == "T3W1" {
+        trezor
+            .accounts(NET, &wanted[..1], &ui)
+            .expect("second connection");
+        assert_eq!(ui.codes_asked.load(Ordering::Relaxed), 1, "paired once");
+        println!("pairing kept");
+    }
+    // The wallet stayed open: every call after the first carried on its
+    // session, and the Model One's passphrase was typed once.
+    let calls = if model == "T3W1" { 5 } else { 4 };
+    assert_eq!(
+        trezor.resumed.load(Ordering::Relaxed),
+        calls - 1,
+        "sessions kept"
+    );
+    if model_one {
+        assert_eq!(
+            ui.passphrases_asked.load(Ordering::Relaxed),
+            1,
+            "passphrase once"
+        );
+    }
+    println!("sessions kept");
+
+    // A wallet that is not this session's (as after a mistyped
+    // passphrase): refused, and the passphrase is asked again next time.
+    if model_one {
+        let mut other = test_psbt(&keys);
+        for i in &mut other.inputs {
+            for (_, (fp, _)) in i.bip32_derivation.iter_mut() {
+                *fp = bitcoin::bip32::Fingerprint::from([1, 2, 3, 4]);
+            }
+            for (_, (_, (fp, _))) in i.tap_key_origins.iter_mut() {
+                *fp = bitcoin::bip32::Fingerprint::from([1, 2, 3, 4]);
+            }
+        }
+        let e = trezor.sign(&mut other, NET, &ui).unwrap_err();
+        println!("refused: {e}");
+        trezor
+            .accounts(NET, &wanted[..1], &ui)
+            .expect("after refusal");
+        assert_eq!(
+            ui.passphrases_asked.load(Ordering::Relaxed),
+            2,
+            "asked again"
+        );
+        println!("passphrase asked again after a refusal");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+    println!("OK {model} ({:.1}s)", t0.elapsed().as_secs_f32());
+}
+
+use bitcoin::hashes::Hash;
+
+fn test_psbt(keys: &Keys) -> Psbt {
+    let kinds = ScriptType::ALL;
+    let paths: Vec<DerivationPath> = kinds.iter().map(|&t| Keys::path(t, "0/0")).collect();
+    let coin = Amount::from_sat(100_000);
+    let parent = Transaction {
+        version: transaction::Version::TWO,
+        lock_time: absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint {
+                txid: Txid::from_byte_array([7; 32]),
+                vout: 0,
+            },
+            script_sig: ScriptBuf::new(),
+            sequence: Sequence::MAX,
+            witness: Witness::new(),
+        }],
+        output: kinds
+            .iter()
+            .zip(&paths)
+            .map(|(&t, p)| TxOut {
+                value: coin,
+                script_pubkey: keys.address(t, p).script_pubkey(),
+            })
+            .collect(),
+    };
+    let ptxid = parent.compute_txid();
+    // To someone else (a key not described in the PSBT) and change.
+    let change = Keys::path(ScriptType::P2wpkh, "1/0");
+    let spend = Transaction {
+        version: transaction::Version::TWO,
+        lock_time: absolute::LockTime::ZERO,
+        input: (0..kinds.len() as u32)
+            .map(|vout| TxIn {
+                previous_output: OutPoint { txid: ptxid, vout },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+                witness: Witness::new(),
+            })
+            .collect(),
+        output: vec![
+            TxOut {
+                value: Amount::from_sat(150_000),
+                script_pubkey: keys
+                    .address(ScriptType::P2wpkh, &Keys::path(ScriptType::P2wpkh, "0/5"))
+                    .script_pubkey(),
+            },
+            TxOut {
+                value: Amount::from_sat(240_000),
+                script_pubkey: keys.address(ScriptType::P2wpkh, &change).script_pubkey(),
+            },
+        ],
+    };
+    let fp = keys.master.fingerprint(&keys.secp);
+    let mut psbt = Psbt::from_unsigned_tx(spend).unwrap();
+    for (i, (&t, p)) in kinds.iter().zip(&paths).enumerate() {
+        let input = &mut psbt.inputs[i];
+        input.witness_utxo = Some(parent.output[i].clone());
+        input.non_witness_utxo = Some(parent.clone());
+        let pk = keys.pubkey(p);
+        match t {
+            ScriptType::P2tr => {
+                let x = pk.0.x_only_public_key().0;
+                input.tap_internal_key = Some(x);
+                input.tap_key_origins.insert(x, (vec![], (fp, p.clone())));
+            }
+            _ => {
+                input.bip32_derivation.insert(pk.0, (fp, p.clone()));
+                if t == ScriptType::P2shP2wpkh {
+                    input.redeem_script = Some(ScriptBuf::new_p2wpkh(&pk.wpubkey_hash()));
+                }
+            }
+        }
+    }
+    psbt.outputs[1]
+        .bip32_derivation
+        .insert(keys.pubkey(&change).0, (fp, change));
+    psbt
+}

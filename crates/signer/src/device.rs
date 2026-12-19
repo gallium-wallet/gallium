@@ -49,6 +49,8 @@ const HOLD: i32 = 4;
 const PASSWORD: i32 = 5;
 const RESULT: i32 = 6;
 const QR: i32 = 7;
+/// A blank 3×3 grid for a Trezor One's PIN (positions only).
+const PIN_GRID: i32 = 9;
 /// Randomness for a new seed: a pad for the mouse, bars for progress.
 const ENTROPY: i32 = 11;
 /// A large QR code for a device's camera.
@@ -343,6 +345,8 @@ struct HwStep {
     /// What to check on the device when it asks for confirmation.
     confirm: String,
     cancel: Arc<AtomicBool>,
+    /// The driver waits for something typed here (see [`Device::hw_ask`]).
+    answer: Option<std::sync::mpsc::Sender<Zeroizing<String>>>,
     done: OnWork,
 }
 
@@ -662,6 +666,21 @@ impl Device {
                 call,
                 step: Step::Password(f),
             }) => f(self, call, pw),
+            // A driver asked (PIN positions, passphrase, pairing code).
+            Some(Flow {
+                call,
+                step: Step::Hardware(mut h),
+            }) if h.answer.is_some() => {
+                if let Some(tx) = h.answer.take() {
+                    let _ = tx.send(pw);
+                }
+                let page = hw_page(h.name, &gallium_hw::Prompt::Working, &h.confirm);
+                self.flow = Some(Flow {
+                    call,
+                    step: Step::Hardware(h),
+                });
+                self.show(LED_WAITING, vec![page]);
+            }
             other => self.flow = other,
         }
     }
@@ -3718,6 +3737,7 @@ impl Device {
                 name,
                 confirm,
                 cancel: cancel.clone(),
+                answer: None,
                 done: Box::new(move |d, call, r| {
                     let r = *r
                         .downcast::<Result<T, gallium_hw::Error>>()
@@ -3740,6 +3760,49 @@ impl Device {
                 })
             });
         });
+    }
+
+    /// A driver needs something typed here: shows the page for it; what
+    /// is entered goes to `tx` (dropped, the driver gives up, if the call
+    /// is no longer running).
+    pub fn hw_ask(
+        &mut self,
+        call: u64,
+        what: gallium_hw::Ask,
+        tx: std::sync::mpsc::Sender<Zeroizing<String>>,
+    ) {
+        use gallium_hw::Ask;
+        let Some(Flow {
+            call: c,
+            step: Step::Hardware(h),
+        }) = &mut self.flow
+        else {
+            return;
+        };
+        if *c != call {
+            return;
+        }
+        let name = h.name;
+        h.answer = Some(tx);
+        let page = match what {
+            Ask::PinGrid => Page {
+                body: format!("Click where {name}\nshows the PIN's digits.").into(),
+                ..page(PIN_GRID, "PIN")
+            },
+            Ask::Passphrase => password(
+                "PASSPHRASE",
+                &format!("{name}'s passphrase.\nEmpty: the standard wallet."),
+                None,
+            ),
+            Ask::PairingCode => password(
+                "PAIRING",
+                &format!("Type the 6 digits\n{name} shows."),
+                None,
+            ),
+        };
+        self.ui.set_password(SharedString::new());
+        self.show(LED_ALERT, vec![page]);
+        self.bring_to_front();
     }
 
     /// A driver's prompt, for the call it belongs to (if still running).
@@ -3919,7 +3982,17 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
         Prompt::Unlock => text(
             "UNLOCK",
             &format!("Unlock {name}"),
-            "Enter its password\non the device.\n\n✕ stops.",
+            "Enter its PIN or\npassword on the device.\n\n✕ stops.",
+        ),
+        Prompt::Passphrase => text(
+            "PASSPHRASE",
+            &format!("On {name}"),
+            "Type the wallet's\npassphrase on the device.\n\n✕ stops.",
+        ),
+        Prompt::Allow => text(
+            "ALLOW",
+            &format!("On {name}"),
+            "It asks whether this\ncomputer may connect.\nAllow it there.",
         ),
         Prompt::Pairing(code) => text(
             "PAIRING",

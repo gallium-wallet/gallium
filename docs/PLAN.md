@@ -490,6 +490,33 @@ Bluetooth), with no QR codes.
   (QR only, see the phone signer idea above) or connected companion.
 - Order: scanner first, then companion, reusing pairing and link.
 
+### Idea: "Laptop + Phone" wallet over Bluetooth (not started, 2026-12-19)
+
+The companion as the second key of a wallet that needs both the
+laptop and the phone present, Bluetooth only, with no multisig jargon.
+
+- Setup: choose "Laptop + Phone". The Mac and phone find each other over
+  Bluetooth; both show the same 6-digit code to confirm (app-level key
+  exchange; Bluetooth's own "Just Works" pairing can be intercepted). The
+  signers swap public keys; both show the same first address.
+- Paying: review on the Mac as now; the phone buzzes with "Approve 0.01
+  BTC to bc1q…?", Face ID, done. Out of range: "Bring your phone closer".
+- Underneath 2-of-3: laptop + phone day to day, plus a recovery sheet
+  (third key) written down at setup and stored away. A lost device: the
+  sheet plus the other device move the funds to a new wallet. Strict
+  2-of-2 only as an advanced option, with both seeds confirmed backed up.
+- Bluetooth only: on Android the app has no internet permission at all
+  (system-enforced); on iOS no networking code. Range (~10 m) means the
+  phone must be near; approval on the phone is still required.
+- Gallium side: the signer keeps its no-network sandbox; the main app
+  does Bluetooth (CoreBluetooth) but only relays messages end-to-end
+  encrypted between the signer and the phone (keys only in those two).
+- The phone reviews on its own from the PSBT and the wallet's keys
+  (amounts, change), trusting nothing the Mac says. PSBTs of a few KB
+  go in small chunks in under a second.
+- iOS limits background Bluetooth: in practice "tap the notification,
+  Face ID".
+
 ### Wallet setup wizard (decided 2026-12-18)
 
 New wallet and Import wallet are one wizard; they differ only in the first

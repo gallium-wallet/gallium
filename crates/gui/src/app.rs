@@ -1141,6 +1141,8 @@ impl App {
     ) -> Result<(), String> {
         let (w, _) = Wallet::restore(data, backend_of(data.demo)).map_err(|e| e.to_string())?;
         let empty = w.history().is_empty();
+        // Opened or just created: the start tab makes way for it.
+        self.leave_start_tab(true);
         self.add_session(w, file, Some(wallet), encrypted);
         if data.demo && self.demo_mode && empty {
             self.fund_demo(self.sessions.len() - 1);
@@ -1500,7 +1502,6 @@ impl App {
                 },
             ) => {
                 // The start tab becomes the opened wallet's tab.
-                self.leave_start_tab(true);
                 let r = self.add_opened(wallet, file, encrypted, &data);
                 self.ui.set_files_busy(false);
                 if let Err(e) = &r {

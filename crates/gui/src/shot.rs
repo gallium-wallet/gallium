@@ -181,4 +181,6 @@ pub fn run(dir: &str) {
     drop(ws);
     app.borrow_mut().shot_start();
     save(&main(), main_size, &dir.join("start.png"));
+    app.borrow().shot_app_menu();
+    save(&main(), main_size, &dir.join("app-menu-start.png"));
 }

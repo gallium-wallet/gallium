@@ -342,36 +342,36 @@ export component MainWindow inherits Window {
                                 title: "New demo wallet…";
                                 activated => { root.menu("new-demo"); }
                             }
-                            MenuSeparator { }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuSeparator { }
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Information…";
                                 activated => { root.menu("info"); }
                             }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Password…";
                                 activated => { root.menu("password"); }
                             }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Import private keys…";
                                 activated => { root.menu("import"); }
                             }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Sweep private key…";
                                 activated => { root.menu("sweep"); }
                             }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Watch xpubs or addresses…";
                                 activated => { root.menu("watch"); }
                             }
-                            MenuSeparator { }
-                            MenuItem {
+                            if root.wallets.length > 0: MenuSeparator { }
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Close wallet";
                                 activated => { root.menu("close"); }
                             }
                         }
                         Menu {
                             title: "Tools";
-                            MenuItem {
+                            if root.wallets.length > 0: MenuItem {
                                 title: "Load transaction (PSBT or hex)…";
                                 activated => { root.menu("cosign"); }
                             }
@@ -405,7 +405,7 @@ export component MainWindow inherits Window {
                             title: "Settings…";
                             activated => { root.menu("settings"); }
                         }
-                        MenuItem {
+                        if root.wallets.length > 0: MenuItem {
                             title: "Lock wallet";
                             activated => { root.menu("lock"); }
                         }

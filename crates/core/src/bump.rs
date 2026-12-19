@@ -101,7 +101,7 @@ impl Wallet {
         for i in &t.tx.input {
             let op = i.previous_output;
             let (addr, _) = *self.outputs.get(&op).ok_or(BuildError::NotOurInput(op))?;
-            if !self.can_spend(addr) {
+            if !self.can_build(addr) {
                 return Err(BuildError::Watched(op));
             }
             let parent = &self.txs[&op.txid];

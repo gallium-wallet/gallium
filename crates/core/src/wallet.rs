@@ -637,6 +637,15 @@ impl Wallet {
         a.pubkey.is_some() || self.keychains[a.keychain as usize].is_multisig()
     }
 
+    /// Whether a transaction built here may spend from an address: one
+    /// this wallet can sign for, or any address of a wallet with no keys
+    /// at all (its transactions are signed elsewhere: Copy PSBT). A wallet
+    /// with keys leaves its watched addresses alone, so its own signer is
+    /// never handed inputs it cannot sign.
+    pub fn can_build(&self, addr: AddrId) -> bool {
+        self.can_spend(addr) || self.is_watch_only()
+    }
+
     /// The accounts of a hardware wallet's wallet, as its device reviews
     /// them (see `device::review_accounts`).
     pub fn device_accounts(&self) -> Vec<crate::device::AccountXpub> {

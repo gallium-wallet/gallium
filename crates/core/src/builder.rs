@@ -199,7 +199,7 @@ impl Wallet {
                     if u.frozen {
                         return Err(BuildError::Frozen(*op));
                     }
-                    if !self.can_spend(u.addr) {
+                    if !self.can_build(u.addr) {
                         return Err(BuildError::Watched(*op));
                     }
                     if u.height.is_none() && u.external && !req.policy.spend_unconfirmed {
@@ -217,7 +217,7 @@ impl Wallet {
                     .utxos
                     .values()
                     .filter(|u| u.compartment == req.compartment && !u.frozen)
-                    .filter(|u| self.can_spend(u.addr))
+                    .filter(|u| self.can_build(u.addr))
                     // Unconfirmed payments from others only exist on the server's word.
                     .filter(|u| u.height.is_some() || !u.external || req.policy.spend_unconfirmed)
                     .collect();
@@ -299,6 +299,15 @@ impl Wallet {
                 }
                 sel
             };
+        let keyless = selected
+            .iter()
+            .filter(|u| self.addrs[u.addr].pubkey.is_none() && self.multisig_info(u.addr).is_none())
+            .count();
+        if keyless > 0 {
+            warnings.push(format!(
+                "{keyless} input(s) on watched addresses: the PSBT has their coins but no key details. Sign it with the wallet that holds their keys, then Paste signed PSBT."
+            ));
+        }
         let total_in: u64 = selected
             .iter()
             .map(|u| u.txout.value.to_sat())
@@ -472,7 +481,12 @@ impl Wallet {
                 continue;
             }
             let origin = self.keychains[a.keychain as usize].full_path(a.path);
-            let pubkey = a.pubkey.ok_or(BuildError::Watched(u.outpoint))?;
+            // A watched address (watch-only wallet): its coin and parent
+            // only; the signer elsewhere knows its key.
+            let Some(pubkey) = a.pubkey else {
+                pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
+                continue;
+            };
             if a.script_type != ScriptType::P2tr {
                 pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
                 if let Some(origin) = origin {

@@ -1112,7 +1112,8 @@ fn spends_from_watched_addresses_are_verified() {
         fund(&mut watch, &a.script_pubkey(), 100_000, n as u8 + 1);
     }
     assert_eq!(watch.total_balance().confirmed, 400_000);
-    // Nothing to spend with: the builder refuses watched coins.
+    // No keys: the watch-only wallet still builds the transaction, for
+    // signing elsewhere, with every coin and parent in the PSBT.
     let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
         .unwrap()
         .assume_checked();
@@ -1128,12 +1129,38 @@ fn spends_from_watched_addresses_are_verified() {
         allow_mixing: false,
         policy: Default::default(),
     };
+    let unsigned = watch
+        .build(&req(CoinChoice::Manual(coins.clone())))
+        .unwrap();
+    assert_eq!(unsigned.psbt.inputs.len(), 4);
+    for (i, pin) in unsigned.psbt.inputs.iter().enumerate() {
+        let op = unsigned.psbt.unsigned_tx.input[i].previous_output;
+        let parent = pin.non_witness_utxo.as_ref().unwrap();
+        assert_eq!(parent.compute_txid(), op.txid);
+        assert!(pin.bip32_derivation.is_empty() && pin.tap_key_origins.is_empty());
+    }
+    assert!(
+        unsigned
+            .warnings
+            .iter()
+            .any(|w| w.contains("watched addresses"))
+    );
+    assert!(watch.build(&req(CoinChoice::Auto)).is_ok());
+    // A wallet with keys does not mix in coins it cannot sign.
+    let mut keyed = test_wallet();
+    let other = Address::from_str("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+        .unwrap()
+        .assume_checked();
+    keyed
+        .add_watch(
+            &parse_item(&other.to_string(), Chain::Mainnet).unwrap(),
+            ScriptType::P2wpkh,
+            0,
+        )
+        .unwrap();
+    let watched = fund(&mut keyed, &other.script_pubkey(), 300_000, 9);
     assert!(matches!(
-        watch.build(&req(CoinChoice::Auto)),
-        Err(BuildError::NoCoins)
-    ));
-    assert!(matches!(
-        watch.build(&req(CoinChoice::Manual(coins.clone()))),
+        keyed.build(&req(CoinChoice::Manual(vec![watched]))),
         Err(BuildError::Watched(_))
     ));
 

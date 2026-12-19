@@ -1626,3 +1626,51 @@ fn replacement_keeps_compartments_apart() {
             .any(|i| i.previous_output == other)
     );
 }
+
+/// A PSBT read back as a cosigner's gives the same review as its draft.
+#[test]
+fn cosigner_psbt_reads_back_as_the_draft() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let mut tx = spend_of(OutPoint::new(Txid::from_byte_array([6; 32]), 0), 80_000);
+    tx.output[0].script_pubkey = spk;
+    w.apply(vec![ChainEvent::Tx {
+        tx,
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 1,
+    }]);
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let mut req = SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins: CoinChoice::Auto,
+        recipients: vec![Recipient {
+            address: dest,
+            amount: Some(Amount::from_sat(10_000)),
+        }],
+        fee_rate: 2.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: Default::default(),
+    };
+    req.policy.spend_unconfirmed = true;
+    let d = w.build(&req).unwrap();
+    let back = w.draft_from_psbt(d.psbt.clone()).unwrap();
+    assert_eq!(back.fee, d.fee);
+    assert_eq!(back.change, d.change);
+    assert_eq!(back.external_amount, d.external_amount);
+    assert!(
+        (back.vsize - d.vsize).abs() < 2.0,
+        "{} vs {}",
+        back.vsize,
+        d.vsize
+    );
+    assert!(w.check_change(&back).is_ok());
+    // Not this wallet's coins: refused.
+    let mut other = d.psbt.clone();
+    other.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey =
+        bitcoin::ScriptBuf::new_op_return([1u8; 4]);
+    assert!(w.draft_from_psbt(other).is_err());
+}

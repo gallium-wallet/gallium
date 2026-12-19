@@ -655,6 +655,135 @@ impl Wallet {
         })
     }
 
+    /// A PSBT made elsewhere (a cosigner's), as a draft to review and
+    /// sign: every input needs its amount (`witness_utxo` or the previous
+    /// transaction), at least one must be this wallet's, and the
+    /// transaction may not be one of ours already being replaced.
+    pub fn draft_from_psbt(&self, psbt: Psbt) -> Result<Draft, String> {
+        let net = self.network();
+        let tx = &psbt.unsigned_tx;
+        let mut prevouts = Vec::new();
+        for (txin, inp) in tx.input.iter().zip(&psbt.inputs) {
+            let op = txin.previous_output;
+            let out = match (&inp.witness_utxo, &inp.non_witness_utxo) {
+                (Some(o), _) => o.clone(),
+                (None, Some(prev)) if prev.compute_txid() == op.txid => prev
+                    .output
+                    .get(op.vout as usize)
+                    .cloned()
+                    .ok_or("an input's previous output is missing")?,
+                _ => return Err("the PSBT does not say what an input spends (no UTXO)".into()),
+            };
+            prevouts.push(out);
+        }
+        let mut warnings = vec![
+            "Made elsewhere (a cosigner's PSBT): check every output before signing.".to_string(),
+        ];
+        let mut comps = Vec::new();
+        let mut vsize = tx.vsize() as f64;
+        let flow_inputs: Vec<FlowItem> = tx
+            .input
+            .iter()
+            .zip(&prevouts)
+            .map(|(txin, p)| {
+                let owner = self.owner_of_output(&txin.previous_output, &p.script_pubkey);
+                if let Owner::Mine {
+                    addr, compartment, ..
+                } = owner
+                {
+                    comps.push(compartment);
+                    // The unsigned input counted 41 bytes already.
+                    vsize += self.input_vbytes(addr) - 41.0;
+                }
+                FlowItem {
+                    address: Address::from_script(&p.script_pubkey, net)
+                        .ok()
+                        .map(|a| a.to_string()),
+                    amount: Some(p.value.to_sat()),
+                    owner,
+                    label: String::new(),
+                }
+            })
+            .collect();
+        if comps.is_empty() {
+            return Err("no input of this wallet: open the wallet whose coins it spends".into());
+        }
+        if comps.len() < tx.input.len() {
+            warnings.push("Also spends coins that are not this wallet's.".into());
+        }
+        let compartment = comps[0];
+        let mixed = comps.iter().any(|c| *c != compartment);
+        if mixed {
+            warnings.push(
+                "Coins from several compartments are spent together: this links them on-chain."
+                    .into(),
+            );
+        }
+        let mut change = Vec::new();
+        let mut external_amount = 0;
+        let flow_outputs = tx
+            .output
+            .iter()
+            .enumerate()
+            .map(|(vout, o)| {
+                let owner = match self.by_spk.get(&o.script_pubkey) {
+                    Some(&addr) => {
+                        let is_change = self.addrs[addr].is_change();
+                        if is_change {
+                            change.push((vout, addr));
+                        }
+                        Owner::Mine {
+                            addr,
+                            compartment: self.addrs[addr].compartment,
+                            change: is_change,
+                        }
+                    }
+                    None => {
+                        external_amount += o.value.to_sat();
+                        Owner::External
+                    }
+                };
+                FlowItem {
+                    address: Address::from_script(&o.script_pubkey, net)
+                        .ok()
+                        .map(|a| a.to_string()),
+                    amount: Some(o.value.to_sat()),
+                    owner,
+                    label: String::new(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let total_in: u64 = prevouts.iter().map(|p| p.value.to_sat()).sum();
+        let total_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
+        let fee = total_in
+            .checked_sub(total_out)
+            .ok_or("it pays out more than it spends")?;
+        let fee_rate = fee as f64 / vsize;
+        if fee_rate > SendPolicy::default().warn_fee_rate {
+            warnings.push(format!("Very high fee rate: {fee_rate:.1} sat/vB."));
+        }
+        Ok(Draft {
+            psbt,
+            prevouts,
+            flow: Flow {
+                inputs: flow_inputs,
+                outputs: flow_outputs,
+                fee: Some(fee),
+                vsize,
+            },
+            fee,
+            vsize,
+            fee_rate,
+            compartment,
+            change,
+            external_amount,
+            mixed,
+            warnings,
+            replaces: None,
+            parent: None,
+        })
+    }
+
     /// Estimated size of spending a coin of address `addr`, signed.
     pub fn input_vbytes(&self, addr: AddrId) -> f64 {
         let a = &self.addrs[addr];

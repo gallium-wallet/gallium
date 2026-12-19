@@ -946,6 +946,7 @@ impl App {
                     self.set_note("Set the key file's password on the signer.");
                 }
             }
+            "cosign" => self.open_cosign(),
             "lock" => {
                 self.wallet_call(
                     self.active,
@@ -3011,6 +3012,29 @@ impl App {
         self.open_review(draft, label);
     }
 
+    /// A cosigner's PSBT from the clipboard, reviewed and signed like one
+    /// of ours; then Copy PSBT sends it back, or Broadcast if complete.
+    fn open_cosign(&mut self) {
+        let text = self
+            .clipboard
+            .as_mut()
+            .and_then(|c| c.get_text().ok())
+            .unwrap_or_default();
+        let psbt = match bitcoin::Psbt::from_str(text.trim()) {
+            Ok(p) => p,
+            Err(_) => {
+                self.set_note("Copy the cosigner's PSBT (base64) first, then choose this again.");
+                return;
+            }
+        };
+        let Some(s) = self.session() else { return };
+        let draft = s.wallet.borrow().draft_from_psbt(psbt);
+        match draft {
+            Ok(d) => self.open_review(d, "From a cosigner".into()),
+            Err(e) => self.set_note(format!("Cannot sign this PSBT: {e}")),
+        }
+    }
+
     /// Another open wallet with keys for this draft's multisig (the same
     /// policy), to sign with too.
     fn review_other(&self) -> Option<usize> {
@@ -4143,6 +4167,18 @@ impl App {
         }));
         d.on_ms_threshold_set(with_app!(self.me, |a| a.ms_threshold_auto = false));
         d.on_ms_remove(with_app!(self.me, |a, i: i32| a.ms_remove(i)));
+        d.on_ms_copy(with_app!(self.me, |a, i: i32| {
+            if let Some(k) = a.ms.get(i as usize).and_then(|r| r.key.clone()) {
+                a.copy(&k);
+                if let Some(d) = &a.wizard {
+                    d.set_ok(true);
+                    d.set_message(
+                        "Key copied: send it to whoever sets up the vault (public, but keep it private)."
+                            .into(),
+                    );
+                }
+            }
+        }));
         d.on_ms_text(with_app!(self.me, |a, i: i32, t: SharedString| a.ms_text(i, &t)));
         d.on_ms_seed(with_app!(self.me, |a, i: i32| a.ms_seed(i)));
         d.on_ms_device(with_app!(self.me, |a, i: i32, v: i32| a.ms_device(i, v)));

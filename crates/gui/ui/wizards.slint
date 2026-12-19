@@ -410,6 +410,7 @@ export component WalletWizard inherits Window {
     // The threshold was set by hand: it no longer follows the keys.
     callback ms-threshold-set();
     callback ms-remove(int);
+    callback ms-copy(int);
     callback ms-own-file(int, bool);
     callback ms-file(int, int);
     callback refresh-key-files();
@@ -796,6 +797,10 @@ export component WalletWizard inherits Window {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             wrap: word-wrap;
+                        }
+                        if !k.pasted && k.ok && k.source != 2: Button {
+                            text: "Copy key";
+                            clicked => { root.ms-copy(i); }
                         }
                         TrashButton {
                             enabled: !root.ms-busy;

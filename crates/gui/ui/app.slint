@@ -237,6 +237,10 @@ export component MainWindow inherits Window {
         Menu {
             title: "Tools";
             MenuItem {
+                title: "Sign a cosigner's transaction (PSBT from clipboard)…";
+                activated => { root.menu("cosign"); }
+            }
+            MenuItem {
                 title: "Sign / verify message…";
                 activated => { root.menu("message"); }
             }

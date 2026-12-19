@@ -721,6 +721,7 @@ pub fn start(
     });
     let weak = Rc::downgrade(&app);
     wire(&ui, &weak);
+    ui.set_demo_mode(demo);
     {
         let mut a = app.borrow_mut();
         if shot {
@@ -968,7 +969,7 @@ impl App {
 
     fn menu(&mut self, id: &str) {
         match id {
-            "new-demo" => self.open_new_dialog(),
+            "new-demo" if self.demo_mode => self.open_new_dialog(),
             "open" => self.open_start_tab(),
             "password" => {
                 self.wallet_call(
@@ -993,14 +994,6 @@ impl App {
                 }
             }
             "cosign" => self.open_cosign(),
-            "lock" => {
-                self.wallet_call(
-                    self.active,
-                    move |wallet| Request::LockWallet { wallet },
-                    |_| Purpose::Ignore,
-                );
-                self.set_note("Keys locked: the signer asks for the password on next use.");
-            }
             "close" => self.close_session(self.active),
             "quit" => {
                 self.save_all();
@@ -1008,7 +1001,15 @@ impl App {
                 let _ = slint::quit_event_loop();
             }
             "info" => self.open_info(),
-            "import" => self.open_import(),
+            "import" => {
+                if self
+                    .session()
+                    .is_some_and(|s| s.wallet.borrow().is_key_wallet())
+                {
+                    self.open_import()
+                }
+            }
+            "sweep" => self.open_sweep(),
             "new-watch" => self.open_watch(true),
             "new-wallet" => self.open_wizard(false),
             "import-wallet" => self.open_wizard(true),
@@ -1659,9 +1660,14 @@ impl App {
                     self.set_note(format!("Could not open the new wallet: {e}"));
                 }
             }
-            (Purpose::WizardKeys { brain, chain }, Response::KeysReady { seed, keys }) => {
-                self.wizard_keys_ready(brain, chain, seed, &keys)
-            }
+            (
+                Purpose::WizardKeys {
+                    brain,
+                    sweep,
+                    chain,
+                },
+                Response::KeysReady { seed, keys },
+            ) => self.wizard_keys_ready(brain, sweep, chain, seed, &keys),
             (
                 Purpose::MsSeed { row, chain },
                 Response::SeedReady {
@@ -2288,6 +2294,7 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
+        g.set_can_import_keys(s.wallet.borrow().is_key_wallet());
         g.set_key_files(vm(wallet_key_files(&s.wallet.borrow())
             .into_iter()
             .map(|fp| SharedString::from(format!("key file [{fp}]")))
@@ -4314,6 +4321,7 @@ impl App {
             .map(|s| s.wallet.borrow().name.as_str().into())
             .collect();
         d.set_wallets(ModelRc::new(VecModel::from(names)));
+        d.set_destination(self.active.min(self.sessions.len().saturating_sub(1)) as i32);
         d.set_xpub_types(ModelRc::new(VecModel::from(
             ScriptType::ALL
                 .iter()
@@ -4425,6 +4433,27 @@ impl App {
     fn forget_seed(&mut self, seed: SeedId) {
         self.signer
             .call(Request::ForgetSeed { seed }, Purpose::Ignore);
+    }
+
+    /// Sweep private keys: the import wizard at its sweep's first step,
+    /// to the active wallet.
+    fn open_sweep(&mut self) {
+        if self.session().is_none() {
+            return;
+        }
+        self.open_wizard(true);
+        if let Some(d) = &self.wizard {
+            // The card whose source is 7 (sweep private keys).
+            if let Some(i) = (0..16).find(|&i| {
+                d.set_choice(i);
+                d.get_source() == 7
+            }) {
+                d.set_choice(i);
+                d.set_position(1);
+            } else {
+                d.set_choice(0);
+            }
+        }
     }
 
     /// Hides the wizard; the signer forgets what it kept for it.
@@ -4541,8 +4570,22 @@ impl App {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        let chain = Self::wizard_chain(&d);
         let brain = d.get_source() == 5;
+        let sweep = d.get_sweeping();
+        // A sweep looks on the destination wallet's network.
+        let chain = if sweep {
+            let Some(s) = self.sessions.get(d.get_destination().max(0) as usize) else {
+                d.set_seed_status("Open the wallet to sweep to first.".into());
+                return;
+            };
+            let chain = s.wallet.borrow().chain;
+            if let Some(i) = Chain::ALL.iter().position(|c| *c == chain) {
+                d.set_network(i as i32);
+            }
+            chain
+        } else {
+            Self::wizard_chain(&d)
+        };
         let network = chain.name().to_string();
         let req = if brain {
             Request::EnterBrain { network }
@@ -4555,7 +4598,14 @@ impl App {
         d.set_seed_status("".into());
         d.set_sweep_ready(false);
         d.set_sweep_status("".into());
-        self.signer.call(req, Purpose::WizardKeys { brain, chain });
+        self.signer.call(
+            req,
+            Purpose::WizardKeys {
+                brain,
+                sweep,
+                chain,
+            },
+        );
     }
 
     /// The server to look things up on for the wizard (none in demo mode).
@@ -4629,10 +4679,11 @@ impl App {
     }
 
     /// Keys kept on the signer: looked up (keys), or their coins found
-    /// for the sweep (brain wallet).
+    /// for the sweep (brain wallet, sweep private keys).
     fn wizard_keys_ready(
         &mut self,
         brain: bool,
+        sweep: bool,
         chain: Chain,
         seed: SeedId,
         keys: &[gallium_pipe::HeldKey],
@@ -4657,7 +4708,7 @@ impl App {
             .into(),
         );
         self.found = lookup::found_keys(keys);
-        if !brain {
+        if !sweep {
             self.start_lookup(&d, chain);
             return;
         }
@@ -4670,7 +4721,7 @@ impl App {
         }
     }
 
-    /// The brain wallet's coins, found (or not).
+    /// The coins to sweep (brain wallet, private keys), found (or not).
     fn sweep_found(&mut self, r: Result<Vec<gallium_core::sweep::SweepCoin>, String>) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
@@ -4679,8 +4730,12 @@ impl App {
             Ok(coins) if coins.is_empty() => {
                 d.set_sweep_ready(false);
                 d.set_sweep_status(
-                    "No coins on this phrase's addresses (compressed and uncompressed, every type). A typo gives a different, empty wallet."
-                        .into(),
+                    if d.get_source() == 5 {
+                        "No coins on this phrase's addresses (compressed and uncompressed, every type). A typo gives a different, empty wallet."
+                    } else {
+                        "No coins on these keys' addresses (every type they can have)."
+                    }
+                    .into(),
                 );
             }
             Ok(coins) => {
@@ -5492,7 +5547,7 @@ impl App {
                     Err(e) => fail(&d, &e),
                 }
             }
-            5 => {
+            5 | 7 => {
                 if let Err(e) = self.sweep_sign(&d) {
                     fail(&d, &e);
                 }
@@ -5504,11 +5559,11 @@ impl App {
         }
     }
 
-    /// Builds the brain wallet sweep to a fresh address of the chosen
-    /// wallet and asks the signer to sign it.
+    /// Builds the sweep (brain wallet, private keys) to a fresh address of
+    /// the chosen wallet and asks the signer to sign it.
     fn sweep_sign(&mut self, d: &WalletWizard) -> Result<(), String> {
         let Some((seed, chain)) = self.wiz_seed else {
-            return Err("Type the phrase on the signer first.".into());
+            return Err("Enter the keys on the signer first.".into());
         };
         let idx = d.get_destination().max(0) as usize;
         let s = self
@@ -5519,7 +5574,7 @@ impl App {
             let mut w = s.wallet.borrow_mut();
             if w.chain != chain {
                 return Err(format!(
-                    "{} is on {}, the phrase was looked up on {}.",
+                    "{} is on {}, the coins were looked up on {}.",
                     w.name,
                     w.chain.name(),
                     chain.name()
@@ -6471,7 +6526,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 21] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 23] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -6484,12 +6539,14 @@ impl App {
         ("import-3-enter", true, 0, 2),
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
-        ("import-brain", true, 5, 1),
+        ("import-brain", true, 6, 1),
+        ("import-sweep-keys", true, 5, 1),
+        ("import-sweep-keys-ready", true, 5, 3),
         ("new-ms-keys", false, 1, 1),
         ("new-ms-finish", false, 1, 2),
         ("import-shares", true, 0, 1),
         ("import-keys-addresses", true, 3, 3),
-        ("import-brain-sweep", true, 5, 3),
+        ("import-brain-sweep", true, 6, 3),
         ("import-ms-keys", true, 1, 1),
         ("import-key-file", true, 0, 1),
         ("new-ms-key-files", false, 1, 1),
@@ -6715,9 +6772,10 @@ impl App {
                 d.set_scan_status("Looked up 5 addresses: 2 with history.".into());
                 self.refresh_found();
             }
-            "import-brain-sweep" => {
+            "import-brain-sweep" | "import-sweep-keys-ready" => {
                 d.set_brain_understood(true);
                 d.set_seed_ok(true);
+                d.set_seed_status("2 keys kept on the signer.".into());
                 d.set_sweep_ready(true);
                 d.set_sweep_status(
                     "2 coins · 0.00 052 000 BTC (amounts checked against their transactions)"
@@ -6897,6 +6955,8 @@ impl App {
     pub fn shot_dialogs(&mut self) {
         self.open_info();
         self.open_message(None);
+        self.open_import();
+        self.menu("about");
     }
 }
 

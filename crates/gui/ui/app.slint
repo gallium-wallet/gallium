@@ -136,6 +136,8 @@ export component MainWindow inherits Window {
     in property <string> signer-text;
     in property <bool> signer-ok;
     in property <bool> demo;
+    // Started with --demo: demo wallets can be made.
+    in property <bool> demo-mode;
     in property <int> alerts;
     // The start screen (no wallet open): the wallet files.
     in property <[WalletFileRow]> files;
@@ -191,7 +193,7 @@ export component MainWindow inherits Window {
                 activated => { root.menu("import-wallet"); }
             }
             MenuSeparator { }
-            MenuItem {
+            if root.demo-mode: MenuItem {
                 title: "New demo wallet…";
                 activated => { root.menu("new-demo"); }
             }
@@ -229,11 +231,7 @@ export component MainWindow inherits Window {
                 title: "Password of " + f + "…";
                 activated => { root.menu("keyfile-password:" + i); }
             }
-            MenuItem {
-                title: "Lock keys now";
-                activated => { root.menu("lock"); }
-            }
-            MenuItem {
+            if WalletUi.can-import-keys: MenuItem {
                 title: "Import private keys…";
                 activated => { root.menu("import"); }
             }
@@ -338,7 +336,7 @@ export component MainWindow inherits Window {
                                 title: "Import wallet…";
                                 activated => { root.menu("import-wallet"); }
                             }
-                            MenuItem {
+                            if root.demo-mode: MenuItem {
                                 title: "New demo wallet…";
                                 activated => { root.menu("new-demo"); }
                             }
@@ -351,7 +349,7 @@ export component MainWindow inherits Window {
                                 title: "Password…";
                                 activated => { root.menu("password"); }
                             }
-                            if root.wallets.length > 0: MenuItem {
+                            if root.wallets.length > 0 && WalletUi.can-import-keys: MenuItem {
                                 title: "Import private keys…";
                                 activated => { root.menu("import"); }
                             }
@@ -407,7 +405,7 @@ export component MainWindow inherits Window {
                         }
                         if root.wallets.length > 0: MenuItem {
                             title: "Lock wallet";
-                            activated => { root.menu("lock"); }
+                            activated => { root.menu("close"); }
                         }
                         MenuSeparator { }
                         MenuItem {

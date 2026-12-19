@@ -2171,7 +2171,7 @@ impl Device {
 
     // ---- sweep
 
-    /// Signs a sweep of kept keys (a brain wallet) after the review; the
+    /// Signs a sweep of kept keys (private keys, a brain wallet) after the review; the
     /// outputs paying the open wallet `to` are shown as yours.
     fn sign_held(
         &mut self,
@@ -2203,7 +2203,7 @@ impl Device {
         }
         let mut pages = vec![warn(text(
             "SWEEP",
-            "Brain wallet",
+            "Kept keys",
             "Everything its keys hold\nmoves in one transaction.",
         ))];
         pages.extend(review_pages(&r));

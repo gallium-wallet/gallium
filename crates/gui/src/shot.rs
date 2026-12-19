@@ -178,6 +178,13 @@ pub fn run(dir: &str) {
     if let Some(w) = ws.get(before + 1) {
         save(w, (680, 460), &dir.join("message.png"));
     }
+    // Resized much larger than it needs: the form stays at the top.
+    if let Some(w) = ws.get(before + 2) {
+        save(w, (1100, 820), &dir.join("import-keys.png"));
+    }
+    if let Some(w) = ws.get(before + 3) {
+        save(w, (360, 360), &dir.join("about.png"));
+    }
     drop(ws);
     app.borrow_mut().shot_start();
     save(&main(), main_size, &dir.join("start.png"));

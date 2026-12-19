@@ -71,6 +71,8 @@ export global WalletUi {
     in property <string> addr-device;
     // A multisig's keys on hardware wallets ("Trezor [1a2b3c4d]").
     in property <[string]> addr-key-devices;
+    // A wallet of single private keys: more can be imported into it.
+    in property <bool> can-import-keys;
     // The open wallet's key files: "key file [fingerprint]".
     in property <[string]> key-files;
     in-out property <int> addr-kind: 0;

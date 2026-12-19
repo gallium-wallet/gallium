@@ -83,9 +83,11 @@ pub enum Purpose {
     /// A wallet from what the signer keeps for the wizard (a seed, keys,
     /// or a multisig's seeds).
     CreateSeed,
-    /// Private keys (or a brain wallet's phrase) entered on the signer.
+    /// Private keys (or a brain wallet's phrase) entered on the signer:
+    /// for a wallet, or (`sweep`) to move their coins.
     WizardKeys {
         brain: bool,
+        sweep: bool,
         chain: gallium_core::types::Chain,
     },
     /// A seed for key `row` of a multisig in the wizard.

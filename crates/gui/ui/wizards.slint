@@ -303,10 +303,11 @@ global Starts {
         { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger or Passport: its accounts are found and watched; it signs.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
+        { mark: "→", title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
         { mark: "!", title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
     ];
-    out property <[int]> import-sources: [1, 6, 2, 3, 4, 5];
-    out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet", "Multisig vault"];
+    out property <[int]> import-sources: [1, 6, 2, 3, 4, 7, 5];
+    out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet", "Multisig vault", "Sweep private keys"];
 }
 
 export component WalletWizard inherits Window {
@@ -318,7 +319,7 @@ export component WalletWizard inherits Window {
     // The card picked on the first page.
     in-out property <int> choice: 0;
     // Sources: 0 new seed, 1 seed words, 2 hardware, 3 private keys,
-    // 4 watch-only, 5 brain wallet, 6 multisig vault.
+    // 4 watch-only, 5 brain wallet, 6 multisig vault, 7 sweep private keys.
     out property <int> source: root.importing ? Starts.import-sources[root.choice] : Starts.new-sources[root.choice];
     // Hardware: picked on the first page (New) or on Details (Import).
     in-out property <int> hw-device: 1;
@@ -432,12 +433,14 @@ export component WalletWizard inherits Window {
     // connect, 5 accounts, 6 finish.
     in-out property <int> position: 0;
     out property <bool> multisig: root.source == 6;
+    // Brain wallet or private keys: their coins moved to an open wallet.
+    out property <bool> sweeping: root.source == 5 || root.source == 7;
     property <[int]> sequence: root.source == 0 ? [0, 1, 4, 6]
         : root.source == 1 ? [0, 2, 4, 5, 6]
         : root.source == 2 ? [0, 2, 4, 5, 6]
         : root.source == 6 ? [0, 3, 6]
         : root.source == 3 ? [0, 2, 4, 5, 6]
-        : root.source == 5 ? [0, 2, 4, 6]
+        : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
     property <[string]> steps: root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
         : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
@@ -445,6 +448,7 @@ export component WalletWizard inherits Window {
         : root.source == 6 ? ["Start", "Keys", "Finish"]
         : root.source == 3 ? ["Start", "Details", "Enter", "Addresses", "Finish"]
         : root.source == 5 ? ["Start", "Details", "Phrase", "Sweep"]
+        : root.source == 7 ? ["Start", "Destination", "Keys", "Sweep"]
         : ["Start", "Details", "Finish"];
     property <int> page: root.sequence[root.position];
     property <bool> last: root.position >= root.sequence.length - 1;
@@ -457,13 +461,13 @@ export component WalletWizard inherits Window {
     // Devices whose accounts the signer reads so far (BitBox02, Passport).
     property <bool> device-reads: root.device == 1 || root.device == 2 || root.device == 3 || root.device == 4;
     property <bool> can-next: root.page == 2
-        ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
+        ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 ? root.wallets.length > 0 : true)
         : root.page == 3 ? root.ms-ready
         : root.page == 4 && (root.source == 0 || root.source == 1 || root.source == 3) ? root.seed-ok
-        : root.page == 4 && root.source == 5 ? root.sweep-ready
+        : root.page == 4 && root.sweeping ? root.sweep-ready
         : root.page == 4 && root.source == 2 && root.device-reads ? root.seed-ok
         : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device-reads)) ? !root.scanning && root.any-account
-        : root.page == 6 ? (root.source == 5 ? root.sweep-ready : root.name != "")
+        : root.page == 6 ? (root.sweeping ? root.sweep-ready : root.name != "")
         : true;
 
     function next() {
@@ -503,7 +507,7 @@ export component WalletWizard inherits Window {
                 }
 
                 // ---- network (every page that sets up keys or addresses)
-                if root.page == 1 || (root.page == 2 && root.source != 5): HorizontalLayout {
+                if root.page == 1 || (root.page == 2 && !root.sweeping): HorizontalLayout {
                     spacing: Theme.s3;
                     FieldLabel { text: "Network"; width: 120px; }
                     ComboBox {
@@ -681,6 +685,28 @@ export component WalletWizard inherits Window {
                         tint: Theme.warning;
                         text: "Never paste private keys or seed words here. Gallium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
                     }
+                }
+
+                // ---- details: sweep private keys
+                if root.page == 2 && root.source == 7: VerticalLayout {
+                    spacing: Theme.s3;
+                    SectionTitle { text: "Where should the coins go?"; }
+                    Text {
+                        wrap: word-wrap;
+                        text: "Every coin of the keys moves in one transaction to a new receive address of the wallet you choose. Use this for keys that others may have seen (a paper wallet, a key you were sent): once swept, the keys are worthless.";
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Sweep to"; width: 120px; }
+                        ComboBox {
+                            width: 300px;
+                            model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
+                            current-index <=> root.destination;
+                            enabled: root.wallets.length > 0;
+                        }
+                        Rectangle { }
+                    }
+                    Muted { text: "The keys are pasted on Gallium Signer, never here. They look for coins on the destination wallet's network."; }
                 }
 
                 // ---- details: brain wallet
@@ -1037,12 +1063,12 @@ export component WalletWizard inherits Window {
                 }
 
                 // ---- private keys / brain wallet phrase on the signer
-                if root.page == 4 && (root.source == 3 || root.source == 5): VerticalLayout {
+                if root.page == 4 && (root.source == 3 || root.sweeping): VerticalLayout {
                     spacing: Theme.s3;
-                    SectionTitle { text: root.source == 3 ? "Paste the keys on Gallium Signer" : "Type the phrase on Gallium Signer"; }
+                    SectionTitle { text: root.source != 5 ? "Paste the keys on Gallium Signer" : "Type the phrase on Gallium Signer"; }
                     Text {
                         wrap: word-wrap;
-                        text: root.source == 3
+                        text: root.source != 5
                             ? "One key at a time, in its password field (paste works; the key is never shown). An empty field ends the list. Each key is then looked up in every address type it can have."
                             : "Exactly as it was used: spaces, capitals and punctuation count. The signer makes the key from it (SHA-256), compressed and uncompressed, and Gallium looks up their coins.";
                     }
@@ -1050,7 +1076,7 @@ export component WalletWizard inherits Window {
                         alignment: start;
                         spacing: Theme.s3;
                         Button {
-                            text: root.seed-ok ? (root.source == 3 ? "Enter other keys" : "Type it again") : "Start on the signer";
+                            text: root.seed-ok ? (root.source != 5 ? "Enter other keys" : "Type it again") : "Start on the signer";
                             primary: !root.seed-ok;
                             enabled: !root.seed-busy;
                             clicked => { root.enter-keys(); }
@@ -1063,7 +1089,7 @@ export component WalletWizard inherits Window {
                             horizontal-stretch: 1;
                         }
                     }
-                    if root.source == 5 && root.sweep-status != "": Text {
+                    if root.sweeping && root.sweep-status != "": Text {
                         text: root.sweep-status;
                         color: root.sweep-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
@@ -1181,7 +1207,7 @@ export component WalletWizard inherits Window {
                 }
 
                 // ---- finish
-                if root.page == 6 && root.source != 5: VerticalLayout {
+                if root.page == 6 && !root.sweeping: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: "Name and check"; }
                     HorizontalLayout {
@@ -1282,7 +1308,7 @@ export component WalletWizard inherits Window {
                                         : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
                     }
                 }
-                if root.page == 6 && root.source == 5: VerticalLayout {
+                if root.page == 6 && root.sweeping: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: "Sweep"; }
                     SummaryRow {
@@ -1300,7 +1326,7 @@ export component WalletWizard inherits Window {
                     Rectangle { height: Theme.s2; }
                     Note {
                         title: "When you click Sweep";
-                        text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. The phrase is not saved anywhere.";
+                        text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. " + (root.source == 5 ? "The phrase is" : "The keys are") + " not saved anywhere.";
                     }
                 }
             }
@@ -1325,7 +1351,7 @@ export component WalletWizard inherits Window {
                 clicked => { root.position -= 1; }
             }
             Button {
-                text: !root.last ? "Next" : root.source == 5 ? "Sweep" : root.importing ? "Import" : "Create";
+                text: !root.last ? "Next" : root.sweeping ? "Sweep" : root.importing ? "Import" : "Create";
                 primary: true;
                 enabled: root.can-next && !root.busy && !root.seed-busy;
                 clicked => {

@@ -792,38 +792,45 @@ export component ImportKeysDialog inherits Window {
 
     VerticalLayout {
         padding: Theme.s4;
-        spacing: Theme.s2;
-        Text {
-            text: "The keys are pasted on Gallium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
+        spacing: Theme.s3;
+        // The form keeps its size at the top; extra room stays empty.
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
             spacing: Theme.s3;
-            FieldLabel { text: "Watch as"; }
-            CheckBox { text: "Legacy 1…"; checked <=> root.legacy; }
-            CheckBox { text: "Nested 3…"; checked <=> root.nested; }
-            CheckBox { text: "SegWit bc1q…"; checked <=> root.segwit; }
-            CheckBox { text: "Taproot bc1p…"; checked <=> root.taproot; }
-            Rectangle { }
-        }
-        HorizontalLayout {
-            spacing: Theme.s3;
-            FieldLabel { text: "Compartment"; }
-            ComboBox {
-                width: 220px;
-                model: root.compartments;
-                current-index <=> root.compartment;
+            Text {
+                text: "The keys are pasted on Gallium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
+                wrap: word-wrap;
             }
-            Rectangle { }
-        }
-        Text {
-            text: root.message;
-            color: root.ok ? Theme.positive : Theme.negative;
-            wrap: word-wrap;
+            HorizontalLayout {
+                spacing: Theme.s3;
+                alignment: start;
+                FieldLabel { text: "Watch as"; }
+                CheckBox { text: "Legacy 1…"; checked <=> root.legacy; }
+                CheckBox { text: "Nested 3…"; checked <=> root.nested; }
+                CheckBox { text: "SegWit bc1q…"; checked <=> root.segwit; }
+                CheckBox { text: "Taproot bc1p…"; checked <=> root.taproot; }
+            }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                alignment: start;
+                FieldLabel { text: "Compartment"; }
+                ComboBox {
+                    width: 220px;
+                    model: root.compartments;
+                    current-index <=> root.compartment;
+                }
+            }
+            if root.message != "": Text {
+                text: root.message;
+                color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
+            }
         }
         HorizontalLayout {
+            vertical-stretch: 0;
             spacing: Theme.s2;
-            Rectangle { }
+            alignment: end;
             Button {
                 text: "Close";
                 clicked => { root.dismiss(); }
@@ -922,16 +929,28 @@ export component WatchDialog inherits Window {
 
 export component AboutDialog inherits Window {
     title: "About Gallium";
-    preferred-width: 420px;
+    preferred-width: 360px;
     preferred-height: 360px;
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
-        SectionTitle { text: "Gallium"; }
-        Text {
-            text: "A lightweight Bitcoin wallet with compartments and coin control.\nMilestone 0 — demo mode.";
-            wrap: word-wrap;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../../../assets/icon.svg");
+                width: 96px;
+                height: 96px;
+            }
         }
+        Text {
+            text: "Gallium";
+            font-size: 28px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: Theme.s3; }
+        // Required by Slint's royalty-free license.
         AboutSlint { }
     }
 }

@@ -28,8 +28,8 @@ use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
     ChartPoint, ChartTick, Choice, CompRow, Field, FlowCard, ImportKeysDialog, KeychainInfo,
     MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard,
-    WatchDialog, lookup, qr,
+    SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
+    WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -430,6 +430,13 @@ struct Review {
     /// The multisig keys on hardware wallets still to sign (fingerprints,
     /// as the dialog's `devices`).
     devices: Vec<String>,
+    /// The signer signed with this wallet's own seeds.
+    here_done: bool,
+    /// The signing call under way: `None` the wallet's seeds, else that
+    /// key's device or key file.
+    pending: Option<Option<String>>,
+    /// The next step this computer can take (as `pending`).
+    next: Option<Option<String>>,
 }
 
 /// A multisig wallet's keys on hardware wallets and in key files, in key
@@ -1729,7 +1736,9 @@ impl App {
                         }
                     }
                     Purpose::Psbt { .. } => {
-                        if let Some(r) = &self.review {
+                        if let Some(r) = &mut self.review {
+                            // Stopped: no going on by itself.
+                            r.pending = None;
                             r.dialog.set_busy(false);
                             r.dialog.set_error(format!("Not signed: {e}").into());
                         }
@@ -2742,6 +2751,7 @@ impl App {
         d.on_paste_psbt(with_app!(self.me, |a| a.review_paste()));
         d.on_sign(with_app!(self.me, |a| a.review_sign()));
         d.on_sign_device(with_app!(self.me, |a, i: i32| a.review_sign_device(i)));
+        d.on_sign_next(with_app!(self.me, |a| a.review_sign_next()));
         d.on_sign_other(with_app!(self.me, |a| {
             if let Some(i) = a.review_other() {
                 a.review_sign_with(i);
@@ -2770,6 +2780,9 @@ impl App {
             session: self.active,
             signed: None,
             devices: Vec::new(),
+            here_done: false,
+            pending: None,
+            next: None,
         });
         self.review_devices();
         if let Some(i) = self.review_other()
@@ -3061,7 +3074,26 @@ impl App {
         }
         let complete = gallium_core::device::finalize(&mut merged);
         r.psbt = merged.clone();
+        // A signing call that came back: on to the next signer here.
+        let auto = match r.pending.take() {
+            Some(None) => {
+                r.here_done = true;
+                true
+            }
+            Some(Some(_)) => true,
+            None => false,
+        };
         self.review_devices();
+        if auto
+            && !complete
+            && let Some(r) = &self.review
+            && r.next.is_some()
+        {
+            r.dialog.set_error("".into());
+            r.dialog.set_progress(signatures_left(&merged).into());
+            self.review_sign_next();
+            return;
+        }
         let Some(r) = &mut self.review else { return };
         let Some(s) = self.sessions.get(r.session) else {
             return;
@@ -3096,9 +3128,86 @@ impl App {
             .collect();
         r.devices = left.iter().map(|(fp, _)| fp.clone()).collect();
         r.dialog.set_devices(vm(left
-            .into_iter()
-            .map(|(_, l)| SharedString::from(sign_button(&l)))
+            .iter()
+            .map(|(_, l)| SharedString::from(sign_button(l)))
             .collect()));
+        // Multisig: every signer as a step, the first one left is next.
+        let w = s.wallet.borrow();
+        if !w.keychains().iter().any(|k| k.is_multisig()) {
+            return;
+        }
+        let mut steps: Vec<(String, bool, Option<String>)> = Vec::new();
+        if !w.is_watch_only() {
+            steps.push((
+                "Gallium Signer: the seeds in this wallet file".into(),
+                r.here_done,
+                None,
+            ));
+        }
+        for (fp, label) in key_devices(&w) {
+            let done = !unsigned_by(&r.psbt, &fp);
+            steps.push((label.clone(), done, Some(fp)));
+        }
+        drop(w);
+        r.next = steps
+            .iter()
+            .find(|(_, done, _)| !done)
+            .map(|(_, _, fp)| fp.clone());
+        let mut rows: Vec<SignStep> = Vec::new();
+        let mut next_shown = false;
+        for (label, done, fp) in &steps {
+            let next = !done && !next_shown;
+            next_shown |= next;
+            rows.push(SignStep {
+                label: match fp {
+                    None => label.as_str().into(),
+                    Some(_) => sign_button(label).into(),
+                },
+                state: if *done {
+                    2
+                } else if next {
+                    1
+                } else {
+                    0
+                },
+            });
+        }
+        rows.push(SignStep {
+            label: "Keys of other people or devices: Copy PSBT, send it to them, then Paste the signed PSBT they send back"
+                .into(),
+            state: 3,
+        });
+        let next_label = match &r.next {
+            Some(None) => "Sign on Gallium Signer".to_string(),
+            Some(Some(fp)) => steps
+                .iter()
+                .find(|(_, _, f)| f.as_deref() == Some(fp.as_str()))
+                .map(|(l, _, _)| sign_button(l))
+                .unwrap_or_default(),
+            None => String::new(),
+        };
+        r.dialog.set_steps(vm(rows));
+        r.dialog.set_next_step(next_label.into());
+    }
+
+    /// The next signer step on this computer (the wallet's seeds, or the
+    /// next device or key file).
+    fn review_sign_next(&mut self) {
+        let Some(next) = self.review.as_ref().and_then(|r| r.next.clone()) else {
+            return;
+        };
+        match next {
+            None => self.review_sign(),
+            Some(fp) => {
+                let i = self
+                    .review
+                    .as_ref()
+                    .and_then(|r| r.devices.iter().position(|d| *d == fp));
+                if let Some(i) = i {
+                    self.review_sign_device(i as i32);
+                }
+            }
+        }
     }
 
     /// The signer reviews the PSBT, then the hardware wallet holding the
@@ -3118,6 +3227,9 @@ impl App {
         r.dialog.set_busy(true);
         let psbt = r.psbt.to_string();
         let idx = r.session;
+        if let Some(r) = &mut self.review {
+            r.pending = Some(Some(fp.clone()));
+        }
         if !self.wallet_call(
             idx,
             move |wallet| Request::SignPsbt {
@@ -3169,6 +3281,10 @@ impl App {
         r.dialog.set_error("".into());
         r.dialog.set_busy(true);
         let psbt = r.psbt.to_string();
+        let own = idx == r.session;
+        if let Some(r) = &mut self.review {
+            r.pending = own.then_some(None);
+        }
         if !self.wallet_call(
             idx,
             move |wallet| Request::SignPsbt {

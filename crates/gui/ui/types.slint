@@ -127,6 +127,13 @@ export struct Field {
     value: string,
 }
 
+// One signer of a multisig spend, in the review dialog: `state` 0
+// waiting, 1 next, 2 done, 3 done elsewhere (Copy / Paste PSBT).
+export struct SignStep {
+    label: string,
+    state: int,
+}
+
 // A keychain in the Information window: its name, what identifies it
 // (origin, key, address or descriptor: selectable), and a note.
 export struct KeychainInfo {

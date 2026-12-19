@@ -19,8 +19,9 @@ use bitbox_api::{BitBox, ConfigError, Keypath, NoiseConfig, NoiseConfigData, Pai
 use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bitcoin::{Network, NetworkKind, Psbt};
 use gallium_core::device::{Account, AccountXpub};
+use gallium_core::multisig::{MultiKey, Policy};
 use gallium_core::types::ScriptType;
-use gallium_hw::{Driver, Error, Prompt, Ui, account_path};
+use gallium_hw::{Driver, Error, Multisig, Prompt, Ui, account_path};
 
 const VENDOR: u16 = 0x03eb;
 const PRODUCT: u16 = 0x2403;
@@ -200,6 +201,94 @@ fn simple(t: ScriptType) -> Option<pb::btc_script_config::SimpleType> {
     }
 }
 
+/// Longest name the BitBox02 registers a multisig under.
+const MAX_NAME: usize = 30;
+
+/// The multisig as the BitBox02 takes it, with our key's account path.
+/// Unknown to it until registered ([`registered`]).
+fn multisig_config(
+    p: &Policy,
+    fp: Fingerprint,
+) -> Result<(pb::BtcScriptConfig, Keypath, DerivationPath), Error> {
+    use pb::btc_script_config::multisig::ScriptType as T;
+    let ours = gallium_hw::own_key(p, fp).ok_or_else(|| {
+        Error::Device(format!(
+            "this BitBox02 [{fp}] holds none of the multisig's keys (another passphrase?)"
+        ))
+    })?;
+    let t = match p.script_type {
+        ScriptType::P2wshMulti => T::P2wsh,
+        ScriptType::P2shP2wshMulti => T::P2wshP2sh,
+        _ => return Err(Error::Device("not a multisig".into())),
+    };
+    let xpubs: Vec<Xpub> = p.keys.iter().map(|k| k.xpub).collect();
+    let config =
+        bitbox_api::btc::make_script_config_multisig(p.threshold as u32, &xpubs, ours as u32, t);
+    let path = p.keys[ours].path.clone();
+    Ok((config, Keypath::from(&path), path))
+}
+
+fn fingerprint(fp: &str) -> Result<Fingerprint, bitbox_api::error::Error> {
+    Fingerprint::from_str(fp).map_err(|_| bitbox_api::error::Error::UnexpectedResponse)
+}
+
+/// Registers the multisig on the device if it is not yet (the user
+/// checks its keys there and confirms).
+async fn registered(
+    bb: &Paired,
+    ui: &dyn Ui,
+    network: Network,
+    ms: Multisig<'_>,
+) -> Result<(pb::BtcScriptConfig, DerivationPath), bitbox_api::error::Error> {
+    let fp = fingerprint(&bb.root_fingerprint().await?)?;
+    let (config, keypath, path) =
+        multisig_config(ms.policy, fp).map_err(|_| bitbox_api::error::Error::UnexpectedResponse)?;
+    if !bb
+        .btc_is_script_config_registered(coin(network), &config, Some(&keypath))
+        .await?
+    {
+        ui.prompt(Prompt::Confirm);
+        // Names are unique on the device: another multisig with the same
+        // name gets a number.
+        let base = gallium_hw::device_name(ms.name, MAX_NAME - 3);
+        for n in 1.. {
+            let name = if n == 1 {
+                base.clone()
+            } else {
+                format!("{base} {n}")
+            };
+            match bb
+                .btc_register_script_config(
+                    coin(network),
+                    &config,
+                    Some(&keypath),
+                    pb::btc_register_script_config_request::XPubType::AutoXpubTpub,
+                    Some(&name),
+                )
+                .await
+            {
+                Err(bitbox_api::error::Error::BitBox(
+                    bitbox_api::error::BitBoxError::Duplicate,
+                )) if n < 99 => continue,
+                r => {
+                    r?;
+                    break;
+                }
+            }
+        }
+        ui.prompt(Prompt::Working);
+    }
+    Ok((config, path))
+}
+
+/// Checks the device holds a key of the multisig before anything goes to
+/// it, so "not yours" is said plainly instead of as a device error.
+fn check_ours(fp: &str, p: &Policy) -> Result<(), bitbox_api::error::Error> {
+    multisig_config(p, fingerprint(fp)?)
+        .map(|_| ())
+        .map_err(|_| bitbox_api::error::Error::UnexpectedResponse)
+}
+
 impl Driver for BitBox02 {
     fn id(&self) -> &'static str {
         "bitbox02"
@@ -333,6 +422,124 @@ impl Driver for BitBox02 {
             .try_into()
             .map_err(|_| Error::Device("BitBox02: bad signature".into()))?;
         Ok((s.recid, compact))
+    }
+
+    fn key(&self, network: Network, path: &DerivationPath, ui: &dyn Ui) -> Result<MultiKey, Error> {
+        let xpub_type = if network == Network::Bitcoin {
+            pb::btc_pub_request::XPubType::Xpub
+        } else {
+            pb::btc_pub_request::XPubType::Tpub
+        };
+        let keypath = Keypath::from(path);
+        let (fp, x) = self.session(ui, async |bb| {
+            let fp = bb.root_fingerprint().await?;
+            let x = bb
+                .btc_xpub(coin(network), &keypath, xpub_type, false)
+                .await?;
+            Ok((fp, x))
+        })?;
+        let fingerprint = Fingerprint::from_str(&fp)
+            .map_err(|_| Error::Device(format!("BitBox02: bad fingerprint {fp:?}")))?;
+        let xpub =
+            Xpub::from_str(&x).map_err(|e| Error::Device(format!("BitBox02: bad key: {e}")))?;
+        if xpub.network != NetworkKind::from(network) || usize::from(xpub.depth) != path.len() {
+            return Err(Error::Device(format!(
+                "BitBox02: key for {path} is not of this network"
+            )));
+        }
+        Ok(MultiKey {
+            fingerprint,
+            path: path.clone(),
+            xpub,
+        })
+    }
+
+    fn sign_multisig(
+        &self,
+        psbt: &mut Psbt,
+        network: Network,
+        ms: Multisig,
+        ui: &dyn Ui,
+    ) -> Result<(), Error> {
+        // Every input must be the multisig: the library would stop on
+        // anything else it cannot work out.
+        if psbt
+            .inputs
+            .iter()
+            .any(|i| i.witness_script.is_none() || i.bip32_derivation.is_empty())
+        {
+            return Err(Error::Device(
+                "BitBox02: an input that is not of this multisig".into(),
+            ));
+        }
+        self.with_key(ui, ms.policy, async |bb| {
+            let (config, path) = registered(bb, ui, network, ms).await?;
+            ui.prompt(Prompt::Confirm);
+            bb.btc_sign_psbt(
+                coin(network),
+                psbt,
+                Some(pb::BtcScriptConfigWithKeypath {
+                    script_config: Some(config),
+                    keypath: Keypath::from(&path).to_vec(),
+                }),
+                pb::btc_sign_init_request::FormatUnit::Default,
+            )
+            .await
+        })
+    }
+
+    fn show_multisig_address(
+        &self,
+        network: Network,
+        ms: Multisig,
+        change: bool,
+        index: u32,
+        ui: &dyn Ui,
+    ) -> Result<String, Error> {
+        use bitcoin::bip32::ChildNumber;
+        let rest = [
+            ChildNumber::from_normal_idx(u32::from(change))
+                .map_err(|e| Error::Device(e.to_string()))?,
+            ChildNumber::from_normal_idx(index).map_err(|e| Error::Device(e.to_string()))?,
+        ];
+        self.with_key(ui, ms.policy, async |bb| {
+            let (config, path) = registered(bb, ui, network, ms).await?;
+            ui.prompt(Prompt::Confirm);
+            bb.btc_address(
+                coin(network),
+                &Keypath::from(&path.extend(rest)),
+                &config,
+                true,
+            )
+            .await
+        })
+    }
+}
+
+impl BitBox02 {
+    /// The master fingerprint, then `work` if the device holds one of
+    /// `p`'s keys; a plain error otherwise.
+    fn with_key<T>(
+        &self,
+        ui: &dyn Ui,
+        p: &Policy,
+        work: impl AsyncFnOnce(&Paired) -> Result<T, bitbox_api::error::Error>,
+    ) -> Result<T, Error> {
+        let mut theirs = None;
+        let r = self.session(ui, async |bb| {
+            let fp = bb.root_fingerprint().await?;
+            if check_ours(&fp, p).is_err() {
+                theirs = Some(fp);
+                return Err(bitbox_api::error::Error::UnexpectedResponse);
+            }
+            work(bb).await
+        });
+        match theirs {
+            Some(fp) => Err(Error::Device(format!(
+                "this BitBox02 [{fp}] holds none of the multisig's keys (another passphrase?)"
+            ))),
+            None => r,
+        }
     }
 }
 

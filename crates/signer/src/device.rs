@@ -497,6 +497,9 @@ pub struct Device {
     flow: Option<Flow>,
     /// The first-run page about the security phrase is still up.
     phrase_intro: bool,
+    /// A call's last page (done, failed, rejected) is up: ✓ or ✕ on it
+    /// puts the signer away again.
+    result_up: std::cell::Cell<bool>,
     /// A seed entered or made for the wallet wizard, until its wallet is
     /// created, the wizard closes, or another seed replaces it.
     held: Vec<(SeedId, HeldSeed)>,
@@ -522,6 +525,7 @@ impl Device {
             app: String::new(),
             flow: None,
             phrase_intro: new_phrase,
+            result_up: Default::default(),
             held: Vec::new(),
             next_seed: 1,
             anim: RefCell::new(None),
@@ -542,6 +546,7 @@ impl Device {
     }
 
     fn show(&self, led: i32, pages: Vec<Page>) {
+        self.result_up.set(false);
         self.anim.borrow_mut().take();
         self.ui.set_idle(false);
         self.ui.set_password(SharedString::new());
@@ -605,7 +610,7 @@ impl Device {
             Some(f) => self.flow = Some(f),
             None => {
                 self.phrase_intro = false;
-                self.idle();
+                self.dismissed();
             }
         }
     }
@@ -653,9 +658,10 @@ impl Device {
                     LED_ALERT,
                     vec![result(false, "Rejected.\nNothing was done.")],
                 );
+                self.result_up.set(true);
             }
             None if self.phrase_intro => {}
-            None => self.idle(),
+            None => self.dismissed(),
         }
     }
 
@@ -696,6 +702,17 @@ impl Device {
         self.reply(call, res);
         self.flow = None;
         self.show(if ok { LED_IDLE } else { LED_ALERT }, vec![shown]);
+        self.result_up.set(true);
+    }
+
+    /// Back to idle, and out of the way (behind Gallium) if a call's last
+    /// page was being acknowledged: the next request brings it up again.
+    fn dismissed(&mut self) {
+        let away = self.result_up.get();
+        self.idle();
+        if away {
+            let _ = self.ui.hide();
+        }
     }
 
     fn pages(
@@ -789,6 +806,7 @@ impl Device {
                 | Request::SignMessage { .. }
                 | Request::SignPsbt { .. }
                 | Request::ShowAddress { .. }
+                | Request::DeviceKey { .. }
         );
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
@@ -926,7 +944,13 @@ impl Device {
                 descriptor,
                 seeds,
                 dust,
-            } => self.create_multisig(id, name, &network, descriptor, seeds, dust),
+                devices,
+            } => self.create_multisig(id, name, &network, descriptor, seeds, devices, dust),
+            Request::DeviceKey {
+                device,
+                network,
+                path,
+            } => self.device_key(id, &device, &network, &path),
             Request::SignHeld { seed, psbt, to } => self.sign_held(id, seed, psbt, to),
             Request::ForgetSeed { seed } => {
                 self.held.retain(|(id, _)| *id != seed);
@@ -966,12 +990,13 @@ impl Device {
                 address,
                 message,
             } => self.sign_message(id, wallet, address, message),
-            Request::SignPsbt { wallet, psbt } => self.sign_psbt(id, wallet, psbt),
+            Request::SignPsbt { wallet, psbt, key } => self.sign_psbt(id, wallet, psbt, key),
             Request::ShowAddress {
                 wallet,
                 address,
                 on_device,
-            } => self.show_address(id, wallet, address, on_device),
+                key,
+            } => self.show_address(id, wallet, address, on_device, key),
         };
         match r {
             Err(e) => {
@@ -1833,6 +1858,7 @@ impl Device {
 
     // ---- multisig
 
+    #[allow(clippy::too_many_arguments)]
     fn create_multisig(
         &mut self,
         call: u64,
@@ -1840,6 +1866,7 @@ impl Device {
         network: &str,
         descriptor: String,
         seeds: Vec<SeedId>,
+        devices: std::collections::BTreeMap<String, String>,
         dust: u64,
     ) -> Result<(), String> {
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
@@ -1848,11 +1875,26 @@ impl Device {
             .map(|s| self.held_seed(*s))
             .collect::<Result<_, _>>()?;
         let here: Vec<String> = held.iter().map(|h| h.fingerprint.clone()).collect();
-        let (wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &held)?;
+        let (mut wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &held)?;
         let p = wallet.keychains()[0]
             .policy()
             .ok_or("not multisig")?
             .clone();
+        for (fp, dev) in &devices {
+            if !p.keys.iter().any(|k| k.fingerprint.to_string() == *fp) {
+                return Err(format!("[{fp}] on {dev} is none of the multisig's keys"));
+            }
+            if here.contains(fp) {
+                return Err(format!("[{fp}] is both a seed here and on a device"));
+            }
+            if crate::hw::driver(dev).is_none() {
+                return Err(format!(
+                    "this signer cannot sign multisig with {}",
+                    gallium_core::types::device_name(dev)
+                ));
+            }
+        }
+        wallet.key_devices = devices.clone();
         let keys: Vec<String> = p
             .keys
             .iter()
@@ -1860,6 +1902,8 @@ impl Device {
                 let f = k.fingerprint.to_string();
                 if here.contains(&f) {
                     format!("{f} here")
+                } else if let Some(d) = devices.get(&f) {
+                    format!("{f} on {}", gallium_core::types::device_name(d))
                 } else {
                     format!("{f} elsewhere")
                 }
@@ -1902,6 +1946,48 @@ impl Device {
                 None,
             )
         });
+        Ok(())
+    }
+
+    /// A hardware wallet's key at `path`, for a multisig.
+    fn device_key(
+        &mut self,
+        call: u64,
+        device: &str,
+        network: &str,
+        path: &str,
+    ) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or("unknown network")?;
+        let (_, dp) = wallets::parse_path(path)?;
+        if gallium_hw_qr::profile(device).is_some() {
+            return Err(format!(
+                "{} as a multisig key comes later: paste its key instead",
+                gallium_core::types::device_name(device)
+            ));
+        }
+        if crate::hw::is_emulated(device) {
+            return Err("the Ledger emulator is for demo wallets only".into());
+        }
+        let driver = crate::hw::driver(device).ok_or(format!("unknown device {device:?}"))?;
+        let name = driver.name();
+        let net = chain.network();
+        self.on_device(
+            call,
+            driver,
+            "Confirm on the device\nif it asks.".into(),
+            move |dr, ui| dr.key(net, &dp, ui),
+            move |d, call, r| match r {
+                Ok(k) => {
+                    let body = format!("Read the multisig key\nof {name} [{}].", k.fingerprint);
+                    d.finish(
+                        call,
+                        Response::SeedKey { key: k.expr() },
+                        Some(result(true, &body)),
+                    )
+                }
+                Err(e) => d.finish(call, hw_failed(name, e), None),
+            },
+        );
         Ok(())
     }
 
@@ -3200,6 +3286,7 @@ impl Device {
         wallet: WalletId,
         addr: String,
         on_device: bool,
+        key: Option<String>,
     ) -> Result<(), String> {
         let w = self.wallets.get(wallet)?;
         let a = bitcoin::Address::from_str(addr.trim())
@@ -3250,6 +3337,9 @@ impl Device {
             body.push_str("\nfrom the xpub; unlock to prove");
         }
         let s = a.to_string();
+        if let Some(fp) = key {
+            return self.multisig_address_on_device(call, &restored, kc, info, s, &fp, w.network());
+        }
         if on_device {
             return self.address_to_device(call, &restored, kc, info, s, title, &body, w.network());
         }
@@ -3284,7 +3374,8 @@ impl Device {
         self.pages(call, pages, |d, call| {
             d.reply(call, Response::AddressShown);
             d.flow = None;
-            d.idle();
+            d.result_up.set(true);
+            d.dismissed();
         });
         Ok(())
     }
@@ -3342,19 +3433,70 @@ impl Device {
         self.pages(call, pages, |d, call| {
             d.reply(call, Response::AddressShown);
             d.flow = None;
-            d.idle();
+            d.result_up.set(true);
+            d.dismissed();
         });
         Ok(())
     }
 
-    fn sign_psbt(&mut self, call: u64, wallet: WalletId, psbt: String) -> Result<(), String> {
+    /// A multisig address on the hardware wallet holding key `fp`.
+    #[allow(clippy::too_many_arguments)]
+    fn multisig_address_on_device(
+        &mut self,
+        call: u64,
+        restored: &gallium_core::wallet::Wallet,
+        kc: &gallium_core::keys::Keychain,
+        info: &gallium_core::wallet::AddressInfo,
+        s: String,
+        fp: &str,
+        net: bitcoin::Network,
+    ) -> Result<(), String> {
+        let policy = kc.policy().ok_or("not a multisig address")?.clone();
+        let AddrPath::Derived { change, index } = info.path else {
+            return Err("not a multisig address".into());
+        };
+        let dev = restored
+            .key_devices
+            .get(fp)
+            .ok_or("that key is not on a hardware wallet")?;
+        let driver = crate::hw::wallet_driver(dev, restored.demo)?.ok_or(format!(
+            "this signer cannot talk to {}",
+            gallium_core::types::device_name(dev)
+        ))?;
+        let name = restored.name.clone();
+        self.bring_to_front();
+        self.on_device_address(call, driver, s, move |dr, ui| {
+            dr.show_multisig_address(
+                net,
+                gallium_hw::Multisig {
+                    name: &name,
+                    policy: &policy,
+                },
+                change,
+                index,
+                ui,
+            )
+        });
+        Ok(())
+    }
+
+    fn sign_psbt(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        psbt: String,
+        key: Option<String>,
+    ) -> Result<(), String> {
         let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
         self.bring_to_front();
+        if let Some(fp) = key {
+            return self.sign_with_device_key(call, wallet, psbt, &fp);
+        }
         if let Some(dev) = self.wallets.get(wallet)?.wallet()?.device {
             return self.sign_on_device(call, wallet, psbt, &dev);
         }
         self.unlocked(call, wallet, "Unlock to sign with", move |d, call| match d
-            .review(wallet, &psbt)
+            .review(wallet, &psbt, None)
         {
             Ok((review, violations)) if !violations.is_empty() => {
                 let why = violations
@@ -3691,7 +3833,7 @@ impl Device {
                 gallium_core::types::device_name(dev)
             ))?),
         };
-        let (review, violations) = self.review(wallet, &psbt)?;
+        let (review, violations) = self.review(wallet, &psbt, None)?;
         if !violations.is_empty() {
             let why = violations
                 .iter()
@@ -3770,6 +3912,112 @@ impl Device {
         Ok(())
     }
 
+    /// A multisig wallet's key `fp` on a hardware wallet signs: the signer
+    /// reviews the transaction as that key's (policy included), the device
+    /// checks it on its own screen and signs, and only its signatures for
+    /// the reviewed transaction are kept.
+    fn sign_with_device_key(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        psbt: Psbt,
+        fp: &str,
+    ) -> Result<(), String> {
+        let restored = self.wallets.get(wallet)?.wallet()?;
+        let dev = restored
+            .key_devices
+            .get(fp)
+            .cloned()
+            .ok_or("that key is not on a hardware wallet of this wallet")?;
+        let driver = crate::hw::wallet_driver(&dev, restored.demo)?.ok_or(format!(
+            "this signer cannot talk to {} (device {dev:?})",
+            gallium_core::types::device_name(&dev)
+        ))?;
+        // The multisig the inputs spend, with that key (a wallet may have
+        // several, say native and nested).
+        let secp = bitcoin::secp256k1::Secp256k1::verification_only();
+        let spends = |p: &gallium_core::multisig::Policy| {
+            psbt.inputs.iter().any(|i| {
+                i.bip32_derivation.values().any(|(f, path)| {
+                    p.locate(*f, path).is_some_and(|(c, n)| {
+                        p.witness_script(&secp, c, n).as_ref() == i.witness_script.as_ref()
+                    })
+                })
+            })
+        };
+        let policy = restored
+            .keychains()
+            .iter()
+            .filter_map(|k| k.policy())
+            .find(|p| p.keys.iter().any(|k| k.fingerprint.to_string() == fp) && spends(p))
+            .cloned()
+            .ok_or("no input of this wallet's multisig with that key")?;
+        let key = policy
+            .keys
+            .iter()
+            .find(|k| k.fingerprint.to_string() == fp)
+            .ok_or("no such key")?;
+        let account = gallium_core::device::AccountXpub {
+            fingerprint: key.fingerprint,
+            path: key.path.clone(),
+            xpub: key.xpub,
+        };
+        let (review, violations) = self.review(wallet, &psbt, Some(&account))?;
+        if !violations.is_empty() {
+            let why = violations
+                .iter()
+                .map(|v| v.title().to_lowercase())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.pages(call, refusal_pages(&review, &violations), move |d, call| {
+                d.finish(
+                    call,
+                    failed(format!("refused by the signer's policy: {why}")),
+                    Some(result(
+                        false,
+                        "Refused by this wallet's policy.\nNothing was signed.",
+                    )),
+                )
+            });
+            return Ok(());
+        }
+        let name = driver.name();
+        let mut pages = review_pages(&review);
+        if let Some(last) = pages.pop() {
+            pages.push(text(
+                &format!("SIGN ON {}", name.to_uppercase()),
+                &last.big,
+                &format!(
+                    "{}\n\nkey [{fp}] of {}\n✓ sends it to {name};\nconfirm there.",
+                    last.body,
+                    policy.size()
+                ),
+            ));
+        }
+        let net = self.wallets.get(wallet)?.network();
+        let wname = restored.name.clone();
+        self.pages(call, pages, move |d, call| {
+            let mut signed = psbt.clone();
+            d.on_device(
+                call,
+                driver,
+                "Check the amounts and\naddresses on its screen,\nthen confirm there.".into(),
+                move |dr, ui| {
+                    let ms = gallium_hw::Multisig {
+                        name: &wname,
+                        policy: &policy,
+                    };
+                    dr.sign_multisig(&mut signed, net, ms, ui).map(|_| signed)
+                },
+                move |d, call, r| match r {
+                    Ok(signed) => d.device_signed(call, wallet, psbt, &signed, &review, name),
+                    Err(e) => d.finish(call, hw_failed(name, e), None),
+                },
+            )
+        });
+        Ok(())
+    }
+
     /// The device's signed PSBT is back: its signatures go into the one
     /// reviewed (only if it is the same transaction), then the approval is
     /// logged and the PSBT sent.
@@ -3782,6 +4030,15 @@ impl Device {
         review: &gallium_core::device::Review,
         name: &str,
     ) {
+        if let Err(i) = gallium_hw::check_signatures(signed) {
+            return self.finish(
+                call,
+                failed(format!(
+                    "{name}'s signature for input {i} does not fit: refused"
+                )),
+                None,
+            );
+        }
         match gallium_core::device::take_signatures(&mut psbt, signed) {
             Ok(0) => self.finish(
                 call,
@@ -3936,12 +4193,30 @@ impl Device {
         path: bitcoin::bip32::DerivationPath,
         addr: String,
     ) {
+        self.on_device_address(call, driver, addr, move |dr, ui| {
+            dr.show_address(net, script_type, &path, ui)
+        });
+    }
+
+    /// `job` shows `addr` on the device; the signer checks it is the same.
+    fn on_device_address(
+        &mut self,
+        call: u64,
+        driver: Arc<dyn gallium_hw::Driver>,
+        addr: String,
+        job: impl FnOnce(
+            &dyn gallium_hw::Driver,
+            &dyn gallium_hw::Ui,
+        ) -> Result<String, gallium_hw::Error>
+        + Send
+        + 'static,
+    ) {
         let name = driver.name();
         self.on_device(
             call,
             driver,
             format!("Does it show\n{addr}?\nConfirm there."),
-            move |dr, ui| dr.show_address(net, script_type, &path, ui),
+            job,
             move |d, call, r| match r {
                 Ok(shown) if shown == addr => d.finish(
                     call,
@@ -3962,10 +4237,13 @@ impl Device {
 
     /// The review, worked out from the PSBT and the signer's own keys, and
     /// the wallet policy's rules it breaks.
+    /// `as_key`: review as this account key alone (a multisig key on a
+    /// hardware wallet).
     fn review(
         &self,
         wallet: WalletId,
         psbt: &Psbt,
+        as_key: Option<&gallium_core::device::AccountXpub>,
     ) -> Result<(gallium_core::device::Review, Vec<Violation>), String> {
         let w = self.wallets.get(wallet)?;
         let restored = w.wallet()?;
@@ -3974,7 +4252,14 @@ impl Device {
             .iter()
             .filter_map(|k| k.policy().cloned())
             .collect();
-        let r = if restored.device.is_some() {
+        let r = if let Some(k) = as_key {
+            gallium_core::device::review_accounts(
+                psbt,
+                std::slice::from_ref(k),
+                w.network(),
+                &policies,
+            )
+        } else if restored.device.is_some() {
             // The keys are on the device: ours is what its accounts'
             // public keys derive to.
             let accounts = restored.device_accounts();
@@ -4192,7 +4477,7 @@ fn refusal_pages(r: &gallium_core::device::Review, violations: &[Violation]) -> 
 
 /// The review screens for a transaction, from the signer's own analysis
 /// of the PSBT: payments to others, payments to ourselves, change, fee.
-fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
+pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
     // Payments (someone else's address), payments to ourselves (our
     // own receive addresses, proven by derivation), and change.
     let payments: Vec<_> = r.outputs.iter().filter(|o| o.ours.is_none()).collect();
@@ -4215,26 +4500,50 @@ fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
     }
     parts.push("fee".to_string());
     let mut pages = vec![text("REQUEST", "Sign transaction", &parts.join(" · "))];
-    if let Some((have, need)) = r
-        .inputs
-        .iter()
-        .filter_map(|i| i.sigs)
-        .min_by_key(|(have, need)| have * 100 / need)
-    {
-        pages.push(if have >= need {
-            text(
-                "MULTISIG",
-                &format!("{have} of {need}"),
-                "signatures once signed here:
-complete.",
+    let multi = multisig_line(r);
+    if let Some(m) = &multi {
+        let keys = if m.signing.is_empty() {
+            "none (already signed)".to_string()
+        } else {
+            m.signing
+                .iter()
+                .map(|f| format!("[{f}]"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        // Every signature it needs, from this one wallet file: one ✓
+        // spends, as with a single key.
+        let alone = m.before == 0 && m.after >= m.need && m.signing.len() >= 2;
+        let body = if alone {
+            format!(
+                "{} of {} keys must sign.\nAll {} are in this wallet file:\none ✓ signs with each.\nNo safer than one key: keep\nkeys on separate devices.",
+                m.need,
+                m.keys,
+                m.signing.len()
             )
         } else {
-            warn(text(
-                "MULTISIG",
-                &format!("{have} of {need}"),
-                "signatures once signed here.
-Another key must sign too.",
-            ))
+            format!(
+                "{} of {} keys must sign.\nSigning here: {keys}\nSigned before: {}\n{}",
+                m.need,
+                m.keys,
+                m.before,
+                if m.after >= m.need {
+                    "Then complete: it can be sent."
+                } else {
+                    "Another key must sign too."
+                }
+            )
+        };
+        let big = if m.signing.len() >= 2 {
+            format!("{} keys sign here", m.signing.len())
+        } else {
+            format!("{} of {} signed", m.after, m.need)
+        };
+        let p = text(&format!("MULTISIG {} OF {}", m.need, m.keys), &big, &body);
+        pages.push(if m.after >= m.need && !alone {
+            p
+        } else {
+            warn(p)
         });
     }
     if r.foreign_inputs() > 0 {
@@ -4317,15 +4626,58 @@ Another key must sign too.",
     } else {
         format!("Move {} BTC to yourself", btc(r.to_self()))
     };
-    pages.push(hold(
-        &action,
-        &format!(
-            "fee {} sat · {}",
-            r.fee,
-            if r.rbf { "replaceable" } else { "final" }
-        ),
-    ));
+    let mut body = format!(
+        "fee {} sat · {}",
+        r.fee,
+        if r.rbf { "replaceable" } else { "final" }
+    );
+    if let Some(m) = &multi {
+        body.push_str(&format!(
+            "\nmultisig: {} of {} signed after this{}",
+            m.after,
+            m.need,
+            if m.signing.len() >= 2 {
+                format!(" ({} keys here)", m.signing.len())
+            } else {
+                String::new()
+            }
+        ));
+    }
+    pages.push(hold(&action, &body));
     pages
+}
+
+/// A multisig spend as the review shows it: the input furthest from
+/// done decides.
+struct MultiLine {
+    need: usize,
+    keys: usize,
+    before: usize,
+    after: usize,
+    signing: Vec<bitcoin::bip32::Fingerprint>,
+}
+
+fn multisig_line(r: &gallium_core::device::Review) -> Option<MultiLine> {
+    let worst = r
+        .inputs
+        .iter()
+        .filter(|i| i.sigs.is_some())
+        .min_by_key(|i| i.sigs.map(|(have, need)| have * 100 / need.max(1)))?;
+    let (after, need) = worst.sigs?;
+    let mut signing: Vec<_> = r
+        .inputs
+        .iter()
+        .flat_map(|i| i.signing.iter().copied())
+        .collect();
+    signing.sort();
+    signing.dedup();
+    Some(MultiLine {
+        need,
+        keys: worst.keys,
+        before: worst.before,
+        after,
+        signing,
+    })
 }
 
 #[cfg(test)]

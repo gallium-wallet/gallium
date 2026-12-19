@@ -35,6 +35,52 @@ fn path(s: &str) -> DerivationPath {
     DerivationPath::from_str(s).unwrap()
 }
 
+/// A 2-of-3 with the simulator as one key, both multisig kinds: its key,
+/// registration (on first use), an address on its screen, a transaction
+/// with multisig change that it signs and another key completes.
+fn multisig(bb: &BitBox02, master: &Xpriv, net: Network) {
+    use gallium_hw::{Multisig, testing};
+    let secp = Secp256k1::verification_only();
+    for st in ScriptType::MULTI {
+        println!("== multisig {}", st.short());
+        let mine = testing::key_of(master, net, st);
+        let k = bb.key(net, &mine.path, &Print).unwrap();
+        assert_eq!(k.fingerprint, mine.fingerprint);
+        assert_eq!(k.xpub.public_key, mine.xpub.public_key);
+        let p = testing::policy_with(k, net, st);
+        let ms = Multisig {
+            name: "Gallium test",
+            policy: &p,
+        };
+        let shown = bb.show_multisig_address(net, ms, false, 3, &Print).unwrap();
+        assert_eq!(shown, p.address(&secp, false, 3, net).unwrap().to_string());
+        println!("  {shown}");
+        let mut psbt = testing::psbt(&p, net);
+        bb.sign_multisig(&mut psbt, net, ms, &Print).unwrap();
+        assert!(psbt.inputs.iter().all(|i| i.partial_sigs.len() == 1));
+        gallium_hw::check_signatures(&psbt).expect("signatures");
+        assert!(
+            testing::cosign(&mut psbt, testing::OTHERS[0], net),
+            "complete"
+        );
+        println!("  signed and completed");
+    }
+    // A multisig without its key: said plainly.
+    let p = testing::policy(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        net,
+        ScriptType::P2wshMulti,
+    );
+    let ms = Multisig {
+        name: "Not mine",
+        policy: &p,
+    };
+    let e = bb
+        .show_multisig_address(net, ms, false, 0, &Print)
+        .unwrap_err();
+    assert!(e.to_string().contains("none of the multisig"), "{e}");
+}
+
 fn main() {
     let endpoint = std::env::args()
         .nth(1)
@@ -170,6 +216,8 @@ fn main() {
     let mut reviewed = unsigned;
     let n = gallium_core::device::take_signatures(&mut reviewed, &psbt).unwrap();
     assert_eq!(n, 1);
+
+    multisig(&bb, &master, net);
     let _ = std::fs::remove_file(&pairing);
     println!("== all good");
 }

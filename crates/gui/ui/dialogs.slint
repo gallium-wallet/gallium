@@ -325,8 +325,12 @@ export component ReviewDialog inherits Window {
     in property <bool> can-sign: true;
     // Another open wallet that holds a key of this multisig ("" none).
     in property <string> other-wallet;
+    // The multisig's keys on hardware wallets not signed yet
+    // ("Trezor [1a2b3c4d]").
+    in property <[string]> devices;
     callback sign();
     callback sign-other();
+    callback sign-device(int);
     callback broadcast();
     callback cancel();
     callback copy-psbt();
@@ -365,7 +369,7 @@ export component ReviewDialog inherits Window {
             wrap: word-wrap;
         }
         if root.busy: Text {
-            text: "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign (✕ cancels).";
+            text: "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign, or ✓ to send it to the hardware wallet (✕ cancels).";
             color: Theme.warning;
             wrap: word-wrap;
         }
@@ -374,7 +378,7 @@ export component ReviewDialog inherits Window {
             color: Theme.warning;
             wrap: word-wrap;
         }
-        if !root.can-sign && !root.signed: Text {
+        if !root.can-sign && !root.signed && root.devices.length == 0: Text {
             text: "This wallet has no keys here: Copy PSBT, sign it on the other device or wallet, then Paste signed PSBT (from the clipboard).";
             color: Theme.muted;
             wrap: word-wrap;
@@ -403,6 +407,11 @@ export component ReviewDialog inherits Window {
             Button {
                 text: root.signed ? "Discard" : "Cancel";
                 clicked => { root.cancel(); }
+            }
+            for dev[i] in root.devices: Button {
+                text: "Sign on " + dev;
+                enabled: !root.busy && !root.signed;
+                clicked => { root.sign-device(i); }
             }
             if !root.signed && root.other-wallet != "": Button {
                 text: "Sign with " + root.other-wallet;
@@ -433,6 +442,9 @@ export component MessageDialog inherits Window {
     in-out property <string> signature;
     in property <string> result;
     in property <bool> ok;
+    // Why this address cannot sign ("" it can, or it is not checked).
+    in property <string> cannot-sign;
+    callback address-edited(string);
     callback sign();
     callback verify();
     callback dismiss();
@@ -446,6 +458,17 @@ export component MessageDialog inherits Window {
             LineEdit {
                 text <=> root.address;
                 font-family: Theme.mono;
+                edited(t) => { root.address-edited(t); }
+            }
+        }
+        if root.cannot-sign != "": HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: Theme.label-width; }
+            Text {
+                text: root.cannot-sign;
+                color: Theme.warning;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
             }
         }
         HorizontalLayout {
@@ -484,6 +507,7 @@ export component MessageDialog inherits Window {
             alignment: end;
             Button {
                 text: "Sign";
+                enabled: root.cannot-sign == "";
                 clicked => { root.sign(); }
             }
             Button {

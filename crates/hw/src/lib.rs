@@ -17,8 +17,38 @@
 use bitcoin::bip32::{ChildNumber, DerivationPath};
 use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
+use gallium_core::multisig::{MultiKey, Policy};
 use gallium_core::types::ScriptType;
 pub use zeroize::Zeroizing;
+
+pub mod testing;
+
+/// A multisig wallet as a device sees it: its policy and the name it is
+/// registered under on devices that keep a list (BitBox02, Ledger; at
+/// most 16 plain ASCII characters there).
+#[derive(Clone, Copy, Debug)]
+pub struct Multisig<'a> {
+    pub name: &'a str,
+    pub policy: &'a Policy,
+}
+
+/// The name a device registers a multisig under: printable ASCII, at
+/// most `max` characters (BitBox02 takes 30, Ledger 16).
+pub fn device_name(name: &str, max: usize) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(max)
+        .collect();
+    let s = s.trim().to_string();
+    if s.is_empty() { "Multisig".into() } else { s }
+}
 
 /// What the device waits for; the signer shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +159,54 @@ pub trait Driver: Send + Sync {
             self.name()
         )))
     }
+    /// The extended public key at `path` (full path from the master; a
+    /// BIP48 multisig key), with the master fingerprint: one key of a
+    /// multisig.
+    fn key(&self, network: Network, path: &DerivationPath, ui: &dyn Ui) -> Result<MultiKey, Error> {
+        let _ = (network, path, ui);
+        Err(Error::Device(format!(
+            "{} cannot be a multisig key here yet",
+            self.name()
+        )))
+    }
+    /// Signs the inputs of multisig `ms` the device holds a key of, after
+    /// the user checks the transaction there. Devices that keep a list of
+    /// multisigs register it first (the user checks its keys there once).
+    fn sign_multisig(
+        &self,
+        psbt: &mut Psbt,
+        network: Network,
+        ms: Multisig,
+        ui: &dyn Ui,
+    ) -> Result<(), Error> {
+        let _ = (psbt, network, ms, ui);
+        Err(Error::Device(format!(
+            "{} cannot sign multisig here yet",
+            self.name()
+        )))
+    }
+    /// Shows multisig `ms`'s address at `change`/`index` on the device's
+    /// screen (registering the multisig first where needed) and returns it.
+    fn show_multisig_address(
+        &self,
+        network: Network,
+        ms: Multisig,
+        change: bool,
+        index: u32,
+        ui: &dyn Ui,
+    ) -> Result<String, Error> {
+        let _ = (network, ms, change, index, ui);
+        Err(Error::Device(format!(
+            "{} cannot show multisig addresses here yet",
+            self.name()
+        )))
+    }
+}
+
+/// The key of a multisig's keys that a device with master fingerprint
+/// `fp` holds, by position.
+pub fn own_key(policy: &Policy, fp: bitcoin::bip32::Fingerprint) -> Option<usize> {
+    policy.keys.iter().position(|k| k.fingerprint == fp)
 }
 
 /// The standard path of a single-key account: purpose' / coin' / account'.
@@ -138,8 +216,12 @@ pub fn account_path(script_type: ScriptType, network: Network, account: u32) -> 
     DerivationPath::from(vec![h(script_type.purpose()), h(coin), h(account)])
 }
 
+fn p2wsh_of(ws: &bitcoin::Script) -> bitcoin::ScriptBuf {
+    bitcoin::ScriptBuf::new_p2wsh(&ws.wscript_hash())
+}
+
 /// Checks every signature in the PSBT (ECDSA in `partial_sigs` for
-/// P2PKH, P2WPKH and P2SH-P2WPKH inputs, taproot key-path in
+/// P2PKH, P2WPKH, P2SH-P2WPKH and multisig P2WSH / P2SH-P2WSH inputs, taproot key-path in
 /// `tap_key_sig`) against the PSBT's own transaction, so a device cannot
 /// slip in a signature for anything else. Inputs of other kinds are left
 /// to the finalizer. The index of the first bad input on failure.
@@ -176,7 +258,23 @@ pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
             } else {
                 None
             };
-            let hash: Option<[u8; 32]> = if let Some(program) = wpkh_program {
+            let wsh = if spk.is_p2wsh() {
+                pin.witness_script.clone().filter(|w| p2wsh_of(w) == *spk)
+            } else if spk.is_p2sh() {
+                pin.witness_script.clone().filter(|w| {
+                    pin.redeem_script.as_ref().is_some_and(|r| {
+                        *r == p2wsh_of(w) && bitcoin::ScriptBuf::new_p2sh(&r.script_hash()) == *spk
+                    })
+                })
+            } else {
+                None
+            };
+            let hash: Option<[u8; 32]> = if let Some(ws) = wsh {
+                cache
+                    .p2wsh_signature_hash(i, &ws, spent.value, sig.sighash_type)
+                    .ok()
+                    .map(|h| h.to_byte_array())
+            } else if let Some(program) = wpkh_program {
                 cache
                     .p2wpkh_signature_hash(i, &program, spent.value, sig.sighash_type)
                     .ok()

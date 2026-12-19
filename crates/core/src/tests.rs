@@ -1506,6 +1506,19 @@ fn cancel_pays_everything_back() {
     assert_eq!(d.change.len(), 1);
     sign_check_record(&mut w, &d, 200);
     assert_eq!(w.total_balance().total(), 100_000 - d.fee);
+    // Our own cancel: the original shows as replaced, with no alert, also
+    // when the server then says it left the mempool.
+    let s = w.summary(&old).unwrap();
+    assert!(s.conflicted && s.replaced_by.is_some());
+    w.apply(vec![ChainEvent::Dropped { txid: old }]);
+    assert!(w.alerts().is_empty(), "{:?}", w.alerts());
+    // Such alerts from older versions are dropped on the next look.
+    w.alert(
+        format!("Your transaction {old} was replaced by x."),
+        Some(old),
+    );
+    w.recompute();
+    assert!(w.alerts().is_empty(), "{:?}", w.alerts());
 }
 
 #[test]

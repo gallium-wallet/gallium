@@ -8,6 +8,7 @@ description = "What a connected hardware wallet driver offers Gallium Signer: on
 
 [dependencies]
 gallium-core.workspace = true
+bip39.workspace = true
 bitcoin.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true

@@ -321,9 +321,9 @@ pub fn parse_key(s: &str) -> Result<MultiKey, WatchError> {
     };
     let key = match rest.find('/') {
         Some(i) => {
-            if !matches!(&rest[i..], "/<0;1>/*" | "/0/*" | "/1/*") {
+            if !matches!(&rest[i..], "/<0;1>/*" | "/0/*" | "/1/*" | "/**") {
                 return Err(WatchError::Descriptor(
-                    "only …/<0;1>/*, …/0/* or …/1/* derivation",
+                    "only …/<0;1>/*, …/**, …/0/* or …/1/* derivation",
                 ));
             }
             &rest[..i]
@@ -388,6 +388,165 @@ pub fn parse_descriptor(s: &str, network: Network) -> Result<Policy, WatchError>
     })
 }
 
+/// A multisig from another wallet: a descriptor, a Coldcard-style setup
+/// file (Coldcard, Passport, Keystone, Sparrow's export for them) or a
+/// BSMS record (BIP129), with the name it carries, if any.
+pub struct Imported {
+    pub policy: Policy,
+    pub name: Option<String>,
+}
+
+/// Reads whichever of the three `text` is. Comment lines (`#`) and blank
+/// lines are skipped.
+pub fn parse_import(text: &str, network: Network) -> Result<Imported, WatchError> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let first = lines.first().copied().unwrap_or_default();
+    if first.starts_with("BSMS") {
+        return parse_bsms(&lines, network);
+    }
+    if lines.iter().any(|l| {
+        l.split_once(':')
+            .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("policy"))
+    }) {
+        return parse_setup_file(&lines, network);
+    }
+    // A descriptor, maybe wrapped over lines.
+    let joined: String = lines.concat();
+    Ok(Imported {
+        policy: parse_descriptor(&joined, network)?,
+        name: None,
+    })
+}
+
+/// BIP129: `BSMS 1.0`, the descriptor, the path restrictions, the first
+/// address (checked: it must be what the descriptor gives).
+fn parse_bsms(lines: &[&str], network: Network) -> Result<Imported, WatchError> {
+    if lines.first() != Some(&"BSMS 1.0") {
+        return Err(WatchError::Descriptor("only BSMS 1.0 records"));
+    }
+    let desc = lines
+        .get(1)
+        .ok_or(WatchError::Descriptor("BSMS: no descriptor"))?;
+    if let Some(r) = lines.get(2)
+        && !matches!(
+            r.replace(' ', "").as_str(),
+            "/0/*,/1/*" | "No path restrictions"
+        )
+    {
+        return Err(WatchError::Descriptor(
+            "BSMS: only the receive and change paths /0/*,/1/*",
+        ));
+    }
+    let policy = parse_descriptor(desc, network)?;
+    if let Some(addr) = lines.get(3) {
+        let secp = Secp256k1::verification_only();
+        let first = policy
+            .address(&secp, false, 0, network)
+            .ok_or(WatchError::Descriptor("BSMS: no first address"))?;
+        if first.to_string() != *addr {
+            return Err(WatchError::Descriptor(
+                "BSMS: its first address is not what its keys give",
+            ));
+        }
+    }
+    Ok(Imported { policy, name: None })
+}
+
+/// The Coldcard multisig setup file:
+///
+/// ```text
+/// Name: Family vault
+/// Policy: 2 of 3
+/// Derivation: m/48'/0'/0'/2'
+/// Format: P2WSH
+///
+/// 73C5DA0A: xpub…
+/// Derivation: m/48'/0'/1'/2'     (applies to the keys after it)
+/// B8688DF1: Zpub…
+/// ```
+fn parse_setup_file(lines: &[&str], network: Network) -> Result<Imported, WatchError> {
+    let bad = WatchError::Descriptor;
+    let mut name = None;
+    let mut threshold = None;
+    let mut n = None;
+    let mut path: Option<DerivationPath> = None;
+    let mut st = ScriptType::P2wshMulti;
+    let mut keys = Vec::new();
+    for l in lines {
+        let Some((k, v)) = l.split_once(':') else {
+            return Err(bad("setup file: a line without \"key: value\""));
+        };
+        let (k, v) = (k.trim(), v.trim());
+        match k.to_ascii_lowercase().as_str() {
+            "name" => name = Some(v.to_string()),
+            "policy" => {
+                let (m, of) = v
+                    .split_once("of")
+                    .ok_or(bad("setup file: Policy must be \"m of n\""))?;
+                threshold = Some(
+                    m.trim()
+                        .parse::<usize>()
+                        .map_err(|_| bad("setup file: bad Policy"))?,
+                );
+                n = Some(
+                    of.trim()
+                        .parse::<usize>()
+                        .map_err(|_| bad("setup file: bad Policy"))?,
+                );
+            }
+            "derivation" => {
+                let p = format!("m/{}", v.trim_start_matches("m/"));
+                path = Some(
+                    DerivationPath::from_str(&p).map_err(|_| bad("setup file: bad Derivation"))?,
+                );
+            }
+            "format" => {
+                st = match v.to_ascii_uppercase().as_str() {
+                    "P2WSH" => ScriptType::P2wshMulti,
+                    "P2SH-P2WSH" | "P2WSH-P2SH" => ScriptType::P2shP2wshMulti,
+                    "P2SH" => {
+                        return Err(bad(
+                            "setup file: legacy P2SH multisig is not supported (P2WSH or P2SH-P2WSH)",
+                        ));
+                    }
+                    _ => return Err(bad("setup file: unknown Format")),
+                }
+            }
+            fp if fp.len() == 8 && fp.chars().all(|c| c.is_ascii_hexdigit()) => {
+                let fingerprint =
+                    Fingerprint::from_str(fp).map_err(|_| bad("setup file: bad fingerprint"))?;
+                let (xpub, _) = crate::watch::parse_any_xpub(v)?;
+                let path = path
+                    .clone()
+                    .ok_or(bad("setup file: a key before any Derivation"))?;
+                keys.push(MultiKey {
+                    fingerprint,
+                    path,
+                    xpub,
+                });
+            }
+            // Other fields some wallets add are left alone.
+            _ => {}
+        }
+    }
+    let m = threshold.ok_or(bad("setup file: no Policy"))?;
+    if n != Some(keys.len()) {
+        return Err(bad("setup file: Policy and the number of keys differ"));
+    }
+    let policy = Policy::new(m, keys, st, network).map_err(|e| match e {
+        PolicyError::Network(_) => WatchError::Network(match network {
+            Network::Bitcoin => "Mainnet",
+            _ => "a test network",
+        }),
+        _ => bad("setup file: not a valid multisig"),
+    })?;
+    Ok(Imported { policy, name })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,6 +595,46 @@ mod tests {
         );
         assert!(parse_descriptor(&d.replace("2,[", "4,["), Network::Bitcoin).is_err());
         assert!(parse_descriptor(&d, Network::Testnet).is_err());
+    }
+
+    #[test]
+    fn setup_file_and_bsms() {
+        let p = policy();
+        let keys: String = p
+            .keys
+            .iter()
+            .map(|k| format!("{}: {}\n", k.fingerprint.to_string().to_uppercase(), k.xpub))
+            .collect();
+        let file = format!(
+            "# Coldcard Multisig setup file\n#\nName: Family\nPolicy: 2 of 3\nDerivation: m/48'/0'/0'/2'\nFormat: P2WSH\n\n{keys}"
+        );
+        let got = parse_import(&file, Network::Bitcoin).unwrap();
+        assert_eq!(got.policy, p);
+        assert_eq!(got.name.as_deref(), Some("Family"));
+        assert!(parse_import(&file.replace("2 of 3", "2 of 4"), Network::Bitcoin).is_err());
+        assert!(parse_import(&file.replace("P2WSH", "P2SH"), Network::Bitcoin).is_err());
+        let nested = parse_import(&file.replace("P2WSH", "P2SH-P2WSH"), Network::Bitcoin).unwrap();
+        assert_eq!(nested.policy.script_type, ScriptType::P2shP2wshMulti);
+
+        let secp = Secp256k1::verification_only();
+        let template = p
+            .descriptor()
+            .split('#')
+            .next()
+            .unwrap()
+            .replace("/<0;1>/*", "/**");
+        let first = p.address(&secp, false, 0, Network::Bitcoin).unwrap();
+        let bsms = format!("BSMS 1.0\n{template}\n/0/*,/1/*\n{first}\n");
+        assert_eq!(parse_import(&bsms, Network::Bitcoin).unwrap().policy, p);
+        let wrong = bsms.replace(
+            &first.to_string(),
+            "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+        );
+        assert!(parse_import(&wrong, Network::Bitcoin).is_err());
+
+        // A plain descriptor, with a comment line.
+        let d = format!("# exported\n{}", p.descriptor());
+        assert_eq!(parse_import(&d, Network::Bitcoin).unwrap().policy, p);
     }
 
     #[test]

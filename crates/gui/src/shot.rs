@@ -150,7 +150,13 @@ pub fn run(dir: &str) {
         let before = windows.borrow().len();
         app.borrow_mut().shot_wizard(i);
         if let Some(w) = windows.borrow().get(before) {
-            save(w, (720, 600), &dir.join(format!("{name}.png")));
+            // The multisig import page is long: shown whole.
+            let size = if *name == "import-ms-keys" {
+                (720, 1000)
+            } else {
+                (720, 600)
+            };
+            save(w, size, &dir.join(format!("{name}.png")));
         }
     }
 

@@ -85,6 +85,9 @@ pub mod input {
     pub const SPENDTAPROOT: i32 = 5;
 }
 
+/// `MultisigPubkeysOrder`: the keys sorted in the script (sortedmulti).
+pub const LEXICOGRAPHIC: i32 = 1;
+
 /// `OutputScriptType`.
 pub mod output {
     pub const PAYTOADDRESS: i32 = 0;
@@ -194,6 +197,23 @@ pub struct HdNode {
     pub public_key: Vec<u8>,
 }
 
+/// `MultisigRedeemScriptType`, the compact form: every key's account
+/// node and the step below them all (`change/index`).
+#[derive(Clone, PartialEq, Message)]
+pub struct Multisig {
+    /// One per node (empty: not signed yet).
+    #[prost(bytes = "vec", repeated, tag = "2")]
+    pub signatures: Vec<Vec<u8>>,
+    #[prost(uint32, required, tag = "3")]
+    pub m: u32,
+    #[prost(message, repeated, tag = "4")]
+    pub nodes: Vec<HdNode>,
+    #[prost(uint32, repeated, packed = "false", tag = "5")]
+    pub address_n: Vec<u32>,
+    #[prost(int32, optional, tag = "6")]
+    pub pubkeys_order: Option<i32>,
+}
+
 #[derive(Clone, PartialEq, Message)]
 pub struct GetPublicKey {
     #[prost(uint32, repeated, packed = "false", tag = "1")]
@@ -226,6 +246,8 @@ pub struct GetAddress {
     pub coin_name: Option<String>,
     #[prost(bool, optional, tag = "3")]
     pub show_display: Option<bool>,
+    #[prost(message, optional, tag = "4")]
+    pub multisig: Option<Multisig>,
     #[prost(int32, optional, tag = "5")]
     pub script_type: Option<i32>,
     #[prost(bool, optional, tag = "7")]
@@ -314,6 +336,8 @@ pub struct TxInput {
     pub sequence: Option<u32>,
     #[prost(int32, optional, tag = "6")]
     pub script_type: Option<i32>,
+    #[prost(message, optional, tag = "7")]
+    pub multisig: Option<Multisig>,
     #[prost(uint64, required, tag = "8")]
     pub amount: u64,
 }
@@ -328,6 +352,8 @@ pub struct TxOutput {
     pub amount: u64,
     #[prost(int32, optional, tag = "4")]
     pub script_type: Option<i32>,
+    #[prost(message, optional, tag = "5")]
+    pub multisig: Option<Multisig>,
     #[prost(bytes = "vec", optional, tag = "6")]
     pub op_return_data: Option<Vec<u8>>,
 }

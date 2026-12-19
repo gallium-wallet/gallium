@@ -13,13 +13,16 @@
 //! or "Bitcoin Test" for test networks), do the work.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint};
 use bitcoin::{Network, NetworkKind, Psbt};
 use gallium_core::device::{Account, AccountXpub};
+use gallium_core::multisig::{MultiKey, Policy};
 use gallium_core::types::ScriptType;
-use gallium_hw::{Driver, Error, Prompt, Ui, account_path};
+use gallium_hw::{Driver, Error, Multisig, Prompt, Ui, account_path};
 use ledger_bitcoin_client::apdu::StatusWord;
 use ledger_bitcoin_client::error::BitcoinClientError;
 use ledger_bitcoin_client::wallet::Version;
@@ -41,23 +44,82 @@ type Client<'a> = BitcoinClient<Link<'a>>;
 pub struct Ledger {
     /// The Speculos emulator's APDU port on this computer, instead of USB.
     emulator: Option<u16>,
+    /// Multisig wallets registered on Ledgers: the app's proof of each
+    /// registration (an HMAC under the device's own key), by policy id.
+    registrations: Registrations,
 }
 
-impl Default for Ledger {
-    fn default() -> Self {
-        Self::new()
+/// Where the registrations are kept: a file of the signer's (they are
+/// no secret: without one, the multisig is only registered again), or
+/// memory alone (the emulator).
+struct Registrations {
+    file: Option<PathBuf>,
+    known: Mutex<Option<BTreeMap<String, String>>>,
+}
+
+impl Registrations {
+    fn all(&self) -> BTreeMap<String, String> {
+        let mut k = self.known.lock().unwrap_or_else(|p| p.into_inner());
+        k.get_or_insert_with(|| {
+            self.file
+                .as_ref()
+                .and_then(|f| std::fs::read(f).ok())
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default()
+        })
+        .clone()
+    }
+
+    fn get(&self, id: &[u8; 32]) -> Option<[u8; 32]> {
+        let h = self.all().get(&hex(id)).cloned()?;
+        let b: Vec<u8> = (0..h.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(h.get(i..i + 2)?, 16).ok())
+            .collect::<Option<_>>()?;
+        b.try_into().ok()
+    }
+
+    fn put(&self, id: &[u8; 32], hmac: &[u8; 32]) -> Result<(), Error> {
+        let mut all = self.all();
+        all.insert(hex(id), hex(hmac));
+        *self.known.lock().unwrap_or_else(|p| p.into_inner()) = Some(all.clone());
+        let Some(f) = &self.file else { return Ok(()) };
+        let io = |e: std::io::Error| Error::Device(format!("keeping the Ledger registration: {e}"));
+        if let Some(dir) = f.parent() {
+            std::fs::create_dir_all(dir).map_err(io)?;
+        }
+        let tmp = f.with_extension("tmp");
+        let data = serde_json::to_vec_pretty(&all).map_err(|e| Error::Device(e.to_string()))?;
+        std::fs::write(&tmp, data).map_err(io)?;
+        std::fs::rename(&tmp, f).map_err(io)
     }
 }
 
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 impl Ledger {
-    pub fn new() -> Ledger {
-        Ledger { emulator: None }
+    /// The driver, keeping multisig registrations in `registrations` (a
+    /// file).
+    pub fn new(registrations: PathBuf) -> Ledger {
+        Ledger {
+            emulator: None,
+            registrations: Registrations {
+                file: Some(registrations),
+                known: Mutex::new(None),
+            },
+        }
     }
 
     /// Talks to the Speculos emulator on `127.0.0.1:port` instead of USB.
     pub fn emulator(port: u16) -> Ledger {
         Ledger {
             emulator: Some(port),
+            registrations: Registrations {
+                file: None,
+                known: Mutex::new(None),
+            },
         }
     }
 
@@ -345,6 +407,82 @@ pub fn sign_message(
     Ok(((header - 27) & 3, sig.serialize_compact()))
 }
 
+/// Longest name a multisig is registered under (the oldest 2.x apps'
+/// limit).
+const MAX_NAME: usize = 16;
+
+/// The multisig as the Bitcoin app's wallet policy.
+fn multisig_policy(ms: Multisig) -> Result<WalletPolicy, Error> {
+    use ledger_bitcoin_client::wallet::AddressType;
+    let t = match ms.policy.script_type {
+        ScriptType::P2wshMulti => AddressType::NativeSegwit,
+        ScriptType::P2shP2wshMulti => AddressType::NestedSegwit,
+        _ => return Err(Error::Device("not a multisig".into())),
+    };
+    WalletPolicy::new_multisig(
+        gallium_hw::device_name(ms.name, MAX_NAME),
+        Version::V2,
+        t,
+        ms.policy.threshold,
+        ms.policy
+            .keys
+            .iter()
+            .map(|k| ((k.fingerprint, k.path.clone()), k.xpub)),
+        true,
+    )
+    .map_err(|e| Error::Device(format!("Ledger: {e:?}")))
+}
+
+/// This Ledger's key in `p`, checked to be its own.
+fn own_key(c: &Client, p: &Policy) -> Result<(), Error> {
+    let fp = c.get_master_fingerprint().map_err(device)?;
+    let k = p.keys.iter().find(|k| k.fingerprint == fp).ok_or_else(|| {
+        Error::Device(format!(
+            "this Ledger [{fp}] holds none of the multisig's keys (another passphrase?)"
+        ))
+    })?;
+    let x = c.get_extended_pubkey(&k.path, false).map_err(device)?;
+    if x.public_key != k.xpub.public_key {
+        return Err(Error::Device(format!(
+            "the multisig's key [{fp}/{}] is not this Ledger's",
+            k.path
+        )));
+    }
+    Ok(())
+}
+
+impl Ledger {
+    /// The multisig's policy and its registration on this device: the one
+    /// kept, or a new one (the user checks the keys on the device).
+    fn registered(
+        &self,
+        c: &Client,
+        ms: Multisig,
+        ui: &dyn Ui,
+    ) -> Result<(WalletPolicy, [u8; 32]), Error> {
+        own_key(c, ms.policy)?;
+        let p = multisig_policy(ms)?;
+        let id = p.id();
+        if let Some(hmac) = self.registrations.get(&id) {
+            // Kept for another Ledger (same keys, another device)? It
+            // answers a wrong HMAC with an error: register again then.
+            if c.get_wallet_address(&p, Some(&hmac), false, 0, false)
+                .is_ok()
+            {
+                return Ok((p, hmac));
+            }
+        }
+        ui.prompt(Prompt::Confirm);
+        let (got, hmac) = c.register_wallet(&p).map_err(device)?;
+        ui.prompt(Prompt::Working);
+        if got != id {
+            return Err(Error::Device("Ledger: registered another wallet".into()));
+        }
+        self.registrations.put(&id, &hmac)?;
+        Ok((p, hmac))
+    }
+}
+
 impl Driver for Ledger {
     fn id(&self) -> &'static str {
         "ledger"
@@ -397,6 +535,70 @@ impl Driver for Ledger {
     ) -> Result<(u8, [u8; 64]), Error> {
         self.session(network, ui, |c| {
             sign_message(c, script_type, path, message, ui)
+        })
+    }
+
+    fn key(&self, network: Network, path: &DerivationPath, ui: &dyn Ui) -> Result<MultiKey, Error> {
+        self.session(network, ui, |c| {
+            let fingerprint = c.get_master_fingerprint().map_err(device)?;
+            let xpub = c.get_extended_pubkey(path, false).map_err(device)?;
+            if xpub.network != NetworkKind::from(network) || usize::from(xpub.depth) != path.len() {
+                return Err(Error::Device(format!(
+                    "Ledger: key for {path} is not of this network"
+                )));
+            }
+            Ok(MultiKey {
+                fingerprint,
+                path: path.clone(),
+                xpub,
+            })
+        })
+    }
+
+    fn sign_multisig(
+        &self,
+        psbt: &mut Psbt,
+        network: Network,
+        ms: Multisig,
+        ui: &dyn Ui,
+    ) -> Result<(), Error> {
+        self.session(network, ui, |c| {
+            let (p, hmac) = self.registered(c, ms, ui)?;
+            ui.prompt(Prompt::Confirm);
+            let sigs = c.sign_psbt(psbt, &p, Some(&hmac)).map_err(device)?;
+            ui.prompt(Prompt::Working);
+            for (i, s) in sigs {
+                if let SignPsbtYieldedObject::Partial(s) = s {
+                    ledger_bitcoin_client::psbt::apply_partial_signature(psbt, i, s)
+                        .map_err(|e| Error::Device(format!("Ledger: bad signature: {e:?}")))?;
+                }
+            }
+            gallium_hw::check_signatures(psbt).map_err(|i| {
+                Error::Device(format!(
+                    "the Ledger's signature for input {i} does not fit: refused"
+                ))
+            })
+        })
+    }
+
+    fn show_multisig_address(
+        &self,
+        network: Network,
+        ms: Multisig,
+        change: bool,
+        index: u32,
+        ui: &dyn Ui,
+    ) -> Result<String, Error> {
+        self.session(network, ui, |c| {
+            let (p, hmac) = self.registered(c, ms, ui)?;
+            ui.prompt(Prompt::Confirm);
+            let a = c
+                .get_wallet_address(&p, Some(&hmac), change, index, true)
+                .map_err(device)?;
+            let a = a
+                .require_network(network)
+                .map_err(|_| Error::Device("Ledger: address of another network".into()))?;
+            Ok(a.to_string())
         })
     }
 }

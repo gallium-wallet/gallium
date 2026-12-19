@@ -11,6 +11,7 @@ gallium-core.workspace = true
 gallium-hw.workspace = true
 gallium-usb.workspace = true
 bitcoin.workspace = true
+serde_json.workspace = true
 # Ledger's own client for its Bitcoin app (wallet policies, PSBT signing),
 # synchronous; "paranoid" checks each address it returns against the policy.
 ledger_bitcoin_client = { version = "0.8", default-features = false, features = ["client", "paranoid_client"] }

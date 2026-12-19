@@ -62,6 +62,11 @@ pub struct ReviewInput {
     pub ours: Option<String>,
     /// Multisig: (signatures once this signer has signed, signatures needed).
     pub sigs: Option<(usize, usize)>,
+    /// Multisig: the keys that sign it here (master fingerprints), the
+    /// signatures it had before, and how many keys the multisig has.
+    pub signing: Vec<Fingerprint>,
+    pub before: usize,
+    pub keys: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -497,12 +502,22 @@ fn review_by(
             let ours = mine
                 .first()
                 .map(|(_, p)| format!("multisig {m} of {} {p}", keys.len()));
+            let mut signing: Vec<Fingerprint> = mine
+                .iter()
+                .filter(|(k, _)| !input.partial_sigs.contains_key(k))
+                .filter_map(|(k, _)| input.bip32_derivation.get(&k.inner).map(|o| o.0))
+                .collect();
+            signing.sort();
+            signing.dedup();
             vsize += multisig::input_vbytes(st, m, keys.len());
             inputs.push(ReviewInput {
                 outpoint: tx.input[i].previous_output,
                 amount: prev.value.to_sat(),
                 ours,
                 sigs: Some(((have + new).min(m), m)),
+                signing,
+                before: have,
+                keys: keys.len(),
             });
             continue;
         }
@@ -525,6 +540,9 @@ fn review_by(
             amount: prev.value.to_sat(),
             ours,
             sigs: None,
+            signing: Vec::new(),
+            before: 0,
+            keys: 0,
         });
     }
     let total_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();

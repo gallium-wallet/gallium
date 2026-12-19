@@ -38,7 +38,7 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
         #[cfg(feature = "ledger")]
         "ledger" => Some(Arc::new(match ledger_emulator() {
             Some(port) => gallium_hw_ledger::Ledger::emulator(port),
-            None => gallium_hw_ledger::Ledger::new(),
+            None => gallium_hw_ledger::Ledger::new(pairing_file("ledger.json")?),
         })),
         #[cfg(feature = "trezor")]
         "trezor" => Some(Arc::new(gallium_hw_trezor::Trezor::new(pairing_file(

@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 use bitcoin::bip32::DerivationPath;
 use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
+use gallium_core::multisig::MultiKey;
 use gallium_core::types::ScriptType;
-use gallium_hw::{Driver, Error, Prompt, Ui};
+use gallium_hw::{Driver, Error, Multisig, Prompt, Ui};
 
 pub mod btc;
 pub mod client;
@@ -282,7 +283,7 @@ impl Driver for Trezor {
     }
 
     fn sign(&self, psbt: &mut Psbt, network: Network, ui: &dyn Ui) -> Result<(), Error> {
-        self.session(ui, |c| btc::sign(c, psbt, network))
+        self.session(ui, |c| btc::sign(c, psbt, network, None))
     }
 
     fn show_address(
@@ -305,6 +306,33 @@ impl Driver for Trezor {
     ) -> Result<(u8, [u8; 64]), Error> {
         self.session(ui, |c| {
             btc::sign_message(c, network, script_type, path, message)
+        })
+    }
+
+    fn key(&self, network: Network, path: &DerivationPath, ui: &dyn Ui) -> Result<MultiKey, Error> {
+        self.session(ui, |c| btc::key(c, network, path))
+    }
+
+    fn sign_multisig(
+        &self,
+        psbt: &mut Psbt,
+        network: Network,
+        ms: Multisig,
+        ui: &dyn Ui,
+    ) -> Result<(), Error> {
+        self.session(ui, |c| btc::sign(c, psbt, network, Some(ms.policy)))
+    }
+
+    fn show_multisig_address(
+        &self,
+        network: Network,
+        ms: Multisig,
+        change: bool,
+        index: u32,
+        ui: &dyn Ui,
+    ) -> Result<String, Error> {
+        self.session(ui, |c| {
+            btc::show_multisig_address(c, network, ms.policy, change, index)
         })
     }
 }

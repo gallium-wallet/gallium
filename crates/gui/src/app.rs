@@ -78,16 +78,24 @@ impl ChainSource for NoServer {
 /// One key of a multisig in the wizard.
 #[derive(Clone, Debug, Default)]
 struct MsRow {
-    /// 0 a new seed on the signer, 1 seed words there, 2 a pasted key.
+    /// 0 a new seed on the signer, 1 seed words there, 2 a pasted key,
+    /// 3 a hardware wallet ([`MS_DEVICES`]`[device]`).
     source: i32,
+    device: i32,
     text: String,
     /// The seed the signer keeps for it.
     seed: Option<SeedId>,
     /// `[fingerprint/path]xpub`, once known.
     key: Option<String>,
+    /// An imported key (descriptor, setup file): the seed or device chosen
+    /// for it must give exactly this key.
+    expected: Option<String>,
     status: String,
     busy: bool,
 }
+
+/// The hardware wallets a multisig key row can read (`MsKey.device`).
+const MS_DEVICES: [&str; 3] = ["bitbox02", "trezor", "ledger"];
 
 /// Shown when a wizard path that is not wired up yet is finished.
 const PROTOTYPE: &str =
@@ -415,6 +423,57 @@ struct Review {
     psbt: bitcoin::Psbt,
     /// Signed by the signer, not broadcast yet.
     signed: Option<bitcoin::Transaction>,
+    /// The multisig keys on hardware wallets still to sign (fingerprints,
+    /// as the dialog's `devices`).
+    devices: Vec<String>,
+}
+
+/// A multisig wallet's keys on hardware wallets, in key order:
+/// (fingerprint, "Trezor [fingerprint]").
+fn key_devices(w: &Wallet) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for p in w.keychains().iter().filter_map(|k| k.policy()) {
+        for k in &p.keys {
+            let fp = k.fingerprint.to_string();
+            if let Some(d) = w.key_devices.get(&fp)
+                && !out.iter().any(|(f, _)| *f == fp)
+            {
+                let label = format!("{} [{fp}]", gallium_core::types::device_name(d));
+                out.push((fp, label));
+            }
+        }
+    }
+    out
+}
+
+/// The fingerprint of a `[fingerprint/path]xpub` key.
+fn key_fingerprint(key: &str) -> String {
+    key.trim_start_matches('[')
+        .split(['/', ']'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The same key (origin and xpub), however written.
+fn same_key(a: &str, b: &str) -> bool {
+    match (
+        gallium_core::multisig::parse_key(a),
+        gallium_core::multisig::parse_key(b),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether key `fp` still has an input of `psbt` to sign.
+fn unsigned_by(psbt: &bitcoin::Psbt, fp: &str) -> bool {
+    psbt.inputs.iter().any(|i| {
+        i.final_script_witness.is_none()
+            && i.bip32_derivation.iter().any(|(pk, (f, _))| {
+                f.to_string() == fp && !i.partial_sigs.contains_key(&bitcoin::PublicKey::new(*pk))
+            })
+    })
 }
 
 pub struct App {
@@ -444,6 +503,9 @@ pub struct App {
     lookup_rx: Option<Receiver<Result<Vec<lookup::Result1>, String>>>,
     /// The multisig keys in the wizard.
     ms: Vec<MsRow>,
+    /// The multisig's threshold follows the number of keys (a majority)
+    /// until it is set by hand.
+    ms_threshold_auto: bool,
     /// A brain wallet's coins being looked up, and the ones found.
     sweep_rx: Option<Receiver<Result<Vec<gallium_core::sweep::SweepCoin>, String>>>,
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
@@ -537,6 +599,7 @@ pub fn start(
             found_rows: Vec::new(),
             lookup_rx: None,
             ms: Vec::new(),
+            ms_threshold_auto: true,
             sweep_rx: None,
             sweep_coins: Vec::new(),
             sweep: None,
@@ -1485,6 +1548,9 @@ impl App {
             (Purpose::MsKey { row, seed }, Response::SeedKey { key }) => {
                 self.ms_key(row, seed, key)
             }
+            (Purpose::MsDevKey { row, device }, Response::SeedKey { key }) => {
+                self.ms_dev_key(row, device, key)
+            }
             (Purpose::SweepSign, Response::PsbtSigned { psbt }) => self.sweep_signed(&psbt),
             (
                 Purpose::WizardSeed { typed, chain },
@@ -1569,7 +1635,9 @@ impl App {
                             d.set_seed_status(e.into());
                         }
                     }
-                    Purpose::MsSeed { row, .. } | Purpose::MsKey { row, .. } => {
+                    Purpose::MsSeed { row, .. }
+                    | Purpose::MsKey { row, .. }
+                    | Purpose::MsDevKey { row, .. } => {
                         if let Some(r) = self.ms.get_mut(row) {
                             r.busy = false;
                             r.status = e;
@@ -2093,6 +2161,10 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
+        g.set_addr_key_devices(vm(key_devices(&s.wallet.borrow())
+            .into_iter()
+            .map(|(_, l)| SharedString::from(l))
+            .collect()));
         self.refresh_addr_selection(false);
     }
 
@@ -2594,6 +2666,7 @@ impl App {
         }));
         d.on_paste_psbt(with_app!(self.me, |a| a.review_paste()));
         d.on_sign(with_app!(self.me, |a| a.review_sign()));
+        d.on_sign_device(with_app!(self.me, |a, i: i32| a.review_sign_device(i)));
         d.on_sign_other(with_app!(self.me, |a| {
             if let Some(i) = a.review_other() {
                 a.review_sign_with(i);
@@ -2621,7 +2694,9 @@ impl App {
             draft,
             session: self.active,
             signed: None,
+            devices: Vec::new(),
         });
+        self.review_devices();
         if let Some(i) = self.review_other()
             && let Some(r) = &self.review
         {
@@ -2839,7 +2914,7 @@ impl App {
             .and_then(|s| s.wallet.borrow().summary(&b.txid).map(|s| s.label.clone()))
             .unwrap_or_default();
         let label = match (b.mode, label.is_empty()) {
-            (BumpMode::Cancel, true) => "Cancelled".to_string(),
+            (BumpMode::Cancel, true) => String::new(),
             (BumpMode::Cancel, false) => format!("Cancelled: {label}"),
             (BumpMode::Cpfp, true) => String::new(),
             (BumpMode::Cpfp, false) => format!("Speeds up: {label}"),
@@ -2887,9 +2962,9 @@ impl App {
     fn review_add(&mut self, psbt: &str) {
         let Some(r) = &mut self.review else { return };
         r.dialog.set_busy(false);
-        let Some(s) = self.sessions.get(r.session) else {
+        if self.sessions.get(r.session).is_none() {
             return;
-        };
+        }
         let other = match bitcoin::Psbt::from_str(psbt) {
             Ok(p) => p,
             Err(e) => {
@@ -2911,6 +2986,11 @@ impl App {
         }
         let complete = gallium_core::device::finalize(&mut merged);
         r.psbt = merged.clone();
+        self.review_devices();
+        let Some(r) = &mut self.review else { return };
+        let Some(s) = self.sessions.get(r.session) else {
+            return;
+        };
         if !complete {
             r.dialog.set_error("".into());
             r.dialog.set_progress(signatures_left(&merged).into());
@@ -2924,6 +3004,58 @@ impl App {
                 r.dialog.set_signed(true);
             }
             Err(e) => r.dialog.set_error(format!("Signing failed: {e}").into()),
+        }
+    }
+
+    /// The multisig keys on hardware wallets that have not signed the
+    /// review's PSBT yet, as buttons.
+    fn review_devices(&mut self) {
+        let Some(r) = &mut self.review else { return };
+        let Some(s) = self.sessions.get(r.session) else {
+            return;
+        };
+        let all = key_devices(&s.wallet.borrow());
+        let left: Vec<(String, String)> = all
+            .into_iter()
+            .filter(|(fp, _)| unsigned_by(&r.psbt, fp))
+            .collect();
+        r.devices = left.iter().map(|(fp, _)| fp.clone()).collect();
+        r.dialog.set_devices(vm(left
+            .into_iter()
+            .map(|(_, l)| SharedString::from(l))
+            .collect()));
+    }
+
+    /// The signer reviews the PSBT, then the hardware wallet holding the
+    /// review's multisig key `i` signs it.
+    fn review_sign_device(&mut self, i: i32) {
+        let Some(r) = &self.review else { return };
+        let Some(fp) = r.devices.get(i as usize).cloned() else {
+            return;
+        };
+        if let Some(s) = self.sessions.get(r.session)
+            && let Err(e) = s.wallet.borrow().check_change(&r.draft)
+        {
+            r.dialog.set_error(format!("Not signing: {e}").into());
+            return;
+        }
+        r.dialog.set_error("".into());
+        r.dialog.set_busy(true);
+        let psbt = r.psbt.to_string();
+        let idx = r.session;
+        if !self.wallet_call(
+            idx,
+            move |wallet| Request::SignPsbt {
+                wallet,
+                psbt,
+                key: Some(fp),
+            },
+            |file| Purpose::Psbt { file },
+        ) && let Some(r) = &self.review
+        {
+            r.dialog.set_busy(false);
+            r.dialog
+                .set_error("This wallet is not saved in the signer.".into());
         }
     }
 
@@ -2964,7 +3096,11 @@ impl App {
         let psbt = r.psbt.to_string();
         if !self.wallet_call(
             idx,
-            move |wallet| Request::SignPsbt { wallet, psbt },
+            move |wallet| Request::SignPsbt {
+                wallet,
+                psbt,
+                key: None,
+            },
             |file| Purpose::Psbt { file },
         ) && let Some(r) = &self.review
         {
@@ -3085,6 +3221,7 @@ impl App {
                 wallet,
                 address,
                 on_device,
+                key: None,
             },
             |_| Purpose::Address,
         ) {
@@ -3122,6 +3259,27 @@ impl App {
             "sign" => self.open_message(Some(address)),
             "show" => self.show_on_signer(self.active, address, false),
             "device" => self.show_on_signer(self.active, address, true),
+            k if k.starts_with("key:") => {
+                let fp = k[4..]
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| key_devices(&s.wallet.borrow()).get(i).cloned());
+                if let Some((fp, label)) = fp {
+                    let idx = self.active;
+                    if self.wallet_call(
+                        idx,
+                        move |wallet| Request::ShowAddress {
+                            wallet,
+                            address,
+                            on_device: true,
+                            key: Some(fp),
+                        },
+                        |_| Purpose::Address,
+                    ) {
+                        self.set_note(format!("Check the address on {label}."));
+                    }
+                }
+            }
             "spend" | "spend-selected" => {
                 // Every spendable coin on the address (or on all selected
                 // addresses), as a manual coin selection.
@@ -3388,6 +3546,12 @@ impl App {
             let d = MessageDialog::new().expect("dialog");
             d.on_sign(with_app!(self.me, |a| a.message_sign()));
             d.on_verify(with_app!(self.me, |a| a.message_verify()));
+            d.on_address_edited(with_app!(self.me, |a, t: SharedString| {
+                let why = a.message_cannot_sign(&t);
+                if let Some(d) = &a.message {
+                    d.set_cannot_sign(why.into());
+                }
+            }));
             let weak = d.as_weak();
             d.on_dismiss(move || {
                 if let Some(d) = weak.upgrade() {
@@ -3402,12 +3566,50 @@ impl App {
             d.set_signature("".into());
             d.set_result("".into());
         }
+        let why = self.message_cannot_sign(&d.get_address());
+        d.set_cannot_sign(why.into());
         let _ = d.show();
+    }
+
+    /// Why the active wallet cannot sign a message with `address` (""
+    /// when it can, or when that is for the signer to say).
+    fn message_cannot_sign(&self, address: &str) -> String {
+        let address = address.trim();
+        let Some(s) = self.session() else {
+            return String::new();
+        };
+        let w = s.wallet.borrow();
+        let Ok(a) = Address::from_str(address)
+            .map_err(|_| ())
+            .and_then(|a| a.require_network(w.network()).map_err(|_| ()))
+        else {
+            return String::new();
+        };
+        let Some(info) = w.addr_by_spk(&a.script_pubkey()) else {
+            return if address.is_empty() {
+                String::new()
+            } else {
+                "Not an address of this wallet: only Verify works for it.".into()
+            };
+        };
+        if w.keychains()[info.keychain as usize].is_multisig() {
+            return "A multisig address has no single key (its coins need several signatures), so no message can be signed with it: not here, not in any wallet. Use an address of a single-key wallet to prove ownership.".into();
+        }
+        if info.pubkey.is_none() {
+            return "This address is watched without its key: sign the message where its key is."
+                .into();
+        }
+        String::new()
     }
 
     /// Asks the signer to sign: it shows the message and address first.
     fn message_sign(&mut self) {
         let Some(d) = &self.message else { return };
+        let why = self.message_cannot_sign(&d.get_address());
+        if !why.is_empty() {
+            d.set_cannot_sign(why.into());
+            return;
+        }
         let address = d.get_address().trim().to_string();
         let message = d.get_message().to_string();
         d.set_signature("".into());
@@ -3503,11 +3705,17 @@ impl App {
                 if w.demo {
                     "demo · BIP39 seed + imported keys"
                 } else if w.keychains().iter().any(|k| k.is_multisig()) {
-                    if w.is_watch_only() {
-                        "multisig · every key elsewhere"
-                    } else {
-                        "multisig · some keys on the signer"
-                    }
+                    let devices: Vec<String> =
+                        key_devices(&w).into_iter().map(|(_, l)| l).collect();
+                    device_kind = match (w.is_watch_only(), devices.is_empty()) {
+                        (true, true) => "multisig · every key elsewhere".into(),
+                        (false, true) => "multisig · some keys on the signer".into(),
+                        (true, false) => format!("multisig · keys on {}", devices.join(", ")),
+                        (false, false) => {
+                            format!("multisig · keys on the signer and {}", devices.join(", "))
+                        }
+                    };
+                    &device_kind
                 } else if let Some(dev) = &w.device {
                     device_kind = format!(
                         "hardware wallet · signs on {}",
@@ -3664,6 +3872,7 @@ impl App {
     /// hardware, 3 private keys, 4 watch-only, 5 brain wallet).
     fn open_wizard(&mut self, importing: bool) {
         self.close_wizard();
+        self.ms_threshold_auto = true;
         let d = WalletWizard::new().expect("dialog");
         d.set_importing(importing);
         let names: Vec<SharedString> = self
@@ -3685,9 +3894,21 @@ impl App {
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
         d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
-        d.on_ms_source(with_app!(self.me, |a, i: i32, v: i32| a.ms_source(i, v)));
+        d.on_ms_add(with_app!(self.me, |a, v: i32| a.ms_add(v)));
+        d.on_ms_place(with_app!(self.me, |a, i: i32, v: i32| a.ms_place(i, v)));
+        d.on_ms_paste_clipboard(with_app!(self.me, |a| {
+            let text = a
+                .clipboard
+                .as_mut()
+                .and_then(|c| c.get_text().ok())
+                .unwrap_or_default();
+            a.ms_paste(&text);
+        }));
+        d.on_ms_threshold_set(with_app!(self.me, |a| a.ms_threshold_auto = false));
+        d.on_ms_remove(with_app!(self.me, |a, i: i32| a.ms_remove(i)));
         d.on_ms_text(with_app!(self.me, |a, i: i32, t: SharedString| a.ms_text(i, &t)));
         d.on_ms_seed(with_app!(self.me, |a, i: i32| a.ms_seed(i)));
+        d.on_ms_device(with_app!(self.me, |a, i: i32, v: i32| a.ms_device(i, v)));
         d.on_ms_paste(with_app!(self.me, |a, t: SharedString| a.ms_paste(&t)));
         d.on_copy_descriptor(with_app!(self.me, |a| {
             if let Some(t) = a.wizard.as_ref().map(|d| d.get_ms_descriptor().to_string())
@@ -4098,28 +4319,32 @@ impl App {
         .unwrap_or_default()
     }
 
-    /// The number of keys, script or account changed: rows follow, and the
-    /// seeds' keys are read again at the new path.
+    /// The threshold, script or account changed: the seeds' keys are read
+    /// again at the new path, devices' keys marked to read again.
     fn ms_changed(&mut self) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        let n = d.get_keys().clamp(2, 15) as usize;
-        let first = if d.get_source() == 0 { 0 } else { 1 };
-        while self.ms.len() < n {
-            let source = if self.ms.is_empty() { first } else { 2 };
-            self.ms.push(MsRow {
-                source,
-                ..Default::default()
-            });
-        }
-        for r in self.ms.drain(n..).collect::<Vec<_>>() {
-            if let Some(seed) = r.seed {
-                self.forget_seed(seed);
-            }
-        }
         let path = Self::ms_path(&d);
         for (row, r) in self.ms.iter_mut().enumerate() {
+            // A device's key was read at the old path: read it again.
+            let at = |k: &str| {
+                let want = bitcoin::bip32::DerivationPath::from_str(&format!(
+                    "m/{}",
+                    path.trim_start_matches("m/")
+                ));
+                gallium_core::multisig::parse_key(k)
+                    .ok()
+                    .zip(want.ok())
+                    .is_some_and(|(k, w)| k.path == w)
+            };
+            if r.expected.is_some() {
+                continue;
+            }
+            if r.source == 3 && r.key.as_deref().is_some_and(|k| !at(k)) {
+                r.key = None;
+                r.status = "Changed: read the key again".into();
+            }
             if let (Some(seed), false) = (r.seed, r.busy) {
                 r.key = None;
                 r.busy = true;
@@ -4135,23 +4360,128 @@ impl App {
         self.ms_refresh();
     }
 
-    fn ms_source(&mut self, i: i32, v: i32) {
+    /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
+    /// the signer, 2.. a hardware wallet ([`MS_DEVICES`]`[v - 2]`). Its
+    /// seed or device is then checked to give the imported key.
+    fn ms_place(&mut self, i: i32, v: i32) {
         let Some(r) = self.ms.get_mut(i as usize) else {
             return;
         };
-        if r.source == v {
+        let Some(expected) = r.expected.clone() else {
+            return;
+        };
+        if r.busy {
             return;
         }
-        let old = std::mem::replace(
-            r,
-            MsRow {
-                source: v.clamp(0, 2),
+        let old = r.seed.take();
+        let fp = key_fingerprint(&expected);
+        *r = match v {
+            1 => MsRow {
+                source: 1,
+                status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-        );
-        if let Some(seed) = old.seed {
+            2..=4 => MsRow {
+                source: 3,
+                device: v - 2,
+                status: format!("Read the key: the device must be [{fp}]"),
+                ..Default::default()
+            },
+            _ => MsRow {
+                source: 2,
+                text: expected.clone(),
+                key: Some(expected.clone()),
+                ..Default::default()
+            },
+        };
+        r.expected = Some(expected);
+        if let Some(seed) = old {
             self.forget_seed(seed);
         }
+        self.ms_refresh();
+    }
+
+    /// The path row `r`'s key is read at: an imported key's own, else the
+    /// wizard's BIP48 path.
+    fn ms_row_path(d: &WalletWizard, r: &MsRow) -> String {
+        r.expected
+            .as_deref()
+            .and_then(|k| gallium_core::multisig::parse_key(k).ok())
+            .map(|k| k.path.to_string())
+            .unwrap_or_else(|| Self::ms_path(d))
+    }
+
+    /// Adds a key of kind `source` (see [`MsRow`]); a seed on the signer
+    /// is made or entered right away.
+    fn ms_add(&mut self, source: i32) {
+        if self.ms.len() >= gallium_core::multisig::MAX_KEYS || self.ms.iter().any(|r| r.busy) {
+            return;
+        }
+        self.ms.push(MsRow {
+            source: source.clamp(0, 3),
+            // Trezor first: the device list's middle.
+            device: 1,
+            ..Default::default()
+        });
+        let i = self.ms.len() - 1;
+        if source == 0 || source == 1 {
+            self.ms_seed(i as i32);
+        } else {
+            self.ms_refresh();
+        }
+    }
+
+    /// Removes key `i` (the signer forgets its seed). Not while a key is
+    /// being made or read: answers find their row by position.
+    fn ms_remove(&mut self, i: i32) {
+        if self.ms.iter().any(|r| r.busy) || i < 0 || i as usize >= self.ms.len() {
+            return;
+        }
+        let r = self.ms.remove(i as usize);
+        if let Some(seed) = r.seed {
+            self.forget_seed(seed);
+        }
+        self.ms_refresh();
+    }
+
+    fn ms_device(&mut self, i: i32, v: i32) {
+        let Some(r) = self.ms.get_mut(i as usize) else {
+            return;
+        };
+        if r.device == v || r.busy {
+            return;
+        }
+        r.device = v.clamp(0, MS_DEVICES.len() as i32 - 1);
+        r.key = None;
+        r.status = String::new();
+        self.ms_refresh();
+    }
+
+    /// The key a hardware wallet gave for row `row`, if the row still
+    /// asks that device.
+    fn ms_dev_key(&mut self, row: usize, device: i32, key: String) {
+        let Some(r) = self
+            .ms
+            .get_mut(row)
+            .filter(|r| r.source == 3 && r.device == device)
+        else {
+            return;
+        };
+        r.busy = false;
+        let fp = key_fingerprint(&key);
+        let name = gallium_core::types::device_name(MS_DEVICES[device as usize]);
+        if let Some(e) = r.expected.clone()
+            && !same_key(&e, &key)
+        {
+            r.status = format!(
+                "This {name} is [{fp}], not the imported key [{}]: another device or passphrase?",
+                key_fingerprint(&e)
+            );
+            self.ms_refresh();
+            return;
+        }
+        r.status = format!("Read · {name} [{fp}]");
+        r.key = Some(key);
         self.ms_refresh();
     }
 
@@ -4189,11 +4519,26 @@ impl App {
         if r.busy {
             return;
         }
+        let chain = Self::wizard_chain(&d);
+        if r.source == 3 {
+            r.key = None;
+            r.busy = true;
+            r.status = String::new();
+            let device = r.device;
+            let path = Self::ms_row_path(&d, r);
+            let req = Request::DeviceKey {
+                device: MS_DEVICES[device.clamp(0, 2) as usize].into(),
+                network: chain.name().into(),
+                path,
+            };
+            self.signer.call(req, Purpose::MsDevKey { row, device });
+            self.ms_refresh();
+            return;
+        }
         let old = r.seed.take();
         r.key = None;
         r.busy = true;
         r.status = String::new();
-        let chain = Self::wizard_chain(&d);
         let (passphrase, network) = (d.get_passphrase(), chain.name().to_string());
         let req = if r.source == 0 {
             Request::NewSeed {
@@ -4227,11 +4572,9 @@ impl App {
         let _ = chain;
         r.seed = Some(seed);
         r.status = format!("[{fingerprint}] reading its key…");
+        let path = Self::ms_row_path(&d, r);
         self.signer.call(
-            Request::SeedKey {
-                seed,
-                path: Self::ms_path(&d),
-            },
+            Request::SeedKey { seed, path },
             Purpose::MsKey { row, seed },
         );
         self.ms_refresh();
@@ -4242,15 +4585,22 @@ impl App {
             return;
         };
         r.busy = false;
-        let fp = key
-            .trim_start_matches('[')
-            .split(['/', ']'])
-            .next()
-            .unwrap_or_default()
-            .to_string();
+        let fp = key_fingerprint(&key);
+        if let Some(e) = r.expected.clone()
+            && !same_key(&e, &key)
+        {
+            r.status = format!(
+                "These words give [{fp}], not the imported key [{}]: another seed or passphrase?",
+                key_fingerprint(&e)
+            );
+            r.seed = None;
+            self.forget_seed(seed);
+            self.ms_refresh();
+            return;
+        }
         r.status = format!(
             "{} · seed [{fp}] on the signer",
-            if r.source == 0 { "Made" } else { "Checked" }
+            if r.source == 0 { "Made" } else { "Imported" }
         );
         r.key = Some(key);
         self.ms_refresh();
@@ -4262,8 +4612,14 @@ impl App {
             return;
         };
         let chain = Self::wizard_chain(&d);
-        match gallium_core::multisig::parse_descriptor(text, chain.network()) {
-            Ok(p) => {
+        if self.ms.iter().any(|r| r.busy) {
+            return;
+        }
+        match gallium_core::multisig::parse_import(text, chain.network()) {
+            Ok(gallium_core::multisig::Imported { policy: p, name }) => {
+                if let Some(n) = name.filter(|_| d.get_name().trim().is_empty()) {
+                    d.set_name(n.into());
+                }
                 for r in std::mem::take(&mut self.ms) {
                     if let Some(seed) = r.seed {
                         self.forget_seed(seed);
@@ -4276,6 +4632,7 @@ impl App {
                         source: 2,
                         text: k.expr(),
                         key: Some(k.expr()),
+                        expected: Some(k.expr()),
                         ..Default::default()
                     })
                     .collect();
@@ -4286,17 +4643,18 @@ impl App {
                 });
                 d.set_keys(p.keys.len() as i32);
                 d.set_threshold(p.threshold as i32);
+                self.ms_threshold_auto = false;
                 d.set_pasted_descriptor("".into());
                 self.ms_refresh();
                 d.set_ms_status(
                     format!(
-                        "{} · all keys from the descriptor. To sign here, switch your key's row to \"Seed words on the signer\".",
+                        "{} · all keys imported. For each key you hold, choose where it is (import its seed here, or a hardware wallet): it is checked against the imported key.",
                         d.get_ms_status()
                     )
                     .into(),
                 );
             }
-            Err(e) => d.set_ms_status(format!("Descriptor: {e}").into()),
+            Err(e) => d.set_ms_status(format!("Import: {e}").into()),
         }
     }
 
@@ -4311,10 +4669,34 @@ impl App {
                 let k = r
                     .key
                     .as_deref()
-                    .ok_or_else(|| format!("key {} is missing", i + 1))?;
+                    .ok_or_else(|| match (r.expected.is_some(), r.source) {
+                        (true, 1) => {
+                            format!("Key {}: import its seed (or set it to Elsewhere)", i + 1)
+                        }
+                        (true, _) => format!(
+                            "Key {}: read it from the device (or set it to Elsewhere)",
+                            i + 1
+                        ),
+                        (false, 3) => format!("Key {}: read it from the device", i + 1),
+                        (false, 2) => format!("Key {}: paste the cosigner's public key", i + 1),
+                        _ => format!("Key {}: make or import its seed", i + 1),
+                    })?;
                 gallium_core::multisig::parse_key(k).map_err(|e| format!("key {}: {e}", i + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        for (i, k) in keys.iter().enumerate() {
+            if let Some(j) = keys[..i]
+                .iter()
+                .position(|o| o.fingerprint == k.fingerprint)
+            {
+                return Err(format!(
+                    "keys {} and {} come from the same seed or device [{}]: that is not two keys",
+                    j + 1,
+                    i + 1,
+                    k.fingerprint
+                ));
+            }
+        }
         gallium_core::multisig::Policy::new(
             d.get_threshold().max(1) as usize,
             keys,
@@ -4333,6 +4715,19 @@ impl App {
             .iter()
             .map(|r| MsKey {
                 source: r.source,
+                device: r.device,
+                pasted: r.expected.is_some(),
+                place: match r.source {
+                    1 => 1,
+                    3 => 2 + r.device,
+                    _ => 0,
+                },
+                fp: r
+                    .expected
+                    .as_deref()
+                    .map(key_fingerprint)
+                    .unwrap_or_default()
+                    .into(),
                 text: r.text.as_str().into(),
                 status: r.status.as_str().into(),
                 ok: r.key.is_some(),
@@ -4340,29 +4735,66 @@ impl App {
             })
             .collect();
         d.set_ms_rows(ModelRc::new(VecModel::from(rows)));
+        let n = self.ms.len() as i32;
+        d.set_keys(n);
+        if self.ms_threshold_auto {
+            // 1 of 1, 2 of 2, 2 of 3, 3 of 4, 3 of 5, …
+            d.set_threshold((n / 2 + 1).min(n).max(1));
+        } else if d.get_threshold() > n.max(1) {
+            d.set_threshold(n.max(1));
+        }
+        d.set_ms_busy(self.ms.iter().any(|r| r.busy));
+        let seeds = self.ms.iter().filter(|r| r.seed.is_some()).count();
+        d.set_ms_has_seeds(seeds > 0);
+        let m = d.get_threshold();
+        let mut warnings = Vec::new();
+        if n >= 2 && m == n {
+            warnings.push(SharedString::from(
+                "Every key is needed: losing any one of them (or its seed words) loses the coins. 2 of 3 is safer.",
+            ));
+        }
+        if n >= 2 && m == 1 {
+            warnings.push(SharedString::from(
+                "Any one key can spend alone: a shared wallet, not a vault.",
+            ));
+        }
+        if seeds > 1 {
+            warnings.push(SharedString::from(format!(
+                "{seeds} seeds on this signer go in one wallet file under one password: fine for trying, but for savings keep the keys on different devices."
+            )));
+        }
         match self.ms_policy(&d) {
             Ok(p) => {
                 let here = self.ms.iter().filter(|r| r.seed.is_some()).count();
+                let devices = self.ms.iter().filter(|r| r.source == 3).count();
+                let mut parts = Vec::new();
+                if here > 0 {
+                    parts.push(format!("{here} on this signer"));
+                }
+                if devices > 0 {
+                    parts.push(format!("{devices} on hardware wallets"));
+                }
+                let elsewhere = p.keys.len() - here - devices;
+                if elsewhere > 0 {
+                    parts.push(format!("{elsewhere} elsewhere (Copy PSBT to sign)"));
+                }
                 d.set_ms_ready(true);
                 d.set_ms_descriptor(p.descriptor().into());
-                d.set_ms_status(
-                    match here {
-                        0 => "every key elsewhere (watch and prepare transactions; sign on the devices)".to_string(),
-                        n => format!("{n} of {} keys on this signer", p.keys.len()),
-                    }
-                    .into(),
-                );
+                d.set_ms_status(format!("Keys: {}", parts.join(", ")).into());
             }
             Err(e) => {
                 d.set_ms_ready(false);
                 d.set_ms_descriptor("".into());
                 d.set_ms_status(if self.ms.iter().any(|r| r.busy) {
                     "Continue on the signer…".into()
+                } else if self.ms.len() < 2 {
+                    "Add at least two keys.".into()
                 } else {
                     e.into()
                 });
             }
         }
+        d.set_ms_warnings(vm(warnings));
     }
 
     // ---- finish
@@ -4383,12 +4815,24 @@ impl App {
             d.set_ok(true);
             d.set_message("".into());
         };
-        if d.get_multisig() && source != 2 {
+        if d.get_multisig() {
             let policy = match self.ms_policy(&d) {
                 Ok(p) => p,
                 Err(e) => return fail(&d, &e),
             };
             let seeds: Vec<SeedId> = self.ms.iter().filter_map(|r| r.seed).collect();
+            let devices = self
+                .ms
+                .iter()
+                .filter(|r| r.source == 3)
+                .filter_map(|r| {
+                    let k = gallium_core::multisig::parse_key(r.key.as_deref()?).ok()?;
+                    Some((
+                        k.fingerprint.to_string(),
+                        MS_DEVICES[r.device.clamp(0, 2) as usize].to_string(),
+                    ))
+                })
+                .collect();
             go(&d);
             self.signer.call(
                 Request::CreateMultisig {
@@ -4397,6 +4841,7 @@ impl App {
                     descriptor: policy.descriptor(),
                     seeds,
                     dust,
+                    devices,
                 },
                 Purpose::CreateSeed,
             );
@@ -5412,25 +5857,26 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 18] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 19] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
-        ("new-hw-2-details", false, 2, 1),
-        ("new-hw-3-connect", false, 2, 2),
-        ("new-hw-4-accounts", false, 1, 3),
-        ("new-hw-passport", false, 4, 2),
+        ("new-hw-2-details", false, 3, 1),
+        ("new-hw-3-connect", false, 3, 2),
+        ("new-hw-4-accounts", false, 2, 3),
+        ("new-hw-passport", false, 5, 2),
         ("import-1-start", true, 0, 0),
         ("import-2-seed", true, 0, 1),
         ("import-3-enter", true, 0, 2),
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
-        ("import-brain", true, 4, 1),
-        ("new-ms-keys", false, 0, 2),
-        ("new-ms-finish", false, 0, 3),
+        ("import-brain", true, 5, 1),
+        ("new-ms-keys", false, 1, 1),
+        ("new-ms-finish", false, 1, 2),
         ("import-shares", true, 0, 1),
-        ("import-keys-addresses", true, 2, 3),
-        ("import-brain-sweep", true, 4, 3),
+        ("import-keys-addresses", true, 3, 3),
+        ("import-brain-sweep", true, 5, 3),
+        ("import-ms-keys", true, 1, 1),
     ];
 
     /// A sample multisig key (BIP48) of a well-known test seed.
@@ -5498,7 +5944,6 @@ impl App {
             }
             "import-brain" => d.set_brain_understood(true),
             "new-ms-keys" | "new-ms-finish" => {
-                d.set_kind(4);
                 d.set_name("Family vault".into());
                 let d = d.clone_strong();
                 self.ms_changed();
@@ -5511,17 +5956,28 @@ impl App {
                 let c = Self::sample_ms_key(
                     "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
                 );
+                self.ms.push(MsRow {
+                    source: 0,
+                    ..Default::default()
+                });
                 self.ms[0].key = Some(a);
                 self.ms[0].seed = Some(0);
                 self.ms[0].status = "Made · seed [73c5da0a] on the signer".into();
-                self.ms_source(1, 1);
-                self.ms[1].busy = true;
+                self.ms.push(MsRow {
+                    source: 3,
+                    device: 1,
+                    busy: true,
+                    ..Default::default()
+                });
+                self.ms.push(MsRow {
+                    source: 2,
+                    ..Default::default()
+                });
                 self.ms_text(2, &c);
                 if name == "new-ms-finish" {
                     self.ms[1].busy = false;
-                    self.ms[1].status = format!("Checked · seed [{}] on the signer", &b[1..9]);
+                    self.ms[1].status = format!("Read · Trezor [{}]", &b[1..9]);
                     self.ms[1].key = Some(b);
-                    self.ms[1].seed = Some(0);
                 }
                 self.ms_refresh();
                 // Not real seeds: nothing to forget.
@@ -5529,6 +5985,30 @@ impl App {
                     r.seed = None;
                 }
                 let _ = d;
+            }
+            "import-ms-keys" => {
+                let _ = d;
+                let keys: String = [
+                    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+                    "legal winner thank year wave sausage worth useful legal winner thank yellow",
+                    "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+                ]
+                .iter()
+                .map(|w| {
+                    let k = gallium_core::multisig::parse_key(&Self::sample_ms_key(w))
+                        .expect("key");
+                    format!("{}: {}\n", k.fingerprint.to_string().to_uppercase(), k.xpub)
+                })
+                .collect();
+                let file = format!(
+                    "# Coldcard Multisig setup file\nName: Family vault\nPolicy: 2 of 3\nDerivation: m/48'/0'/0'/2'\nFormat: P2WSH\n\n{keys}"
+                );
+                self.ms_paste(&file);
+                self.ms_place(0, 1);
+                self.ms_place(1, 3);
+                if let Some(d) = &self.wizard {
+                    d.set_advanced(true);
+                }
             }
             "import-shares" => {
                 d.set_seed_format(1);

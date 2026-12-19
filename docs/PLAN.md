@@ -431,8 +431,8 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   (checksum from bitbox-api's tests), runs it as x86-64 in Docker and runs
   `crates/hw-bitbox/examples/simulator.rs`: pairing, accounts against the
   simulator's known seed, address on screen, a signed PSBT that verifies.
-- Not yet: multisig (script config registration), message signing, a
-  real-device run, Linux udev rules note for users.
+- Multisig: see "Multisig on hardware wallets".
+- Not yet: Linux udev rules note for users.
 
 ### Trezor (done 2026-12-19; no pipe change)
 
@@ -509,8 +509,8 @@ T, Safe 3, Safe 5 and Safe 7, built on Trezor's protobuf messages
   passphrase ("inputs are not this Trezor's") is asked again on the next
   try. The emulator test checks both (one passphrase for every call, and
   again after a refusal).
-- Not yet: multisig (needs the
-  multisig script structures), RBF original
+- Multisig: see "Multisig on hardware wallets".
+- Not yet: RBF original
   transactions (`orig_hash`), QR/NFC pairing, Bluetooth (Safe 7), passphrase
   entry on the signer for models that can take it on the device, a real
   Safe 7 (the user's has its USB port turned off on purpose), Linux udev
@@ -556,7 +556,8 @@ Bluetooth.
   (demo chain), and real Ledger wallets are refused for that run. Demo
   wallets opened empty in demo mode get two confirmed demo-chain payments
   per account, so there is something to sign.
-- Not yet: multisig (wallet registration), a real device run, Bluetooth.
+- Multisig: see "Multisig on hardware wallets".
+- Not yet: a real device run, Bluetooth.
 
 ### Foundation Passport (done 2026-12-19; pipe protocol 7)
 
@@ -784,7 +785,117 @@ used, the wizard closes (`ForgetSeed`) or it is replaced:
   first of its own. Test networks come with public TLS servers (Testnet4:
   blackie.c3-soft.com:57010, fulcrum.theuplink.net:60002; Signet:
   mempool.space:60602), added once.
-- Still mock-ups: hardware wallets (single and multisig).
+- Hardware wallets: single-key done per device (sections above);
+  multisig keys on USB devices: next section.
+
+### Multisig on hardware wallets (done 2026-12-19; pipe protocol 11)
+
+- **Driver calls** (`gallium_hw::Driver`): `key` (xpub at a BIP48 path
+  with the master fingerprint), `sign_multisig` and
+  `show_multisig_address`, given `Multisig { name, policy }`.
+  `check_signatures` now also checks P2WSH / P2SH-P2WSH signatures (the
+  witness script must hash to the coin); the signer runs it on every
+  device's PSBT before taking its signatures.
+- **Trezor**: no registration. Each multisig input and change output
+  carries `MultisigRedeemScriptType` (every account node in policy order,
+  `address_n` change/index, `pubkeys_order` LEXICOGRAPHIC = sortedmulti),
+  so the Trezor checks change is the same multisig as the inputs.
+- **BitBox02**: the multisig is registered on first use (the user checks
+  the keys and confirms on the device; the device asks if it is already
+  known). Names are unique on the device: a taken name gets " 2", " 3".
+  Signing passes the multisig as `force_script_config` (bitbox-api cannot
+  infer multisig configs and would panic on them).
+- **Ledger**: a wallet policy `wsh(sortedmulti(m,@0/**,…))` (or
+  `sh(wsh(…))`), name cut to 16 ASCII characters, registered on first use;
+  the app's HMAC for it is kept by policy id in
+  `<config>/Gallium/signer/ledger.json` (no secret: without it the user
+  registers again). A kept HMAC another Ledger rejects means registering
+  again on this one.
+- **Wallet file**: `key_devices` (fingerprint → device id), set only by
+  the signer at creation; a save from the app that changes it is refused.
+- **Wizard** ("Multisig vault", its own card in New and Import; the
+  older multisig ticks under New seed, Seed words and Hardware wallet are
+  gone): Start → Keys → Finish. The keys page is a list: "+ New seed",
+  "+ Seed words" (Gallium Signer; made or typed right away), "+ Hardware
+  wallet" (BitBox02, Trezor or Ledger; "Read key" asks the signer,
+  `DeviceKey`), "+ Public key" (`[fp/path]xpub`), ✕ to remove (not while a
+  key is being made or read: answers find their row by position), or a
+  pasted descriptor for every key. The threshold follows the keys as a
+  majority (2 of 3, 3 of 5) until set by hand. Network is fixed once a key
+  is in. Script, account and new-seed options are under Advanced;
+  changing them reads the signer's seeds again and marks device keys to
+  read again. Refused: two keys of one seed or device (same
+  fingerprint). Warned: m = n (losing any key loses the coins), 1 of n
+  (not a vault), several signer seeds in one file.
+- **Import from other wallets** (`multisig::parse_import`, the import
+  field or "Paste from clipboard"): a descriptor (Sparrow, Specter,
+  Nunchuk, Bitcoin Core; `/**` keys too), a Coldcard-style setup file
+  (Coldcard, Passport, Keystone: `Name`, `Policy: m of n`, `Derivation`
+  (may change before any key), `Format: P2WSH | P2SH-P2WSH`, then
+  `FINGERPRINT: xpub` lines; its Name becomes the wallet's) or a BSMS 1.0
+  record (its first address must be what its keys give). Each imported
+  key then says where it is: elsewhere (Copy PSBT), seed words here, or a
+  BitBox02 / Trezor / Ledger; the seed or device is read at the imported
+  key's own path and must give exactly that key, or it is refused.
+  Not yet: Electrum (keys without origins), unsorted `multi`, Taproot /
+  miniscript.
+- **Signing**: the review dialog has "Sign on Trezor [fp]" for each
+  device key that has not signed yet. The signer reviews the PSBT as that
+  key alone (`review_accounts` with that key's account, policy included),
+  then the device signs (`SignPsbt { key }`). Addresses: "Show on Trezor
+  [fp]" in the address list (`ShowAddress { key }`).
+- **Tests**: `./build.sh trezor-sim` (all five models), `./build.sh sim`
+  and `./build.sh ledger-sim` each make a 2-of-3 with the emulator's seed
+  as key 1 (`gallium_hw::testing`), check its key, show an address (both
+  kinds), sign a spend with multisig change and complete it with a second
+  key. All pass; real devices untested.
+- Not yet: Passport as a multisig key (its export's BIP48 entries are
+  skipped, and it needs the multisig imported by QR before signing), keys
+  read from a device after creation (adding a device to an existing
+  multisig wallet), BSMS export.
+
+## Key storage backends (planned, agreed 2026-12-19)
+
+The signer always signs itself; a backend only keeps the secret between
+uses. The seed is always made by the signer (or typed as words), shown
+as seed words and checked, and only then handed to a backend: the words
+restore the same wallet anywhere (with the same type/account and BIP39
+passphrase; for a multisig, with the descriptor). A key created inside a
+device (Secure Enclave, TPM, card) is never used as a seed: it has no
+words.
+
+- **Where the key lives**: in the wallet file (default, as now), or in
+  its own key file (one seed per file, its own unlock rules: several
+  signer keys of one multisig, each separately protected; key files can
+  live elsewhere, e.g. a USB stick or another computer). A multisig
+  records a signer key file like a device key.
+- **Slots** (like LUKS): the file's random key is sealed in one or more
+  slots: password (Argon2, as now), FIDO2 `hmac-secret` (YubiKey 5,
+  Security Key, Nitrokey 3, SoloKey), OpenPGP card decryption (YubiKey
+  OpenPGP, Nitrokey, Gnuk, smartcards; via PC/SC, not gpg: the signer may
+  not run programs), PIV (YubiKey PIV), Secure Enclave (Keychain, Touch
+  ID; needs Developer ID signing), TPM 2.0 (Windows, Linux). Rules
+  combine them: AND (password + YubiKey), OR (YubiKey A or B).
+- **Stored on a device** instead of a file: FIDO2 largeBlob, PIV or
+  OpenPGP data objects (per model: sizes, which need the PIN), TPM NV,
+  Keychain. Checked per model before use.
+- **What is stored**: BIP39 entropy (words can be shown again); the
+  BIP39 passphrase only if chosen ("ask every time" keeps it in no
+  backend); SLIP-39 shares as typed or made (a master secret alone cannot
+  give the same shares back); imported xprv/WIF as is.
+- **Rules**: a backend that can be lost (one YubiKey, one computer's chip)
+  needs a fallback: seed words checked at setup, or a second unlocker.
+  Protection is at rest only: unlocked, the seed is in the signer's
+  memory (only hardware wallets keep it off the computer); the signer
+  says so when every key of a vault is on this computer.
+- **Export**: a seed backup encrypted to an OpenPGP public key (opens
+  with plain gpg anywhere).
+- **Platforms**: Windows reaches FIDO2 keys only through its WebAuthn API;
+  PC/SC and TPM need narrow sandbox exceptions; Linux needs udev rules.
+- **Order**: key files with their own password (on slots from the
+  start) → FIDO2 slot and OR rules → largeBlob store → OpenPGP card / PIV
+  slots and the OpenPGP backup export → Secure Enclave / TPM (after
+  Developer ID signing is set up).
 
 ## Lightning (postponed)
 

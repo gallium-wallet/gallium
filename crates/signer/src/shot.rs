@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{PhysicalSize, Rgb8Pixel};
+use slint::{Model, PhysicalSize, Rgb8Pixel};
 
 use crate::Preview;
 
@@ -129,6 +129,15 @@ pub fn run(dir: &str) {
         save(&window, &dir.join("signer-watch-account.png"));
         p.ui.set_page(1);
         save(&window, &dir.join("signer-watch-address.png"));
+    }
+    // A multisig spend: which keys sign here, and how many after.
+    if let Some(i) = p.scenario_index("Multisig") {
+        p.set_scenario(i);
+        p.ui.set_page(1);
+        save(&window, &dir.join("signer-multisig.png"));
+        let last = p.ui.get_pages().row_count().saturating_sub(1);
+        p.ui.set_page(last as i32);
+        save(&window, &dir.join("signer-multisig-hold.png"));
     }
     // A refusal: the broken rule.
     if let Some(i) = p.scenario_index("Policy refusal") {

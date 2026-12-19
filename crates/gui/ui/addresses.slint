@@ -157,6 +157,10 @@ export component AddressesTab inherits VerticalLayout {
                         title: "Show on " + WalletUi.addr-device;
                         activated => { WalletUi.addr-action(row.id, "device"); }
                     }
+                    for dev[k] in WalletUi.addr-key-devices: MenuItem {
+                        title: "Show on " + dev;
+                        activated => { WalletUi.addr-action(row.id, "key:" + k); }
+                    }
                     if WalletUi.addr-selected-count <= 1: MenuItem {
                         title: "Spend from this address…";
                         activated => { WalletUi.addr-action(row.id, "spend"); }

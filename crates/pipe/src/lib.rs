@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -227,6 +227,10 @@ pub enum Request {
         descriptor: String,
         seeds: Vec<SeedId>,
         dust: u64,
+        /// Keys on hardware wallets: master fingerprint → device id. The
+        /// signer shows them; they sign on those devices.
+        #[serde(default)]
+        devices: std::collections::BTreeMap<String, String>,
     },
     /// *Device*: reviews and signs a PSBT with kept keys (a brain wallet
     /// sweep). Outputs paying the open wallet `to` are shown as going there.
@@ -313,6 +317,11 @@ pub enum Request {
     SignPsbt {
         wallet: WalletId,
         psbt: String,
+        /// A multisig key on a hardware wallet (its master fingerprint,
+        /// one of the wallet's `key_devices`): that device signs, after
+        /// the signer's own review. None: the wallet's own keys.
+        #[serde(default)]
+        key: Option<String>,
     },
     /// *Device*: shows one of the wallet's addresses (groups of four, its
     /// path, compartment and a QR code). The signer derives it itself and
@@ -325,6 +334,18 @@ pub enum Request {
         address: String,
         #[serde(default)]
         on_device: bool,
+        /// A multisig's address: the hardware wallet with this key (one of
+        /// the wallet's `key_devices`) shows it.
+        #[serde(default)]
+        key: Option<String>,
+    },
+    /// *Device*: a hardware wallet's extended public key at `path`
+    /// (`48'/0'/0'/2'`), as `[fingerprint/path]xpub`, for a multisig.
+    /// Answered with [`Response::SeedKey`].
+    DeviceKey {
+        device: String,
+        network: String,
+        path: String,
     },
 }
 

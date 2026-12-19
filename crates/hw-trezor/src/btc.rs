@@ -11,8 +11,11 @@ use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bitcoin::hashes::Hash;
 use bitcoin::secp256k1::{self, Secp256k1};
 use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
-use bitcoin::{Address, Network, NetworkKind, Psbt, PublicKey, Script, Transaction, TxOut, Txid};
+use bitcoin::{
+    Address, Network, NetworkKind, Psbt, PublicKey, Script, ScriptBuf, Transaction, TxOut, Txid,
+};
 use gallium_core::device::{Account, AccountXpub};
+use gallium_core::multisig::{MultiKey, Policy};
 use gallium_core::types::ScriptType;
 use gallium_hw::{Error, account_path};
 use prost::Message;
@@ -166,6 +169,103 @@ pub fn show_address(
             address_n: numbers(path),
             coin_name: Some(coin(network)),
             show_display: Some(true),
+            multisig: None,
+            script_type: Some(t),
+            chunkify: Some(true),
+        },
+        ty::ADDRESS,
+    )?;
+    Ok(a.address)
+}
+
+/// The extended public key at `path` with the master fingerprint.
+pub fn key(c: &mut Client, network: Network, path: &DerivationPath) -> Result<MultiKey, Error> {
+    let k = public_key(c, network, path, input::SPENDADDRESS)?;
+    let fingerprint = match k.root_fingerprint {
+        Some(fp) => Fingerprint::from(fp.to_be_bytes()),
+        None => root_fingerprint(c, network)?,
+    };
+    let xpub = plain_xpub(&k.xpub)?;
+    if xpub.network != NetworkKind::from(network) || usize::from(xpub.depth) != path.len() {
+        return Err(Error::Device(format!(
+            "Trezor: key for {path} is not of this network"
+        )));
+    }
+    Ok(MultiKey {
+        fingerprint,
+        path: path.clone(),
+        xpub,
+    })
+}
+
+/// A key as Trezor takes it.
+fn node(x: &Xpub) -> proto::HdNode {
+    proto::HdNode {
+        depth: u32::from(x.depth),
+        fingerprint: u32::from_be_bytes(x.parent_fingerprint.to_bytes()),
+        child_num: u32::from(x.child_number),
+        chain_code: x.chain_code.to_bytes().to_vec(),
+        public_key: x.public_key.serialize().to_vec(),
+    }
+}
+
+/// The multisig at `change`/`index`, as Trezor takes it: every account
+/// key in the policy's order (Trezor sorts the derived keys itself).
+fn multisig(p: &Policy, change: bool, index: u32) -> proto::Multisig {
+    proto::Multisig {
+        signatures: vec![Vec::new(); p.keys.len()],
+        m: p.threshold as u32,
+        nodes: p.keys.iter().map(|k| node(&k.xpub)).collect(),
+        address_n: vec![u32::from(change), index],
+        pubkeys_order: Some(proto::LEXICOGRAPHIC),
+    }
+}
+
+fn multi_type(st: ScriptType) -> Option<i32> {
+    match st {
+        ScriptType::P2wshMulti => Some(input::SPENDWITNESS),
+        ScriptType::P2shP2wshMulti => Some(input::SPENDP2SHWITNESS),
+        _ => None,
+    }
+}
+
+/// This Trezor's key in `p`, if it holds one.
+fn own_key(c: &mut Client, network: Network, p: &Policy) -> Result<MultiKey, Error> {
+    let fp = root_fingerprint(c, network)?;
+    p.keys
+        .iter()
+        .find(|k| k.fingerprint == fp)
+        .cloned()
+        .ok_or_else(|| {
+            Error::Device(format!(
+                "this Trezor [{fp}] holds none of the multisig's keys (another passphrase?)"
+            ))
+        })
+}
+
+/// Shows the multisig's address at `change`/`index` on the Trezor.
+pub fn show_multisig_address(
+    c: &mut Client,
+    network: Network,
+    p: &Policy,
+    change: bool,
+    index: u32,
+) -> Result<String, Error> {
+    let t = multi_type(p.script_type).ok_or_else(|| bad("not a multisig type"))?;
+    let k = own_key(c, network, p)?;
+    let rest = [
+        bitcoin::bip32::ChildNumber::from_normal_idx(u32::from(change))
+            .map_err(|_| bad("index"))?,
+        bitcoin::bip32::ChildNumber::from_normal_idx(index).map_err(|_| bad("index"))?,
+    ];
+    c.prompt(gallium_hw::Prompt::Confirm);
+    let a: proto::Address = c.call(
+        ty::GET_ADDRESS,
+        &proto::GetAddress {
+            address_n: numbers(&k.path.extend(rest)),
+            coin_name: Some(coin(network)),
+            show_display: Some(true),
+            multisig: Some(multisig(p, change, index)),
             script_type: Some(t),
             chunkify: Some(true),
         },
@@ -239,9 +339,33 @@ struct Spend {
     /// The ECDSA key (not for taproot).
     key: Option<PublicKey>,
     utxo: TxOut,
+    /// A multisig input: Trezor's description and the witness script.
+    multi: Option<(proto::Multisig, ScriptBuf)>,
 }
 
-fn spend(psbt: &Psbt, i: usize, fp: Fingerprint) -> Result<Spend, Error> {
+/// A multisig input or change output of `p` with our key: the key's
+/// path and (change, index), once its scripts are checked to be `p`'s.
+fn multi_place(
+    p: &Policy,
+    fp: Fingerprint,
+    bip32: &std::collections::BTreeMap<secp256k1::PublicKey, (Fingerprint, DerivationPath)>,
+    witness_script: Option<&ScriptBuf>,
+    spk: &Script,
+) -> Option<(DerivationPath, PublicKey, bool, u32)> {
+    let secp = Secp256k1::verification_only();
+    bip32.iter().find_map(|(pk, (f, path))| {
+        if *f != fp {
+            return None;
+        }
+        let (change, index) = p.locate(fp, path)?;
+        let ws = p.witness_script(&secp, change, index)?;
+        let ok = witness_script == Some(&ws)
+            && gallium_core::multisig::script_pubkey(p.script_type, &ws).as_deref() == Some(spk);
+        ok.then(|| (path.clone(), PublicKey::new(*pk), change, index))
+    })
+}
+
+fn spend(psbt: &Psbt, i: usize, fp: Fingerprint, ms: Option<&Policy>) -> Result<Spend, Error> {
     let pin = &psbt.inputs[i];
     let op = psbt.unsigned_tx.input[i].previous_output;
     let utxo = pin
@@ -274,9 +398,30 @@ fn spend(psbt: &Psbt, i: usize, fp: Fingerprint) -> Result<Spend, Error> {
         (input::SPENDP2SHWITNESS, ecdsa())
     } else if spk.is_p2pkh() {
         (input::SPENDADDRESS, ecdsa())
+    } else if spk.is_p2wsh() || spk.is_p2sh() {
+        let p = ms.ok_or_else(|| {
+            Error::Device(format!(
+                "input {i} is a multisig, but this is no multisig wallet"
+            ))
+        })?;
+        let kind = multi_type(p.script_type).ok_or_else(|| bad("not a multisig type"))?;
+        let ws = pin.witness_script.as_ref();
+        let (path, key, change, index) = multi_place(p, fp, &pin.bip32_derivation, ws, spk)
+            .ok_or_else(|| {
+                Error::Device(format!(
+                    "input {i} is not of this multisig with this Trezor's key (another passphrase?)"
+                ))
+            })?;
+        return Ok(Spend {
+            kind,
+            path,
+            key: Some(key),
+            utxo,
+            multi: Some((multisig(p, change, index), ws.cloned().unwrap_or_default())),
+        });
     } else {
         return Err(Error::Device(format!(
-            "input {i}: a Trezor signs single-key inputs only (multisig comes later)"
+            "input {i}: a kind of script a Trezor does not sign"
         )));
     };
     let (path, key) = found.ok_or_else(|| {
@@ -289,6 +434,7 @@ fn spend(psbt: &Psbt, i: usize, fp: Fingerprint) -> Result<Spend, Error> {
         path,
         key,
         utxo,
+        multi: None,
     })
 }
 
@@ -305,6 +451,7 @@ fn tx_output(
     j: usize,
     fp: Fingerprint,
     network: Network,
+    ms: Option<&Policy>,
 ) -> Result<proto::TxOutput, Error> {
     let o = &psbt.unsigned_tx.output[j];
     let po = &psbt.outputs[j];
@@ -315,6 +462,24 @@ fn tx_output(
             amount,
             script_type: Some(output::PAYTOOPRETURN),
             op_return_data: Some(op_return_data(spk)),
+            ..Default::default()
+        });
+    }
+    // Multisig change: by path and the multisig, so Trezor checks it is
+    // the same multisig as the inputs.
+    if let Some(p) = ms
+        && let Some((path, _, change, index)) =
+            multi_place(p, fp, &po.bip32_derivation, po.witness_script.as_ref(), spk)
+    {
+        let kind = match p.script_type {
+            ScriptType::P2shP2wshMulti => output::PAYTOP2SHWITNESS,
+            _ => output::PAYTOWITNESS,
+        };
+        return Ok(proto::TxOutput {
+            address_n: numbers(&path),
+            amount,
+            script_type: Some(kind),
+            multisig: Some(multisig(p, change, index)),
             ..Default::default()
         });
     }
@@ -418,14 +583,20 @@ fn prev_answer(prev: &Transaction, kind: i32, idx: usize) -> Result<Vec<u8>, Err
 
 /// Signs the PSBT's inputs on the Trezor (it shows the outputs and fee
 /// and the user confirms there) and adds the signatures, each checked.
-pub fn sign(c: &mut Client, psbt: &mut Psbt, network: Network) -> Result<(), Error> {
+/// `ms`: the wallet's multisig, for a multisig wallet.
+pub fn sign(
+    c: &mut Client,
+    psbt: &mut Psbt,
+    network: Network,
+    ms: Option<&Policy>,
+) -> Result<(), Error> {
     let tx = psbt.unsigned_tx.clone();
     if tx.input.is_empty() || psbt.inputs.len() != tx.input.len() {
         return Err(bad("nothing to sign"));
     }
     let fp = root_fingerprint(c, network)?;
     let spends = (0..tx.input.len())
-        .map(|i| spend(psbt, i, fp))
+        .map(|i| spend(psbt, i, fp, ms))
         .collect::<Result<Vec<_>, _>>()?;
     let inputs: Vec<proto::TxInput> = spends
         .iter()
@@ -436,11 +607,12 @@ pub fn sign(c: &mut Client, psbt: &mut Psbt, network: Network) -> Result<(), Err
             prev_index: i.previous_output.vout,
             sequence: Some(i.sequence.0),
             script_type: Some(s.kind),
+            multisig: s.multi.as_ref().map(|m| m.0.clone()),
             amount: s.utxo.value.to_sat(),
         })
         .collect();
     let outputs = (0..tx.output.len())
-        .map(|j| tx_output(psbt, j, fp, network))
+        .map(|j| tx_output(psbt, j, fp, network, ms))
         .collect::<Result<Vec<_>, _>>()?;
     let prevs: HashMap<Txid, &Transaction> = psbt
         .inputs
@@ -548,6 +720,13 @@ fn add_signatures(
         let key = s.key.ok_or_else(|| wrong(i))?;
         let der = secp256k1::ecdsa::Signature::from_der(sig).map_err(|_| wrong(i))?;
         let msg = match s.kind {
+            _ if s.multi.is_some() => {
+                let ws = &s.multi.as_ref().ok_or_else(|| wrong(i))?.1;
+                let h = cache
+                    .p2wsh_signature_hash(i, ws, s.utxo.value, EcdsaSighashType::All)
+                    .map_err(|_| wrong(i))?;
+                secp256k1::Message::from_digest(h.to_byte_array())
+            }
             input::SPENDADDRESS => {
                 let h = cache
                     .legacy_signature_hash(i, spk, EcdsaSighashType::All.to_u32())

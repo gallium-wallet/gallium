@@ -207,6 +207,7 @@ mod tests {
             label: String::new(),
             ours: false,
             conflicted: false,
+            replaced_by: None,
             server_dropped: false,
         }
     }

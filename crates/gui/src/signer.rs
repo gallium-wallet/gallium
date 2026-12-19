@@ -94,6 +94,12 @@ pub enum Purpose {
         row: usize,
         seed: gallium_pipe::SeedId,
     },
+    /// The multisig key of the hardware wallet of `row` (`device`, the
+    /// row's device when asked).
+    MsDevKey {
+        row: usize,
+        device: i32,
+    },
     /// A brain wallet sweep, signed by the signer.
     SweepSign,
     /// More to watch in an open wallet.

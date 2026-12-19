@@ -37,6 +37,9 @@ pub struct WalletData {
     /// The hardware wallet holding the keys (see `Wallet::device`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Multisig keys on hardware wallets (see `Wallet::key_devices`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub key_devices: std::collections::BTreeMap<String, String>,
     /// Version 1 kept secrets here; read for migration, never written.
     #[serde(default, skip_serializing)]
     pub mnemonic: Option<String>,
@@ -259,6 +262,7 @@ fn decode_txs(b: &[u8]) -> Result<Vec<WalletTx>, RestoreError> {
             ours: flags & 1 != 0,
             server_dropped: flags & 2 != 0,
             conflicted: false,
+            replaced_by: None,
         });
     }
     Ok(out)
@@ -466,6 +470,7 @@ impl Wallet {
             demo: self.demo,
             has_seed: self.has_seed,
             device: self.device.clone(),
+            key_devices: self.key_devices.clone(),
             mnemonic: None,
             master: None,
             keychains,
@@ -535,6 +540,7 @@ impl Wallet {
         w.demo = d.demo;
         w.has_seed = d.has_seed || d.mnemonic.is_some();
         w.device = d.device.clone();
+        w.key_devices = d.key_devices.clone();
         w.gap_limit = d.gap_limit.max(1);
         w.dust_threshold = Amount::from_sat(d.dust_threshold);
         w.compartments = d

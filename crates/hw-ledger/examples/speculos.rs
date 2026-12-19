@@ -77,6 +77,7 @@ fn approves(texts: &[String]) -> bool {
         "Sign message",
         "Confirm",
         "Allow",
+        "Register account",
     ]
     .iter()
     .any(|w| t.starts_with(w) || t.contains(&format!(" {w}")))
@@ -238,6 +239,35 @@ fn main() {
             t.short(),
             psbt.extract_tx_unchecked_fee_rate().compute_txid()
         );
+    }
+    // A 2-of-3 with the Ledger as one key, both multisig kinds: its key,
+    // registration (on first use), an address on its screen, a
+    // transaction with multisig change that it signs and another key
+    // completes.
+    for st in ScriptType::MULTI {
+        use gallium_hw::{Multisig, testing};
+        let p = testing::policy(SEED, NET, st);
+        let k = ledger.key(NET, &p.keys[0].path, &ui).expect("multisig key");
+        assert_eq!(k, p.keys[0], "{} key", st.short());
+        let ms = Multisig {
+            name: "Gallium test",
+            policy: &p,
+        };
+        let shown = ledger
+            .show_multisig_address(NET, ms, false, 3, &ui)
+            .expect("multisig address");
+        let secp = Secp256k1::verification_only();
+        assert_eq!(shown, p.address(&secp, false, 3, NET).unwrap().to_string());
+        let mut psbt = testing::psbt(&p, NET);
+        ledger
+            .sign_multisig(&mut psbt, NET, ms, &ui)
+            .expect("sign multisig");
+        assert!(psbt.inputs.iter().all(|i| i.partial_sigs.len() == 1));
+        assert!(
+            testing::cosign(&mut psbt, testing::OTHERS[0], NET),
+            "complete"
+        );
+        println!("multisig {} {shown} signed", st.short());
     }
     println!("OK Ledger ({:.1}s)", t0.elapsed().as_secs_f32());
     std::process::exit(0);

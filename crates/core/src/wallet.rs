@@ -102,6 +102,10 @@ pub struct WalletTx {
     /// Loses a conflict (double spend) with another transaction; its effects
     /// are not counted.
     pub conflicted: bool,
+    /// The conflict was lost to this transaction of ours (a fee bump or a
+    /// cancel; for a child of a replaced one, what replaced its parent):
+    /// expected, no alert.
+    pub replaced_by: Option<Txid>,
 }
 
 /// Something the user must know about: the server sent data that failed
@@ -160,6 +164,8 @@ pub struct TxSummary {
     pub label: String,
     pub ours: bool,
     pub conflicted: bool,
+    /// Replaced by this transaction of ours (see `WalletTx::replaced_by`).
+    pub replaced_by: Option<Txid>,
     pub server_dropped: bool,
 }
 
@@ -218,6 +224,10 @@ pub struct Wallet {
     /// The hardware wallet that holds the keys (`"passport"`), if any:
     /// the wallet then has no keys of its own but can still sign.
     pub device: Option<String>,
+    /// Multisig keys held by hardware wallets: master fingerprint (hex)
+    /// → device id (`"trezor"`). They sign there; other keys sign on the
+    /// signer (seeds in the file) or elsewhere (Copy PSBT).
+    pub key_devices: BTreeMap<String, String>,
     pub(crate) keychains: Vec<Keychain>,
     pub(crate) compartments: Vec<Compartment>,
     pub(crate) addrs: Vec<AddressInfo>,
@@ -255,6 +265,7 @@ impl Wallet {
             demo: false,
             has_seed: false,
             device: None,
+            key_devices: BTreeMap::new(),
             keychains: Vec::new(),
             compartments: vec![Compartment {
                 id: DEFAULT_COMPARTMENT,
@@ -1083,7 +1094,7 @@ impl Wallet {
         &self.alerts
     }
 
-    fn alert(&mut self, text: String, txid: Option<Txid>) {
+    pub(crate) fn alert(&mut self, text: String, txid: Option<Txid>) {
         let time = self.tip.1;
         self.alerts.push(Alert { time, text, txid });
     }
@@ -1103,6 +1114,7 @@ impl Wallet {
                 ours: true,
                 server_dropped: false,
                 conflicted: false,
+                replaced_by: None,
             },
         );
         self.recompute();
@@ -1254,6 +1266,7 @@ impl Wallet {
                             ours: false,
                             server_dropped: false,
                             conflicted: false,
+                            replaced_by: None,
                         },
                     );
                 }
@@ -1264,7 +1277,9 @@ impl Wallet {
                 }
                 ChainEvent::Dropped { txid } => match self.txs.get_mut(&txid) {
                     Some(t) if t.ours => {
-                        if !t.server_dropped && t.status == TxStatus::Mempool {
+                        // Gone because it lost a conflict: said by the
+                        // conflict (an alert only if someone else won).
+                        if !t.server_dropped && t.status == TxStatus::Mempool && !t.conflicted {
                             t.server_dropped = true;
                             self.alert(
                                 format!(
@@ -1352,12 +1367,37 @@ impl Wallet {
             }
             lost.extend(more);
         }
+        // Who finally won: follows a loser's winner while that lost too
+        // (a child of a replaced transaction lost to its parent's loss).
+        let root = |mut id: Txid| {
+            for _ in 0..=lost.len() {
+                match lost.get(&id) {
+                    Some(w) => id = *w,
+                    None => break,
+                }
+            }
+            id
+        };
+        let winners: HashMap<Txid, Txid> = lost.iter().map(|(id, w)| (*id, root(*w))).collect();
+        let replaced: HashMap<Txid, Txid> = winners
+            .iter()
+            .filter(|(_, w)| self.txs.get(*w).is_some_and(|t| t.ours))
+            .map(|(id, w)| (*id, *w))
+            .collect();
+        // Alerts older versions raised for our own replacements (or the
+        // server's "left the mempool" that followed them) go away.
+        self.alerts.retain(|a| {
+            !(a.txid.is_some_and(|t| replaced.contains_key(&t))
+                && (a.text.contains(" was replaced by ") || a.text.contains(" left the mempool")))
+        });
         let mut new_alerts = Vec::new();
         for (id, t) in self.txs.iter_mut() {
             let was = t.conflicted;
             t.conflicted = lost.contains_key(id);
-            if t.conflicted && !was && t.ours {
-                new_alerts.push((*id, lost[id]));
+            t.replaced_by = replaced.get(id).copied();
+            // Replaced by our own bump or cancel: what the user asked for.
+            if t.conflicted && !was && t.ours && t.replaced_by.is_none() {
+                new_alerts.push((*id, winners[id]));
             }
         }
         for (ours, winner) in new_alerts {
@@ -1477,6 +1517,7 @@ impl Wallet {
                 label: self.tx_labels.get(&t.txid).cloned().unwrap_or_default(),
                 ours: t.ours,
                 conflicted: t.conflicted,
+                replaced_by: t.replaced_by,
                 server_dropped: t.server_dropped,
             });
         }

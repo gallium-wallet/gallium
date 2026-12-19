@@ -69,6 +69,8 @@ export global WalletUi {
     in property <string> addresses-count;
     // The wallet's hardware wallet ("BitBox02", "Passport"; "" none).
     in property <string> addr-device;
+    // A multisig's keys on hardware wallets ("Trezor [1a2b3c4d]").
+    in property <[string]> addr-key-devices;
     in-out property <int> addr-kind: 0;
     in-out property <int> addr-filter: 0;
     in-out property <bool> addr-show-unused;

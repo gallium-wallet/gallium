@@ -335,11 +335,47 @@ fn main() {
         );
         println!("passphrase asked again after a refusal");
     }
+    multisig(&trezor, &ui);
     let _ = std::fs::remove_dir_all(dir);
     println!("OK {model} ({:.1}s)", t0.elapsed().as_secs_f32());
 }
 
 use bitcoin::hashes::Hash;
+
+/// A 2-of-3 with the Trezor as one key, both multisig kinds: its key,
+/// an address on its screen, a transaction (with multisig change) that it
+/// signs and another key completes.
+fn multisig(trezor: &Trezor, ui: &TestUi) {
+    use gallium_hw::{Multisig, testing};
+    for st in ScriptType::MULTI {
+        let p = testing::policy(SEED, NET, st);
+        let k = trezor.key(NET, &p.keys[0].path, ui).expect("multisig key");
+        assert_eq!(k, p.keys[0], "{} key", st.short());
+        let ms = Multisig {
+            name: "Gallium test",
+            policy: &p,
+        };
+        let secp = Secp256k1::verification_only();
+        let shown = trezor
+            .show_multisig_address(NET, ms, false, 3, ui)
+            .expect("multisig address");
+        assert_eq!(shown, p.address(&secp, false, 3, NET).unwrap().to_string());
+        let mut psbt = testing::psbt(&p, NET);
+        trezor
+            .sign_multisig(&mut psbt, NET, ms, ui)
+            .expect("sign multisig");
+        assert!(
+            psbt.inputs.iter().all(|i| i.partial_sigs.len() == 1),
+            "one signature each"
+        );
+        gallium_hw::check_signatures(&psbt).expect("signatures");
+        assert!(
+            testing::cosign(&mut psbt, testing::OTHERS[1], NET),
+            "complete"
+        );
+        println!("multisig {} {shown} signed", st.short());
+    }
+}
 
 fn test_psbt(keys: &Keys) -> Psbt {
     let kinds = ScriptType::ALL;

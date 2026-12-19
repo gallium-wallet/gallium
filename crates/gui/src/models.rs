@@ -73,11 +73,80 @@ impl HistoryModel {
     }
 }
 
+/// What a transaction did, as History says it, with the user's label first
+/// (the old default "Cancelled" label counts as none).
+fn plain(s: &TxSummary) -> String {
+    let who = s.counterparty.as_deref().unwrap_or_default();
+    match s.kind {
+        TxKind::Incoming => format!("↓ {who}"),
+        TxKind::Outgoing => format!("↑ {who}"),
+        TxKind::Internal => "Internal transfer".into(),
+    }
+}
+
+/// A replacement that pays only this wallet: a cancel.
+fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
+    s.replaced_by
+        .and_then(|r| w.summary(&r))
+        .is_some_and(|r| r.kind != TxKind::Outgoing)
+}
+
+pub fn describe(w: &Wallet, s: &TxSummary) -> String {
+    let label = if s.label == "Cancelled" {
+        ""
+    } else {
+        s.label.as_str()
+    };
+    let what = if label.is_empty() {
+        plain(s)
+    } else {
+        label.to_string()
+    };
+    // Replaced by one of ours: what happened instead.
+    if s.replaced_by.is_some() {
+        return if replaced_by_cancel(w, s) {
+            format!("✕ {what} · cancelled, the coins came back")
+        } else {
+            format!("{what} · replaced by a higher fee")
+        };
+    }
+    // The one that replaced others: what it replaced.
+    let old = w
+        .history()
+        .iter()
+        .find(|o| o.replaced_by == Some(s.txid) && o.txid != s.txid);
+    match old {
+        Some(o) if s.kind != TxKind::Outgoing => {
+            let theirs = if o.label.is_empty() || o.label == "Cancelled" {
+                plain(o)
+            } else {
+                o.label.clone()
+            };
+            if label.is_empty() {
+                format!("↩ Cancel of {theirs} · coins back to you")
+            } else {
+                format!("↩ {label}")
+            }
+        }
+        Some(_) => format!("{what} · fee raised"),
+        None => what,
+    }
+}
+
 /// A transaction's status text and state (0 unconfirmed, 1 confirming,
 /// 2 final, 3 problem), as History shows it.
 pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
     let conf = w.confirmations(s.height);
     match conf {
+        _ if s.replaced_by.is_some() => (
+            if replaced_by_cancel(w, s) {
+                "cancelled"
+            } else {
+                "replaced"
+            }
+            .to_string(),
+            2,
+        ),
         _ if s.conflicted => ("conflicted".to_string(), 3),
         0 if s.server_dropped => ("dropped?".to_string(), 3),
         0 => ("unconfirmed".to_string(), 0),
@@ -101,16 +170,7 @@ impl Model for HistoryModel {
         let first = s.compartments.first().copied().unwrap_or(0);
         let (compartment, color) = comp_style(&w, first);
         // The whole address: the cell elides it only in a narrow window.
-        let who = s.counterparty.as_deref().unwrap_or_default();
-        let description = if !s.label.is_empty() {
-            s.label.clone()
-        } else {
-            match s.kind {
-                TxKind::Incoming => format!("↓ {who}"),
-                TxKind::Outgoing => format!("↑ {who}"),
-                TxKind::Internal => "Internal transfer".into(),
-            }
-        };
+        let description = describe(&w, s);
         Some(HistoryRow {
             txid: s.txid.to_string().into(),
             date: fmt::date(s.time).into(),

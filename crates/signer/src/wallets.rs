@@ -175,6 +175,7 @@ impl OpenWallet {
             || d.demo != self.public.demo
             || d.has_seed != self.public.has_seed
             || d.device != self.public.device
+            || d.key_devices != self.public.key_devices
         {
             return Err("name, network and kind of a wallet cannot change".into());
         }

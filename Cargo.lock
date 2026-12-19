@@ -2019,6 +2019,7 @@ dependencies = [
 name = "gallium-hw"
 version = "0.0.1"
 dependencies = [
+ "bip39",
  "bitcoin",
  "gallium-core",
  "thiserror 2.0.21",
@@ -2050,6 +2051,7 @@ dependencies = [
  "gallium-hw",
  "gallium-usb",
  "ledger_bitcoin_client",
+ "serde_json",
 ]
 
 [[package]]

@@ -28,14 +28,47 @@ export struct FoundAccount {
 }
 
 /// One key of a multisig: where it comes from (0 a new seed on the
-/// signer, 1 seed words typed there, 2 an extended public key), the
+/// signer, 1 seed words typed there, 2 an extended public key, 3 a
+/// hardware wallet: `device`, 0 BitBox02, 1 Trezor, 2 Ledger), the
 /// pasted key, and how it stands.
 export struct MsKey {
     source: int,
+    device: int,
+    // Imported (descriptor, setup file): where it is, `place` (0
+    // elsewhere, 1 seed words here, 2.. BitBox02, Trezor, Ledger), and
+    // its fingerprint.
+    pasted: bool,
+    place: int,
+    fp: string,
     text: string,
     status: string,
     ok: bool,
     busy: bool,
+}
+
+/// Removes a row: a trash can, red while hovered.
+component TrashButton inherits Rectangle {
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: touch.has-hover && root.enabled ? Theme.negative.transparentize(0.88) : transparent;
+    Path {
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: !root.enabled ? Theme.muted.transparentize(0.5) : touch.has-hover ? Theme.negative : Theme.muted;
+        stroke-width: 1.8px;
+        fill: transparent;
+        commands: "M3 6 L21 6 M9 6 L9 3.5 L15 3.5 L15 6 M5.5 6 L6.8 20.5 L17.2 20.5 L18.5 6 M10 10 L10 17 M14 10 L14 17";
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
 }
 
 /// A choice as a card: click to select.
@@ -237,14 +270,12 @@ global Kinds {
         { mark: "bc1p", title: "Taproot", detail: "bc1p… addresses. Lowest fees for most spends, more private; a few services cannot pay to it yet.", badge: "BIP86", enabled: true },
         { mark: "3", title: "Nested SegWit", detail: "3… addresses. For old wallets and services that cannot pay to bc1.", badge: "BIP49", enabled: true },
         { mark: "1", title: "Legacy", detail: "1… addresses. Highest fees; only to match a very old wallet.", badge: "BIP44", enabled: true },
-        { mark: "M", title: "Multisig", detail: "Several keys (e.g. 2 of 3, on different devices); any m of them can spend. Coming after single-key wallets.", badge: "BIP48", enabled: true },
     ];
     out property <[WizOption]> testnet: [
         { mark: "tb1q", title: "Native SegWit", detail: "tb1q… addresses. Recommended.", badge: "BIP84", enabled: true },
         { mark: "tb1p", title: "Taproot", detail: "tb1p… addresses.", badge: "BIP86", enabled: true },
         { mark: "2", title: "Nested SegWit", detail: "2… addresses.", badge: "BIP49", enabled: true },
         { mark: "m/n", title: "Legacy", detail: "m… or n… addresses.", badge: "BIP44", enabled: true },
-        { mark: "M", title: "Multisig", detail: "Several keys; any m of them can spend.", badge: "BIP48", enabled: true },
     ];
     out property <[string]> names: ["Native SegWit", "Taproot", "Nested SegWit", "Legacy", "Multisig"];
     out property <[int]> purpose: [84, 86, 49, 44, 48];
@@ -255,21 +286,23 @@ global Starts {
     // New wallet: (source, device) per card.
     out property <[WizOption]> new-cards: [
         { mark: "GS", title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { mark: "M", title: "Multisig vault", detail: "Several keys (e.g. 2 of 3) on different devices, signer seeds or with other people; any chosen number of them can spend.", badge: "", enabled: true },
         Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5],
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
     ];
-    out property <[int]> new-sources: [0, 2, 2, 2, 2, 2, 4, 3];
-    out property <[int]> new-devices: [0, 1, 2, 3, 4, 5, 0, 0];
+    out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 4, 3];
+    out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 0, 0];
     out property <[WizOption]> import-cards: [
         { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
+        { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
         { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger or Passport: its accounts are found and watched; it signs.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "!", title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
     ];
-    out property <[int]> import-sources: [1, 2, 3, 4, 5];
-    out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet"];
+    out property <[int]> import-sources: [1, 6, 2, 3, 4, 5];
+    out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet", "Multisig vault"];
 }
 
 export component WalletWizard inherits Window {
@@ -281,7 +314,7 @@ export component WalletWizard inherits Window {
     // The card picked on the first page.
     in-out property <int> choice: 0;
     // Sources: 0 new seed, 1 seed words, 2 hardware, 3 private keys,
-    // 4 watch-only, 5 brain wallet.
+    // 4 watch-only, 5 brain wallet, 6 multisig vault.
     out property <int> source: root.importing ? Starts.import-sources[root.choice] : Starts.new-sources[root.choice];
     // Hardware: picked on the first page (New) or on Details (Import).
     in-out property <int> hw-device: 1;
@@ -292,9 +325,9 @@ export component WalletWizard inherits Window {
     in-out property <bool> advanced;
     in-out property <int> account: 0;
     in-out property <string> custom-path;
-    in-out property <bool> hw-multisig;
     in-out property <int> threshold: 2;
-    in-out property <int> keys: 3;
+    // Multisig: the number of keys (the rows').
+    in property <int> keys: 0;
     in-out property <int> new-words: 0;
     in-out property <bool> passphrase;
     // Seed words: format (0 BIP39, 1 SLIP-39 shares) and length; a
@@ -302,7 +335,6 @@ export component WalletWizard inherits Window {
     in-out property <int> seed-format: 0;
     in-out property <int> words: 0;
     in-out property <int> share-words: 0;
-    in-out property <bool> seed-multisig;
     // Multisig: script (0 P2WSH, 1 P2SH-P2WSH), the keys, whether they
     // make a valid wallet, and its descriptor.
     in-out property <int> ms-script: 0;
@@ -310,6 +342,11 @@ export component WalletWizard inherits Window {
     in property <bool> ms-ready;
     in property <string> ms-status;
     in property <string> ms-descriptor;
+    in property <[string]> ms-warnings;
+    // Some keys are seeds on the signer (they go in the wallet file).
+    in property <bool> ms-has-seeds;
+    // A key is being made or read: the list stays as it is meanwhile.
+    in property <bool> ms-busy;
     in-out property <string> pasted-descriptor;
     // Brain wallet sweep: the coins found, and whether they can be swept.
     in property <string> sweep-status;
@@ -325,7 +362,6 @@ export component WalletWizard inherits Window {
     changed passphrase => { root.seed-changed(); }
     changed seed-format => { root.seed-changed(); }
     changed share-words => { root.seed-changed(); }
-    changed keys => { root.ms-changed(); }
     changed threshold => { root.ms-changed(); }
     changed ms-script => { root.ms-changed(); }
     changed account => { root.ms-changed(); }
@@ -354,9 +390,15 @@ export component WalletWizard inherits Window {
     // Private keys or a brain wallet's phrase, on the signer.
     callback enter-keys();
     callback ms-changed();
-    callback ms-source(int, int);
     callback ms-text(int, string);
     callback ms-seed(int);
+    callback ms-device(int, int);
+    callback ms-add(int);
+    callback ms-place(int, int);
+    callback ms-paste-clipboard();
+    // The threshold was set by hand: it no longer follows the keys.
+    callback ms-threshold-set();
+    callback ms-remove(int);
     callback ms-paste(string);
     callback copy-descriptor();
     callback toggle-account(int);
@@ -374,24 +416,25 @@ export component WalletWizard inherits Window {
     // Pages: 0 start, 1 type, 2 details, 3 multisig keys, 4 seed / enter /
     // connect, 5 accounts, 6 finish.
     in-out property <int> position: 0;
-    out property <bool> multisig: root.source == 0 ? root.kind == 4 : root.source == 1 ? root.seed-multisig : root.source == 2 && root.hw-multisig;
-    property <[int]> sequence: root.source == 0
-        ? (root.multisig ? [0, 1, 3, 6] : [0, 1, 4, 6])
-        : root.source == 1 ? (root.multisig ? [0, 2, 3, 6] : [0, 2, 4, 5, 6])
-        : root.source == 2 ? (root.multisig ? [0, 2, 3, 4, 6] : [0, 2, 4, 5, 6])
+    out property <bool> multisig: root.source == 6;
+    property <[int]> sequence: root.source == 0 ? [0, 1, 4, 6]
+        : root.source == 1 ? [0, 2, 4, 5, 6]
+        : root.source == 2 ? [0, 2, 4, 5, 6]
+        : root.source == 6 ? [0, 3, 6]
         : root.source == 3 ? [0, 2, 4, 5, 6]
         : root.source == 5 ? [0, 2, 4, 6]
         : [0, 2, 6];
-    property <[string]> steps: root.source == 0
-        ? (root.multisig ? ["Start", "Type", "Keys", "Finish"] : ["Start", "Type", "Seed", "Finish"])
-        : root.source == 1 ? (root.multisig ? ["Start", "Details", "Keys", "Finish"] : ["Start", "Details", "Enter", "Accounts", "Finish"])
-        : root.source == 2 ? (root.multisig ? ["Start", "Details", "Keys", "Connect", "Finish"] : ["Start", "Details", "Connect", "Accounts", "Finish"])
+    property <[string]> steps: root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
+        : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
+        : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]
+        : root.source == 6 ? ["Start", "Keys", "Finish"]
         : root.source == 3 ? ["Start", "Details", "Enter", "Addresses", "Finish"]
         : root.source == 5 ? ["Start", "Details", "Phrase", "Sweep"]
         : ["Start", "Details", "Finish"];
     property <int> page: root.sequence[root.position];
     property <bool> last: root.position >= root.sequence.length - 1;
     property <string> coin: root.network == 0 ? "0'" : "1'";
+    property <string> ms-key-path: "m/48'/" + root.coin + "/" + root.account + "'/" + (root.ms-script == 0 ? "2'" : "1'");
     property <string> standard-path: root.multisig
         ? "m/48'/" + root.coin + "/" + root.account + "'/2'"
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
@@ -400,10 +443,10 @@ export component WalletWizard inherits Window {
     property <bool> device-reads: root.device == 1 || root.device == 2 || root.device == 3 || root.device == 4;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
-        : root.page == 3 ? root.source == 2 || root.ms-ready
+        : root.page == 3 ? root.ms-ready
         : root.page == 4 && (root.source == 0 || root.source == 1 || root.source == 3) ? root.seed-ok
         : root.page == 4 && root.source == 5 ? root.sweep-ready
-        : root.page == 4 && root.source == 2 && root.device-reads ? root.seed-ok && !root.multisig
+        : root.page == 4 && root.source == 2 && root.device-reads ? root.seed-ok
         : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device-reads)) ? !root.scanning && root.any-account
         : root.page == 6 ? (root.source == 5 ? root.sweep-ready : root.name != "")
         : true;
@@ -548,10 +591,6 @@ export component WalletWizard inherits Window {
                         text: "The wallet uses a passphrase (\"25th word\")";
                         checked <=> root.passphrase;
                     }
-                    if root.seed-format == 0: CheckBox {
-                        text: "Multisig: this seed is one key of several";
-                        checked <=> root.seed-multisig;
-                    }
                 }
 
                 // ---- details: hardware wallet
@@ -573,11 +612,7 @@ export component WalletWizard inherits Window {
                         font-size: Theme.font-large;
                         font-weight: 600;
                     }
-                    CheckBox {
-                        text: "Multisig: this device is one of several keys";
-                        checked <=> root.hw-multisig;
-                    }
-                    Muted { text: root.hw-multisig ? "The device's multisig key is read next; the other keys are added after it." : "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
+                    Muted { text: "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
                 }
 
                 // ---- details: private keys
@@ -637,71 +672,24 @@ export component WalletWizard inherits Window {
                     Muted { text: "The phrase is typed on Gallium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
                 }
 
-                // ---- multisig keys (Gallium Signer and extended public keys)
-                if root.page == 3 && root.source != 2: VerticalLayout {
+                // ---- multisig keys: a list of keys, each from wherever it is
+                if root.page == 3: VerticalLayout {
                     spacing: Theme.s3;
-                    SectionTitle { text: "Multisig: the keys"; }
+                    SectionTitle { text: "Multisig vault: the keys"; }
+                    Muted { text: "Add every key of the vault, wherever it is: a seed on Gallium Signer, a hardware wallet, or someone else's public key. Any chosen number of them can then spend."; }
                     HorizontalLayout {
                         spacing: Theme.s3;
-                        FieldLabel { text: "Spending needs"; width: 120px; }
-                        SpinBox {
-                            width: 100px;
-                            minimum: 1;
-                            maximum: root.keys;
-                            value <=> root.threshold;
+                        FieldLabel { text: "Network"; width: 60px; }
+                        ComboBox {
+                            width: 220px;
+                            model: Kinds.networks;
+                            current-index <=> root.network;
+                            enabled: root.ms-rows.length == 0;
                         }
-                        Text {
-                            text: "of";
+                        Muted {
+                            text: root.ms-rows.length == 0 ? (root.network == 0 ? "Real bitcoin." : "Test coins without value.") : "Remove the keys to change it.";
                             vertical-alignment: center;
                         }
-                        SpinBox {
-                            width: 100px;
-                            minimum: 2;
-                            maximum: 15;
-                            value <=> root.keys;
-                            edited(v) => {
-                                if root.threshold > v {
-                                    root.threshold = v;
-                                }
-                            }
-                        }
-                        Text {
-                            text: "keys";
-                            vertical-alignment: center;
-                        }
-                        Rectangle { }
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Script"; width: 120px; }
-                        ComboBox {
-                            width: 260px;
-                            model: ["Native (P2WSH, bc1q…)", "Nested (P2SH-P2WSH, 3…)"];
-                            current-index <=> root.ms-script;
-                        }
-                        FieldLabel { text: "Account"; }
-                        SpinBox {
-                            width: 90px;
-                            minimum: 0;
-                            maximum: 999;
-                            value <=> root.account;
-                        }
-                        Rectangle { }
-                    }
-                    Muted { text: "Seeds on the signer give their key at m/48'/" + root.coin + "/" + root.account + "'/" + (root.ms-script == 0 ? "2'" : "1'") + " (BIP48). Keys from elsewhere need their origin: [fingerprint/path]xpub, as wallets export them."; }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "New seeds"; width: 120px; }
-                        ComboBox {
-                            width: 140px;
-                            model: ["12 words", "24 words"];
-                            current-index <=> root.new-words;
-                        }
-                        CheckBox {
-                            text: "with a passphrase";
-                            checked <=> root.passphrase;
-                        }
-                        Rectangle { }
                     }
                     for k[i] in root.ms-rows: HorizontalLayout {
                         spacing: Theme.s2;
@@ -710,45 +698,187 @@ export component WalletWizard inherits Window {
                             width: 60px;
                             vertical-alignment: center;
                         }
-                        ComboBox {
-                            width: 230px;
-                            model: ["New seed on the signer", "Seed words on the signer", "Extended public key"];
-                            current-index: k.source;
-                            enabled: !k.busy;
-                            selected => { root.ms-source(i, self.current-index); }
+                        if k.pasted: Text {
+                            width: 90px;
+                            text: "[" + k.fp + "]";
+                            font-family: Theme.mono;
+                            vertical-alignment: center;
                         }
-                        if k.source == 2: LineEdit {
+                        if k.pasted: ComboBox {
+                            width: 230px;
+                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)"];
+                            current-index: k.place;
+                            enabled: !k.busy;
+                            selected => { root.ms-place(i, self.current-index); }
+                        }
+                        if k.pasted && k.source == 2: Text {
+                            text: "imported · signs elsewhere";
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if !k.pasted && (k.source == 0 || k.source == 1): Text {
+                            width: 230px;
+                            text: k.source == 0 ? "New seed on Gallium Signer" : "Imported seed on Gallium Signer";
+                            vertical-alignment: center;
+                        }
+                        if !k.pasted && k.source == 3: ComboBox {
+                            width: 230px;
+                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)"];
+                            current-index: k.device;
+                            enabled: !k.busy;
+                            selected => { root.ms-device(i, self.current-index); }
+                        }
+                        if !k.pasted && k.source == 2: LineEdit {
                             placeholder-text: "[fingerprint/48h/0h/0h/2h]xpub…";
                             text: k.text;
                             font-family: Theme.mono;
                             edited(t) => { root.ms-text(i, t); }
                         }
                         if k.source != 2: Button {
-                            text: k.ok ? "Again" : k.source == 0 ? "Make" : "Enter";
+                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
                             enabled: !k.busy;
                             clicked => { root.ms-seed(i); }
                         }
                         if k.source != 2: Text {
-                            text: k.busy ? "Continue on the signer…" : k.status;
+                            text: k.busy ? (k.source == 3 ? "Continue on the signer and the device…" : "Continue on the signer…") : k.status;
                             color: k.busy ? Theme.warning : k.ok ? Theme.positive : Theme.muted;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             wrap: word-wrap;
                         }
+                        TrashButton {
+                            enabled: !root.ms-busy;
+                            clicked => { root.ms-remove(i); }
+                        }
+                    }
+                    if root.ms-rows.length == 0: Muted { text: "No keys yet: add the first one below, or paste a whole descriptor."; }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        FieldLabel { text: "Add key"; width: 60px; vertical-alignment: center; }
+                        Button {
+                            text: "+ New seed";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15;
+                            clicked => { root.ms-add(0); }
+                        }
+                        ComboBox {
+                            width: 120px;
+                            model: ["12 words", "24 words"];
+                            current-index <=> root.new-words;
+                            enabled: !root.ms-busy;
+                        }
+                        Rectangle { width: Theme.s2; }
+                        Button {
+                            text: "+ Import seed";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15;
+                            clicked => { root.ms-add(1); }
+                        }
+                        ComboBox {
+                            width: 120px;
+                            model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
+                            current-index <=> root.words;
+                            enabled: !root.ms-busy;
+                        }
+                        Rectangle { }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        Rectangle { width: 60px; }
+                        Button {
+                            text: "+ Hardware wallet";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15;
+                            clicked => { root.ms-add(3); }
+                        }
+                        Button {
+                            text: "+ Cosigner's public key";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15;
+                            clicked => { root.ms-add(2); }
+                        }
+                        Rectangle { }
+                    }
+                    Muted { text: "New and imported seeds are kept by Gallium Signer. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Spending needs"; width: 120px; }
+                        SpinBox {
+                            width: 100px;
+                            minimum: 1;
+                            maximum: max(root.keys, 1);
+                            value <=> root.threshold;
+                            edited(v) => { root.ms-threshold-set(); }
+                        }
+                        Text {
+                            text: "of " + root.keys + " keys";
+                            vertical-alignment: center;
+                        }
+                        Rectangle { }
                     }
                     HorizontalLayout {
                         spacing: Theme.s3;
-                        FieldLabel { text: "Or paste a descriptor"; width: 120px; }
+                        FieldLabel { text: "Or import"; width: 120px; }
                         LineEdit {
-                            placeholder-text: "wsh(sortedmulti(2,[…]xpub…,…)) — fills in every key";
+                            placeholder-text: "a descriptor: wsh(sortedmulti(2,[…]xpub…,…)) — fills in every key";
                             text <=> root.pasted-descriptor;
                             font-family: Theme.mono;
                             accepted(t) => { root.ms-paste(t); }
                         }
                         Button {
                             text: "Use";
-                            enabled: root.pasted-descriptor != "";
+                            enabled: root.pasted-descriptor != "" && !root.ms-busy;
                             clicked => { root.ms-paste(root.pasted-descriptor); }
+                        }
+                        Button {
+                            text: "Paste from clipboard";
+                            enabled: !root.ms-busy;
+                            clicked => { root.ms-paste-clipboard(); }
+                        }
+                    }
+                    Muted { text: "From other wallets: a descriptor (Sparrow, Specter, Nunchuk, Bitcoin Core), a multisig setup file's text (Coldcard, Passport, Keystone) or a BSMS record: copy it, then Paste from clipboard."; }
+                    CheckBox {
+                        text: "Advanced options";
+                        checked <=> root.advanced;
+                    }
+                    if root.advanced: VerticalLayout {
+                        spacing: Theme.s2;
+                        Muted { text: "Leave these as they are unless the vault must match an existing one. They decide which key each seed and device gives: new keys are taken at " + root.ms-key-path + " (imported keys keep their own). Changing them after keys were added reads those keys again."; }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Address type"; width: 120px; }
+                            ComboBox {
+                                width: 260px;
+                                model: ["Native SegWit (bc1q…)", "Nested SegWit (3…)"];
+                                current-index <=> root.ms-script;
+                            }
+                            Muted {
+                                text: "Native is cheaper. Nested only for senders that cannot pay to bc1 addresses.";
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Vault number"; width: 120px; }
+                            SpinBox {
+                                width: 100px;
+                                minimum: 0;
+                                maximum: 999;
+                                value <=> root.account;
+                            }
+                            Muted {
+                                text: "Lets the same seed or device be a key of several separate vaults: give each vault its own number (0 for the first).";
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Passphrase"; width: 120px; }
+                            CheckBox {
+                                text: "Seeds made or imported here use a passphrase (\"25th word\")";
+                                checked <=> root.passphrase;
+                            }
+                            Rectangle { }
                         }
                     }
                     Text {
@@ -756,69 +886,17 @@ export component WalletWizard inherits Window {
                         color: root.ms-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
                     }
+                    for w in root.ms-warnings: Text {
+                        text: "⚠ " + w;
+                        color: Theme.warning;
+                        wrap: word-wrap;
+                    }
                     Note {
                         tint: Theme.warning;
                         title: "Back up the descriptor too";
-                        text: "Seed words alone cannot restore a multisig: the list of all keys (the descriptor) is needed as well. It is shown on the last page to copy, and in Wallet → Information. Several seeds on this signer go in one wallet file: fine for trying, but for savings keep the keys on different devices.";
+                        text: "Seed words alone cannot restore a multisig: the list of all keys (the descriptor) is needed as well. It is shown on the last page to copy, and in Wallet → Information.";
                     }
                 }
-
-                // ---- multisig keys (hardware: mock-up)
-                if root.page == 3 && root.source == 2: VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: "Multisig: how many keys?"; }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Spending needs"; width: 120px; }
-                        SpinBox {
-                            width: 100px;
-                            minimum: 1;
-                            maximum: root.keys;
-                            value <=> root.threshold;
-                        }
-                        Text {
-                            text: "of";
-                            vertical-alignment: center;
-                        }
-                        SpinBox {
-                            width: 100px;
-                            minimum: 2;
-                            maximum: 15;
-                            value <=> root.keys;
-                            edited(v) => {
-                                if root.threshold > v {
-                                    root.threshold = v;
-                                }
-                            }
-                        }
-                        Text {
-                            text: "keys";
-                            vertical-alignment: center;
-                        }
-                        Rectangle { }
-                    }
-                    Muted { text: "Common: 2 of 3 on devices from different makers, kept in different places. Losing one key is then harmless, and so is one being stolen."; }
-                    for i in root.keys: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel {
-                            text: "Key " + (i + 1);
-                            width: 120px;
-                        }
-                        Text {
-                            text: i == 0 ? Devices.names[root.device] + " (next)" : "added after this one: another device, a QR code, or a pasted xpub";
-                            color: i == 0 ? Theme.text : Theme.muted;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
-                        }
-                    }
-                    Note {
-                        tint: Theme.warning;
-                        title: "Back up the wallet descriptor too";
-                        text: "With multisig, seed words alone cannot restore the wallet: the list of all keys (the descriptor) is needed as well. Gallium will show it to save or print, and registers it on each device so they can check change addresses.";
-                    }
-                }
-
                 // ---- new seed
                 if root.page == 4 && root.source == 0: VerticalLayout {
                     spacing: Theme.s3;
@@ -937,7 +1015,7 @@ export component WalletWizard inherits Window {
                     DevicePanel {
                         device: "BitBox02";
                         howto: "Plug it in with its USB cable. Gallium Signer then asks you to enter its password on the device. A new BitBox02 sets up its own seed first (on its screen, with the BitBoxApp).";
-                        status: root.multisig ? "Multisig with BitBox02 comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the BitBox02." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the BitBox02's accounts.";
+                        status: root.seed-busy ? "Continue on the signer and the BitBox02." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the BitBox02's accounts.";
                         extra: "The first time, both screens show a pairing code: check that they match and confirm on the BitBox02. The signer reads only public keys; the BitBox02 keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
                     }
                     HorizontalLayout {
@@ -945,7 +1023,7 @@ export component WalletWizard inherits Window {
                         Button {
                             text: root.seed-ok ? "Read it again" : "Read it on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy && !root.multisig;
+                            enabled: !root.seed-busy;
                             clicked => { root.scan-device(); }
                         }
                     }
@@ -955,7 +1033,7 @@ export component WalletWizard inherits Window {
                     DevicePanel {
                         device: "Trezor";
                         howto: "Connect it with the USB cable (close Trezor Suite, which would hold it). Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN. Safe 7: the cable for now (Bluetooth later).";
-                        status: root.multisig ? "Multisig with Trezor comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
+                        status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
                         extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
                     }
                     HorizontalLayout {
@@ -963,7 +1041,7 @@ export component WalletWizard inherits Window {
                         Button {
                             text: root.seed-ok ? "Read it again" : "Read it on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy && !root.multisig;
+                            enabled: !root.seed-busy;
                             clicked => { root.scan-device(); }
                         }
                     }
@@ -973,7 +1051,7 @@ export component WalletWizard inherits Window {
                     DevicePanel {
                         device: "Ledger";
                         howto: "Connect it with its USB cable (close Ledger Live, which would hold it), enter its PIN on the device and open the " + (root.network == 0 ? "Bitcoin" : "Bitcoin Test") + " app. Gallium Signer tells you if the app is not open yet.";
-                        status: root.multisig ? "Multisig with Ledger comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the Ledger." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Ledger's accounts.";
+                        status: root.seed-busy ? "Continue on the signer and the Ledger." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Ledger's accounts.";
                         extra: "The signer reads only public keys; the Ledger keeps the keys, shows every transaction and signs (one confirmation per account a transaction spends from). Receive → Show address compares an address on its screen. In demo mode started with --ledger-emulator, the Speculos emulator stands in for the device and the wallet is a demo wallet.";
                     }
                     HorizontalLayout {
@@ -981,7 +1059,7 @@ export component WalletWizard inherits Window {
                         Button {
                             text: root.seed-ok ? "Read it again" : "Read it on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy && !root.multisig;
+                            enabled: !root.seed-busy;
                             clicked => { root.scan-device(); }
                         }
                     }
@@ -990,8 +1068,8 @@ export component WalletWizard inherits Window {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Foundation Passport";
-                        howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Gallium) → " + (root.multisig ? "Multisig" : "Single-sig") + " → QR code. Passport then shows an animated QR code.";
-                        status: root.multisig ? "Multisig with Passport comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer: hold Passport's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Passport's export.";
+                        howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Gallium) → " + "Single-sig" + " → QR code. Passport then shows an animated QR code.";
+                        status: root.seed-busy ? "Continue on the signer: hold Passport's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Passport's export.";
                         extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one; an iPhone near this Mac works too). The first time, your computer asks to allow camera access. The signer keeps the accounts (public keys only); Passport keeps the keys and signs.";
                     }
                     HorizontalLayout {
@@ -999,7 +1077,7 @@ export component WalletWizard inherits Window {
                         Button {
                             text: root.seed-ok ? "Read it again" : "Open camera on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy && !root.multisig;
+                            enabled: !root.seed-busy;
                             clicked => { root.scan-device(); }
                         }
                     }
@@ -1072,13 +1150,13 @@ export component WalletWizard inherits Window {
                     }
                     if root.multisig: SummaryRow {
                         key: "Multisig";
-                        value: root.threshold + " of " + root.keys + (root.source != 2 ? " · " + (root.ms-script == 0 ? "P2WSH" : "P2SH-P2WSH") + " · " + root.ms-status : "");
+                        value: root.threshold + " of " + root.keys + " · " + (root.ms-script == 0 ? "P2WSH" : "P2SH-P2WSH") + " · " + root.ms-status;
                     }
                     if root.page == 6 && ((root.source == 1 && !root.multisig) || root.source == 3 || (root.source == 2 && !root.multisig)): SummaryRow {
                         key: root.source == 3 ? "Addresses" : "Accounts";
                         value: root.accounts-summary;
                     }
-                    if root.multisig && root.source != 2: HorizontalLayout {
+                    if root.multisig: HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel {
                             text: "Descriptor";
@@ -1107,19 +1185,19 @@ export component WalletWizard inherits Window {
                     }
                     SummaryRow {
                         key: "Wallet file";
-                        value: root.source == 2 || root.source == 4 || (root.multisig && root.ms-status == "") ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
+                        value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
                     }
                     Rectangle { height: Theme.s2; }
                     Note {
                         title: root.importing ? "When you click Import" : "When you click Create";
-                        text: root.multisig && root.source != 2
-                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now."
+                        text: root.multisig
+                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then."
                             : root.source == 0
                             ? "Gallium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
                             : root.source == 1
                                 ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for a password for the wallet file. The wallet then syncs its history."
                                 : root.source == 2
-                                    ? (root.multisig ? "Each of the other keys is added next; then the wallet is registered on every device and its descriptor shown for backup." : "The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
+                                    ? ("The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
                                     : root.source == 3
                                         ? "Gallium Signer shows each key's addresses, then asks for the file's password."
                                         : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";

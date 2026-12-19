@@ -18,6 +18,26 @@ export { WalletUi }
 export { CosignDialog, AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, SettingsDialog, AlertsDialog, AlertRow, ServerRow, NewWalletDialog, WalletFileRow } from "dialogs.slint";
 export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
 
+// Three bars: the app menu, at the right end of the tab bar.
+component MenuButton inherits Rectangle {
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.line : (ta.has-hover ? Theme.card : transparent);
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    for i in 3: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2 - 6px + i * 5px;
+        width: 16px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.text;
+    }
+}
+
 component WalletTabButton inherits Rectangle {
     in property <WalletTab> tab;
     in property <bool> active;
@@ -271,7 +291,7 @@ export component MainWindow inherits Window {
                 spacing: Theme.s2;
                 flick := Flickable {
                     horizontal-stretch: 1;
-                    content-width: max(self.width, (root.wallets.length + (root.start-tab ? 1 : 0)) * (220px + Theme.s1));
+                    content-width: max(self.width, (root.wallets.length + (root.start-tab ? 1 : 0)) * (220px + Theme.s1) + 36px);
                     content-height: self.height;
                     HorizontalLayout {
                         spacing: Theme.s1;
@@ -288,12 +308,16 @@ export component MainWindow inherits Window {
                             clicked => { root.select-start(); }
                             close => { root.close-start(); }
                         }
+                        // Right after the last tab.
+                        Button {
+                            text: "+";
+                            width: 36px;
+                            clicked => { root.menu("open"); }
+                        }
                     }
                 }
-                Button {
-                    text: "+";
-                    clicked => { root.menu("open"); }
-                }
+                // The app menu (empty for now).
+                MenuButton { }
             }
             Rectangle {
                 y: parent.height - 1px;

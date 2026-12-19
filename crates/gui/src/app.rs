@@ -2823,7 +2823,10 @@ impl App {
             });
             if let Some(hex) = hex {
                 a.copy(&hex);
-                a.set_note("Raw transaction copied (hex).");
+                a.set_note(
+                    "Raw transaction copied (hex). It holds complete signatures only: \
+                     to pass on a partly signed one, use Copy PSBT.",
+                );
             }
         }));
         d.on_copy_signed(with_app!(self.me, |a| {

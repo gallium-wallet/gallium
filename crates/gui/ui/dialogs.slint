@@ -436,7 +436,7 @@ export component ReviewDialog inherits Window {
                 clicked => { root.copy-signed(); }
             }
             if !root.signed: Button {
-                text: "Copy raw (hex)";
+                text: "Copy raw (hex, no partial signatures)";
                 clicked => { root.copy-raw(); }
             }
             Rectangle { }

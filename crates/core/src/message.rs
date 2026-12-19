@@ -77,6 +77,28 @@ impl Wallet {
         }
     }
 
+    /// A whole signature from a device that hands it back as base64 text
+    /// (Passport over QR: 65 bytes, any header from 27 to 42, Electrum
+    /// style for segwit too), as our BIP-137 text once it is checked.
+    pub fn message_signature_text(
+        &self,
+        addr: AddrId,
+        message: &str,
+        text: &str,
+        network: Network,
+    ) -> Result<String, MessageError> {
+        let raw = B64
+            .decode(text.trim())
+            .map_err(|_| MessageError::Encoding)?;
+        if raw.len() != 65 {
+            return Err(MessageError::Encoding);
+        }
+        if !(27..=42).contains(&raw[0]) {
+            return Err(MessageError::Header(raw[0]));
+        }
+        self.message_signature(addr, message, (raw[0] - 27) % 4, &raw[1..], network)
+    }
+
     /// Signs `message` with the key of one of our addresses; returns base64.
     pub fn sign_message(
         &self,

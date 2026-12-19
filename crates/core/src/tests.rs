@@ -168,6 +168,45 @@ fn device_message_signature_is_checked() {
     }
 }
 
+/// Passport's base64 answer (Electrum-style header 31–34 for every type)
+/// becomes our BIP-137 text; anything else is refused.
+#[test]
+fn device_message_signature_text() {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let w = test_wallet();
+    let net = w.network();
+    for t in [
+        ScriptType::P2pkh,
+        ScriptType::P2shP2wpkh,
+        ScriptType::P2wpkh,
+    ] {
+        let id = first_receive(&w, t);
+        let sig = w.sign_message(id, "hello\nworld", &sec()).unwrap();
+        let mut raw = b64.decode(&sig).unwrap();
+        raw[0] = 31 + (raw[0] - 27) % 4;
+        let electrum = b64.encode(&raw);
+        assert_eq!(
+            w.message_signature_text(id, "hello\nworld", &format!(" {electrum}\n"), net),
+            Ok(sig.clone()),
+            "{t:?}"
+        );
+        assert_eq!(
+            w.message_signature_text(id, "hello", &electrum, net),
+            Err(MessageError::Recover)
+        );
+        assert_eq!(
+            w.message_signature_text(id, "hello", "not base64!", net),
+            Err(MessageError::Encoding)
+        );
+        raw[0] = 50;
+        assert_eq!(
+            w.message_signature_text(id, "hello", &b64.encode(&raw), net),
+            Err(MessageError::Header(50))
+        );
+    }
+}
+
 #[test]
 fn spend_signs_every_script_type() {
     let mut w = test_wallet();

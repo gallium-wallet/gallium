@@ -153,20 +153,28 @@ component Screen inherits Rectangle {
             if root.page.kind == 1: VerticalLayout {
                 alignment: center;
                 spacing: 4px;
-                Text {
-                    text: root.page.big;
-                    color: root.skin.ink;
-                    font-family: Mono.family;
-                    font-size: 26px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: root.page.unit;
-                    color: root.skin.dim;
-                    font-family: Mono.family;
-                    font-size: 13px;
-                    horizontal-alignment: center;
+                // The unit right of the number, on its baseline.
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: root.page.big;
+                        color: root.skin.ink;
+                        font-family: Mono.family;
+                        font-size: 26px;
+                        font-weight: 700;
+                        vertical-alignment: bottom;
+                    }
+                    Text {
+                        text: root.page.unit;
+                        color: root.skin.dim;
+                        font-family: Mono.family;
+                        font-size: 13px;
+                        vertical-alignment: bottom;
+                        // Down from the bottom to the big digits' baseline.
+                        height: self.preferred-height;
+                        y: parent.height - self.height - 4px;
+                    }
                 }
                 if root.page.body != "": Text {
                     text: root.page.body;

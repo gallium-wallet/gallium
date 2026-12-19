@@ -55,6 +55,10 @@ const ENTROPY: i32 = 11;
 const BIG_QR: i32 = 12;
 /// The camera, reading a device's QR codes.
 const CAMERA: i32 = 13;
+/// Longest plain-text code read as an answer (a signature is ~88).
+const MAX_TEXT_CODE: usize = 1024;
+/// Longest message sent to a QR device to sign: it has to fit one code.
+const MAX_QR_MESSAGE: usize = 1000;
 /// How long each code of an animated QR code is shown.
 const QR_FRAME: Duration = Duration::from_millis(250);
 
@@ -354,6 +358,8 @@ struct ScanStep {
     picture: slint::Image,
     /// The camera was opened again once access was given.
     restarted: bool,
+    /// A plain-text code is the answer too (kind "text"), not only UR.
+    plain: bool,
     then: OnScanned,
 }
 
@@ -734,6 +740,11 @@ impl Device {
 
     pub fn handle(&mut self, call: Call) {
         let id = call.id;
+        if let Request::OpenWallet { file, quiet: true } = &call.req
+            && self.reopen_quietly(id, file)
+        {
+            return;
+        }
         let device_call = matches!(
             call.req,
             Request::CreateWallet { .. }
@@ -783,7 +794,7 @@ impl Device {
                 | Request::CreateFromSeed { name, .. }
                 | Request::CreateFromKeys { name, .. }
                 | Request::CreateMultisig { name, .. } => name.clone(),
-                Request::OpenWallet { file } => self
+                Request::OpenWallet { file, .. } => self
                     .wallets
                     .find(file)
                     .map(|(_, h)| h.name)
@@ -911,7 +922,7 @@ impl Device {
                 items,
                 script_type,
             } => self.add_watch(id, wallet, items, script_type),
-            Request::OpenWallet { file } => self.open(id, file),
+            Request::OpenWallet { file, .. } => self.open(id, file),
             Request::ChangePassword { wallet } => self.change_password(id, wallet),
             Request::ShowSeed { wallet } => self.show_seed(id, wallet),
             Request::AddAccount {
@@ -931,7 +942,11 @@ impl Device {
                 message,
             } => self.sign_message(id, wallet, address, message),
             Request::SignPsbt { wallet, psbt } => self.sign_psbt(id, wallet, psbt),
-            Request::ShowAddress { wallet, address } => self.show_address(id, wallet, address),
+            Request::ShowAddress {
+                wallet,
+                address,
+                on_device,
+            } => self.show_address(id, wallet, address, on_device),
         };
         match r {
             Err(e) => {
@@ -2220,6 +2235,50 @@ impl Device {
 
     // ---- open
 
+    /// A quiet [`Request::OpenWallet`]: an unencrypted file not open yet is
+    /// read in the background and answered without a screen. False if it
+    /// needs the device (encrypted, or anything unusual): the normal open
+    /// then runs.
+    fn reopen_quietly(&mut self, call: u64, file: &str) -> bool {
+        if self.wallets.is_open(file) {
+            return false;
+        }
+        let Ok((path, header)) = self.wallets.find(file) else {
+            return false;
+        };
+        if header.encryption.is_some() {
+            return false;
+        }
+        let (kdf, file) = (self.wallets.kdf(), file.to_string());
+        std::thread::spawn(move || {
+            let r = wallets::open(&path, &file, None, kdf);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_device(|d| match r {
+                    // Opened meanwhile by another call: answer as that did.
+                    Ok(_) if d.wallets.is_open(&file) => {
+                        d.reply(call, failed("already open".to_string()))
+                    }
+                    Ok(w) => {
+                        let (file, encrypted) = (w.file.clone(), w.encrypted());
+                        let data = Box::new(w.public().clone());
+                        let wallet = d.wallets.insert(w);
+                        d.reply(
+                            call,
+                            Response::Opened {
+                                wallet,
+                                file,
+                                encrypted,
+                                data,
+                            },
+                        );
+                    }
+                    Err(e) => d.reply(call, failed(e)),
+                })
+            });
+        });
+        true
+    }
+
     fn open(&mut self, call: u64, file: String) -> Result<(), String> {
         if self.wallets.is_open(&file) {
             return Err("already open".into());
@@ -2836,6 +2895,10 @@ impl Device {
         summary: String,
     ) -> Result<(), String> {
         let name = gallium_core::types::device_name(dev);
+        if gallium_hw_qr::profile(dev).is_some() {
+            return self
+                .sign_message_by_qr(call, wallet, dev, restored, id, a, origin, message, summary);
+        }
         let driver =
             crate::hw::driver(dev).ok_or(format!("message signing with {name} comes later"))?;
         let info = restored.addr(id);
@@ -2897,9 +2960,125 @@ impl Device {
         Ok(())
     }
 
+    /// Message signing on an air-gapped QR device (Passport): the request
+    /// goes out as a plain-text code, `signmessage <path> ascii:<message>`
+    /// (as Sparrow sends it), and the device's answer comes back as a
+    /// plain-text code of the base64 signature, which is checked against
+    /// the address before it goes to the wallet.
+    #[allow(clippy::too_many_arguments)]
+    fn sign_message_by_qr(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        dev: &str,
+        restored: gallium_core::wallet::Wallet,
+        id: gallium_core::wallet::AddrId,
+        a: bitcoin::Address,
+        origin: String,
+        message: String,
+        summary: String,
+    ) -> Result<(), String> {
+        let name = gallium_core::types::device_name(dev).to_string();
+        let info = restored.addr(id);
+        if info.script_type == ScriptType::P2tr {
+            return Err(format!(
+                "{name} signs taproot messages with BIP-322, which comes later"
+            ));
+        }
+        if !message
+            .chars()
+            .all(|c| c == '\n' || (' '..='~').contains(&c))
+        {
+            return Err(format!(
+                "{name} signs plain ASCII messages only (letters, digits, punctuation, newlines)"
+            ));
+        }
+        if message.len() > MAX_QR_MESSAGE {
+            return Err(format!(
+                "messages for {name} are limited to {MAX_QR_MESSAGE} characters (one QR code)"
+            ));
+        }
+        let (_, path) = restored.keychains()[info.keychain as usize]
+            .full_path(info.path)
+            .ok_or("this address has no path on the device")?;
+        let path = path.to_string();
+        let request = format!(
+            "signmessage m/{} ascii:{message}",
+            path.trim_start_matches("m/").replace('\'', "h")
+        );
+        let code = crate::qr::coarse(&request);
+        let net = self.wallets.get(wallet)?.network();
+        let pages = vec![
+            text("SIGN MESSAGE", "", &message),
+            address("WITH ADDRESS", "", &a.to_string(), &origin, true),
+        ];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let hint = format!(
+                "On {name}: Sign a Message,\nSign with QR Code, scan\nthis. ✓ when it shows\nits signature."
+            );
+            d.show_codes(
+                call,
+                &format!("SIGN ON {}", name.to_uppercase()),
+                &hint,
+                vec![code],
+                move |d, call| {
+                    d.scan_text(
+                        call,
+                        &format!("{}'S SIGNATURE", name.to_uppercase()),
+                        &format!("Show {name}'s signature\ncode to the camera."),
+                        move |d, call, kind, data| {
+                            let sig = if kind == "text" {
+                                restored
+                                    .message_signature_text(
+                                        id,
+                                        &message,
+                                        &String::from_utf8_lossy(&data),
+                                        net,
+                                    )
+                                    .map_err(|e| failed(format!("{name}'s signature: {e}")))
+                            } else {
+                                Err(failed(format!(
+                                    "{name} showed a {kind} code, not a signature"
+                                )))
+                            };
+                            match sig {
+                                Ok(signature) => d.approved(
+                                    call,
+                                    wallet,
+                                    Approval {
+                                        time: now(),
+                                        kind: ApprovalKind::Message,
+                                        txid: None,
+                                        sent: 0,
+                                        fee: 0,
+                                        summary,
+                                    },
+                                    Response::MessageSigned { signature },
+                                    result(
+                                        true,
+                                        &format!("Signed on {name}.\nSent back to the wallet."),
+                                    ),
+                                ),
+                                Err(res) => d.finish(call, res, None),
+                            }
+                        },
+                    )
+                },
+            )
+        });
+        Ok(())
+    }
+
     /// Shows an address the signer derives itself, with a QR code. With
     /// the keys unlocked it also proves the address is spendable by them.
-    fn show_address(&mut self, call: u64, wallet: WalletId, addr: String) -> Result<(), String> {
+    fn show_address(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        addr: String,
+        on_device: bool,
+    ) -> Result<(), String> {
         let w = self.wallets.get(wallet)?;
         let a = bitcoin::Address::from_str(addr.trim())
             .map_err(|e| e.to_string())?
@@ -2949,6 +3128,9 @@ impl Device {
             body.push_str("\nfrom the xpub; unlock to prove");
         }
         let s = a.to_string();
+        if on_device {
+            return self.address_to_device(call, &restored, kc, info, s, title, &body, w.network());
+        }
         let mut pages = vec![
             address(title, "", &s, &body, proven),
             Page {
@@ -2976,6 +3158,64 @@ impl Device {
             });
             return Ok(());
         }
+        self.bring_to_front();
+        self.pages(call, pages, |d, call| {
+            d.reply(call, Response::AddressShown);
+            d.flow = None;
+            d.idle();
+        });
+        Ok(())
+    }
+
+    /// An address straight to the wallet's hardware wallet: a USB one
+    /// shows it on its own screen (and the signer checks it is the same);
+    /// a QR one gets it as a QR code for its Verify Address, then the
+    /// address and its path to compare with what the device says.
+    #[allow(clippy::too_many_arguments)]
+    fn address_to_device(
+        &mut self,
+        call: u64,
+        restored: &gallium_core::wallet::Wallet,
+        kc: &gallium_core::keys::Keychain,
+        info: &gallium_core::wallet::AddressInfo,
+        s: String,
+        title: &str,
+        body: &str,
+        net: bitcoin::Network,
+    ) -> Result<(), String> {
+        let id = restored
+            .device
+            .as_deref()
+            .ok_or("this wallet is not on a hardware wallet")?;
+        if let Some(driver) = crate::hw::driver(id) {
+            let (_, path) = kc
+                .full_path(info.path)
+                .ok_or("this address has no path on the device")?;
+            self.bring_to_front();
+            self.address_on_device(call, driver, net, info.script_type, path, s);
+            return Ok(());
+        }
+        if gallium_hw_qr::profile(id).is_none() {
+            return Err(format!(
+                "{} cannot show addresses",
+                gallium_core::types::device_name(id)
+            ));
+        }
+        let name = gallium_core::types::device_name(id);
+        let pages = vec![
+            Page {
+                qr: crate::qr::image(&s),
+                body: format!("On {name}: Verify Address,\nthen scan this code.").into(),
+                ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
+            },
+            address(
+                title,
+                "",
+                &s,
+                &format!("{body}\n\n{name} should say it is\nits own, at this path."),
+                false,
+            ),
+        ];
         self.bring_to_front();
         self.pages(call, pages, |d, call| {
             d.reply(call, Response::AddressShown);
@@ -3056,6 +3296,29 @@ impl Device {
         hint: &str,
         then: impl FnOnce(&mut Device, u64, String, Vec<u8>) + 'static,
     ) {
+        self.scan_with(call, title, hint, false, then)
+    }
+
+    /// Like [`Device::scan`], and a single plain-text code (not UR) is an
+    /// answer too: `then` gets kind "text" and its bytes.
+    fn scan_text(
+        &mut self,
+        call: u64,
+        title: &str,
+        hint: &str,
+        then: impl FnOnce(&mut Device, u64, String, Vec<u8>) + 'static,
+    ) {
+        self.scan_with(call, title, hint, true, then)
+    }
+
+    fn scan_with(
+        &mut self,
+        call: u64,
+        title: &str,
+        hint: &str,
+        plain: bool,
+        then: impl FnOnce(&mut Device, u64, String, Vec<u8>) + 'static,
+    ) {
         let live = match scan::Live::start(|| with_device(|d| d.scan_tick())) {
             Ok(l) => l,
             Err(e) => return self.finish(call, failed(format!("camera: {e}")), None),
@@ -3069,6 +3332,7 @@ impl Device {
             problem: String::new(),
             picture: slint::Image::default(),
             restarted: false,
+            plain,
             then: Box::new(then),
         };
         self.show(LED_WAITING, vec![step.page()]);
@@ -3108,6 +3372,15 @@ impl Device {
             s.picture = p;
         }
         for c in codes {
+            let t = c.trim();
+            if s.plain && !t.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ur:")) {
+                if t.len() > MAX_TEXT_CODE {
+                    s.problem = "code too long".into();
+                    continue;
+                }
+                drop_later(s.live.take());
+                return (s.then)(self, call, "text".into(), t.as_bytes().to_vec());
+            }
             match s.reader.receive(&c) {
                 Ok(gallium_hw_qr::ur::Progress::Complete) => {
                     let (kind, data) = s
@@ -3820,7 +4093,13 @@ Another key must sign too.",
             body: format!("{} sat", o.amount).into(),
             ..page(AMOUNT, &send)
         });
-        pages.push(address(&to, "", &o.address, &note, *own));
+        // Your own address shows its amount too, like change does.
+        let amount = if *own {
+            format!("{} BTC", btc(o.amount))
+        } else {
+            String::new()
+        };
+        pages.push(address(&to, &amount, &o.address, &note, *own));
     }
     for o in &changes {
         pages.push(address(

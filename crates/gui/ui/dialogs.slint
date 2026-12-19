@@ -23,12 +23,16 @@ component FieldRow inherits HorizontalLayout {
 component FlowScroll inherits ScrollView {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
+    in property <bool> interactive: true;
+    callback show-address(int);
     content-width: self.visible-width;
     content-height: fv.height;
     fv := FlowView {
         width: root.visible-width;
         inputs: root.inputs;
         outputs: root.outputs;
+        interactive: root.interactive;
+        show-address(id) => { root.show-address(id); }
     }
 }
 
@@ -149,6 +153,7 @@ export component TxDialog inherits Window {
     callback copy(string);
     callback save-label();
     callback bump-fee(string);
+    callback show-address(int);
 
     VerticalLayout {
         padding: Theme.s4;
@@ -188,6 +193,7 @@ export component TxDialog inherits Window {
             vertical-stretch: 1;
             inputs: root.inputs;
             outputs: root.outputs;
+            show-address(id) => { root.show-address(id); }
         }
         if root.bump != 0: HorizontalLayout {
             spacing: Theme.s2;
@@ -326,6 +332,8 @@ export component ReviewDialog inherits Window {
     callback copy-psbt();
     callback paste-psbt();
     callback copy-signed();
+    // An own address in the flow, to show on the signer.
+    callback show-address(int);
 
     VerticalLayout {
         padding: Theme.s4;
@@ -347,6 +355,9 @@ export component ReviewDialog inherits Window {
             vertical-stretch: 1;
             inputs: root.inputs;
             outputs: root.outputs;
+            // Not while the signer is reviewing this transaction.
+            interactive: !root.busy;
+            show-address(id) => { root.show-address(id); }
         }
         if root.error != "": Text {
             text: root.error;

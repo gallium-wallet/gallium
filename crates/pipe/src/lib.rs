@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -243,6 +243,12 @@ pub enum Request {
     /// [`Response::Wallets`], never a path).
     OpenWallet {
         file: String,
+        /// Opened again for an app that already shows it (a new signer
+        /// session): an unencrypted file opens in the background, without
+        /// bringing the device up or a result page. An encrypted one still
+        /// asks for its password on the device.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
     },
     /// Writes the wallet's public data. Its keys must be the ones the signer
     /// knows; the signer adds the vault. The chain cache is stored as is.
@@ -296,10 +302,15 @@ pub enum Request {
     },
     /// *Device*: shows one of the wallet's addresses (groups of four, its
     /// path, compartment and a QR code). The signer derives it itself and
-    /// refuses addresses that are not the wallet's.
+    /// refuses addresses that are not the wallet's. With `on_device`, a
+    /// hardware wallet's address goes straight to the hardware wallet: a
+    /// USB one shows it on its screen, a QR one (Passport) gets it as a QR
+    /// code to scan with its Verify Address.
     ShowAddress {
         wallet: WalletId,
         address: String,
+        #[serde(default)]
+        on_device: bool,
     },
 }
 

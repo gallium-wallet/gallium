@@ -67,6 +67,8 @@ export global WalletUi {
     // Addresses.
     in property <[AddrRow]> addresses;
     in property <string> addresses-count;
+    // The wallet's hardware wallet ("BitBox02", "Passport"; "" none).
+    in property <string> addr-device;
     in-out property <int> addr-kind: 0;
     in-out property <int> addr-filter: 0;
     in-out property <bool> addr-show-unused;

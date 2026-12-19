@@ -178,25 +178,26 @@ export component RowBase inherits Rectangle {
 
 // The address type ("segwit"), as "segwit change" on stripes in the
 // compartment's colour for change.
-export component KindCell inherits Rectangle {
-    in property <string> kind;
-    in property <bool> change;
-    in property <color> tint;
-    clip: true;
-    if root.change: Image {
-        width: parent.width;
-        height: parent.height;
-        source: @image-url("images/hatch.svg");
-        horizontal-tiling: repeat;
-        vertical-tiling: repeat;
-        colorize: root.tint.transparentize(0.65);
+// Receiving / Change switch above a table: a small tab, underlined when active.
+export component SubTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    min-width: 96px;
+    height: 28px;
+    background: root.active ? Theme.card : (ta.has-hover ? Theme.header : transparent);
+    Text {
+        text: root.text;
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Theme.text : Theme.muted;
     }
-    Cell {
-        x: 4px;
-        width: parent.width - 8px;
-        height: parent.height;
-        text: root.change ? root.kind + " change" : root.kind;
-        dim: true;
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.active ? Palette.accent-background : transparent;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -251,6 +252,10 @@ export component FieldLabel inherits Text {
 
 component FlowCardView inherits Rectangle {
     in property <FlowCard> card;
+    // The address can be clicked to show it on the signer.
+    in property <bool> interactive;
+    callback show-address(int);
+    callback expand-qr();
     border-radius: 6px;
     border-width: 1px;
     border-color: Theme.line;
@@ -261,121 +266,216 @@ component FlowCardView inherits Rectangle {
         width: 4px;
         background: root.card.color;
     }
-    VerticalLayout {
-        padding-left: 14px;
+    HorizontalLayout {
+        padding-left: 10px;
         padding-right: 10px;
         padding-top: 6px;
         padding-bottom: 6px;
-        spacing: 2px;
-        HorizontalLayout {
-            Text {
-                text: root.card.tag;
-                color: root.card.color;
-                font-size: Theme.font-small;
-                font-weight: 700;
-                overflow: elide;
-                horizontal-stretch: 1;
+        spacing: 8px;
+        if root.card.qr-text != "": Rectangle {
+            width: self.height;
+            background: white;
+            border-radius: 2px;
+            Image {
+                x: 2px;
+                y: 2px;
+                width: parent.width - 4px;
+                height: parent.height - 4px;
+                source: root.card.qr;
+                image-rendering: pixelated;
             }
-            Text {
-                text: root.card.amount;
-                font-family: Theme.mono;
-                font-size: Theme.font;
-                horizontal-alignment: right;
+            qa := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.expand-qr(); }
+            }
+            Rectangle {
+                border-radius: 2px;
+                border-width: qa.has-hover ? 1px : 0;
+                border-color: Palette.accent-background;
             }
         }
-        Text {
-            text: root.card.address;
-            font-family: Theme.mono;
-            font-size: Theme.font-small;
-            color: Theme.muted;
-            overflow: elide;
+        VerticalLayout {
+            spacing: 2px;
+            HorizontalLayout {
+                Text {
+                    text: root.card.tag;
+                    color: root.card.color;
+                    font-size: Theme.font-small;
+                    font-weight: 700;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.card.amount;
+                    font-family: Theme.mono;
+                    font-size: Theme.font;
+                    horizontal-alignment: right;
+                }
+            }
+            Text {
+                property <bool> clickable: root.interactive && root.card.addr >= 0;
+                text: root.card.address;
+                font-family: Theme.mono;
+                font-size: Theme.font-small;
+                color: self.clickable && aa.has-hover ? Palette.accent-background : Theme.muted;
+                overflow: elide;
+                aa := TouchArea {
+                    enabled: parent.clickable;
+                    mouse-cursor: parent.clickable ? pointer : default;
+                    clicked => { root.show-address(root.card.addr); }
+                }
+            }
         }
     }
 }
 
-// Inputs on the left, outputs (and fee, last) on the right, joined by
-// ribbons whose thickness follows the amount.
+// Inputs on the left, outputs (and fee, last) on the right. Each joins a
+// centre bar with a band as thick as its amount (Sankey style): inputs
+// stack up the bar's left side, outputs fan out from its right side.
 export component FlowView inherits Rectangle {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
+    in property <bool> interactive: true;
+    callback show-address(int);
     property <length> card-h: 48px;
     property <length> gap: 8px;
     property <int> rows: max(root.inputs.length, root.outputs.length);
     property <length> col-w: root.width * 0.38;
     property <length> mid-x: root.width / 2;
     property <length> mid-y: root.height / 2;
+    property <length> bar-w: 6px;
+    // Stacks are centred, so the first band's offset is half the stack.
+    property <length> bar-half: max(-root.inputs[0].offset, -root.outputs[0].offset) * 1px;
     property <length> in-top: (root.rows - root.inputs.length) * (root.card-h + root.gap) / 2;
     property <length> out-top: (root.rows - root.outputs.length) * (root.card-h + root.gap) / 2;
+    property <image> big-qr;
+    property <string> big-text;
+    property <length> big-y;
     min-width: 560px;
     height: root.rows * (root.card-h + root.gap);
 
     for c[i] in root.inputs: Path {
-        property <length> y0: root.in-top + i * (root.card-h + root.gap) + root.card-h / 2;
+        property <float> x0: root.col-w / 1px;
+        property <float> x1: (root.mid-x - root.bar-w / 2) / 1px;
+        property <float> xc: (self.x0 + self.x1) / 2;
+        property <float> y0: (root.in-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
+        property <float> y1: root.mid-y / 1px + c.offset;
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
         viewbox-width: root.width / 1px;
         viewbox-height: root.height / 1px;
-        stroke: c.color.transparentize(0.55);
-        stroke-width: 2px + 12px * c.weight;
-        MoveTo {
-            x: root.col-w / 1px;
-            y: y0 / 1px;
-        }
+        fill: c.color.transparentize(0.5);
+        MoveTo { x: x0; y: y0; }
         CubicTo {
-            control-1-x: (root.col-w + root.mid-x) / 2px;
-            control-1-y: y0 / 1px;
-            control-2-x: (root.col-w + root.mid-x) / 2px;
-            control-2-y: root.mid-y / 1px;
-            x: root.mid-x / 1px;
-            y: root.mid-y / 1px;
+            control-1-x: xc; control-1-y: y0;
+            control-2-x: xc; control-2-y: y1;
+            x: x1; y: y1;
         }
+        LineTo { x: x1; y: y1 + c.band; }
+        CubicTo {
+            control-1-x: xc; control-1-y: y1 + c.band;
+            control-2-x: xc; control-2-y: y0 + c.band;
+            x: x0; y: y0 + c.band;
+        }
+        Close { }
     }
     for c[i] in root.outputs: Path {
-        property <length> y1: root.out-top + i * (root.card-h + root.gap) + root.card-h / 2;
-        property <length> x1: root.width - root.col-w;
+        property <float> x0: (root.mid-x + root.bar-w / 2) / 1px;
+        property <float> x1: (root.width - root.col-w) / 1px;
+        property <float> xc: (self.x0 + self.x1) / 2;
+        property <float> y0: root.mid-y / 1px + c.offset;
+        property <float> y1: (root.out-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
         viewbox-width: root.width / 1px;
         viewbox-height: root.height / 1px;
-        stroke: c.color.transparentize(0.55);
-        stroke-width: 2px + 12px * c.weight;
-        MoveTo {
-            x: root.mid-x / 1px;
-            y: root.mid-y / 1px;
-        }
+        fill: c.color.transparentize(0.5);
+        MoveTo { x: x0; y: y0; }
         CubicTo {
-            control-1-x: (root.mid-x + x1) / 2px;
-            control-1-y: root.mid-y / 1px;
-            control-2-x: (root.mid-x + x1) / 2px;
-            control-2-y: y1 / 1px;
-            x: x1 / 1px;
-            y: y1 / 1px;
+            control-1-x: xc; control-1-y: y0;
+            control-2-x: xc; control-2-y: y1;
+            x: x1; y: y1;
         }
+        LineTo { x: x1; y: y1 + c.band; }
+        CubicTo {
+            control-1-x: xc; control-1-y: y1 + c.band;
+            control-2-x: xc; control-2-y: y0 + c.band;
+            x: x0; y: y0 + c.band;
+        }
+        Close { }
+    }
+    Rectangle {
+        x: root.mid-x - root.bar-w / 2;
+        y: root.mid-y - root.bar-half - 2px;
+        width: root.bar-w;
+        height: 2 * root.bar-half + 4px;
+        border-radius: root.bar-w / 2;
+        background: Theme.text;
     }
     for c[i] in root.inputs: FlowCardView {
         card: c;
+        interactive: root.interactive;
         x: 0;
         y: root.in-top + i * (root.card-h + root.gap);
         width: root.col-w;
         height: root.card-h;
+        show-address(id) => { root.show-address(id); }
+        expand-qr => {
+            root.big-qr = c.qr;
+            root.big-text = c.qr-text;
+            root.big-y = self.y;
+            qr-popup.show();
+        }
     }
     for c[i] in root.outputs: FlowCardView {
         card: c;
+        interactive: root.interactive;
         x: root.width - root.col-w;
         y: root.out-top + i * (root.card-h + root.gap);
         width: root.col-w;
         height: root.card-h;
+        show-address(id) => { root.show-address(id); }
+        expand-qr => {
+            root.big-qr = c.qr;
+            root.big-text = c.qr-text;
+            root.big-y = self.y;
+            qr-popup.show();
+        }
     }
-    Rectangle {
-        x: root.mid-x - 5px;
-        y: root.mid-y - 5px;
-        width: 10px;
-        height: 10px;
-        border-radius: 5px;
-        background: Theme.text;
+    // A clicked QR code, large enough to scan; any click closes it.
+    qr-popup := PopupWindow {
+        x: root.mid-x - 150px;
+        y: root.big-y;
+        width: 300px;
+        Rectangle {
+            background: white;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #0004;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Image {
+                    width: 268px;
+                    height: 268px;
+                    source: root.big-qr;
+                    image-rendering: pixelated;
+                }
+                Text {
+                    text: root.big-text;
+                    color: black;
+                    font-family: Theme.mono;
+                    font-size: Theme.font-small;
+                    wrap: char-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+        }
     }
 }

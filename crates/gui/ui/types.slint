@@ -52,7 +52,6 @@ export struct CoinRow {
     conf: string,
     kind: string,
     frozen: bool,
-    change: bool,
     reused: bool,
     label: string,
 }
@@ -71,7 +70,6 @@ export struct AddrRow {
     label: string,
     fresh: bool,
     frozen: bool,
-    change: bool,
 }
 
 export struct RecvRow {
@@ -95,11 +93,20 @@ export struct AddrLine {
 
 export struct FlowCard {
     tag: string,
+    // The address with its label, as shown.
     address: string,
+    // The bare address for its QR code ("" for the fee).
+    qr-text: string,
+    qr: image,
+    // The wallet's address id (shown on the signer when clicked), -1 if
+    // not the wallet's.
+    addr: int,
     amount: string,
     color: color,
-    // 0..1, ribbon thickness
-    weight: float,
+    // The ribbon: its thickness and where it joins the centre bar,
+    // relative to the bar's middle (px).
+    band: float,
+    offset: float,
 }
 
 // A chart axis label at `pos` (0..1 along the axis).

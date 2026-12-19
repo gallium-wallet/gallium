@@ -277,7 +277,6 @@ impl Model for CoinsModel {
             },
             kind: a.script_type.short().into(),
             frozen: u.frozen,
-            change: a.is_change(),
             reused: a.tx_count > 1,
             label: a.label.as_str().into(),
         })
@@ -292,7 +291,6 @@ impl Model for CoinsModel {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AddrKind {
-    All,
     Receiving,
     Change,
 }
@@ -356,7 +354,6 @@ impl AddrModel {
             .iter()
             .filter(|a| show_unused || a.revealed || a.tx_count > 0)
             .filter(|a| match kind {
-                AddrKind::All => true,
                 AddrKind::Receiving => !a.is_change(),
                 AddrKind::Change => a.is_change(),
             })
@@ -436,7 +433,6 @@ impl Model for AddrModel {
             label: a.label.as_str().into(),
             fresh: !a.revealed && a.tx_count == 0,
             frozen: a.frozen,
-            change: a.is_change(),
             selected: self.selected.borrow().contains(&id),
         })
     }

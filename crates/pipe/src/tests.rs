@@ -67,7 +67,8 @@ fn wire_format_is_stable() {
         &bytes(&call(
             5,
             Request::OpenWallet {
-                file: "a.gallium".into()
+                file: "a.gallium".into(),
+                quiet: false,
             }
         ))[4..],
         br#"{"id":5,"req":{"open_wallet":{"file":"a.gallium"}}}"#

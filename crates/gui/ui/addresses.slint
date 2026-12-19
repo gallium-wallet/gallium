@@ -1,7 +1,7 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, KindCell, RowBase, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
+import { Cell, HeaderCell, RowBase, SubTab, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
 
 export component AddressesTab inherits VerticalLayout {
     property <length> w-keychain: 170px;
@@ -16,12 +16,6 @@ export component AddressesTab inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: Theme.s2;
-        ComboBox {
-            width: 130px;
-            model: ["All", "Receiving", "Change"];
-            current-index <=> WalletUi.addr-kind;
-            selected => { WalletUi.addr-filter-changed(); }
-        }
         ComboBox {
             width: 200px;
             model: WalletUi.compartment-filter-names;
@@ -43,6 +37,16 @@ export component AddressesTab inherits VerticalLayout {
         Muted {
             text: WalletUi.addresses-count;
             vertical-alignment: center;
+        }
+        HorizontalLayout {
+            for name[i] in ["Receiving", "Change"]: SubTab {
+                text: name;
+                active: WalletUi.addr-kind == i;
+                clicked => {
+                    WalletUi.addr-kind = i;
+                    WalletUi.addr-filter-changed();
+                }
+            }
         }
     }
 
@@ -149,6 +153,10 @@ export component AddressesTab inherits VerticalLayout {
                         title: "Show on the signer (with QR)";
                         activated => { WalletUi.addr-action(row.id, "show"); }
                     }
+                    if WalletUi.addr-device != "": MenuItem {
+                        title: "Show on " + WalletUi.addr-device;
+                        activated => { WalletUi.addr-action(row.id, "device"); }
+                    }
                     if WalletUi.addr-selected-count <= 1: MenuItem {
                         title: "Spend from this address…";
                         activated => { WalletUi.addr-action(row.id, "spend"); }
@@ -225,12 +233,7 @@ export component AddressesTab inherits VerticalLayout {
                             text: (row.frozen ? "❄ frozen  " : "") + row.label;
                             color: row.frozen ? Theme.frozen : Theme.text;
                         }
-                        KindCell {
-                            width: root.w-type;
-                            kind: row.kind;
-                            change: row.change;
-                            tint: row.color;
-                        }
+                        Cell { width: root.w-type; text: row.kind; dim: true; }
                     }
                 }
             }

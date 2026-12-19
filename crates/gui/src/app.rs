@@ -1072,7 +1072,10 @@ impl App {
     fn reattach(&mut self, file: String) {
         if self.reattaching.insert(file.clone()) {
             self.signer.call(
-                Request::OpenWallet { file: file.clone() },
+                Request::OpenWallet {
+                    file: file.clone(),
+                    quiet: true,
+                },
                 Purpose::Reattach { file },
             );
         }
@@ -1205,7 +1208,10 @@ impl App {
         self.ui.set_files_busy(true);
         self.ui.set_files_message("".into());
         self.signer.call(
-            Request::OpenWallet { file: file.clone() },
+            Request::OpenWallet {
+                file: file.clone(),
+                quiet: false,
+            },
             Purpose::Open { file },
         );
     }
@@ -1973,9 +1979,8 @@ impl App {
         let Some(s) = self.session() else { return };
         let g = self.ui.global::<WalletUi>();
         let kind = match g.get_addr_kind() {
-            1 => AddrKind::Receiving,
-            2 => AddrKind::Change,
-            _ => AddrKind::All,
+            1 => AddrKind::Change,
+            _ => AddrKind::Receiving,
         };
         s.addrs
             .sort
@@ -1990,6 +1995,15 @@ impl App {
             s.addrs.clone() as Rc<dyn slint::Model<Data = _>>
         ));
         g.set_addresses_count(format!("{} addresses", s.addrs.len()).into());
+        g.set_addr_device(
+            s.wallet
+                .borrow()
+                .device
+                .as_deref()
+                .map(gallium_core::types::device_name)
+                .unwrap_or_default()
+                .into(),
+        );
         self.refresh_addr_selection(false);
     }
 
@@ -2481,6 +2495,8 @@ impl App {
                 let _ = r.dialog.hide();
             }
         }));
+        let session = self.active;
+        d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
         d.on_copy_psbt(with_app!(self.me, |a| {
             if let Some(text) = a.review.as_ref().map(|r| r.psbt.to_string()) {
                 a.copy(&text);
@@ -2970,6 +2986,39 @@ impl App {
         }
     }
 
+    /// Shows one of wallet `idx`'s addresses on the signer: in groups,
+    /// with its path and a QR code.
+    /// With `on_device`, straight to the wallet's hardware wallet instead.
+    fn show_on_signer(&mut self, idx: usize, address: String, on_device: bool) {
+        if self.wallet_call(
+            idx,
+            move |wallet| Request::ShowAddress {
+                wallet,
+                address,
+                on_device,
+            },
+            |_| Purpose::Address,
+        ) {
+            self.set_note(if on_device {
+                "Check the address on the hardware wallet (the signer shows how)."
+            } else {
+                "Check the address on the signer's screen."
+            });
+        }
+    }
+
+    /// An address of the flow view clicked: wallet `idx`'s address `id`.
+    fn show_flow_address(&mut self, idx: usize, id: i32) {
+        let Some(s) = self.sessions.get(idx) else {
+            return;
+        };
+        if id < 0 || id as usize >= s.wallet.borrow().addresses().len() {
+            return;
+        }
+        let address = s.wallet.borrow().addr(id as usize).address.to_string();
+        self.show_on_signer(idx, address, false);
+    }
+
     fn addr_action(&mut self, id: AddrId, action: &str) {
         let Some(s) = self.sessions.get_mut(self.active) else {
             return;
@@ -2982,15 +3031,8 @@ impl App {
         match action {
             "txs" => self.open_addr_txs(id),
             "sign" => self.open_message(Some(address)),
-            "show" => {
-                if self.wallet_call(
-                    self.active,
-                    move |wallet| Request::ShowAddress { wallet, address },
-                    |_| Purpose::Address,
-                ) {
-                    self.set_note("Check the address on the signer's screen.");
-                }
-            }
+            "show" => self.show_on_signer(self.active, address, false),
+            "device" => self.show_on_signer(self.active, address, true),
             "spend" | "spend-selected" => {
                 // Every spendable coin on the address (or on all selected
                 // addresses), as a manual coin selection.
@@ -3230,6 +3272,7 @@ impl App {
         d.set_outputs(vm(outs));
         d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
         let session = self.active;
+        d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
         let weak_d = d.as_weak();
         d.on_save_label(with_app!(self.me, |a| {
             if let (Some(s), Some(d)) = (a.sessions.get(session), weak_d.upgrade()) {
@@ -4993,21 +5036,12 @@ fn spendable_text(
 fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let grey = slint::Color::from_rgb_u8(0x9a, 0xa0, 0xa8);
     let fee_color = slint::Color::from_rgb_u8(0xe0, 0x7a, 0x3e);
-    let max = f
-        .inputs
-        .iter()
-        .chain(&f.outputs)
-        .filter_map(|i| i.amount)
-        .max()
-        .unwrap_or(1)
-        .max(1) as f32;
-    let weight = |a: Option<u64>| (a.unwrap_or(0) as f32 / max).sqrt();
     let card = |it: &gallium_core::wallet::FlowItem, input: bool| {
-        let (tag, color) = match it.owner {
+        let (tag, color, addr) = match it.owner {
             Owner::Mine {
+                addr,
                 compartment,
                 change,
-                ..
             } => {
                 let c = w.compartment(compartment);
                 let name = c.map(|c| c.name.as_str()).unwrap_or("?");
@@ -5019,30 +5053,40 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
                 } else {
                     format!("TO YOUR WALLET · {}", name.to_uppercase())
                 };
-                (tag, color)
+                (tag, color, addr as i32)
             }
             Owner::External => (
                 (if input { "EXTERNAL" } else { "SENT TO" }).to_string(),
                 grey,
+                -1,
             ),
         };
-        let mut address = it.address.clone().unwrap_or_default();
+        let bare = it.address.clone().unwrap_or_default();
+        let mut address = bare.clone();
         if !it.label.is_empty() {
             address = format!("{address}  ({})", it.label);
         }
         FlowCard {
             tag: tag.into(),
             address: address.into(),
+            qr: if bare.is_empty() {
+                Default::default()
+            } else {
+                qr::image(&bare)
+            },
+            qr_text: bare.into(),
+            addr,
             amount: it
                 .amount
                 .map(|a| fmt::amount(a, unit))
                 .unwrap_or_else(|| "?".into())
                 .into(),
             color,
-            weight: weight(it.amount),
+            band: 0.0,
+            offset: 0.0,
         }
     };
-    let ins = f.inputs.iter().map(|i| card(i, true)).collect();
+    let mut ins: Vec<FlowCard> = f.inputs.iter().map(|i| card(i, true)).collect();
     let mut outs: Vec<FlowCard> = f.outputs.iter().map(|o| card(o, false)).collect();
     outs.push(FlowCard {
         tag: "FEE".into(),
@@ -5057,9 +5101,52 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
             .unwrap_or_else(|| "?".into())
             .into(),
         color: fee_color,
-        weight: weight(f.fee),
+        addr: -1,
+        ..Default::default()
     });
+    let in_amounts: Vec<Option<u64>> = f.inputs.iter().map(|i| i.amount).collect();
+    let out_amounts: Vec<Option<u64>> = f.outputs.iter().map(|o| o.amount).chain([f.fee]).collect();
+    let rows = ins.len().max(outs.len());
+    let (bin, bout) = flow_bands(&in_amounts, &out_amounts, rows);
+    for (c, (band, offset)) in ins.iter_mut().zip(bin) {
+        (c.band, c.offset) = (band, offset);
+    }
+    for (c, (band, offset)) in outs.iter_mut().zip(bout) {
+        (c.band, c.offset) = (band, offset);
+    }
     (ins, outs)
+}
+
+/// (thickness, offset) per card.
+type Bands = Vec<(f32, f32)>;
+
+/// Sankey bands for the flow view: (thickness, offset from the centre
+/// bar's middle) in pixels, per input and per output. Both sides share one
+/// scale, so sats in and out look the same; tiny amounts still get a
+/// visible sliver and no band is thicker than a card. Each side's stack is
+/// centred on the bar.
+fn flow_bands(ins: &[Option<u64>], outs: &[Option<u64>], rows: usize) -> (Bands, Bands) {
+    const MIN: f32 = 3.0;
+    const MAX: f32 = 40.0;
+    let budget = (rows as f32 * 30.0).clamp(24.0, 160.0);
+    let total = |a: &[Option<u64>]| a.iter().flatten().sum::<u64>();
+    let scale = budget / total(ins).max(total(outs)).max(1) as f32;
+    let side = |a: &[Option<u64>]| {
+        let bands: Vec<f32> = a
+            .iter()
+            .map(|v| v.map_or(MIN, |v| (v as f32 * scale).clamp(MIN, MAX)))
+            .collect();
+        let mut y = -bands.iter().sum::<f32>() / 2.0;
+        bands
+            .into_iter()
+            .map(|b| {
+                let r = (b, y);
+                y += b;
+                r
+            })
+            .collect()
+    };
+    (side(ins), side(outs))
 }
 
 /// Scripted steps for `--screenshot` (headless rendering of every window).

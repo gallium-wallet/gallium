@@ -178,6 +178,18 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(7, "QR")
         },
     ];
+    let verify_passport = vec![
+        Page {
+            qr: qr::image(addr),
+            body: "On Passport: Verify Address,\nthen scan this code.".into(),
+            ..page(7, "VERIFY ON PASSPORT")
+        },
+        Page {
+            groups: groups(addr),
+            body: "native segwit · m/84'/0'/0'/0/3\ncompartment Savings\n\nPassport should say it is\nits own, at this path.".into(),
+            ..page(2, "RECEIVE ADDRESS")
+        },
+    ];
     let words = [
         "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract", "absurd",
         "abuse", "access", "accident",
@@ -383,6 +395,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 ..page(5, "PRIVATE KEY 2")
             }],
         ),
+        // As `device::address_to_device` shows it for a QR device.
+        ("Verify on Passport", 1, verify_passport),
     ]
 }
 

@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Deliberately empty: the hardened runtime with no exceptions (no
-     debugging, no JIT, no unsigned libraries, no DYLD_* variables). -->
+<!-- The hardened runtime with one exception: the camera. macOS judges
+     camera access by the outermost app bundle, so the signer inside this
+     one can only use it when this app has the entitlement too. Gallium
+     itself has no camera code; only the signer opens it. No debugging, no
+     JIT, no unsigned libraries, no DYLD_* variables. -->
 <plist version="1.0">
-<dict/>
+<dict>
+  <key>com.apple.security.device.camera</key><true/>
+</dict>
 </plist>

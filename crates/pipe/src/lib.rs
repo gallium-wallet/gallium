@@ -23,7 +23,6 @@ pub mod frame;
 
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -33,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -199,6 +198,15 @@ pub enum Request {
         name: String,
         keys: Vec<KeySpec>,
         dust: u64,
+    },
+    /// *Device*: reads a hardware wallet's account export with the
+    /// signer's camera (`device`: `"passport"`; animated QR, BC-UR). The
+    /// signer keeps the accounts (public keys only) like a seed and answers
+    /// [`Response::SeedReady`]; [`Request::CreateFromSeed`] then makes a
+    /// wallet that signs on that device.
+    ScanAccounts {
+        device: String,
+        network: String,
     },
     /// The extended public key of a kept seed at `path` (e.g.
     /// `48'/0'/0'/2'`), as `[fingerprint/path]xpub`, for a multisig.
@@ -711,7 +719,7 @@ impl Client {
 /// A running signer process and its session.
 pub struct SignerProcess {
     pub client: Client,
-    child: Child,
+    child: gallium_harden::spawn::Process,
 }
 
 /// How long [`SignerProcess`] waits for the signer to quit before killing it.
@@ -719,19 +727,11 @@ const QUIT_GRACE: Duration = Duration::from_secs(3);
 
 impl SignerProcess {
     /// Starts the signer at `exe` in pipe mode and sends hello. Its stderr
-    /// goes to ours.
+    /// goes to ours. On macOS it is responsible for itself: it asks for
+    /// the camera in its own name (see `gallium_harden::spawn`).
     pub fn spawn(exe: &Path, app: &str) -> io::Result<SignerProcess> {
-        let mut child = Command::new(exe)
-            .arg("--pipe")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
-            return Err(io::Error::other("no pipes to the signer"));
-        };
-        let mut client = Client::new(stdout, stdin);
+        let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &["--pipe"])?;
+        let mut client = Client::new(pipes.stdout, pipes.stdin);
         client.hello(app);
         Ok(SignerProcess { client, child })
     }
@@ -742,7 +742,7 @@ impl SignerProcess {
 
     /// Whether the process has exited.
     pub fn exited(&mut self) -> bool {
-        !matches!(self.child.try_wait(), Ok(None))
+        self.child.exited()
     }
 }
 
@@ -753,13 +753,12 @@ impl Drop for SignerProcess {
         self.client.close();
         let until = Instant::now() + QUIT_GRACE;
         while Instant::now() < until {
-            if !matches!(self.child.try_wait(), Ok(None)) {
+            if self.child.exited() {
                 return;
             }
             thread::sleep(Duration::from_millis(20));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.kill();
     }
 }
 

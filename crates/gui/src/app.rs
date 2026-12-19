@@ -3365,6 +3365,11 @@ impl App {
                     } else {
                         "multisig · some keys on the signer"
                     }
+                } else if let Some(dev) = &w.device {
+                    match gallium_core::types::device_name(dev) {
+                        "Passport" => "hardware wallet · signs on Passport",
+                        _ => "hardware wallet",
+                    }
                 } else if w.is_watch_only() {
                     "watch-only · no keys"
                 } else if w.has_seed() {
@@ -3530,6 +3535,7 @@ impl App {
                 .collect::<Vec<_>>(),
         )));
         d.on_check_seed(with_app!(self.me, |a| a.wizard_seed(true)));
+        d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device()));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
@@ -3642,6 +3648,27 @@ impl App {
         self.signer.call(req, Purpose::WizardSeed { typed, chain });
     }
 
+    /// A hardware wallet's accounts, read by the signer (Passport: its
+    /// animated QR export, with the signer's camera). Kept on the signer
+    /// and looked up like a typed seed's.
+    fn wizard_scan_device(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let chain = Self::wizard_chain(&d);
+        self.wizard_reset_seed();
+        d.set_seed_busy(true);
+        d.set_seed_ok(false);
+        d.set_seed_status("".into());
+        self.signer.call(
+            Request::ScanAccounts {
+                device: "passport".into(),
+                network: chain.name().into(),
+            },
+            Purpose::WizardSeed { typed: true, chain },
+        );
+    }
+
     /// Private keys, or a brain wallet's phrase, on the signer.
     fn wizard_enter_keys(&mut self) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
@@ -3690,12 +3717,20 @@ impl App {
         self.wiz_seed = Some((seed, chain));
         d.set_seed_busy(false);
         d.set_seed_ok(true);
+        let n = accounts.len();
         d.set_seed_status(
-            format!(
-                "{} · fingerprint {fingerprint}{}",
-                if typed { "Checked" } else { "Made" },
-                if passphrase { " (with passphrase)" } else { "" }
-            )
+            if d.get_source() == 2 {
+                format!(
+                    "Read from Passport · fingerprint {fingerprint} · {n} account{}",
+                    if n == 1 { "" } else { "s" }
+                )
+            } else {
+                format!(
+                    "{} · fingerprint {fingerprint}{}",
+                    if typed { "Checked" } else { "Made" },
+                    if passphrase { " (with passphrase)" } else { "" }
+                )
+            }
             .into(),
         );
         if !typed {
@@ -4217,8 +4252,9 @@ impl App {
             );
             return;
         }
+        let passport = source == 2 && d.get_device() == 4;
         match source {
-            0 | 1 | 3 => {
+            _ if source == 0 || source == 1 || source == 3 || passport => {
                 let Some((seed, _)) = self.wiz_seed else {
                     return fail(&d, "The signer has nothing for this yet: go back a step.");
                 };

@@ -38,7 +38,10 @@ export struct Skin {
 // 9 Trezor Model One PIN grid (positions, digits are on the Trezor),
 // 10 waiting for a hardware device (`big`: device, `body`: what to do),
 // 11 randomness for a new seed (`big`: percent, `body`: what to do; a
-// pad for the mouse and bars from `entropy-mouse` / `entropy-keys`).
+// pad for the mouse and bars from `entropy-mouse` / `entropy-keys`),
+// 12 a large QR code for a device's camera (`qr`, animated by changing
+// it; `body`: one line), 13 the camera (`qr`: its picture, `big`:
+// progress, `unit`: what went wrong, `body`: what to do).
 export struct Page {
     kind: int,
     title: string,
@@ -619,6 +622,89 @@ component Screen inherits Rectangle {
                     color: root.skin.dim;
                     font-family: Mono.family;
                     font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 12: a large QR code for a device's camera (animated).
+            if root.page.kind == 12: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 164px;
+                        height: 164px;
+                        background: white;
+                        border-radius: 4px;
+                        Image {
+                            width: 152px;
+                            height: 152px;
+                            source: root.page.qr;
+                            image-rendering: pixelated;
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 13: the camera, reading QR codes.
+            if root.page.kind == 13: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 248px;
+                        height: 112px;
+                        background: #000;
+                        border-radius: 6px;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.page.qr;
+                            image-fit: cover;
+                        }
+                        // A frame to aim with.
+                        Rectangle {
+                            width: 96px;
+                            height: 96px;
+                            border-width: 2px;
+                            border-radius: 6px;
+                            border-color: root.skin.accent.transparentize(0.2);
+                        }
+                    }
+                }
+                Text {
+                    text: root.page.big;
+                    color: root.skin.accent;
+                    font-family: Mono.family;
+                    font-size: 13px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                if root.page.unit != "": Text {
+                    text: root.page.unit;
+                    color: root.skin.warn;
+                    font-family: Mono.family;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 10px;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -1442,6 +1528,11 @@ export component SignerSettings inherits Window {
     in-out property <string> max-fee-percent;
     in property <string> status;
     in property <bool> status-bad;
+    // Cameras for air-gapped devices: "System default" first.
+    in property <[string]> cameras;
+    in-out property <int> camera-index;
+    in property <string> camera-note;
+    callback pick-camera(int);
     callback pick-wallet(int);
     callback save-policy();
     callback dismiss();
@@ -1479,6 +1570,24 @@ export component SignerSettings inherits Window {
                         text: c.detail;
                     }
                 }
+            }
+            Rectangle {
+                height: 1px;
+                background: #3a3b40;
+            }
+            Heading {
+                text: "Camera";
+            }
+            Note {
+                text: "Reads QR codes from air-gapped devices (Passport). An iPhone near this Mac can be the camera (Continuity Camera).";
+            }
+            ComboBox {
+                model: root.cameras;
+                current-index <=> root.camera-index;
+                selected => { root.pick-camera(self.current-index); }
+            }
+            if root.camera-note != "": Note {
+                text: root.camera-note;
             }
             Rectangle {
                 height: 1px;

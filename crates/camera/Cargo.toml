@@ -1,0 +1,16 @@
+[package]
+name = "gallium-camera"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Camera frames for reading QR codes (macOS: AVFoundation, including Continuity Camera)."
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", features = ["exception"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSValue", "NSObject", "NSEnumerator"] }
+block2 = "0.6"
+
+# The only crate besides gallium-harden with unsafe code (system camera APIs).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

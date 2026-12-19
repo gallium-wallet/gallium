@@ -238,3 +238,16 @@ pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
     [0x3e, 0xb8, 0xb0],
     [0xc9, 0xb2, 0x4a],
 ];
+
+/// Hardware wallets a wallet can sign with: (id kept in the wallet file,
+/// name shown).
+pub const DEVICES: [(&str, &str); 1] = [("passport", "Passport")];
+
+/// The name of a hardware wallet by its id (the id itself if unknown).
+pub fn device_name(id: &str) -> &str {
+    DEVICES
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, n)| *n)
+        .unwrap_or(id)
+}

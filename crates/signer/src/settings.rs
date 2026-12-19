@@ -18,6 +18,8 @@ thread_local! {
     static WINDOW: RefCell<Option<SignerSettings>> = const { RefCell::new(None) };
     /// The wallets in the picker, in its order.
     static IDS: RefCell<Vec<WalletId>> = const { RefCell::new(Vec::new()) };
+    /// The cameras in the picker after "System default", in its order.
+    static CAMERAS: RefCell<Vec<gallium_camera::Device>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Shows the window, filled in afresh.
@@ -36,6 +38,12 @@ pub fn open() {
             w.on_pick_wallet(move |i| {
                 if let Some(w) = weak.upgrade() {
                     show_wallet(&w, i as usize, "");
+                }
+            });
+            let weak = w.as_weak();
+            w.on_pick_camera(move |i| {
+                if let Some(w) = weak.upgrade() {
+                    pick_camera(&w, i as usize);
                 }
             });
             let weak = w.as_weak();
@@ -67,6 +75,7 @@ fn fill(w: &SignerSettings) {
         })
         .collect();
     w.set_checks(ModelRc::new(VecModel::from(checks)));
+    fill_cameras(w);
     let mut records = Vec::new();
     with_device(|d| records = d.records());
     let names: Vec<SharedString> = records.iter().map(|r| r.1.as_str().into()).collect();
@@ -74,6 +83,49 @@ fn fill(w: &SignerSettings) {
     w.set_wallets(ModelRc::new(VecModel::from(names)));
     let i = (w.get_wallet_index().max(0) as usize).min(records.len().saturating_sub(1));
     show_wallet(w, i, "");
+}
+
+fn fill_cameras(w: &SignerSettings) {
+    let found = gallium_camera::devices();
+    let chosen = crate::scan::chosen();
+    let mut names: Vec<SharedString> = vec!["System default".into()];
+    names.extend(found.iter().map(|d| SharedString::from(d.name.as_str())));
+    let index = chosen
+        .as_deref()
+        .and_then(|id| found.iter().position(|d| d.id == id))
+        .map_or(0, |i| i + 1);
+    let note = match (gallium_camera::access(), found.is_empty(), &chosen) {
+        (gallium_camera::Access::Unavailable, _, _) if found.is_empty() => {
+            "No camera support on this system yet.".to_string()
+        }
+        (gallium_camera::Access::Denied, _, _) => {
+            "Camera access is off: System Settings → Privacy & Security → Camera.".into()
+        }
+        (_, true, _) => {
+            "No camera found. An iPhone shows up here when it is near, locked and on its side."
+                .into()
+        }
+        (_, false, Some(_)) if index == 0 => {
+            "The chosen camera is not connected now: the default one is used.".into()
+        }
+        _ => String::new(),
+    };
+    CAMERAS.with(|c| *c.borrow_mut() = found);
+    w.set_cameras(ModelRc::new(VecModel::from(names)));
+    w.set_camera_index(index as i32);
+    w.set_camera_note(note.into());
+}
+
+fn pick_camera(w: &SignerSettings, i: usize) {
+    let id = CAMERAS.with(|c| {
+        i.checked_sub(1)
+            .and_then(|j| c.borrow().get(j).map(|d| d.id.clone()))
+    });
+    if let Err(e) = crate::scan::choose(id.as_deref()) {
+        w.set_camera_note(format!("Not saved: {e}").into());
+        return;
+    }
+    fill_cameras(w);
 }
 
 fn record_of(i: usize) -> Option<(WalletId, SignerRecord)> {

@@ -215,6 +215,9 @@ pub struct Wallet {
     pub demo: bool,
     /// Created from seed words (they live in the vault, not here).
     pub(crate) has_seed: bool,
+    /// The hardware wallet that holds the keys (`"passport"`), if any:
+    /// the wallet then has no keys of its own but can still sign.
+    pub device: Option<String>,
     pub(crate) keychains: Vec<Keychain>,
     pub(crate) compartments: Vec<Compartment>,
     pub(crate) addrs: Vec<AddressInfo>,
@@ -251,6 +254,7 @@ impl Wallet {
             chain,
             demo: false,
             has_seed: false,
+            device: None,
             keychains: Vec::new(),
             compartments: vec![Compartment {
                 id: DEFAULT_COMPARTMENT,
@@ -546,7 +550,10 @@ impl Wallet {
                 let (fp, path) = origin
                     .clone()
                     .unwrap_or_else(|| (xpub.fingerprint(), DerivationPath::master()));
-                let name = format!("{} watch-only [{}]", t.label(), xpub.fingerprint());
+                let name = match &self.device {
+                    Some(d) => format!("{} [{fp}] on {}", t.label(), crate::types::device_name(d)),
+                    None => format!("{} watch-only [{}]", t.label(), xpub.fingerprint()),
+                };
                 // Its addresses start in the default compartment, like
                 // any account's; they can be moved afterwards.
                 let id = self.add_account_xpub(&name, *xpub, path, fp, t);
@@ -630,9 +637,31 @@ impl Wallet {
         a.pubkey.is_some() || self.keychains[a.keychain as usize].is_multisig()
     }
 
+    /// The accounts of a hardware wallet's wallet, as its device reviews
+    /// them (see `device::review_accounts`).
+    pub fn device_accounts(&self) -> Vec<crate::device::AccountXpub> {
+        self.keychains
+            .iter()
+            .filter_map(|k| match &k.kind {
+                KeychainKind::Account {
+                    xpub,
+                    path,
+                    master_fingerprint,
+                    ..
+                } => Some(crate::device::AccountXpub {
+                    fingerprint: *master_fingerprint,
+                    path: path.clone(),
+                    xpub: *xpub,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// True when nothing in this wallet has a key: it can only watch.
     pub fn is_watch_only(&self) -> bool {
         !self.has_seed
+            && self.device.is_none()
             && !self
                 .keychains
                 .iter()

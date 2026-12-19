@@ -29,6 +29,7 @@ use std::sync::Mutex;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod spawn;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

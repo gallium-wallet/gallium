@@ -174,6 +174,7 @@ impl OpenWallet {
             || d.chain != self.public.chain
             || d.demo != self.public.demo
             || d.has_seed != self.public.has_seed
+            || d.device != self.public.device
         {
             return Err("name, network and kind of a wallet cannot change".into());
         }
@@ -381,6 +382,15 @@ pub struct HeldSeed {
     pub chain: Chain,
     pub fingerprint: String,
     pub passphrase: bool,
+    /// Accounts read from a hardware wallet (then there are no secrets).
+    pub device: Option<HeldDevice>,
+}
+
+/// A hardware wallet's accounts, as its export gave them.
+pub struct HeldDevice {
+    /// `"passport"` (see `gallium_core::types::DEVICES`).
+    pub id: String,
+    pub accounts: Vec<gallium_core::ur::Account>,
 }
 
 impl HeldSeed {
@@ -399,6 +409,7 @@ impl HeldSeed {
             },
             chain,
             passphrase: !passphrase.is_empty(),
+            device: None,
         })
     }
 
@@ -421,6 +432,7 @@ impl HeldSeed {
             },
             chain,
             passphrase,
+            device: None,
         })
     }
 
@@ -436,7 +448,80 @@ impl HeldSeed {
             },
             chain,
             passphrase: false,
+            device: None,
         }
+    }
+
+    /// A hardware wallet's accounts (no secrets: the device keeps them).
+    pub fn from_device(
+        id: &str,
+        accounts: Vec<gallium_core::ur::Account>,
+        chain: Chain,
+    ) -> HeldSeed {
+        let fingerprint = accounts
+            .first()
+            .map(|a| a.key.fingerprint.to_string())
+            .unwrap_or_default();
+        HeldSeed {
+            secrets: Secrets::empty(),
+            chain,
+            fingerprint,
+            passphrase: false,
+            device: Some(HeldDevice {
+                id: id.to_string(),
+                accounts,
+            }),
+        }
+    }
+
+    /// The device's accounts in the form the app looks up.
+    pub fn device_keys(&self) -> Vec<gallium_pipe::AccountKey> {
+        let Some(d) = &self.device else {
+            return Vec::new();
+        };
+        d.accounts
+            .iter()
+            .map(|a| gallium_pipe::AccountKey {
+                script_type: a.script_type.short().into(),
+                account: a.number(),
+                path: a.key.path.to_string(),
+                xpub: a.key.xpub.to_string(),
+                fingerprint: a.key.fingerprint.to_string(),
+            })
+            .collect()
+    }
+
+    /// The wallet a hardware wallet's chosen accounts make: watched here,
+    /// signed on the device.
+    pub fn device_wallet(
+        &self,
+        name: &str,
+        specs: &[gallium_pipe::AccountSpec],
+    ) -> Result<Wallet, String> {
+        let d = self.device.as_ref().ok_or("not a hardware wallet")?;
+        check_name(name)?;
+        if specs.is_empty() {
+            return Err("choose at least one account".into());
+        }
+        let mut w = Wallet::watch_only(name, self.chain);
+        w.device = Some(d.id.clone());
+        for spec in specs {
+            let a = d
+                .accounts
+                .iter()
+                .find(|a| match &spec.path {
+                    Some(p) => parse_path(p).is_ok_and(|(_, p)| p == a.key.path),
+                    None => a.script_type.short() == spec.script_type && a.number() == spec.account,
+                })
+                .ok_or("that account was not in the device's export: export it on the device")?;
+            let item = gallium_core::watch::WatchItem::Account {
+                xpub: a.key.xpub,
+                script_type: Some(a.script_type),
+                origin: Some((a.key.fingerprint, a.key.path.clone())),
+            };
+            w.add_watch(&item, a.script_type, 0).map_err(err)?;
+        }
+        Ok(w)
     }
 
     /// The public keys of kept private keys.

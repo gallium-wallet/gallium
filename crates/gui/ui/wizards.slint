@@ -349,6 +349,8 @@ export component WalletWizard inherits Window {
     in property <bool> ok: true;
     callback check-seed();
     callback make-seed();
+    // A hardware wallet's accounts, read by the signer (Passport: camera).
+    callback scan-device();
     // Private keys or a brain wallet's phrase, on the signer.
     callback enter-keys();
     callback ms-changed();
@@ -399,7 +401,8 @@ export component WalletWizard inherits Window {
         : root.page == 3 ? root.source == 2 || root.ms-ready
         : root.page == 4 && (root.source == 0 || root.source == 1 || root.source == 3) ? root.seed-ok
         : root.page == 4 && root.source == 5 ? root.sweep-ready
-        : root.page == 5 && (root.source == 1 || root.source == 3) ? !root.scanning && root.any-account
+        : root.page == 4 && root.source == 2 && root.device == 4 ? root.seed-ok && !root.multisig
+        : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device == 4)) ? !root.scanning && root.any-account
         : root.page == 6 ? (root.source == 5 ? root.sweep-ready : root.name != "")
         : true;
 
@@ -950,12 +953,17 @@ export component WalletWizard inherits Window {
                     DevicePanel {
                         device: "Foundation Passport";
                         howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Gallium) → " + (root.multisig ? "Multisig" : "Single-sig") + " → QR code. Passport then shows an animated QR code.";
-                        status: "Waiting for the camera on Gallium Signer… (prototype)";
-                        extra: "Gallium Signer opens the camera to read it; the first time, your computer asks to allow camera access. To check the result, Passport asks you to scan an address back.";
+                        status: root.multisig ? "Multisig with Passport comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer: hold Passport's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Passport's export.";
+                        extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one; an iPhone near this Mac works too). The first time, your computer asks to allow camera access. The signer keeps the accounts (public keys only); Passport keeps the keys and signs.";
                     }
                     HorizontalLayout {
                         alignment: start;
-                        Button { text: "Open camera on the signer"; }
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Open camera on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy && !root.multisig;
+                            clicked => { root.scan-device(); }
+                        }
                     }
                 }
 
@@ -963,7 +971,7 @@ export component WalletWizard inherits Window {
                 if root.page == 5: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: root.source == 3 ? "Addresses" : "Accounts"; }
-                    Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "Every standard type was looked up on the server; those with history are ticked. One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
+                    Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                     Text {
                         text: root.scan-status;
                         color: root.scanning ? Theme.warning : Theme.muted;
@@ -981,7 +989,7 @@ export component WalletWizard inherits Window {
                             picked => { root.toggle-account(i); }
                         }
                     }
-                    if root.source != 3: HorizontalLayout {
+                    if root.source != 3 && root.source != 2: HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Other path"; width: 120px; }
                         LineEdit {
@@ -991,7 +999,7 @@ export component WalletWizard inherits Window {
                             edited => { root.other-path-edited(); }
                         }
                     }
-                    if root.source != 3: Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
+                    if root.source != 3 && root.source != 2: Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
                 }
 
                 // ---- finish

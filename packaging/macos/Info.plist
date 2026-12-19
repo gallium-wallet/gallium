@@ -12,5 +12,8 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- macOS asks for the camera in the name of this, the outer app; only
+       the signer opens it. -->
+  <key>NSCameraUsageDescription</key><string>Gallium Signer reads QR codes from air-gapped hardware wallets such as Passport. Gallium itself never opens the camera, and pictures never leave this computer.</string>
 </dict>
 </plist>

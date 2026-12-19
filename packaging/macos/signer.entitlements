@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Deliberately empty: the hardened runtime with no exceptions (no
-     debugging, no JIT, no unsigned libraries, no DYLD_* variables). -->
+<!-- The hardened runtime with one exception: the camera, to read QR codes
+     from air-gapped hardware wallets (Passport). No debugging, no JIT, no
+     unsigned libraries, no DYLD_* variables. -->
 <plist version="1.0">
-<dict/>
+<dict>
+  <key>com.apple.security.device.camera</key><true/>
+</dict>
 </plist>

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera"]
 
 [workspace.package]
 version = "0.0.1"
@@ -24,9 +24,13 @@ getrandom = "0.4"
 gallium-store = { path = "crates/store" }
 gallium-pipe = { path = "crates/pipe" }
 gallium-harden = { path = "crates/harden" }
+gallium-camera = { path = "crates/camera" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
 slint-build = "1.19"
 qrcode = { version = "0.14", default-features = false }
+ur = "0.5"
+minicbor = { version = "2", features = ["alloc"] }
+rqrr = { version = "0.11", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

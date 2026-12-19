@@ -1,0 +1,774 @@
+//! Uniform Resources (BC-UR): what air-gapped devices such as Foundation
+//! Passport, Keystone, Jade or SeedSigner put in their (animated) QR codes.
+//!
+//! - [`Scanner`] collects the QR codes a camera reads, one text at a time,
+//!   until the whole message is in (fountain-coded parts arrive in any
+//!   order and some may be missed).
+//! - [`accounts`] reads a device's account export: `crypto-account`
+//!   (all its single-key accounts), `crypto-output` or `crypto-hdkey` (one
+//!   account), or `bytes` holding Coldcard-style JSON.
+//! - [`psbt_parts`] / [`psbt_of`] carry PSBTs both ways (`crypto-psbt`; the
+//!   newer `psbt` type is read too).
+//!
+//! What a camera reads is hostile input: sizes are capped before anything
+//! is allocated, and every key that comes out is checked (network, depth,
+//! path) before it is used.
+
+use bitcoin::bip32::{ChainCode, ChildNumber, DerivationPath, Fingerprint, Xpub};
+use bitcoin::{Network, NetworkKind};
+use minicbor::Decoder;
+use minicbor::data::Type;
+
+use crate::device::AccountXpub;
+use crate::types::ScriptType;
+
+/// Longest message accepted (a PSBT with many inputs fits easily).
+pub const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+/// Most parts a message may be cut into.
+pub const MAX_PARTS: usize = 20_000;
+/// Longest text of one QR code.
+pub const MAX_TEXT: usize = 8 * 1024;
+/// Most accounts taken from one export.
+pub const MAX_ACCOUNTS: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UrError {
+    #[error("not a UR code")]
+    NotUr,
+    #[error("this code is from another export (type {0}); scan one thing at a time")]
+    OtherType(String),
+    #[error("the code is too large")]
+    TooLarge,
+    #[error("unreadable code: {0}")]
+    Bad(String),
+    #[error("{0} codes are not read here")]
+    Unsupported(String),
+    #[error("for {got}, but this wallet is on {want}")]
+    Network { got: String, want: String },
+    #[error("no accounts in this export")]
+    Empty,
+}
+
+fn bad(e: impl std::fmt::Display) -> UrError {
+    UrError::Bad(e.to_string())
+}
+
+/// How far a scan has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// Part of a multi-part message: parts resolved of the total.
+    Part { done: usize, total: usize },
+    /// The whole message is in: see [`Scanner::message`].
+    Complete,
+}
+
+/// Collects the QR codes of one UR message.
+#[derive(Default)]
+pub struct Scanner {
+    decoder: ur::Decoder,
+    total: usize,
+    done: Option<(String, Vec<u8>)>,
+}
+
+impl Scanner {
+    pub fn new() -> Scanner {
+        Scanner::default()
+    }
+
+    /// Takes the text of one QR code. Codes repeat while a device loops
+    /// through its parts; repeats are harmless.
+    pub fn receive(&mut self, text: &str) -> Result<Progress, UrError> {
+        if self.done.is_some() {
+            return Ok(Progress::Complete);
+        }
+        let text = text.trim();
+        if text.len() > MAX_TEXT {
+            return Err(UrError::TooLarge);
+        }
+        let lower = text.to_ascii_lowercase();
+        let rest = lower.strip_prefix("ur:").ok_or(UrError::NotUr)?;
+        let (kind, body) = rest.split_once('/').ok_or(UrError::NotUr)?;
+        if let Some(want) = self.decoder.ur_type()
+            && want != kind
+        {
+            return Err(UrError::OtherType(kind.to_string()));
+        }
+        match body.split_once('/') {
+            // One code holds it all.
+            None => {
+                let (_, data) = ur::ur::decode(&lower).map_err(bad)?;
+                if data.len() > MAX_MESSAGE {
+                    return Err(UrError::TooLarge);
+                }
+                self.done = Some((kind.to_string(), data));
+                Ok(Progress::Complete)
+            }
+            Some((seq, payload)) => {
+                let (_, total) = seq.split_once('-').ok_or(UrError::NotUr)?;
+                let total: usize = total.parse().map_err(|_| UrError::NotUr)?;
+                if total == 0 || total > MAX_PARTS {
+                    return Err(UrError::TooLarge);
+                }
+                if self.total != 0 && total != self.total {
+                    return Err(UrError::OtherType(kind.to_string()));
+                }
+                check_part(payload, total)?;
+                self.decoder.receive(&lower).map_err(bad)?;
+                self.total = total;
+                if self.decoder.complete() {
+                    let data = self.decoder.message().map_err(bad)?.ok_or(UrError::Empty)?;
+                    self.done = Some((kind.to_string(), data));
+                    return Ok(Progress::Complete);
+                }
+                Ok(Progress::Part {
+                    done: self.decoder.resolved_fragment_count().unwrap_or(0),
+                    total,
+                })
+            }
+        }
+    }
+
+    /// The UR type and message, once complete.
+    pub fn message(&self) -> Option<(&str, &[u8])> {
+        self.done.as_ref().map(|(t, m)| (t.as_str(), m.as_slice()))
+    }
+}
+
+/// Checks a fountain part's header before the decoder sees it: a part
+/// claims the message length and the fragment count, and the decoder
+/// allocates from them.
+fn check_part(payload: &str, total: usize) -> Result<(), UrError> {
+    let cbor = ur::bytewords::decode(payload, ur::bytewords::Style::Minimal).map_err(bad)?;
+    let mut d = Decoder::new(&cbor);
+    if d.array().map_err(bad)? != Some(5) {
+        return Err(bad("not a fountain part"));
+    }
+    let _seq = d.u64().map_err(bad)?;
+    let count = d.u64().map_err(bad)? as usize;
+    let length = d.u64().map_err(bad)? as usize;
+    let _checksum = d.u32().map_err(bad)?;
+    let fragment = d.bytes().map_err(bad)?.len();
+    if count != total || length == 0 || length > MAX_MESSAGE || fragment == 0 {
+        return Err(UrError::TooLarge);
+    }
+    // The fragments must cover the message, and not by far more.
+    if fragment
+        .checked_mul(count)
+        .is_none_or(|n| n < length || n > length + fragment)
+    {
+        return Err(bad("inconsistent part"));
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------ PSBTs
+
+/// The QR codes of a PSBT for a device to scan, in the order shown: the
+/// plain parts first, then as many mixed ones as `extra` (a camera that
+/// missed some catches up on those). A small PSBT is one code.
+pub fn psbt_parts(psbt: &[u8], fragment: usize, extra: usize) -> Vec<String> {
+    let mut cbor = Vec::with_capacity(psbt.len() + 5);
+    // A CBOR byte string: the major type 2 header, then the bytes.
+    minicbor::Encoder::new(&mut cbor)
+        .bytes(psbt)
+        .expect("writing to a Vec");
+    if cbor.len() <= fragment {
+        return vec![ur::ur::encode(&cbor, &ur::Type::Custom("crypto-psbt")).to_uppercase()];
+    }
+    let Ok(mut enc) = ur::Encoder::new(&cbor, fragment, "crypto-psbt") else {
+        return Vec::new();
+    };
+    let n = enc.fragment_count() + extra;
+    (0..n)
+        .filter_map(|_| enc.next_part().ok())
+        .map(|p| p.to_uppercase())
+        .collect()
+}
+
+/// A PSBT from a scanned message (`crypto-psbt` or `psbt`).
+pub fn psbt_of(ur_type: &str, cbor: &[u8]) -> Result<Vec<u8>, UrError> {
+    match ur_type {
+        "crypto-psbt" | "psbt" => {
+            let mut d = Decoder::new(cbor);
+            if d.datatype().map_err(bad)? == Type::Tag {
+                d.tag().map_err(bad)?;
+            }
+            Ok(d.bytes().map_err(bad)?.to_vec())
+        }
+        "bytes" => Ok(byte_string(cbor)?.to_vec()),
+        other => Err(UrError::OtherType(other.to_string())),
+    }
+}
+
+fn byte_string(cbor: &[u8]) -> Result<&[u8], UrError> {
+    Decoder::new(cbor).bytes().map_err(bad)
+}
+
+// ------------------------------------------------------------ accounts
+
+/// An account a device exported: its type and key with origin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub script_type: ScriptType,
+    pub key: AccountXpub,
+}
+
+impl Account {
+    /// The account number: the last step of the path (`84'/0'/3'` → 3).
+    pub fn number(&self) -> u32 {
+        match self.key.path.as_ref().last() {
+            Some(ChildNumber::Hardened { index } | ChildNumber::Normal { index }) => *index,
+            None => 0,
+        }
+    }
+}
+
+/// The accounts in a device's export, for `network`.
+pub fn accounts(ur_type: &str, cbor: &[u8], network: Network) -> Result<Vec<Account>, UrError> {
+    let mut d = Decoder::new(cbor);
+    let found = match ur_type {
+        "crypto-account" | "account" => account(&mut d, network)?,
+        "crypto-output" | "output" => vec![output(&mut d, network, 0)?],
+        "crypto-hdkey" | "hdkey" => {
+            let k = hdkey(&mut d, network)?;
+            vec![Account {
+                script_type: k
+                    .standard_type()
+                    .ok_or_else(|| UrError::Unsupported("keys without a standard path".into()))?,
+                key: k.into_account()?,
+            }]
+        }
+        "bytes" => {
+            let data = byte_string(cbor)?;
+            let text = std::str::from_utf8(data).map_err(|_| bad("not text"))?;
+            coldcard_json(text, network)?
+        }
+        "crypto-psbt" | "psbt" => {
+            return Err(UrError::OtherType(ur_type.to_string()));
+        }
+        other => return Err(UrError::Unsupported(other.to_string())),
+    };
+    if found.is_empty() {
+        return Err(UrError::Empty);
+    }
+    if found.len() > MAX_ACCOUNTS {
+        return Err(UrError::TooLarge);
+    }
+    Ok(found)
+}
+
+// CBOR tags (BCR-2020-006 and their newer 40xxx numbers).
+const TAG_HDKEY: [u64; 2] = [303, 40303];
+const TAG_KEYPATH: [u64; 2] = [304, 40304];
+const TAG_COIN_INFO: [u64; 2] = [305, 40305];
+const TAG_OUTPUT: [u64; 2] = [308, 40308];
+const TAG_SH: u64 = 400;
+const TAG_WSH: u64 = 401;
+const TAG_PKH: u64 = 403;
+const TAG_WPKH: u64 = 404;
+const TAG_TR: u64 = 409;
+const TAG_MULTI: u64 = 406;
+const TAG_SORTED_MULTI: u64 = 407;
+
+fn account(d: &mut Decoder, network: Network) -> Result<Vec<Account>, UrError> {
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let mut master = None;
+    let mut out = Vec::new();
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => master = Some(Fingerprint::from(d.u32().map_err(bad)?.to_be_bytes())),
+            2 => {
+                let k = d
+                    .array()
+                    .map_err(bad)?
+                    .ok_or_else(|| bad("indefinite array"))?;
+                if k as usize > MAX_ACCOUNTS {
+                    return Err(UrError::TooLarge);
+                }
+                for _ in 0..k {
+                    match output(d, network, 0) {
+                        Ok(a) => out.push(a),
+                        // Multisig keys and other scripts are not
+                        // accounts of their own: skip them.
+                        Err(UrError::Unsupported(_)) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    if let Some(fp) = master
+        && let Some(a) = out.iter().find(|a| a.key.fingerprint != fp)
+    {
+        return Err(bad(format!(
+            "account {} is from another device ({})",
+            a.key.path, a.key.fingerprint
+        )));
+    }
+    Ok(out)
+}
+
+/// A script expression around one key: `wpkh(k)`, `sh(wpkh(k))`, `pkh(k)`,
+/// `tr(k)`. Multisig is refused (it is no single account).
+fn output(d: &mut Decoder, network: Network, depth: u32) -> Result<Account, UrError> {
+    if depth > 4 {
+        return Err(bad("nested too deep"));
+    }
+    let tag = d.tag().map_err(bad)?.as_u64();
+    let script_type = match tag {
+        t if TAG_OUTPUT.contains(&t) => return output(d, network, depth + 1),
+        TAG_WPKH => ScriptType::P2wpkh,
+        TAG_PKH => ScriptType::P2pkh,
+        TAG_TR => ScriptType::P2tr,
+        TAG_SH => {
+            // Only sh(wpkh(…)).
+            let inner = d.probe().tag().map_err(bad)?.as_u64();
+            if inner != TAG_WPKH {
+                d.skip().map_err(bad)?;
+                return Err(UrError::Unsupported("this script".into()));
+            }
+            d.tag().map_err(bad)?;
+            ScriptType::P2shP2wpkh
+        }
+        TAG_WSH | TAG_MULTI | TAG_SORTED_MULTI => {
+            d.skip().map_err(bad)?;
+            return Err(UrError::Unsupported("multisig".into()));
+        }
+        _ => {
+            d.skip().map_err(bad)?;
+            return Err(UrError::Unsupported(format!("script tag {tag}")));
+        }
+    };
+    let key_tag = d.tag().map_err(bad)?.as_u64();
+    if !TAG_HDKEY.contains(&key_tag) {
+        d.skip().map_err(bad)?;
+        return Err(UrError::Unsupported("single keys".into()));
+    }
+    let k = read_hdkey(d, network)?;
+    Ok(Account {
+        script_type,
+        key: k.into_account()?,
+    })
+}
+
+struct HdKey {
+    key: [u8; 33],
+    chain_code: [u8; 32],
+    origin: Vec<ChildNumber>,
+    source: Option<Fingerprint>,
+    depth: Option<u8>,
+    parent: Fingerprint,
+    network: NetworkKind,
+}
+
+impl HdKey {
+    fn standard_type(&self) -> Option<ScriptType> {
+        let purpose = match self.origin.first()? {
+            ChildNumber::Hardened { index } => *index,
+            ChildNumber::Normal { .. } => return None,
+        };
+        ScriptType::ALL.into_iter().find(|t| t.purpose() == purpose)
+    }
+
+    fn into_account(self) -> Result<AccountXpub, UrError> {
+        let fingerprint = self
+            .source
+            .ok_or_else(|| bad("the key does not say which device it is from"))?;
+        if self.origin.len() > 255
+            || self.depth.is_some_and(|d| d as usize != self.origin.len())
+            || self.origin.is_empty()
+        {
+            return Err(bad("the key's path is incomplete"));
+        }
+        let public_key = bitcoin::secp256k1::PublicKey::from_slice(&self.key)
+            .map_err(|_| bad("not a public key"))?;
+        let xpub = Xpub {
+            network: self.network,
+            depth: self.origin.len() as u8,
+            parent_fingerprint: self.parent,
+            child_number: *self.origin.last().expect("not empty"),
+            public_key,
+            chain_code: ChainCode::from(self.chain_code),
+        };
+        Ok(AccountXpub {
+            fingerprint,
+            path: DerivationPath::from(self.origin),
+            xpub,
+        })
+    }
+}
+
+fn hdkey(d: &mut Decoder, network: Network) -> Result<HdKey, UrError> {
+    if d.datatype().map_err(bad)? == Type::Tag {
+        let t = d.tag().map_err(bad)?.as_u64();
+        if !TAG_HDKEY.contains(&t) {
+            return Err(bad("not a key"));
+        }
+    }
+    read_hdkey(d, network)
+}
+
+fn read_hdkey(d: &mut Decoder, network: Network) -> Result<HdKey, UrError> {
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let mut key = None;
+    let mut chain_code = None;
+    let mut origin = (Vec::new(), None, None);
+    let mut parent = Fingerprint::default();
+    let mut testnet = false;
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => {
+                if d.bool().map_err(bad)? {
+                    return Err(UrError::Unsupported("master keys".into()));
+                }
+            }
+            2 => {
+                if d.bool().map_err(bad)? {
+                    return Err(UrError::Unsupported("private keys".into()));
+                }
+            }
+            3 => key = Some(<[u8; 33]>::try_from(d.bytes().map_err(bad)?).map_err(bad)?),
+            4 => chain_code = Some(<[u8; 32]>::try_from(d.bytes().map_err(bad)?).map_err(bad)?),
+            5 => testnet = coin_info(d)?,
+            6 => origin = keypath(d)?,
+            8 => parent = Fingerprint::from(d.u32().map_err(bad)?.to_be_bytes()),
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    let want_test = network != Network::Bitcoin;
+    if testnet != want_test {
+        let name = |t: bool| if t { "testnet" } else { "Bitcoin (mainnet)" };
+        return Err(UrError::Network {
+            got: name(testnet).into(),
+            want: name(want_test).into(),
+        });
+    }
+    Ok(HdKey {
+        key: key.ok_or_else(|| bad("no key data"))?,
+        chain_code: chain_code.ok_or_else(|| bad("no chain code"))?,
+        origin: origin.0,
+        source: origin.1,
+        depth: origin.2,
+        parent,
+        network: if testnet {
+            NetworkKind::Test
+        } else {
+            NetworkKind::Main
+        },
+    })
+}
+
+/// `use-info`: whether the key is for a test network.
+fn coin_info(d: &mut Decoder) -> Result<bool, UrError> {
+    if d.datatype().map_err(bad)? == Type::Tag {
+        let t = d.tag().map_err(bad)?.as_u64();
+        if !TAG_COIN_INFO.contains(&t) {
+            return Err(bad("not coin info"));
+        }
+    }
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let mut testnet = false;
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => {
+                if d.u64().map_err(bad)? != 0 {
+                    return Err(UrError::Unsupported("coins other than bitcoin".into()));
+                }
+            }
+            2 => testnet = d.u64().map_err(bad)? == 1,
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    Ok(testnet)
+}
+
+type Origin = (Vec<ChildNumber>, Option<Fingerprint>, Option<u8>);
+
+fn keypath(d: &mut Decoder) -> Result<Origin, UrError> {
+    if d.datatype().map_err(bad)? == Type::Tag {
+        let t = d.tag().map_err(bad)?.as_u64();
+        if !TAG_KEYPATH.contains(&t) {
+            return Err(bad("not a key path"));
+        }
+    }
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let (mut path, mut source, mut depth) = (Vec::new(), None, None);
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => {
+                let k = d
+                    .array()
+                    .map_err(bad)?
+                    .ok_or_else(|| bad("indefinite array"))?;
+                if k % 2 != 0 || k > 2 * 255 {
+                    return Err(bad("key path"));
+                }
+                for _ in 0..k / 2 {
+                    if d.datatype().map_err(bad)? != Type::U8
+                        && d.datatype().map_err(bad)? != Type::U16
+                        && d.datatype().map_err(bad)? != Type::U32
+                    {
+                        return Err(UrError::Unsupported("wildcards in an account path".into()));
+                    }
+                    let index = d.u32().map_err(bad)?;
+                    let hardened = d.bool().map_err(bad)?;
+                    let c = if hardened {
+                        ChildNumber::from_hardened_idx(index)
+                    } else {
+                        ChildNumber::from_normal_idx(index)
+                    };
+                    path.push(c.map_err(bad)?);
+                }
+            }
+            2 => source = Some(Fingerprint::from(d.u32().map_err(bad)?.to_be_bytes())),
+            3 => depth = Some(u8::try_from(d.u64().map_err(bad)?).map_err(bad)?),
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    Ok((path, source, depth))
+}
+
+/// Coldcard's generic JSON export (`bip44`, `bip49`, `bip84`, `bip86`
+/// sections with `xpub` and `deriv`, the master fingerprint as `xfp`),
+/// which Passport and others write to microSD and some put in a `bytes`
+/// QR code.
+pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrError> {
+    if text.len() > MAX_TEXT * 8 {
+        return Err(UrError::TooLarge);
+    }
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
+    let xfp = v
+        .get("xfp")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| bad("no xfp"))?;
+    let fingerprint: Fingerprint = xfp.to_ascii_lowercase().parse().map_err(|_| bad("xfp"))?;
+    let mut out = Vec::new();
+    for (section, script_type) in [
+        ("bip84", ScriptType::P2wpkh),
+        ("bip86", ScriptType::P2tr),
+        ("bip49", ScriptType::P2shP2wpkh),
+        ("bip44", ScriptType::P2pkh),
+    ] {
+        let Some(s) = v.get(section) else { continue };
+        let (Some(x), Some(deriv)) = (
+            s.get("xpub").and_then(|x| x.as_str()),
+            s.get("deriv").and_then(|x| x.as_str()),
+        ) else {
+            continue;
+        };
+        let (xpub, _) = crate::watch::parse_any_xpub(x).map_err(|e| bad(e.to_string()))?;
+        if xpub.network != NetworkKind::from(network) {
+            return Err(UrError::Network {
+                got: format!("{:?}", xpub.network),
+                want: format!("{network}"),
+            });
+        }
+        let path: DerivationPath = deriv.parse().map_err(|_| bad("deriv"))?;
+        if path.len() != xpub.depth as usize {
+            return Err(bad(format!("{section}: path and key disagree")));
+        }
+        out.push(Account {
+            script_type,
+            key: AccountXpub {
+                fingerprint,
+                path,
+                xpub,
+            },
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(text: &str) -> (String, Vec<u8>) {
+        let mut s = Scanner::new();
+        assert_eq!(s.receive(text), Ok(Progress::Complete));
+        let (t, m) = s.message().unwrap();
+        (t.to_string(), m.to_vec())
+    }
+
+    /// A crypto-account the way Passport writes one: master fingerprint,
+    /// then pkh, sh(wpkh), wpkh and tr outputs around tagged hdkeys.
+    fn passport_export(testnet: bool) -> (Vec<u8>, Vec<AccountXpub>) {
+        use bitcoin::bip32::Xpriv;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let net = if testnet {
+            Network::Testnet
+        } else {
+            Network::Bitcoin
+        };
+        let master = Xpriv::new_master(net, &[42u8; 32]).unwrap();
+        let fp = master.fingerprint(&secp);
+        let coin = u32::from(testnet);
+        let mut cbor = Vec::new();
+        let mut e = minicbor::Encoder::new(&mut cbor);
+        e.map(2)
+            .unwrap()
+            .u8(1)
+            .unwrap()
+            .u32(u32::from_be_bytes(fp.to_bytes()))
+            .unwrap();
+        e.u8(2).unwrap().array(4).unwrap();
+        let mut keys = Vec::new();
+        for (tags, purpose) in [
+            (vec![TAG_PKH], 44),
+            (vec![TAG_SH, TAG_WPKH], 49),
+            (vec![TAG_WPKH], 84),
+            (vec![TAG_TR], 86),
+        ] {
+            let path: DerivationPath = format!("m/{purpose}'/{coin}'/0'").parse().unwrap();
+            let xpub = Xpub::from_priv(&secp, &master.derive_priv(&secp, &path).unwrap());
+            for t in tags {
+                e.tag(minicbor::data::Tag::new(t)).unwrap();
+            }
+            e.tag(minicbor::data::Tag::new(303))
+                .unwrap()
+                .map(5)
+                .unwrap();
+            e.u8(3)
+                .unwrap()
+                .bytes(&xpub.public_key.serialize())
+                .unwrap();
+            e.u8(4).unwrap().bytes(xpub.chain_code.as_bytes()).unwrap();
+            e.u8(5).unwrap().tag(minicbor::data::Tag::new(305)).unwrap();
+            e.map(2)
+                .unwrap()
+                .u8(1)
+                .unwrap()
+                .u8(0)
+                .unwrap()
+                .u8(2)
+                .unwrap()
+                .u32(coin)
+                .unwrap();
+            e.u8(6)
+                .unwrap()
+                .tag(minicbor::data::Tag::new(304))
+                .unwrap()
+                .map(3)
+                .unwrap();
+            e.u8(1).unwrap().array(6).unwrap();
+            for c in path.as_ref() {
+                let (ChildNumber::Hardened { index } | ChildNumber::Normal { index }) = *c;
+                e.u32(index).unwrap().bool(c.is_hardened()).unwrap();
+            }
+            e.u8(2)
+                .unwrap()
+                .u32(u32::from_be_bytes(fp.to_bytes()))
+                .unwrap();
+            e.u8(3).unwrap().u8(3).unwrap();
+            e.u8(8)
+                .unwrap()
+                .u32(u32::from_be_bytes(xpub.parent_fingerprint.to_bytes()))
+                .unwrap();
+            keys.push(AccountXpub {
+                fingerprint: fp,
+                path,
+                xpub,
+            });
+        }
+        (cbor, keys)
+    }
+
+    #[test]
+    fn crypto_account_export() {
+        let (cbor, keys) = passport_export(false);
+        let text = ur::ur::encode(&cbor, &ur::Type::Custom("crypto-account")).to_uppercase();
+        let mut s = Scanner::new();
+        assert_eq!(s.receive(&text), Ok(Progress::Complete));
+        let (t, m) = s.message().unwrap();
+        assert_eq!(t, "crypto-account");
+        let a = accounts(t, m, Network::Bitcoin).unwrap();
+        let types: Vec<_> = a.iter().map(|x| x.script_type).collect();
+        assert_eq!(
+            types,
+            [
+                ScriptType::P2pkh,
+                ScriptType::P2shP2wpkh,
+                ScriptType::P2wpkh,
+                ScriptType::P2tr
+            ]
+        );
+        for (got, want) in a.iter().zip(&keys) {
+            assert_eq!(got.key, *want);
+            assert_eq!(got.number(), 0);
+        }
+        // The wrong network is refused, both ways.
+        assert!(matches!(
+            accounts(t, m, Network::Testnet4),
+            Err(UrError::Network { .. })
+        ));
+        let (cbor, _) = passport_export(true);
+        assert!(accounts("crypto-account", &cbor, Network::Testnet4).is_ok());
+        assert!(matches!(
+            accounts("crypto-account", &cbor, Network::Bitcoin),
+            Err(UrError::Network { .. })
+        ));
+        // Cut short anywhere: an error, never a panic.
+        for n in 0..cbor.len() {
+            assert!(accounts("crypto-account", &cbor[..n], Network::Testnet4).is_err());
+        }
+    }
+
+    #[test]
+    fn psbt_round_trip_through_parts() {
+        let psbt: Vec<u8> = (0..2000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let parts = psbt_parts(&psbt, 120, 10);
+        assert!(parts.len() > 10 && parts.iter().all(|p| p.starts_with("UR:CRYPTO-PSBT/")));
+        // Every other part is missed; the mixed ones fill the gaps, then
+        // the loop starts over.
+        let mut s = Scanner::new();
+        let mut done = false;
+        for p in parts.iter().step_by(2).chain(parts.iter()) {
+            if s.receive(p).unwrap() == Progress::Complete {
+                done = true;
+                break;
+            }
+        }
+        assert!(done);
+        let (t, m) = s.message().unwrap();
+        assert_eq!(psbt_of(t, m).unwrap(), psbt);
+        // A small one is a single code.
+        let one = psbt_parts(b"psbt", 120, 10);
+        assert_eq!(one.len(), 1);
+        let (t, m) = scan(&one[0]);
+        assert_eq!(psbt_of(&t, &m).unwrap(), b"psbt");
+    }
+
+    #[test]
+    fn hostile_codes() {
+        let mut s = Scanner::new();
+        assert_eq!(s.receive("hello"), Err(UrError::NotUr));
+        assert_eq!(
+            s.receive("ur:bytes/1-99999999/aaaa"),
+            Err(UrError::TooLarge)
+        );
+        assert!(s.receive("ur:bytes/1-3/lpadaxcfaxhdcxaa").is_err());
+        let parts = psbt_parts(&[7u8; 600], 100, 0);
+        s.receive(&parts[0]).unwrap();
+        // Another export's codes do not mix in.
+        let other = ur::Encoder::new(&[1u8; 600], 100, "bytes")
+            .unwrap()
+            .next_part()
+            .unwrap();
+        assert!(matches!(s.receive(&other), Err(UrError::OtherType(_))));
+    }
+
+    #[test]
+    fn coldcard_style_json() {
+        let j = r#"{"chain":"BTC","xfp":"37B5EED4","account":0,
+            "bip84":{"name":"p2wpkh","deriv":"m/84'/0'/0'","xpub":"XPUB","_pub":"zpub"}}"#;
+        let (_, keys) = passport_export(false);
+        let j = j.replace("XPUB", &keys[2].xpub.to_string());
+        let a = coldcard_json(&j, Network::Bitcoin).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].script_type, ScriptType::P2wpkh);
+        assert_eq!(a[0].key.fingerprint.to_string(), "37b5eed4");
+        assert_eq!(a[0].key.path, keys[2].path);
+        assert!(coldcard_json(&j, Network::Testnet4).is_err());
+    }
+}

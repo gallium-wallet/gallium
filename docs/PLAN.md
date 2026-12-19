@@ -240,7 +240,8 @@ Gallium runs as two processes with no overlap:
   programs are denied). Windows: no network block (an AppContainer for
   the signer would give one, with file access granted to the wallets
   folder only).
-- **Lock-down** (done, `crates/harden`, the only crate with `unsafe`):
+- **Lock-down** (done, `crates/harden`; with `crates/camera` the only
+  crates with `unsafe`):
   first thing in `main`. Signer on macOS: Seatbelt profile (`deny
   network*`, `process-exec*`, `process-fork`), `PT_DENY_ATTACH`; on
   Linux: seccomp (only `AF_UNIX` sockets, which the display needs; no
@@ -362,7 +363,7 @@ distinct accent colour, always shown in the title bar).
 
 | Device | Transport | Library | Notes |
 |---|---|---|---|
-| Foundation Passport | animated QR (BC-UR) both ways, microSD | `ur`, `nokhwa` (webcam), `rqrr` | first: also covers SeedSigner/Keystone/Jade |
+| Foundation Passport | animated QR (BC-UR) both ways, microSD | `ur`, own AVFoundation capture (`crates/camera`), `rqrr` | done (single-sig, macOS camera); also covers SeedSigner/Keystone/Jade |
 | BitBox02 | USB, Noise pairing | `bitbox-api` | |
 | Trezor | USB | `trezor-client` | own protocol, PSBT translation |
 | Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
@@ -377,6 +378,81 @@ take them on the device (the signer shows "on device"); Trezor Model One
 shows scrambled digits and the signer a blank 3×3 grid (positions only).
 Trezor Safe 7 Bluetooth: documented for Trezor Suite only (THP); USB
 first. Satscard/Tangem wait for an NFC reader (Satscard as Import → sweep).
+
+### Foundation Passport (done 2026-12-19; pipe protocol 7)
+
+- **Camera** (`crates/camera`, macOS only so far): AVFoundation through
+  `objc2`, every video device the system lists (built-in, USB, Desk View,
+  Continuity Camera iPhones; newer device types looked up at run time,
+  not linked, since the SDK is older). Frames are the luma plane only
+  (bi-planar 4:2:0); the newest replaces any not yet taken. The signer
+  shows the picture (scaled, mirrored) and reads QR codes with `rqrr` on
+  a worker thread. The camera is chosen in the signer's Settings
+  (`<config>/Gallium/signer/camera`, by system id; gone or none: the
+  default). `gallium-signer --cameras` lists them; `--camera-test [id]`
+  opens one for 12 s and counts frames (run it with `open` so macOS
+  files it under Gallium). A Continuity Camera iPhone sends its first
+  frame after about 4 s, so the signer waits before calling a camera
+  silent or reopening it. Only the signer opens
+  the camera, but macOS judges camera access by the outermost bundle
+  (Gallium.app), so both carry `com.apple.security.device.camera` and
+  the usage text (decided 2026-12-19: one download over keeping the
+  entitlement off the main app). The signer is started with
+  responsibility disclaimed (`harden::spawn`, posix_spawn) so it asks
+  for itself; macOS still files the permission under Gallium. Linux (V4L2) and Windows (Media
+  Foundation): later.
+- **UR** (`core::ur`): `Scanner` collects fountain-coded parts (any
+  order, repeats fine); part headers are checked before the decoder
+  allocates (at most 20 000 parts, 4 MiB). Account exports:
+  `crypto-account` (Passport → Connect Wallet → Sparrow → Single-sig →
+  QR), `crypto-output`, `crypto-hdkey` (both tag sets, 3xx and 40xxx),
+  and Coldcard-style JSON in `bytes`. Every key is checked for network,
+  depth and origin; multisig entries are skipped. PSBTs both ways as
+  `crypto-psbt` (`psbt` read too), 60-byte fragments with low error
+  correction so the codes stay coarse on the small screen, 250 ms per
+  code, plain parts then as many mixed ones. Fuzz target `ur`.
+- **Wizard**: Hardware → Passport → "Open camera on the signer" →
+  `ScanAccounts` → the signer reads the export and keeps the accounts
+  like a seed (public keys only) → `SeedReady` → lookup and ticks as for
+  a typed seed (only the exported accounts; no other path) →
+  `CreateFromSeed` shows each account's first address and writes a
+  wallet with `device: "passport"` in its file (a save may not change
+  it).
+- **Signing**: the signer reviews from the accounts' public keys
+  (`device::review_accounts`: same ownership and change proofs as with
+  a seed), policy included; the last page shows the PSBT as animated QR
+  codes for Passport, then the camera reads the signed one back. Only
+  signatures and final scripts are taken (`device::take_signatures`),
+  and only for exactly the reviewed transaction; the approval is logged
+  before the PSBT goes back. No password needed (Passport has its PIN).
+- Not yet: Passport multisig, address verification flow beyond showing
+  the address QR (Passport scans it under Verify Address), microSD
+  files, cameras on Linux and Windows.
+- Open: a Continuity Camera iPhone only works locked, landscape and
+  still, so it is no handheld scanner; one gave black frames
+  (2026-12-19, not yet diagnosed). Options: the Mac's own camera with a
+  friendlier scan page, microSD for signed PSBTs, a USB webcam.
+
+### Idea: phone signer (not started, 2026-12-19)
+
+A dedicated phone app acting as a signer, speaking the same UR QR codes
+as Passport, so the Mac side needs nothing new (show the PSBT as
+animated QR, read the signed one back with the camera).
+
+- Weaker than a hardware wallet (general-purpose OS, radios, other
+  apps, app store), but stronger than Gallium Signer on the same Mac: a
+  second device with its own screen, so a compromised Mac cannot fake
+  what is approved.
+- No network: no internet permission on Android; on iOS only by code
+  review and airplane mode. QR is the only transport.
+- Seed encrypted with a key held by the Secure Enclave / StrongBox,
+  unlocked with biometrics.
+- The same review as the signer (`gallium-core` built for iOS/Android):
+  PSBT-only checks, change proofs, policies, approval log.
+- Best use: one cosigner in a 2-of-3 multisig (phone, Mac signer,
+  Passport), so no single device can spend; ideally an old phone kept
+  offline for good.
+- Pick up after Passport is settled.
 
 ### Wallet setup wizard (decided 2026-12-18)
 

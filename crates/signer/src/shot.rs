@@ -166,6 +166,12 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
         .collect::<Vec<_>>();
     s.set_checks(ModelRc::new(VecModel::from(checks)));
     s.set_wallets(ModelRc::new(VecModel::from(vec!["Savings".into()])));
+    s.set_cameras(ModelRc::new(VecModel::from(vec![
+        "System default".into(),
+        "FaceTime HD Camera".into(),
+        "iPhone Camera".into(),
+    ])));
+    s.set_camera_index(2);
     s.set_no_mixing(true);
     s.set_max_daily("1".into());
     s.set_max_fee_rate("500".into());

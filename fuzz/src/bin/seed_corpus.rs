@@ -236,6 +236,27 @@ fn main() {
         .as_bytes(),
     );
 
+    // UR: an animated PSBT (one code per line), a single code, and a
+    // Coldcard-style JSON export in a `bytes` code.
+    {
+        let psbt = vec![0x70u8; 700];
+        let mut lines = vec![1u8];
+        lines.extend(gallium_core::ur::psbt_parts(&psbt, 60, 4).join("\n").as_bytes());
+        put("ur", "psbt-parts", &lines);
+        let mut one = vec![1u8];
+        one.extend(gallium_core::ur::psbt_parts(b"psbt", 60, 0)[0].as_bytes());
+        put("ur", "psbt-single", &one);
+        let json = format!(
+            r#"{{"xfp":"73C5DA0A","bip84":{{"deriv":"m/84'/0'/0'","xpub":"{}"}}}}"#,
+            gallium_core::watch::parse_xpub(zpub).expect("zpub").0
+        );
+        let mut cbor = vec![3u8 << 1];
+        minicbor::Encoder::new(&mut cbor)
+            .bytes(json.as_bytes())
+            .expect("vec");
+        put("ur", "coldcard-json", &cbor);
+    }
+
     // Pipe: a session from the app, and the signer's answers.
     let calls = [
         Call {

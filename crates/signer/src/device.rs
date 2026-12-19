@@ -20,10 +20,11 @@ use gallium_pipe::{
     AccountSpec, Call, ErrorCode, Imported, KeySpec, MAX_HELD, Outbox, Reply, Request, Response,
     SeedId, VERSION, WalletData, WalletId,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use zeroize::Zeroizing;
 
 use crate::entropy;
+use crate::scan;
 use crate::seed_entry::{self, SeedEntry};
 use crate::slip39;
 use crate::wallets::{self, HeldSeed, KeyId, OpenWallet, Wallets, key_ids};
@@ -48,6 +49,12 @@ const RESULT: i32 = 6;
 const QR: i32 = 7;
 /// Randomness for a new seed: a pad for the mouse, bars for progress.
 const ENTROPY: i32 = 11;
+/// A large QR code for a device's camera.
+const BIG_QR: i32 = 12;
+/// The camera, reading a device's QR codes.
+const CAMERA: i32 = 13;
+/// How long each code of an animated QR code is shown.
+const QR_FRAME: Duration = Duration::from_millis(250);
 
 /// Standard accounts per script type sent for looking up a typed seed.
 const LOOKUP_ACCOUNTS: u32 = 5;
@@ -297,6 +304,55 @@ enum Step {
     Seed(Box<SeedStep>),
     /// Randomness for a new seed being collected; ✓ once it is enough.
     Entropy(Box<EntropyStep>),
+    /// The camera is reading QR codes; done once a whole message is in.
+    Scan(Box<ScanStep>),
+}
+
+type OnScanned = Box<dyn FnOnce(&mut Device, u64, String, Vec<u8>)>;
+
+struct ScanStep {
+    live: Option<scan::Live>,
+    reader: gallium_core::ur::Scanner,
+    title: String,
+    hint: String,
+    progress: String,
+    problem: String,
+    picture: slint::Image,
+    /// The camera was opened again once access was given.
+    restarted: bool,
+    then: OnScanned,
+}
+
+impl ScanStep {
+    fn page(&self) -> Page {
+        let live = self.live.as_ref();
+        let body = match live.and_then(|l| l.waiting()) {
+            Some(why) => why.to_string(),
+            None => format!(
+                "{}\n{}",
+                self.hint,
+                live.map(|l| l.name()).unwrap_or_default()
+            ),
+        };
+        Page {
+            big: if self.progress.is_empty() {
+                "looking for a code…".into()
+            } else {
+                self.progress.as_str().into()
+            },
+            unit: self.problem.as_str().into(),
+            body: body.into(),
+            qr: self.picture.clone(),
+            ..page(CAMERA, &self.title)
+        }
+    }
+}
+
+/// Drops a camera later, outside the timer callback that may be running.
+fn drop_later(live: Option<scan::Live>) {
+    if let Some(l) = live {
+        slint::Timer::single_shot(Duration::ZERO, move || drop(l));
+    }
 }
 
 struct SeedStep {
@@ -401,6 +457,8 @@ pub struct Device {
     /// created, the wizard closes, or another seed replaces it.
     held: Vec<(SeedId, HeldSeed)>,
     next_seed: SeedId,
+    /// Steps an animated QR code on the screen (stopped by `show`).
+    anim: RefCell<Option<slint::Timer>>,
 }
 
 impl Device {
@@ -422,6 +480,7 @@ impl Device {
             phrase_intro: new_phrase,
             held: Vec::new(),
             next_seed: 1,
+            anim: RefCell::new(None),
         };
         if new_phrase {
             d.show(
@@ -439,6 +498,7 @@ impl Device {
     }
 
     fn show(&self, led: i32, pages: Vec<Page>) {
+        self.anim.borrow_mut().take();
         self.ui.set_idle(false);
         self.ui.set_password(SharedString::new());
         self.ui.set_page(0);
@@ -648,6 +708,7 @@ impl Device {
                 | Request::CreateMultisig { .. }
                 | Request::SignHeld { .. }
                 | Request::CreateFromSeed { .. }
+                | Request::ScanAccounts { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
                 | Request::OpenWallet { .. }
@@ -772,6 +833,7 @@ impl Device {
                 network,
             } => self.enter_shares(id, words, passphrase, &network),
             Request::EnterKeys { network } => self.enter_keys(id, &network),
+            Request::ScanAccounts { device, network } => self.scan_accounts(id, &device, &network),
             Request::EnterBrain { network } => self.enter_brain(id, &network),
             Request::CreateFromKeys {
                 seed,
@@ -1832,6 +1894,37 @@ impl Device {
         dust: u64,
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
+        if let Some(dev) = &held.device {
+            let w = held.device_wallet(&name, &accounts)?;
+            let n = w.keychains().len();
+            let dev = gallium_core::types::device_name(&dev.id).to_string();
+            let mut pages = vec![text(
+                "NEW WALLET",
+                &name,
+                &format!(
+                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\nCompare each first address\nwith {dev} next.",
+                    held.fingerprint,
+                    held.chain.name(),
+                    if n == 1 { "" } else { "s" },
+                ),
+            )];
+            pages.extend(keychain_pages(&w, 0, "ACCOUNT"));
+            self.bring_to_front();
+            self.pages(call, pages, move |d, call| {
+                d.new_password(
+                    call,
+                    name,
+                    dust,
+                    NewKind::Built {
+                        wallet: Box::new(w),
+                        secrets: gallium_core::secrets::Secrets::empty(),
+                        seeds: vec![seed],
+                    },
+                    None,
+                )
+            });
+            return Ok(());
+        }
         let preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
         let n = preview.keychains().len();
         let mut pages = vec![text(
@@ -2751,6 +2844,9 @@ impl Device {
     fn sign_psbt(&mut self, call: u64, wallet: WalletId, psbt: String) -> Result<(), String> {
         let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
         self.bring_to_front();
+        if let Some(dev) = self.wallets.get(wallet)?.wallet()?.device {
+            return self.sign_on_device(call, wallet, psbt, &dev);
+        }
         self.unlocked(call, wallet, "Unlock to sign with", move |d, call| match d
             .review(wallet, &psbt)
         {
@@ -2805,6 +2901,275 @@ impl Device {
         })
     }
 
+    // -------------------------------------------------------- air-gapped devices
+
+    /// Opens the camera and reads QR codes until one whole UR message is
+    /// in, then `then` with its type and bytes. ✕ stops it (rejected).
+    fn scan(
+        &mut self,
+        call: u64,
+        title: &str,
+        hint: &str,
+        then: impl FnOnce(&mut Device, u64, String, Vec<u8>) + 'static,
+    ) {
+        let live = match scan::Live::start(|| with_device(|d| d.scan_tick())) {
+            Ok(l) => l,
+            Err(e) => return self.finish(call, failed(format!("camera: {e}")), None),
+        };
+        let step = ScanStep {
+            live: Some(live),
+            reader: gallium_core::ur::Scanner::new(),
+            title: title.into(),
+            hint: hint.into(),
+            progress: String::new(),
+            problem: String::new(),
+            picture: slint::Image::default(),
+            restarted: false,
+            then: Box::new(then),
+        };
+        self.show(LED_WAITING, vec![step.page()]);
+        self.flow = Some(Flow {
+            call,
+            step: Step::Scan(Box::new(step)),
+        });
+        self.bring_to_front();
+    }
+
+    /// A few times a second while scanning: the newest picture, and the
+    /// codes read from it.
+    fn scan_tick(&mut self) {
+        let (call, mut s) = match self.flow.take() {
+            Some(Flow {
+                call,
+                step: Step::Scan(s),
+            }) => (call, s),
+            other => {
+                self.flow = other;
+                return;
+            }
+        };
+        if !s.restarted && s.live.as_ref().is_some_and(|l| l.needs_restart()) {
+            s.restarted = true;
+            drop_later(s.live.take());
+            match scan::Live::start(|| with_device(|d| d.scan_tick())) {
+                Ok(l) => s.live = Some(l),
+                Err(e) => return self.finish(call, failed(format!("camera: {e}")), None),
+            }
+        }
+        let Some(live) = s.live.as_mut() else {
+            return self.finish(call, failed("camera stopped"), None);
+        };
+        let (picture, codes) = live.poll();
+        if let Some(p) = picture {
+            s.picture = p;
+        }
+        for c in codes {
+            match s.reader.receive(&c) {
+                Ok(gallium_core::ur::Progress::Complete) => {
+                    let (kind, data) = s
+                        .reader
+                        .message()
+                        .map(|(t, m)| (t.to_string(), m.to_vec()))
+                        .unwrap_or_default();
+                    drop_later(s.live.take());
+                    return (s.then)(self, call, kind, data);
+                }
+                Ok(gallium_core::ur::Progress::Part { done, total }) => {
+                    s.progress = format!("{done} of {total} parts");
+                    s.problem.clear();
+                }
+                Err(e) => s.problem = e.to_string(),
+            }
+        }
+        let p = s.page();
+        let pages = self.ui.get_pages();
+        if pages.row_count() == 1 {
+            pages.set_row_data(0, p);
+        }
+        self.flow = Some(Flow {
+            call,
+            step: Step::Scan(s),
+        });
+    }
+
+    /// One page with a QR code for a device's camera, animated through
+    /// `codes` when there are several; ✓ continues with `then`.
+    fn show_codes(
+        &mut self,
+        call: u64,
+        title: &str,
+        body: &str,
+        codes: Vec<slint::Image>,
+        then: impl FnOnce(&mut Device, u64) + 'static,
+    ) {
+        let first = Page {
+            qr: codes.first().cloned().unwrap_or_default(),
+            body: body.into(),
+            ..page(BIG_QR, title)
+        };
+        self.pages(call, vec![first.clone()], then);
+        if codes.len() > 1 {
+            let ui = self.ui.as_weak();
+            let mut i = 0;
+            let t = slint::Timer::default();
+            t.start(slint::TimerMode::Repeated, QR_FRAME, move || {
+                i = (i + 1) % codes.len();
+                if let Some(ui) = ui.upgrade() {
+                    let pages = ui.get_pages();
+                    if pages.row_count() == 1 {
+                        pages.set_row_data(
+                            0,
+                            Page {
+                                qr: codes[i].clone(),
+                                ..first.clone()
+                            },
+                        );
+                    }
+                }
+            });
+            *self.anim.borrow_mut() = Some(t);
+        }
+    }
+
+    /// Reads a hardware wallet's account export with the camera and keeps
+    /// the accounts like a seed (public keys only).
+    fn scan_accounts(&mut self, call: u64, device: &str, network: &str) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or("unknown network")?;
+        if device != "passport" {
+            return Err(format!("unknown device {device:?}"));
+        }
+        self.room_to_hold()?;
+        let intro = text(
+            "PASSPORT",
+            "Connect Passport",
+            "On Passport: Manage Account\n→ Connect Wallet → Sparrow\n→ Single-sig → QR Code.\n\n✓ opens the camera here.",
+        );
+        self.bring_to_front();
+        self.pages(call, vec![intro], move |d, call| {
+            d.scan(
+                call,
+                "SCAN PASSPORT",
+                "Hold up Passport's\nQR code.",
+                move |d, call, kind, data| match gallium_core::ur::accounts(&kind, &data, chain.network()) {
+                    Ok(accounts) => {
+                        let held = HeldSeed::from_device("passport", accounts, chain);
+                        let fingerprint = held.fingerprint.clone();
+                        let keys = held.device_keys();
+                        let n = keys.len();
+                        let seed = d.hold(held);
+                        let body = format!(
+                            "Read {n} account{} from\nPassport [{fingerprint}].\n\nGallium looks up\ntheir history now.",
+                            if n == 1 { "" } else { "s" }
+                        );
+                        d.finish(
+                            call,
+                            Response::SeedReady {
+                                seed,
+                                fingerprint,
+                                passphrase: false,
+                                accounts: keys,
+                            },
+                            Some(result(true, &body)),
+                        )
+                    }
+                    Err(e) => d.finish(call, failed(format!("Passport's export: {e}")), None),
+                },
+            )
+        });
+        Ok(())
+    }
+
+    /// A wallet whose keys are on an air-gapped device: the signer reviews
+    /// (from the accounts' public keys), shows the PSBT as QR codes, reads
+    /// the signed one back and keeps only signatures for the transaction
+    /// it reviewed.
+    fn sign_on_device(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        psbt: Psbt,
+        dev: &str,
+    ) -> Result<(), String> {
+        let (review, violations) = self.review(wallet, &psbt)?;
+        if !violations.is_empty() {
+            let why = violations
+                .iter()
+                .map(|v| v.title().to_lowercase())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.pages(call, refusal_pages(&review, &violations), move |d, call| {
+                d.finish(
+                    call,
+                    failed(format!("refused by the signer's policy: {why}")),
+                    Some(result(
+                        false,
+                        "Refused by this wallet's policy.\nNothing was signed.",
+                    )),
+                )
+            });
+            return Ok(());
+        }
+        let name = gallium_core::types::device_name(dev).to_string();
+        let mut pages = review_pages(&review);
+        // The last page is hold-to-sign; here ✓ shows it to the device.
+        if let Some(last) = pages.pop() {
+            pages.push(text(
+                &format!("SIGN ON {}", name.to_uppercase()),
+                &last.big,
+                &format!("{}\n\n✓ shows it to {name}\nas QR codes.", last.body),
+            ));
+        }
+        self.pages(call, pages, move |d, call| {
+            let codes = scan::psbt_images(&psbt.serialize());
+            let hint = format!("{name}: Sign with QR Code.\n✓ once it shows its own.");
+            d.show_codes(call, "SCAN WITH PASSPORT", &hint, codes, move |d, call| {
+                d.scan(
+                    call,
+                    "READ SIGNED",
+                    "Hold up Passport's\nsigned QR code.",
+                    move |d, call, kind, data| {
+                        let mut psbt = psbt;
+                        let r = gallium_core::ur::psbt_of(&kind, &data)
+                            .map_err(|e| e.to_string())
+                            .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")))
+                            .and_then(|signed| {
+                                gallium_core::device::take_signatures(&mut psbt, &signed)
+                                    .map_err(|e| e.to_string())
+                            });
+                        match r {
+                            Ok(0) => d.finish(
+                                call,
+                                failed("Passport signed nothing (was it the right wallet?)"),
+                                None,
+                            ),
+                            Ok(_) => {
+                                let approval = Approval {
+                                    time: now(),
+                                    kind: ApprovalKind::Transaction,
+                                    txid: Some(psbt.unsigned_tx.compute_txid().to_string()),
+                                    sent: review.sending(),
+                                    fee: review.fee,
+                                    summary: tx_summary(&review),
+                                };
+                                d.approved(
+                                    call,
+                                    wallet,
+                                    approval,
+                                    Response::PsbtSigned {
+                                        psbt: psbt.to_string(),
+                                    },
+                                    result(true, "Signed on Passport.\nSent back to the wallet."),
+                                )
+                            }
+                            Err(e) => d.finish(call, failed(e), None),
+                        }
+                    },
+                )
+            });
+        });
+        Ok(())
+    }
+
     /// The review, worked out from the PSBT and the signer's own keys, and
     /// the wallet policy's rules it breaks.
     fn review(
@@ -2813,15 +3178,22 @@ impl Device {
         psbt: &Psbt,
     ) -> Result<(gallium_core::device::Review, Vec<Violation>), String> {
         let w = self.wallets.get(wallet)?;
-        let secrets = self.secrets(wallet)?;
         let restored = w.wallet()?;
         let policies: Vec<_> = restored
             .keychains()
             .iter()
             .filter_map(|k| k.policy().cloned())
             .collect();
-        let r = gallium_core::device::review_with(psbt, &secrets, w.network(), &policies)
-            .map_err(|e| e.to_string())?;
+        let r = if restored.device.is_some() {
+            // The keys are on the device: ours is what its accounts'
+            // public keys derive to.
+            let accounts = restored.device_accounts();
+            gallium_core::device::review_accounts(psbt, &accounts, w.network(), &policies)
+        } else {
+            let secrets = self.secrets(wallet)?;
+            gallium_core::device::review_with(psbt, &secrets, w.network(), &policies)
+        }
+        .map_err(|e| e.to_string())?;
         if r.inputs.iter().all(|i| i.ours.is_none()) {
             return Err("no input of this wallet to sign".into());
         }

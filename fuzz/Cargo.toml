@@ -21,6 +21,7 @@ bip39 = { version = "2.2", features = ["zeroize"] }
 serde = "1"
 serde_json = "1"
 zeroize = "1"
+minicbor = { version = "2", features = ["alloc"] }
 
 [lib]
 path = "src/lib.rs"
@@ -103,3 +104,10 @@ bench = false
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "ur"
+path = "fuzz_targets/ur.rs"
+test = false
+doc = false
+bench = false

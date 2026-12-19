@@ -9,6 +9,7 @@ description = "The pipe protocol between Gallium and Gallium Signer: length-pref
 # Used by the signer too: no networking crates, ever.
 [dependencies]
 gallium-core.workspace = true
+gallium-harden.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

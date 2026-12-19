@@ -464,7 +464,7 @@ version = "0.1.101"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "365c0acd5b2e8dd0111a46c4faea83fb3cfb6e39a49a7c73a06e090db7b2eff0"
 dependencies = [
- "bitcoin_hashes",
+ "bitcoin_hashes 0.14.101",
 ]
 
 [[package]]
@@ -532,7 +532,7 @@ version = "2.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "90dbd31c98227229239363921e60fcf5e558e43ec69094d46fc4996f08d1d5bc"
 dependencies = [
- "bitcoin_hashes",
+ "bitcoin_hashes 0.14.101",
  "serde",
  "unicode-normalization",
  "zeroize",
@@ -564,7 +564,7 @@ dependencies = [
  "bech32",
  "bitcoin-io",
  "bitcoin-units",
- "bitcoin_hashes",
+ "bitcoin_hashes 0.14.101",
  "bitcoinconsensus",
  "hex-conservative 0.2.3",
  "hex_lit",
@@ -577,10 +577,16 @@ version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9daa31138eb443d5751b207f3f64154e2bb09cd59960562ccc7a7112be38147f"
 dependencies = [
- "bitcoin-internals",
+ "bitcoin-internals 0.7.0",
  "hex-conservative 1.3.0",
  "serde",
 ]
+
+[[package]]
+name = "bitcoin-internals"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d573f4cf32996a8dce612e4348cece65a241f1882ed594047c9ba348e8869fa5"
 
 [[package]]
 name = "bitcoin-internals"
@@ -614,6 +620,16 @@ checksum = "bca4c7abb40c8817d77403c880988cfd484f23ab2365726afb2f798363e2c4a2"
 dependencies = [
  "bitcoin-io",
  "hex-conservative 0.2.3",
+]
+
+[[package]]
+name = "bitcoin_hashes"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5304e53726dbe5f93141535e102ed97b5bf4714fbecefdda8f9fb98d7fdaff0e"
+dependencies = [
+ "bitcoin-consensus-encoding",
+ "bitcoin-internals 0.6.0",
 ]
 
 [[package]]
@@ -1022,6 +1038,21 @@ checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "crc32fast"
@@ -1625,6 +1656,150 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "g2gen"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5a7e0eb46f83a20260b850117d204366674e85d3a908d90865c78df9a6b1dfc"
+dependencies = [
+ "g2poly",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "g2p"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "539e2644c030d3bf4cd208cb842d2ce2f80e82e6e8472390bcef83ceba0d80ad"
+dependencies = [
+ "g2gen",
+ "g2poly",
+]
+
+[[package]]
+name = "g2poly"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
+
+[[package]]
+name = "gallium-camera"
+version = "0.0.1"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "gallium-chain"
+version = "0.0.1"
+dependencies = [
+ "bitcoin",
+ "gallium-core",
+ "rcgen",
+ "rustls",
+ "serde_json",
+ "thiserror 2.0.21",
+ "webpki-roots",
+]
+
+[[package]]
+name = "gallium-core"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "bip39",
+ "bitcoin",
+ "minicbor",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ur",
+ "zeroize",
+]
+
+[[package]]
+name = "gallium-gui"
+version = "0.0.1"
+dependencies = [
+ "arboard",
+ "bitcoin",
+ "fontique",
+ "gallium-chain",
+ "gallium-core",
+ "gallium-harden",
+ "gallium-pipe",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "png",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "zeroize",
+]
+
+[[package]]
+name = "gallium-harden"
+version = "0.0.1"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "gallium-pipe"
+version = "0.0.1"
+dependencies = [
+ "gallium-core",
+ "gallium-harden",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gallium-signer"
+version = "0.0.1"
+dependencies = [
+ "bip39",
+ "bitcoin",
+ "fontique",
+ "gallium-camera",
+ "gallium-core",
+ "gallium-harden",
+ "gallium-pipe",
+ "gallium-store",
+ "getrandom 0.4.4",
+ "png",
+ "qrcode",
+ "rqrr",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "zeroize",
+]
+
+[[package]]
+name = "gallium-store"
+version = "0.0.1"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "bitcoin",
+ "chacha20poly1305",
+ "gallium-core",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
@@ -2435,108 +2610,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gallium-chain"
-version = "0.0.1"
-dependencies = [
- "bitcoin",
- "gallium-core",
- "rcgen",
- "rustls",
- "serde_json",
- "thiserror 2.0.21",
- "webpki-roots",
-]
-
-[[package]]
-name = "gallium-core"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "bip39",
- "bitcoin",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "gallium-gui"
-version = "0.0.1"
-dependencies = [
- "arboard",
- "bitcoin",
- "fontique",
- "gallium-chain",
- "gallium-core",
- "gallium-harden",
- "gallium-pipe",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "png",
- "qrcode",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "zeroize",
-]
-
-[[package]]
-name = "gallium-harden"
-version = "0.0.1"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "gallium-pipe"
-version = "0.0.1"
-dependencies = [
- "gallium-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "gallium-signer"
-version = "0.0.1"
-dependencies = [
- "bip39",
- "bitcoin",
- "fontique",
- "getrandom 0.4.4",
- "gallium-core",
- "gallium-harden",
- "gallium-pipe",
- "gallium-store",
- "png",
- "qrcode",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "zeroize",
-]
-
-[[package]]
-name = "gallium-store"
-version = "0.0.1"
-dependencies = [
- "argon2",
- "base64 0.22.1",
- "bitcoin",
- "chacha20poly1305",
- "getrandom 0.4.4",
- "gallium-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2865,6 +2938,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lru"
+version = "0.18.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
+dependencies = [
+ "hashbrown 0.17.2",
+]
+
+[[package]]
 name = "lyon_algorithms"
 version = "1.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2928,6 +3010,12 @@ checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "minicbor"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
 
 [[package]]
 name = "minimal-lexical"
@@ -3140,6 +3228,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
 dependencies = [
  "objc2-encode",
+ "objc2-exception-helper",
 ]
 
 [[package]]
@@ -3271,6 +3360,15 @@ name = "objc2-encode"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
+
+[[package]]
+name = "objc2-exception-helper"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7a1c5fbb72d7735b076bb47b578523aedc40f3c439bea6dfd595c089d79d98a"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "objc2-foundation"
@@ -3943,6 +4041,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rand_xoshiro"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "905ba3ffb2d41441ed3382287a8c9d7cde1bdf49c33db808956e9f01ebb13436"
+dependencies = [
+ "rand_core 0.10.1",
+]
+
+[[package]]
 name = "range-alloc"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4150,6 +4257,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rqrr"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d084c50c5cfa397a081850da329566c8667b0b6c4e81da16abff1fef27de93b"
+dependencies = [
+ "g2p",
+ "lru",
+]
+
+[[package]]
 name = "rspolib"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4287,7 +4404,7 @@ version = "0.29.100"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fa163bcf53957be4beb29c82e6ea07c604dc6e27b7bd904ab8163dfb4ee9a3a9"
 dependencies = [
- "bitcoin_hashes",
+ "bitcoin_hashes 0.14.101",
  "rand",
  "secp256k1-sys",
 ]
@@ -5205,6 +5322,18 @@ name = "unty"
 version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
+
+[[package]]
+name = "ur"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28bccbac381852c37efd0217ce8c96742e5cf22f6dbb2a4f0f51418c7f3ab980"
+dependencies = [
+ "bitcoin_hashes 1.2.0",
+ "crc",
+ "minicbor",
+ "rand_xoshiro",
+]
 
 [[package]]
 name = "url"

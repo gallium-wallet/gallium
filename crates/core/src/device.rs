@@ -20,7 +20,7 @@
 //! output is ours only if one of the wallet's own multisig policies (given
 //! by the caller, never taken from the PSBT) derives exactly its script.
 
-use bitcoin::bip32::{DerivationPath, Fingerprint};
+use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bitcoin::hashes::Hash;
 use bitcoin::key::TapTweak;
 use bitcoin::psbt::{Input, Psbt};
@@ -50,6 +50,8 @@ pub enum DeviceError {
     Amount,
     #[error("signing input {0}: {1}")]
     Sign(usize, String),
+    #[error("the signed transaction is not the one that was reviewed")]
+    NotSameTransaction,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +106,76 @@ impl Review {
 
     pub fn foreign_inputs(&self) -> usize {
         self.inputs.iter().filter(|i| i.ours.is_none()).count()
+    }
+}
+
+/// Whose keys a review looks for: a seed's (private keys, derived and
+/// wiped) or a hardware wallet's accounts (extended public keys only).
+trait Owner {
+    /// Our public key at `path` under master `fp`, if we have it.
+    fn pubkey(
+        &self,
+        secp: &Secp256k1<All>,
+        fp: Fingerprint,
+        path: &DerivationPath,
+    ) -> Option<PublicKey>;
+    /// Single imported keys (public side).
+    fn imported(&self, secp: &Secp256k1<All>) -> Vec<PublicKey>;
+}
+
+impl Owner for Secrets {
+    fn pubkey(
+        &self,
+        secp: &Secp256k1<All>,
+        fp: Fingerprint,
+        path: &DerivationPath,
+    ) -> Option<PublicKey> {
+        let mut k = derive(secp, self, fp, path)?;
+        let pk = k.public_key(secp);
+        k.inner.non_secure_erase();
+        Some(pk)
+    }
+
+    fn imported(&self, secp: &Secp256k1<All>) -> Vec<PublicKey> {
+        self.imported.iter().map(|k| k.public_key(secp)).collect()
+    }
+}
+
+/// A hardware wallet's accounts as the signer knows them: master
+/// fingerprint, the account's path from the master, its extended public
+/// key. Keys below an account are derived from it (normal steps only).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountXpub {
+    pub fingerprint: Fingerprint,
+    pub path: DerivationPath,
+    pub xpub: Xpub,
+}
+
+/// The accounts of a wallet whose keys are elsewhere (a hardware wallet).
+pub struct Accounts<'a>(pub &'a [AccountXpub]);
+
+impl Owner for Accounts<'_> {
+    fn pubkey(
+        &self,
+        secp: &Secp256k1<All>,
+        fp: Fingerprint,
+        path: &DerivationPath,
+    ) -> Option<PublicKey> {
+        self.0.iter().find_map(|a| {
+            if a.fingerprint != fp {
+                return None;
+            }
+            let rest = path.as_ref().strip_prefix(a.path.as_ref())?;
+            if rest.iter().any(|c| c.is_hardened()) {
+                return None;
+            }
+            let x = a.xpub.derive_pub(secp, &rest.to_vec()).ok()?;
+            Some(PublicKey::new(x.public_key))
+        })
+    }
+
+    fn imported(&self, _: &Secp256k1<All>) -> Vec<PublicKey> {
+        Vec::new()
     }
 }
 
@@ -164,6 +236,55 @@ fn key_for(
         }
     }
     None
+}
+
+/// Which of our keys a script is (public side): (type, origin).
+fn owned_for(
+    secp: &Secp256k1<All>,
+    o: &dyn Owner,
+    paths: &[(PublicKey, Fingerprint, DerivationPath)],
+    spk: &ScriptBuf,
+    net: Network,
+) -> Option<(ScriptType, String)> {
+    for (pk, f, path) in paths {
+        let Some(k) = o.pubkey(secp, *f, path) else {
+            continue;
+        };
+        if k.inner.x_only_public_key().0 != pk.inner.x_only_public_key().0 {
+            continue;
+        }
+        for st in ScriptType::ALL {
+            if script_of(secp, st, &k, net).as_ref() == Some(spk) {
+                return Some((st, format!("m/{path}")));
+            }
+        }
+    }
+    for pk in o.imported(secp) {
+        for st in ScriptType::ALL {
+            if script_of(secp, st, &pk, net).as_ref() == Some(spk) {
+                return Some((st, "imported key".into()));
+            }
+        }
+    }
+    None
+}
+
+/// Our keys among a multisig input's keys (public side): their origins.
+fn owned_multi_keys(
+    secp: &Secp256k1<All>,
+    o: &dyn Owner,
+    input: &Input,
+    keys: &[PublicKey],
+) -> Vec<(PublicKey, String)> {
+    input
+        .bip32_derivation
+        .iter()
+        .filter_map(|(pk, (fp, path))| {
+            let pk = PublicKey::new(*pk);
+            (keys.contains(&pk) && o.pubkey(secp, *fp, path) == Some(pk))
+                .then(|| (pk, format!("m/{path}")))
+        })
+        .collect()
 }
 
 /// Derivation paths a PSBT input or output carries (ECDSA and taproot).
@@ -299,6 +420,27 @@ pub fn review_with(
     net: Network,
     policies: &[multisig::Policy],
 ) -> Result<Review, DeviceError> {
+    review_by(psbt, s, net, policies)
+}
+
+/// [`review_with`] for a wallet whose keys are on a hardware wallet: ours
+/// is what its accounts' public keys derive to. The device signs; its
+/// signatures are checked afterwards with [`same_transaction`].
+pub fn review_accounts(
+    psbt: &Psbt,
+    accounts: &[AccountXpub],
+    net: Network,
+    policies: &[multisig::Policy],
+) -> Result<Review, DeviceError> {
+    review_by(psbt, &Accounts(accounts), net, policies)
+}
+
+fn review_by(
+    psbt: &Psbt,
+    s: &dyn Owner,
+    net: Network,
+    policies: &[multisig::Policy],
+) -> Result<Review, DeviceError> {
     let secp = Secp256k1::new();
     let tx: &Transaction = &psbt.unsigned_tx;
     if !crate::types::amounts_valid(tx) {
@@ -322,7 +464,7 @@ pub fn review_with(
         let input = &psbt.inputs[i];
         if let Some((st, _, m, keys)) = multi_of(input.witness_script.as_ref(), &prev.script_pubkey)
         {
-            let mine = our_multi_keys(&secp, s, input, &keys);
+            let mine = owned_multi_keys(&secp, s, input, &keys);
             let have = input
                 .partial_sigs
                 .keys()
@@ -330,14 +472,11 @@ pub fn review_with(
                 .count();
             let new = mine
                 .iter()
-                .filter(|(k, _)| !input.partial_sigs.contains_key(&k.public_key(&secp)))
+                .filter(|(k, _)| !input.partial_sigs.contains_key(k))
                 .count();
             let ours = mine
                 .first()
                 .map(|(_, p)| format!("multisig {m} of {} {p}", keys.len()));
-            for (mut k, _) in mine {
-                k.inner.non_secure_erase();
-            }
             vsize += multisig::input_vbytes(st, m, keys.len());
             inputs.push(ReviewInput {
                 outpoint: tx.input[i].previous_output,
@@ -347,15 +486,14 @@ pub fn review_with(
             });
             continue;
         }
-        let ours = key_for(
+        let ours = owned_for(
             &secp,
             s,
             &input_paths(&psbt.inputs[i]),
             &prev.script_pubkey,
             net,
         )
-        .map(|(mut k, st, origin)| {
-            k.inner.non_secure_erase();
+        .map(|(st, origin)| {
             vsize += st.input_vbytes();
             origin
         });
@@ -380,11 +518,8 @@ pub fn review_with(
         .map(|(o, meta)| {
             let out_paths = paths(&meta.bip32_derivation, &meta.tap_key_origins);
             let multi = multi_output_ours(&secp, policies, &out_paths, &o.script_pubkey);
-            let ours = key_for(&secp, s, &out_paths, &o.script_pubkey, net)
-                .map(|(mut k, _, origin)| {
-                    k.inner.non_secure_erase();
-                    origin
-                })
+            let ours = owned_for(&secp, s, &out_paths, &o.script_pubkey, net)
+                .map(|(_, origin)| origin)
                 .or_else(|| multi.as_ref().map(|(p, _)| p.clone()));
             // Change: a derived key on the internal chain (…/1/n). Imported
             // keys are ours but never change.
@@ -477,6 +612,44 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
         signed += 1;
     }
     Ok(signed)
+}
+
+/// Takes the signatures a hardware wallet added to its copy (`signed`)
+/// into `psbt`, the reviewed one. Only signatures and final scripts are
+/// taken, and only if `signed` is exactly the reviewed transaction.
+/// Returns how many inputs gained a signature.
+pub fn take_signatures(psbt: &mut Psbt, signed: &Psbt) -> Result<usize, DeviceError> {
+    if signed.unsigned_tx != psbt.unsigned_tx || signed.inputs.len() != psbt.inputs.len() {
+        return Err(DeviceError::NotSameTransaction);
+    }
+    let mut gained = 0;
+    for (mine, theirs) in psbt.inputs.iter_mut().zip(&signed.inputs) {
+        let before = signature_count(mine);
+        for (k, sig) in &theirs.partial_sigs {
+            mine.partial_sigs.entry(*k).or_insert(*sig);
+        }
+        if mine.tap_key_sig.is_none() {
+            mine.tap_key_sig = theirs.tap_key_sig;
+        }
+        for (k, sig) in &theirs.tap_script_sigs {
+            mine.tap_script_sigs.entry(*k).or_insert(*sig);
+        }
+        if mine.final_script_witness.is_none() && mine.final_script_sig.is_none() {
+            mine.final_script_witness = theirs.final_script_witness.clone();
+            mine.final_script_sig = theirs.final_script_sig.clone();
+        }
+        if signature_count(mine) > before {
+            gained += 1;
+        }
+    }
+    Ok(gained)
+}
+
+fn signature_count(i: &Input) -> usize {
+    i.partial_sigs.len()
+        + usize::from(i.tap_key_sig.is_some())
+        + i.tap_script_sigs.len()
+        + usize::from(i.final_script_witness.is_some() || i.final_script_sig.is_some())
 }
 
 /// Finalizes every input that has enough signatures (multisig partial

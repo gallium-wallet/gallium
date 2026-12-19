@@ -13,6 +13,7 @@ mod entropy;
 mod phrase;
 mod pipe;
 mod qr;
+mod scan;
 mod seed_entry;
 mod settings;
 #[cfg(feature = "screenshot")]
@@ -33,6 +34,7 @@ USAGE:
     gallium-signer --preview      show the device with sample screens and skins
     gallium-signer --pipe         run as Gallium's signer (started by Gallium)
     gallium-signer --self-check   lock down as in --pipe, then print what the OS enforces
+    gallium-signer --cameras      list the cameras that can read QR codes
 ";
 
 /// Moves the frameless window with the mouse (the OS does the dragging).
@@ -75,6 +77,35 @@ fn groups(addr: &str) -> ModelRc<SharedString> {
         .map(|c| c.iter().collect::<String>().into())
         .collect();
     ModelRc::new(VecModel::from(g))
+}
+
+/// A stand-in camera picture: a soft gradient with a QR code in it.
+fn sample_picture() -> slint::Image {
+    use slint::{Rgb8Pixel, SharedPixelBuffer};
+    let (w, h) = (264u32, 149u32);
+    // A 16:9 frame; the screen shows its middle.
+    let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
+    for (i, px) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let v = (60 + x * 50 / w + y * 40 / h) as u8;
+        *px = Rgb8Pixel { r: v, g: v, b: v };
+    }
+    let code = qrcode::QrCode::new(b"UR:CRYPTO-PSBT/5-9/LPAHAXSSCY").ok();
+    if let Some(code) = code {
+        let n = code.width() as u32;
+        let colors = code.to_colors();
+        let scale = 3;
+        let (ox, oy) = ((w - n * scale) / 2, (h - n * scale) / 2);
+        let px = buf.make_mut_slice();
+        for y in 0..n * scale {
+            for x in 0..n * scale {
+                let dark = colors[((y / scale) * n + x / scale) as usize] == qrcode::Color::Dark;
+                let v = if dark { 20 } else { 230 };
+                px[((oy + y) * w + ox + x) as usize] = Rgb8Pixel { r: v, g: v, b: v };
+            }
+        }
+    }
+    slint::Image::from_rgb8(buf)
 }
 
 /// Sample requests, as the wallet will send them.
@@ -297,6 +328,30 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                     ..page(0, "MULTISIG")
                 },
             ],
+        ),
+        // As `device::sign_on_device` shows it: the PSBT for Passport.
+        (
+            "Passport QR",
+            1,
+            vec![Page {
+                qr: scan::psbt_images(&[7u8; 600])
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default(),
+                body: "Passport: Sign with QR Code.\n✓ once it shows its own.".into(),
+                ..page(12, "SCAN WITH PASSPORT")
+            }],
+        ),
+        // As `device::scan` shows it, part-way.
+        (
+            "Camera",
+            1,
+            vec![Page {
+                big: "5 of 9 parts".into(),
+                body: "Hold up Passport's\nsigned QR code.\nFaceTime HD Camera".into(),
+                qr: sample_picture(),
+                ..page(13, "READ SIGNED")
+            }],
         ),
         // As `device::ask_key` shows it.
         (
@@ -619,6 +674,44 @@ fn main() {
                 .iter()
                 .any(|c| c.state == gallium_harden::State::Off && !cfg!(windows));
             std::process::exit(i32::from(off));
+        }
+        Some("--camera-test") => {
+            // Opens the chosen camera (or the one named) for a few seconds
+            // and reports what arrives.
+            let id = args.next().or_else(scan::chosen);
+            println!("access: {:?}, camera: {id:?}", gallium_camera::access());
+            match gallium_camera::Camera::open(id.as_deref()) {
+                Ok(cam) => {
+                    println!("opened {}", cam.name());
+                    let start = std::time::Instant::now();
+                    let mut n = 0;
+                    while start.elapsed() < std::time::Duration::from_secs(12) {
+                        if let Some(f) = cam.take() {
+                            n += 1;
+                            if n == 1 || n % 30 == 0 {
+                                let avg = f.luma.iter().map(|&v| v as u64).sum::<u64>()
+                                    / f.luma.len().max(1) as u64;
+                                println!(
+                                    "{:>5.1}s frame {} {}x{} brightness {avg}/255",
+                                    start.elapsed().as_secs_f32(),
+                                    f.seq,
+                                    f.width,
+                                    f.height
+                                );
+                            }
+                        }
+                        gallium_camera::pump(0.02);
+                    }
+                    println!("{n} frames taken");
+                }
+                Err(e) => println!("open failed: {e}"),
+            }
+        }
+        Some("--cameras") => {
+            println!("access: {:?}", gallium_camera::access());
+            for d in gallium_camera::devices() {
+                println!("{}  ({})", d.name, d.id);
+            }
         }
         Some("--preview") => {
             let p = Preview::new(true).expect("window");

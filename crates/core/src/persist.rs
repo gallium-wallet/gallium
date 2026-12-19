@@ -34,6 +34,9 @@ pub struct WalletData {
     pub demo: bool,
     #[serde(default)]
     pub has_seed: bool,
+    /// The hardware wallet holding the keys (see `Wallet::device`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// Version 1 kept secrets here; read for migration, never written.
     #[serde(default, skip_serializing)]
     pub mnemonic: Option<String>,
@@ -462,6 +465,7 @@ impl Wallet {
             chain: self.chain.name().into(),
             demo: self.demo,
             has_seed: self.has_seed,
+            device: self.device.clone(),
             mnemonic: None,
             master: None,
             keychains,
@@ -530,6 +534,7 @@ impl Wallet {
         let mut w = Wallet::empty(&d.name, chain);
         w.demo = d.demo;
         w.has_seed = d.has_seed || d.mnemonic.is_some();
+        w.device = d.device.clone();
         w.gap_limit = d.gap_limit.max(1);
         w.dust_threshold = Amount::from_sat(d.dust_threshold);
         w.compartments = d

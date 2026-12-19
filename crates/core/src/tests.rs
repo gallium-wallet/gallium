@@ -652,6 +652,82 @@ fn device_review_works_from_the_psbt_alone() {
     ));
 }
 
+/// A hardware wallet's review (its accounts' public keys only) sees what
+/// the seed's own review sees; its signatures are taken back only for the
+/// reviewed transaction.
+#[test]
+fn hardware_review_from_public_keys_and_signatures_back() {
+    use crate::device::{AccountXpub, review_accounts, take_signatures};
+    let (mut w, op, _) = funded();
+    let tr = w.addr(first_receive(&w, ScriptType::P2tr)).spk.clone();
+    let op2 = fund(&mut w, &tr, 60_000, 9);
+    let dest = Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        .unwrap()
+        .assume_checked();
+    let d = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(vec![op, op2]),
+            recipients: vec![Recipient {
+                address: dest,
+                amount: Some(Amount::from_sat(70_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let s = sec();
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let master = *s.master.as_ref().unwrap();
+    let accounts: Vec<AccountXpub> = ["m/84'/0'/0'", "m/86'/0'/0'"]
+        .iter()
+        .map(|p| {
+            let path = DerivationPath::from_str(p).unwrap();
+            AccountXpub {
+                fingerprint: master.fingerprint(&secp),
+                xpub: bitcoin::bip32::Xpub::from_priv(
+                    &secp,
+                    &master.derive_priv(&secp, &path).unwrap(),
+                ),
+                path,
+            }
+        })
+        .collect();
+    let public = review_accounts(&d.psbt, &accounts, w.network(), &[]).unwrap();
+    let private = crate::device::review(&d.psbt, &s, w.network()).unwrap();
+    assert_eq!(public.fee, private.fee);
+    assert_eq!(public.sending(), 70_000);
+    assert!(public.inputs.iter().all(|i| i.ours.is_some()));
+    let flags = |r: &crate::device::Review| -> Vec<_> {
+        r.outputs
+            .iter()
+            .map(|o| (o.ours.clone(), o.change))
+            .collect()
+    };
+    assert_eq!(flags(&public), flags(&private));
+    // Only the native segwit account: the taproot coin is not ours.
+    let one = review_accounts(&d.psbt, &accounts[..1], w.network(), &[]).unwrap();
+    assert_eq!(one.inputs.iter().filter(|i| i.ours.is_some()).count(), 1);
+
+    // The device signs its copy; the signatures come back.
+    let mut signed = d.psbt.clone();
+    assert_eq!(
+        crate::device::sign(&mut signed, &s, w.network()).unwrap(),
+        2
+    );
+    let mut mine = d.psbt.clone();
+    assert_eq!(take_signatures(&mut mine, &signed).unwrap(), 2);
+    assert!(crate::device::finalize(&mut mine));
+    // Another transaction's signatures are refused.
+    let mut other = signed.clone();
+    other.unsigned_tx.output[0].value = Amount::from_sat(1);
+    let mut mine = d.psbt.clone();
+    assert!(take_signatures(&mut mine, &other).is_err());
+    assert!(mine.inputs.iter().all(|i| i.final_script_witness.is_none()));
+}
+
 #[test]
 fn change_can_be_split_into_several_outputs() {
     let (mut w, op, _) = funded();
@@ -1033,7 +1109,7 @@ fn multisig_spend_with_partial_signatures() {
             .iter()
             .map(|words| {
                 let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).unwrap();
-                let master = s.master.unwrap();
+                let master = *s.master.as_ref().unwrap();
                 let path = bip48_path(0, 0, st).unwrap();
                 let x = master.derive_priv(&secp, &path).unwrap();
                 secrets.push(s);

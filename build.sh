@@ -53,6 +53,8 @@ build_check() {
     echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
                       GALLIUM_STYLE=cupertino cargo clippy -p gallium-gui --features screenshot --locked -- -D warnings
                       cargo clippy -p gallium-signer --features screenshot --locked -- -D warnings
+                      # The camera code only builds for macOS.
+                      cargo-zigbuild clippy -p gallium-camera -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
     echo "== test";   cargo test --workspace --locked
   '
 }
@@ -105,8 +107,10 @@ build_macos() {
 }
 
 # Signs on the Mac, inside out, both with the hardened runtime and no
-# entitlements (packaging/macos/*.entitlements): other programs cannot
-# attach to, inject into or read the memory of either process.
+# entitlements but the camera (packaging/macos/*.entitlements; macOS
+# checks the outer app's, and only the signer opens it):
+# other programs cannot attach to, inject into or read the memory of
+# either process.
 #   default             ad hoc: runs on this Mac only
 #   SIGN_IDENTITY=…     a "Developer ID Application: …" identity from the
 #                       keychain, with a secure timestamp: runs on any Mac

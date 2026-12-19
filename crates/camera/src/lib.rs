@@ -7,12 +7,14 @@
 //! systems: not yet (no devices are listed and opening fails).
 //!
 //! With `gallium-harden`, the only crate allowed `unsafe` (here: calls
-//! into AVFoundation, CoreMedia and CoreVideo).
+//! into AVFoundation, CoreMedia, CoreVideo and Vision).
 
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod vision;
 
 /// A camera the system offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,5 +147,70 @@ pub struct Frames(Arc<Latest>);
 impl Frames {
     pub fn take(&self) -> Option<Frame> {
         self.0.frame.lock().ok()?.take()
+    }
+}
+
+/// The texts of the QR codes in a frame, read by the system (macOS:
+/// Vision). An error where the system has no reader or it failed; the
+/// caller then reads the frame itself.
+pub fn read_codes(frame: &Frame) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        vision::read_codes(frame)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = frame;
+        Err("no system QR reader here".into())
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// A UR part the size Passport shows, drawn small and soft in a
+    /// 1280×720 frame: Vision reads it, and quickly.
+    #[test]
+    fn vision_reads_a_ur_code() {
+        let text = format!(
+            "UR:BYTES/17-46/{}",
+            "LPBSCSFGAEBYENFDDKAEMEPTAOLJLRVY".repeat(6)
+        );
+        let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L)
+            .unwrap();
+        let n = code.width();
+        let colors = code.to_colors();
+        let (w, h, scale, x0, y0) = (1280usize, 720usize, 5usize, 400usize, 150usize);
+        // Gray paper, dark-gray ink: a screen seen through a camera.
+        let mut luma = vec![170u8; w * h];
+        for (i, c) in colors.iter().enumerate() {
+            if *c == qrcode::Color::Dark {
+                let (mx, my) = (i % n, i / n);
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        luma[(y0 + my * scale + dy) * w + x0 + mx * scale + dx] = 40;
+                    }
+                }
+            }
+        }
+        let frame = Frame {
+            width: w as u32,
+            height: h as u32,
+            luma,
+            seq: 1,
+        };
+        let t = std::time::Instant::now();
+        let mut got = Vec::new();
+        for _ in 0..10 {
+            got = read_codes(&frame).unwrap();
+        }
+        eprintln!("Vision: {:?} per frame", t.elapsed() / 10);
+        assert_eq!(got, vec![text]);
+        let empty = Frame {
+            luma: vec![128; w * h],
+            ..frame
+        };
+        assert_eq!(read_codes(&empty).unwrap(), Vec::<String>::new());
     }
 }

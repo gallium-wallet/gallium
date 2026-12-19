@@ -213,10 +213,18 @@ fn count_items(items: &[WatchItem]) -> String {
 /// their first receive address (compare it with the wallet the key came
 /// from), addresses themselves.
 fn watch_pages(w: &gallium_core::wallet::Wallet, from: usize) -> Vec<Page> {
-    keychain_pages(w, from, "WATCH ACCOUNT")
+    keychain_pages(w, from, "WATCH ACCOUNT", None)
 }
 
-fn keychain_pages(w: &gallium_core::wallet::Wallet, from: usize, account_title: &str) -> Vec<Page> {
+/// With `scan_on` (a QR device's name), each account's page is followed
+/// by its first address as a QR code, for the device to check (Passport:
+/// Verify Address).
+fn keychain_pages(
+    w: &gallium_core::wallet::Wallet,
+    from: usize,
+    account_title: &str,
+    scan_on: Option<&str>,
+) -> Vec<Page> {
     use gallium_core::keys::KeychainKind;
     let kcs = &w.keychains()[from.min(w.keychains().len())..];
     let mut pages = Vec::new();
@@ -243,6 +251,19 @@ fn keychain_pages(w: &gallium_core::wallet::Wallet, from: usize, account_title: 
                     ),
                     false,
                 ));
+                if let Some(dev) = scan_on
+                    && !first.is_empty()
+                {
+                    pages.push(Page {
+                        qr: crate::qr::image(&first),
+                        body: format!(
+                            "On {dev}: Verify Address,
+then scan this code."
+                        )
+                        .into(),
+                        ..page(QR, account_title)
+                    });
+                }
             }
             KeychainKind::Watched { address: a } => {
                 let t = w
@@ -1821,7 +1842,7 @@ impl Device {
                 "They go in one wallet file:\nwhoever opens it holds\nall of them. Fine for\ntrying; for savings, keep\nkeys on different devices.",
             )));
         }
-        pages.extend(keychain_pages(&wallet, 0, "MULTISIG"));
+        pages.extend(keychain_pages(&wallet, 0, "MULTISIG", None));
         pages.push(text(
             "BACKUP",
             "Keep the descriptor",
@@ -1916,18 +1937,20 @@ impl Device {
         if let Some(dev) = &held.device {
             let w = held.device_wallet(&name, &accounts)?;
             let n = w.keychains().len();
+            let qr = gallium_hw_qr::profile(&dev.id).is_some();
             let dev = gallium_core::types::device_name(&dev.id).to_string();
             let mut pages = vec![text(
                 "NEW WALLET",
                 &name,
                 &format!(
-                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\nCompare each first address\nwith {dev} next.",
+                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\n{} each first address\nwith {dev} next.",
                     held.fingerprint,
                     held.chain.name(),
                     if n == 1 { "" } else { "s" },
+                    if qr { "Scan" } else { "Compare" },
                 ),
             )];
-            pages.extend(keychain_pages(&w, 0, "ACCOUNT"));
+            pages.extend(keychain_pages(&w, 0, "ACCOUNT", qr.then_some(dev.as_str())));
             self.bring_to_front();
             self.pages(call, pages, move |d, call| {
                 d.new_password(
@@ -1957,7 +1980,7 @@ impl Device {
                 if n == 1 { "" } else { "s" },
             ),
         )];
-        pages.extend(keychain_pages(&preview, 0, "ACCOUNT"));
+        pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
         let (chain, secrets) = (held.chain, held.secrets()?);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
@@ -3095,9 +3118,15 @@ impl Device {
                     drop_later(s.live.take());
                     return (s.then)(self, call, kind, data);
                 }
-                Ok(gallium_hw_qr::ur::Progress::Part { done, total }) => {
+                Ok(gallium_hw_qr::ur::Progress::Part { done, seen, total }) => {
                     s.progress = format!("{done} of {total} parts");
-                    s.problem.clear();
+                    // Mixed codes count only once they combine: show that
+                    // reading goes on while the parts stand still.
+                    s.problem = if seen > done {
+                        format!("{seen} codes read")
+                    } else {
+                        String::new()
+                    };
                 }
                 Err(e) => s.problem = e.to_string(),
             }

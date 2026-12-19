@@ -64,8 +64,18 @@ impl Live {
         std::thread::Builder::new()
             .name("qr-reader".into())
             .spawn(move || {
+                // The system's reader (Vision) while it works, else ours.
+                let mut system = true;
                 for f in frames {
-                    let codes = read_codes(&f);
+                    let codes = match system.then(|| gallium_camera::read_codes(&f)) {
+                        Some(Ok(c)) => c,
+                        Some(Err(e)) => {
+                            eprintln!("gallium-signer: system QR reader: {e}; reading frames here");
+                            system = false;
+                            read_codes(&f)
+                        }
+                        None => read_codes(&f),
+                    };
                     if !codes.is_empty() && found_tx.send(codes).is_err() {
                         break;
                     }
@@ -136,7 +146,8 @@ impl Live {
     }
 }
 
-/// The QR codes in a frame (several can be in view).
+/// The QR codes in a frame (several can be in view), read here (`rqrr`):
+/// where the system has no reader of its own.
 fn read_codes(f: &Frame) -> Vec<String> {
     let (w, h) = (f.width as usize, f.height as usize);
     if f.luma.len() < w * h {

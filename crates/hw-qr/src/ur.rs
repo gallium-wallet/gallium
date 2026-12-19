@@ -56,8 +56,15 @@ fn bad(e: impl std::fmt::Display) -> UrError {
 /// How far a scan has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
-    /// Part of a multi-part message: parts resolved of the total.
-    Part { done: usize, total: usize },
+    /// Part of a multi-part message: `done` of `total` fragments are
+    /// rebuilt; `seen` different codes were read. Mixed codes (sent after
+    /// the plain ones) wait until enough others are in, so `done` can stand
+    /// still for a while and then jump; `seen` shows the scan is moving.
+    Part {
+        done: usize,
+        seen: usize,
+        total: usize,
+    },
     /// The whole message is in: see [`Scanner::message`].
     Complete,
 }
@@ -67,8 +74,13 @@ pub enum Progress {
 pub struct Scanner {
     decoder: ur::Decoder,
     total: usize,
+    /// Sequence numbers of the codes read (capped: a device keeps counting).
+    seen: std::collections::BTreeSet<u64>,
     done: Option<(String, Vec<u8>)>,
 }
+
+/// Most sequence numbers remembered for [`Progress::Part`]'s `seen`.
+const MAX_SEEN: usize = 4 * MAX_PARTS;
 
 impl Scanner {
     pub fn new() -> Scanner {
@@ -112,9 +124,12 @@ impl Scanner {
                 if self.total != 0 && total != self.total {
                     return Err(UrError::OtherType(kind.to_string()));
                 }
-                check_part(payload, total)?;
+                let seq = check_part(payload, total)?;
                 self.decoder.receive(&lower).map_err(bad)?;
                 self.total = total;
+                if self.seen.len() < MAX_SEEN {
+                    self.seen.insert(seq);
+                }
                 if self.decoder.complete() {
                     let data = self.decoder.message().map_err(bad)?.ok_or(UrError::Empty)?;
                     self.done = Some((kind.to_string(), data));
@@ -122,6 +137,7 @@ impl Scanner {
                 }
                 Ok(Progress::Part {
                     done: self.decoder.resolved_fragment_count().unwrap_or(0),
+                    seen: self.seen.len(),
                     total,
                 })
             }
@@ -136,14 +152,14 @@ impl Scanner {
 
 /// Checks a fountain part's header before the decoder sees it: a part
 /// claims the message length and the fragment count, and the decoder
-/// allocates from them.
-fn check_part(payload: &str, total: usize) -> Result<(), UrError> {
+/// allocates from them. Returns the part's sequence number.
+fn check_part(payload: &str, total: usize) -> Result<u64, UrError> {
     let cbor = ur::bytewords::decode(payload, ur::bytewords::Style::Minimal).map_err(bad)?;
     let mut d = Decoder::new(&cbor);
     if d.array().map_err(bad)? != Some(5) {
         return Err(bad("not a fountain part"));
     }
-    let _seq = d.u64().map_err(bad)?;
+    let seq = d.u64().map_err(bad)?;
     let count = d.u64().map_err(bad)? as usize;
     let length = d.u64().map_err(bad)? as usize;
     let _checksum = d.u32().map_err(bad)?;
@@ -158,7 +174,7 @@ fn check_part(payload: &str, total: usize) -> Result<(), UrError> {
     {
         return Err(bad("inconsistent part"));
     }
-    Ok(())
+    Ok(seq)
 }
 
 // ------------------------------------------------------------ PSBTs
@@ -512,20 +528,21 @@ fn keypath(d: &mut Decoder) -> Result<Origin, UrError> {
     Ok((path, source, depth))
 }
 
-/// Coldcard's generic JSON export (`bip44`, `bip49`, `bip84`, `bip86`
-/// sections with `xpub` and `deriv`, the master fingerprint as `xfp`),
-/// which Passport and others write to microSD and some put in a `bytes`
-/// QR code.
+/// The JSON account exports in a `bytes` QR code (or on microSD), in
+/// `bip44`, `bip49`, `bip84`, `bip86` sections with an `xpub` each:
+///
+/// - Coldcard's generic export (Passport → Sparrow): the master
+///   fingerprint as `xfp` at the top, the path as `deriv`. A section's
+///   own `xfp` there is the account key's, not the device's: not used.
+/// - Passport → Envoy: no top-level `xfp`; each section has the master
+///   fingerprint as `xfp` (a number, Coldcard's little-endian
+///   convention) and the path as `derivation`. Only bip84 and bip86.
 pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrError> {
     if text.len() > MAX_TEXT * 8 {
         return Err(UrError::TooLarge);
     }
     let v: serde_json::Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
-    let xfp = v
-        .get("xfp")
-        .and_then(|x| x.as_str())
-        .ok_or_else(|| bad("no xfp"))?;
-    let fingerprint: Fingerprint = xfp.to_ascii_lowercase().parse().map_err(|_| bad("xfp"))?;
+    let top = v.get("xfp").map(xfp_of).transpose()?;
     let mut out = Vec::new();
     for (section, script_type) in [
         ("bip84", ScriptType::P2wpkh),
@@ -536,9 +553,15 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
         let Some(s) = v.get(section) else { continue };
         let (Some(x), Some(deriv)) = (
             s.get("xpub").and_then(|x| x.as_str()),
-            s.get("deriv").and_then(|x| x.as_str()),
+            s.get("deriv")
+                .or_else(|| s.get("derivation"))
+                .and_then(|x| x.as_str()),
         ) else {
             continue;
+        };
+        let fingerprint = match top {
+            Some(fp) => fp,
+            None => xfp_of(s.get("xfp").ok_or_else(|| bad("no xfp"))?)?,
         };
         let (xpub, _) = gallium_core::watch::parse_any_xpub(x).map_err(|e| bad(e.to_string()))?;
         if xpub.network != NetworkKind::from(network) {
@@ -561,6 +584,18 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
         });
     }
     Ok(out)
+}
+
+/// A master fingerprint in JSON: eight hex digits, or the number Coldcard
+/// and Passport keep it as (its bytes little-endian, so `0xD4EEB537` is
+/// `37b5eed4`).
+fn xfp_of(v: &serde_json::Value) -> Result<Fingerprint, UrError> {
+    if let Some(s) = v.as_str() {
+        return s.to_ascii_lowercase().parse().map_err(|_| bad("xfp"));
+    }
+    let n = v.as_u64().ok_or_else(|| bad("xfp"))?;
+    let n = u32::try_from(n).map_err(|_| bad("xfp"))?;
+    Ok(Fingerprint::from(n.to_le_bytes()))
 }
 
 #[cfg(test)]
@@ -753,5 +788,72 @@ mod tests {
         assert_eq!(a[0].key.fingerprint.to_string(), "37b5eed4");
         assert_eq!(a[0].key.path, keys[2].path);
         assert!(coldcard_json(&j, Network::Testnet4).is_err());
+        // A section's own xfp (the account key's) does not override the
+        // device's.
+        let k = j.replace(r#""_pub""#, r#""xfp":"AAAAAAAA","_pub""#);
+        let a = coldcard_json(&k, Network::Bitcoin).unwrap();
+        assert_eq!(a[0].key.fingerprint.to_string(), "37b5eed4");
+    }
+
+    /// Passport → Connect Wallet → Envoy, as passport2's `envoy.py` writes
+    /// it (fingerprint a number in each section, path as `derivation`),
+    /// the whole way through animated `bytes` codes.
+    #[test]
+    fn envoy_export() {
+        let (_, keys) = passport_export(false);
+        let xfp = u32::from_le_bytes([0x37, 0xb5, 0xee, 0xd4]);
+        let j = format!(
+            r#"{{"acct_name":"Primary","acct_num":0,"hw_version":1.2,"fw_version":"v2.3.5",
+            "serial":"abcd-1234","device_name":"Passport",
+            "bip84":{{"derivation":"m/84'/0'/0'","xfp":{xfp},"xpub":"{}"}},
+            "bip86":{{"derivation":"m/86'/0'/0'","xfp":{xfp},"xpub":"{}"}}}}"#,
+            keys[2].xpub, keys[3].xpub
+        );
+        let mut cbor = Vec::new();
+        minicbor::Encoder::new(&mut cbor)
+            .bytes(j.as_bytes())
+            .unwrap();
+        let mut enc = ur::Encoder::new(&cbor, 40, "bytes").unwrap();
+        let total = enc.fragment_count();
+        let parts: Vec<String> = (0..total * 3).map(|_| enc.next_part().unwrap()).collect();
+        // Every third plain part is missed: the mixed ones make up for it.
+        let mut s = Scanner::new();
+        let mut last_seen = 0;
+        let mut done = false;
+        for (i, p) in parts.iter().enumerate() {
+            if i < total && i % 3 == 0 {
+                continue;
+            }
+            match s.receive(p).unwrap() {
+                Progress::Complete => {
+                    done = true;
+                    break;
+                }
+                Progress::Part {
+                    done,
+                    seen,
+                    total: t,
+                } => {
+                    assert_eq!(t, total);
+                    assert!(seen > last_seen && done <= seen);
+                    last_seen = seen;
+                }
+            }
+        }
+        assert!(done);
+        let (t, m) = s.message().unwrap();
+        let a = accounts(t, m, Network::Bitcoin).unwrap();
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0].script_type, ScriptType::P2wpkh);
+        assert_eq!(a[1].script_type, ScriptType::P2tr);
+        assert_eq!(a[0].key.fingerprint.to_string(), "37b5eed4");
+        assert_eq!(a[1].key.path, keys[3].path);
+        // A repeated code is not counted twice.
+        let mut s = Scanner::new();
+        s.receive(&parts[0]).unwrap();
+        assert!(matches!(
+            s.receive(&parts[0]),
+            Ok(Progress::Part { seen: 1, .. })
+        ));
     }
 }

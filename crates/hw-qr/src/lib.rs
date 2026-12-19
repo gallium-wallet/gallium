@@ -22,7 +22,9 @@ pub struct Profile {
 pub const PASSPORT: Profile = Profile {
     id: "passport",
     name: "Passport",
-    export: "Manage Account\n→ Connect Wallet → Sparrow\n→ Single-sig → QR Code.",
+    // Envoy's export holds two accounts (bip84, bip86) and fits in about
+    // a quarter of the codes of Sparrow's six (multisig included).
+    export: "Manage Account\n→ Connect Wallet → Envoy\n(or Sparrow → Single-sig\n→ QR Code).",
     sign: "Sign with QR Code.",
 };
 

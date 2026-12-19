@@ -11,6 +11,9 @@ objc2 = { version = "0.6", features = ["exception"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSValue", "NSObject", "NSEnumerator"] }
 block2 = "0.6"
 
+[dev-dependencies]
+qrcode.workspace = true
+
 # The only crate besides gallium-harden with unsafe code (system camera APIs).
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

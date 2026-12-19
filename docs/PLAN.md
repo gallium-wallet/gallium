@@ -432,8 +432,12 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   Continuity Camera iPhones; newer device types looked up at run time,
   not linked, since the SDK is older). Frames are the luma plane only
   (bi-planar 4:2:0); the newest replaces any not yet taken. The signer
-  shows the picture (scaled, mirrored) and reads QR codes with `rqrr` on
-  a worker thread. The camera is chosen in the signer's Settings
+  shows the picture (scaled, mirrored) and reads QR codes on a worker
+  thread with the system's Vision framework (`VNDetectBarcodesRequest`,
+  on the device; `rqrr` if Vision fails, and off macOS). Vision is not
+  faster than `rqrr` on a clean frame (about 10 ms against 6 ms at
+  1280×720); it was chosen for real camera pictures of a screen (blur,
+  moiré, glare), where `rqrr` misses many codes. The camera is chosen in the signer's Settings
   (`<config>/Gallium/signer/camera`, by system id; gone or none: the
   default). `gallium-signer --cameras` lists them; `--camera-test [id]`
   opens one for 12 s and counts frames (run it with `open` so macOS
@@ -449,10 +453,16 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   Foundation): later.
 - **UR** (`gallium-hw-qr`, was `core::ur`): `Scanner` collects fountain-coded parts (any
   order, repeats fine); part headers are checked before the decoder
-  allocates (at most 20 000 parts, 4 MiB). Account exports:
-  `crypto-account` (Passport → Connect Wallet → Sparrow → Single-sig →
-  QR), `crypto-output`, `crypto-hdkey` (both tag sets, 3xx and 40xxx),
-  and Coldcard-style JSON in `bytes`. Every key is checked for network,
+  allocates (at most 20 000 parts, 4 MiB). Progress shows fragments
+  rebuilt and different codes read: mixed codes count only once they
+  combine, so the first can stand still while the second moves. A
+  missed or misread code costs nothing (each part has its own checksum;
+  errors never reset the scan). Account exports: `crypto-account`,
+  `crypto-output`, `crypto-hdkey` (both tag sets, 3xx and 40xxx), and
+  JSON in `bytes`: Coldcard's generic layout (Passport → Sparrow:
+  six accounts, multisig included, 46 codes) and Passport → Envoy
+  (bip84 and bip86 only, master fingerprint as a number in each
+  section, `derivation`; 11 codes, so the wizard suggests it). Every key is checked for network,
   depth and origin; multisig entries are skipped. PSBTs both ways as
   `crypto-psbt` (`psbt` read too), 60-byte fragments with low error
   correction so the codes stay coarse on the small screen, 250 ms per
@@ -461,9 +471,12 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   `DeviceAccounts` (was `ScanAccounts`) → the signer reads the export and keeps the accounts
   like a seed (public keys only) → `SeedReady` → lookup and ticks as for
   a typed seed (only the exported accounts; no other path) →
-  `CreateFromSeed` shows each account's first address and writes a
-  wallet with `device: "passport"` in its file (a save may not change
-  it).
+  `CreateFromSeed` shows each account's first address, then the same
+  address as a QR code for Passport's Verify Address (any QR device
+  gets that page; USB devices compare on their own screen), and writes
+  a wallet with `device: "passport"` in its file (a save may not change
+  it). Tested with a real Passport 2026-12-19: Envoy and Sparrow
+  exports read with the Mac's camera, address check passes.
 - **Signing**: the signer reviews from the accounts' public keys
   (`device::review_accounts`: same ownership and change proofs as with
   a seed), policy included; the last page shows the PSBT as animated QR
@@ -471,8 +484,7 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   signatures and final scripts are taken (`device::take_signatures`),
   and only for exactly the reviewed transaction; the approval is logged
   before the PSBT goes back. No password needed (Passport has its PIN).
-- Not yet: Passport multisig, address verification flow beyond showing
-  the address QR (Passport scans it under Verify Address), microSD
+- Not yet: Passport multisig, signing with a real Passport, microSD
   files, cameras on Linux and Windows.
 - Open: a Continuity Camera iPhone only works locked, landscape and
   still, so it is no handheld scanner; one gave black frames

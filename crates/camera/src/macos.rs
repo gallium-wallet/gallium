@@ -79,7 +79,7 @@ fn constant(name: &CStr) -> Option<&'static NSString> {
     }
 }
 
-fn class(name: &CStr) -> Result<&'static AnyClass, String> {
+pub(crate) fn class(name: &CStr) -> Result<&'static AnyClass, String> {
     AnyClass::get(name).ok_or_else(|| format!("{} is missing", name.to_string_lossy()))
 }
 
@@ -89,7 +89,7 @@ fn video() -> &'static NSString {
 }
 
 /// Runs `f`, turning an Objective-C exception into an error.
-fn catching<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn catching<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     match objc2::exception::catch(AssertUnwindSafe(f)) {
         Ok(r) => r,
         Err(e) => Err(match e {

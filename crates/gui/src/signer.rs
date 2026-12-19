@@ -12,6 +12,10 @@ use gallium_pipe::{ErrorCode, Event, Incoming, Reply, Request, Response, SignerP
 
 const APP: &str = concat!("Gallium ", env!("CARGO_PKG_VERSION"));
 
+/// Demo mode with the Ledger emulator: its port on this computer, passed
+/// to the signer (set once, before the signer starts).
+pub static LEDGER_EMULATOR: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
 /// How long the signer may take to answer hello (first start of a large,
 /// freshly signed binary can be slow on macOS).
 const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
@@ -172,8 +176,14 @@ impl SignerLink {
 
     pub fn start(&mut self) {
         self.stop();
+        let port = LEDGER_EMULATOR.get().map(u16::to_string);
+        let extra: Vec<&str> = match &port {
+            Some(p) => vec!["--ledger-emulator", p.as_str()],
+            None => Vec::new(),
+        };
         let spawned = locate().and_then(|exe| {
-            SignerProcess::spawn(&exe, APP).map_err(|e| format!("{}: {e}", exe.display()))
+            SignerProcess::spawn_with(&exe, APP, &extra)
+                .map_err(|e| format!("{}: {e}", exe.display()))
         });
         match spawned {
             Ok(p) => {

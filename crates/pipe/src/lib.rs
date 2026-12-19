@@ -764,7 +764,15 @@ impl SignerProcess {
     /// goes to ours. On macOS it is responsible for itself: it asks for
     /// the camera in its own name (see `gallium_harden::spawn`).
     pub fn spawn(exe: &Path, app: &str) -> io::Result<SignerProcess> {
-        let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &["--pipe"])?;
+        Self::spawn_with(exe, app, &[])
+    }
+
+    /// [`SignerProcess::spawn`] with more arguments after `--pipe` (demo
+    /// mode's `--ledger-emulator PORT`).
+    pub fn spawn_with(exe: &Path, app: &str, extra: &[&str]) -> io::Result<SignerProcess> {
+        let mut args = vec!["--pipe"];
+        args.extend_from_slice(extra);
+        let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &args)?;
         let mut client = Client::new(pipes.stdout, pipes.stdin);
         client.hello(app);
         Ok(SignerProcess { client, child })

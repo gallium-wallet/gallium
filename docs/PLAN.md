@@ -375,7 +375,7 @@ distinct accent colour, always shown in the title bar).
 | BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` | done (single-sig; simulator-tested, real device untested) |
 | Trezor | USB (raw/WebUSB; HID for old Model One firmware) | own driver: protocol v1, THP via vendored `trezor-thp` | done (single-sig; all five models emulator-tested; real Model One, T, Safe 3, Safe 5 tested; Safe 7 real device not yet) |
 | Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
-| Ledger | USB HID (APDU) | Ledger's Rust Bitcoin-app client | testable on the Speculos emulator without a device |
+| Ledger | USB HID (APDU) | Ledger's `ledger_bitcoin_client` 0.8 | done (single-sig, Bitcoin app 2.x; Speculos-tested, no real device yet) |
 
 The device screen is the trust anchor; for multisig the descriptor is
 registered on-device so it can verify change.
@@ -516,6 +516,47 @@ T, Safe 3, Safe 5 and Safe 7, built on Trezor's protobuf messages
   Safe 7 (the user's has its USB port turned off on purpose), Linux udev
   rules note. Real Model One, T, Safe 3 and Safe 5: accounts and signing
   tested by the user (2026-12-19), passphrase asked once.
+
+### Ledger (done 2026-12-19; no pipe change)
+
+`crates/hw-ledger` (device id `ledger`), on Ledger's own client for its
+Bitcoin app 2.x (`ledger_bitcoin_client`, Apache-2.0, synchronous,
+"paranoid" address checks). Nano S Plus, Nano X, Stax, Flex over USB HID
+(our own framing: channel 0x0101, tag 0x05, sequence; `gallium-usb`); no
+Bluetooth.
+
+- **App**: the session waits until the device is unlocked and the right
+  app is open: "Bitcoin" for mainnet, "Bitcoin Test" for test networks
+  (`GET_APP_AND_VERSION`); the signer says "Open its … app" meanwhile.
+- **Accounts**: every single-key type as the app's default wallet policy
+  (`pkh`/`sh(wpkh)`/`wpkh`/`tr` of `@0/**`), so nothing is registered.
+- **Signing**: the PSBT is signed once per account its inputs come from
+  (one review on the device each). A transaction mixing accounts makes
+  the app warn about "external inputs" (the other accounts' coins) on
+  each pass: correct but alarming; coin selection within one account
+  avoids it. Every signature is checked against the PSBT's sighash
+  (`gallium_hw::check_signatures`, shared) before it is kept.
+- **Show address** (any standard receive/change path) and **message
+  signing** (legacy, nested, segwit; no BIP-322).
+- **Testing**: `./build.sh ledger-sim` builds the Bitcoin app 2.4.2 from
+  source (pinned commit, with Ledger's app builder 4.26.2, pinned digest)
+  for the Nano S Plus, runs it in Speculos (pinned digest) with the test
+  seed, and runs `crates/hw-ledger/examples/speculos.rs`: accounts (all
+  four types against local keys), an address of each type on the screen,
+  a message signature, one transaction per account type that finalizes.
+  Screens are confirmed through Speculos's HTTP API. Passes (about 23 s).
+- **Demo mode with the emulator**: `./build.sh ledger-emulator` runs
+  Speculos with the mainnet Bitcoin app (APDU 127.0.0.1:9999, screen and
+  buttons at http://127.0.0.1:5000); `gallium --demo --ledger-emulator
+  9999` passes `--ledger-emulator 9999` to the signer. The signer's
+  sandbox then allows outgoing TCP to 127.0.0.1:9999 only (Seatbelt;
+  `--self-check --ledger-emulator 9999` shows it; Linux keeps its
+  seccomp filter, so the emulator works on macOS only), the Ledger driver
+  talks to the emulator, wallets made from its accounts are demo wallets
+  (demo chain), and real Ledger wallets are refused for that run. Demo
+  wallets opened empty in demo mode get two confirmed demo-chain payments
+  per account, so there is something to sign.
+- Not yet: multisig (wallet registration), a real device run, Bluetooth.
 
 ### Foundation Passport (done 2026-12-19; pipe protocol 7)
 

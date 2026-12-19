@@ -692,13 +692,41 @@ fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("--pipe") => {
+            // Demo mode with the Ledger emulator: its port is the one
+            // network exception (and real Ledger wallets are off).
+            if args.next().as_deref() == Some("--ledger-emulator")
+                && let Some(port) = args.next().and_then(|p| p.parse::<u16>().ok())
+            {
+                gallium_harden::allow_loopback_port(port);
+                hw::use_ledger_emulator(port);
+            }
             lock_down();
             pipe::run()
         }
         Some("--self-check") => {
+            // `--self-check --ledger-emulator PORT`: also shows that only
+            // that port is reachable.
+            let port = (args.next().as_deref() == Some("--ledger-emulator"))
+                .then(|| args.next().and_then(|p| p.parse::<u16>().ok()))
+                .flatten();
+            if let Some(p) = port {
+                gallium_harden::allow_loopback_port(p);
+            }
             lock_down();
             let checks = gallium_harden::self_check(gallium_harden::Role::Signer);
             print!("{}", gallium_harden::report_text(&checks));
+            if let Some(p) = port {
+                let try_port = |p: u16| match std::net::TcpStream::connect(("127.0.0.1", p)) {
+                    Ok(_) => "connected".to_string(),
+                    Err(e) => format!("refused ({e})"),
+                };
+                println!("ledger emulator 127.0.0.1:{p}: {}", try_port(p));
+                println!(
+                    "other port 127.0.0.1:{}: {}",
+                    p.wrapping_add(1),
+                    try_port(p.wrapping_add(1))
+                );
+            }
             println!(
                 "config: {}",
                 gallium_store::config_dir()

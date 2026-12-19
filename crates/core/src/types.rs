@@ -241,10 +241,11 @@ pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
 
 /// Hardware wallets a wallet can sign with: (id kept in the wallet file,
 /// name shown).
-pub const DEVICES: [(&str, &str); 3] = [
+pub const DEVICES: [(&str, &str); 4] = [
     ("passport", "Passport"),
     ("bitbox02", "BitBox02"),
     ("trezor", "Trezor"),
+    ("ledger", "Ledger"),
 ];
 
 /// The name of a hardware wallet by its id (the id itself if unknown).

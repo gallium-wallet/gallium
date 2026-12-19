@@ -397,7 +397,7 @@ export component WalletWizard inherits Window {
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
     // Devices whose accounts the signer reads so far (BitBox02, Passport).
-    property <bool> device-reads: root.device == 1 || root.device == 2 || root.device == 4;
+    property <bool> device-reads: root.device == 1 || root.device == 2 || root.device == 3 || root.device == 4;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
         : root.page == 3 ? root.source == 2 || root.ms-ready
@@ -968,11 +968,23 @@ export component WalletWizard inherits Window {
                         }
                     }
                 }
-                if root.page == 4 && root.source == 2 && root.device == 3: DevicePanel {
-                    device: "Ledger";
-                    howto: "Connect it, enter its PIN on the device and open the " + (root.network == 0 ? "Bitcoin" : "Bitcoin Test") + " app.";
-                    status: "Looking for a Ledger… (prototype: devices are not detected yet)";
-                    extra: "The device shows the first receive address to compare.";
+                if root.page == 4 && root.source == 2 && root.device == 3: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "Ledger";
+                        howto: "Connect it with its USB cable (close Ledger Live, which would hold it), enter its PIN on the device and open the " + (root.network == 0 ? "Bitcoin" : "Bitcoin Test") + " app. Gallium Signer tells you if the app is not open yet.";
+                        status: root.multisig ? "Multisig with Ledger comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the Ledger." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Ledger's accounts.";
+                        extra: "The signer reads only public keys; the Ledger keeps the keys, shows every transaction and signs (one confirmation per account a transaction spends from). Receive → Show address compares an address on its screen. In demo mode started with --ledger-emulator, the Speculos emulator stands in for the device and the wallet is a demo wallet.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy && !root.multisig;
+                            clicked => { root.scan-device(); }
+                        }
+                    }
                 }
                 if root.page == 4 && root.source == 2 && root.device == 4: VerticalLayout {
                     spacing: Theme.s3;

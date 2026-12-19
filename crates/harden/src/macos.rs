@@ -25,9 +25,15 @@ unsafe extern "C" {
     fn csops(pid: libc::pid_t, ops: u32, useraddr: *mut c_void, usersize: usize) -> c_int;
 }
 
-/// Applies `SIGNER_PROFILE` to this process (and anything it would start).
+/// Applies `SIGNER_PROFILE` to this process (and anything it would start),
+/// with the one loopback port of [`crate::allow_loopback_port`] if set
+/// (the last matching rule wins, so it goes after the deny).
 pub fn sandbox() -> Result<(), String> {
-    let profile = CString::new(SIGNER_PROFILE).map_err(|e| e.to_string())?;
+    let mut text = SIGNER_PROFILE.to_string();
+    if let Some(port) = crate::loopback_port() {
+        text += &format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n");
+    }
+    let profile = CString::new(text).map_err(|e| e.to_string())?;
     let mut err: *mut c_char = std::ptr::null_mut();
     // SAFETY: `profile` is NUL-terminated and outlives the call; flags 0
     // means it is profile source; `err` is a valid out-pointer.

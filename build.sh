@@ -19,6 +19,14 @@
 #                         (models T1B1 T2T1 T3B1 T3T1 T3W1, default all;
 #                         release builds downloaded once to dist/sim/trezor,
 #                         checksum checked; run as x86-64 in Docker)
+#   ./build.sh ledger-sim the Ledger driver against Ledger's Speculos emulator
+#                         (Bitcoin Test app 2.4.2 for Nano S Plus, built
+#                         once with Ledger's app builder into dist/sim/ledger)
+#   ./build.sh ledger-emulator [stop]  starts (or stops) Speculos with the
+#                         Bitcoin app for demo mode: APDU port 9999, its
+#                         screen and buttons at http://127.0.0.1:5000; then
+#                         dist/Gallium.app/Contents/MacOS/gallium --demo
+#                         --ledger-emulator 9999
 #   ./build.sh fuzz [T] [S]  run fuzz target T (default: all) for S seconds
 #                         each (default 60); crashes land in fuzz/artifacts/
 #   ./build.sh all        check, macos, linux, windows
@@ -61,7 +69,7 @@ build_check() {
                       GALLIUM_STYLE=cupertino cargo clippy -p gallium-gui --features screenshot --locked -- -D warnings
                       cargo clippy -p gallium-signer --features screenshot --locked -- -D warnings
                       # The camera only builds for macOS; USB has a macOS backend of its own.
-                      cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
+                      cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
     echo "== test";   cargo test --workspace --locked
   '
 }
@@ -138,6 +146,59 @@ build_trezor_sim() {
       || { failed="$failed $m"; docker logs --tail 30 gallium-trezor-emu >&2; }
   done
   [ -z "$failed" ] || { echo "failed:$failed" >&2; exit 1; }
+}
+
+# Ledger: its Bitcoin app (built from source at the release tag, with the
+# app builder of that time) in its emulator, both images pinned.
+LEDGER_APP_TAG=2.4.2
+LEDGER_APP_COMMIT=2c7956fe566bd7f6f690288130033441fabc5f10
+LEDGER_BUILDER=ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder-lite@sha256:480fc6d51fb8ec349b0179e07d443302b80c5098f94a482fca2ef3bd9264c8a9
+SPECULOS=ghcr.io/ledgerhq/speculos@sha256:56c7ec84c903147dac28e68706d3241218a3d9beb9562dd4a8c02947b2a24f47
+# The test seed (Trezor's and many others'): known keys, never real coins.
+TEST_SEED="all all all all all all all all all all all all"
+
+# ledger_app: dist/sim/ledger/{mainnet,testnet}-nanosp.elf, built once.
+ledger_app() {
+  d=dist/sim/ledger
+  mkdir -p $d
+  [ -f $d/mainnet-nanosp.elf ] && [ -f $d/testnet-nanosp.elf ] && return
+  [ -d $d/app-bitcoin ] || git clone -q --depth 1 --branch $LEDGER_APP_TAG https://github.com/LedgerHQ/app-bitcoin.git $d/app-bitcoin
+  [ "$(git -C $d/app-bitcoin rev-parse HEAD)" = $LEDGER_APP_COMMIT ] || { echo "app-bitcoin $LEDGER_APP_TAG is not commit $LEDGER_APP_COMMIT" >&2; exit 1; }
+  docker run --rm -v "$PWD/$d/app-bitcoin":/app -w /app "$LEDGER_BUILDER" sh -euc '
+    make clean >/dev/null 2>&1; make -j8 BOLOS_SDK=$NANOSP_SDK COIN=bitcoin_testnet >/dev/null; cp bin/app.elf testnet-nanosp.elf
+    make clean >/dev/null 2>&1; make -j8 BOLOS_SDK=$NANOSP_SDK COIN=bitcoin >/dev/null; cp bin/app.elf mainnet-nanosp.elf'
+  mv $d/app-bitcoin/testnet-nanosp.elf $d/app-bitcoin/mainnet-nanosp.elf $d/
+}
+
+# speculos NAME ELF [PORTS]: Speculos in the background, Nano S Plus.
+speculos() {
+  docker rm -f "$1" >/dev/null 2>&1 || true
+  docker run -d --name "$1" ${3:-} -v "$PWD/dist/sim/ledger":/apps:ro "$SPECULOS" \
+    --model nanosp "/apps/$2" --display headless --apdu-port 9999 --api-port 5000 \
+    --seed "$TEST_SEED" >/dev/null
+}
+
+build_ledger_sim() {
+  builder
+  ledger_app
+  run 'cargo build --locked -p gallium-hw-ledger --example speculos'
+  speculos gallium-speculos testnet-nanosp.elf
+  trap 'docker rm -f gallium-speculos >/dev/null 2>&1' EXIT
+  RUN_NET=container:gallium-speculos run 'timeout 600 /target/debug/examples/speculos 9999 5000'
+}
+
+build_ledger_emulator() {
+  if [ "${1:-}" = stop ]; then
+    docker rm -f gallium-ledger-emulator >/dev/null 2>&1 || true
+    echo "Ledger emulator stopped."
+    return
+  fi
+  ledger_app
+  speculos gallium-ledger-emulator mainnet-nanosp.elf "-p 127.0.0.1:9999:9999 -p 127.0.0.1:5000:5000"
+  echo "Ledger emulator (Bitcoin app $LEDGER_APP_TAG, Nano S Plus, test seed) running:"
+  echo "  APDU port 127.0.0.1:9999; screen and buttons: http://127.0.0.1:5000"
+  echo "  dist/Gallium.app/Contents/MacOS/gallium --demo --ledger-emulator 9999"
+  echo "  ./build.sh ledger-emulator stop   when done"
 }
 
 build_fuzz() {
@@ -245,6 +306,11 @@ build_windows() {
   '
 }
 
+if [ "${1:-}" = ledger-emulator ]; then
+  build_ledger_emulator "${2:-}"
+  exit
+fi
+
 if [ "${1:-}" = trezor-sim ]; then
   shift
   build_trezor_sim "$@"
@@ -266,11 +332,12 @@ for t in $targets; do
     signer) build_macos; exec "dist/Gallium.app/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer" --preview ;;
     linux) build_linux ;;
     sim) build_sim ;;
+    ledger-sim) build_ledger_sim ;;
     windows) build_windows ;;
     shell) builder; docker run --rm -it -v "$PWD":/src \
              -v gallium-cargo-registry:/usr/local/cargo/registry \
              -v gallium-cargo-git:/usr/local/cargo/git \
              -v gallium-target:/target -v gallium-cache:/root/.cache "$IMAGE" bash ;;
-    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, sim, trezor-sim, fuzz, all or shell)" >&2; exit 2 ;;
+    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, sim, trezor-sim, ledger-sim, ledger-emulator, fuzz, all or shell)" >&2; exit 2 ;;
   esac
 done

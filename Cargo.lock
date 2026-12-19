@@ -2041,6 +2041,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw-ledger"
+version = "0.0.1"
+dependencies = [
+ "bip39",
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-usb",
+ "ledger_bitcoin_client",
+]
+
+[[package]]
 name = "gallium-hw-qr"
 version = "0.0.1"
 dependencies = [
@@ -2096,6 +2108,7 @@ dependencies = [
  "gallium-harden",
  "gallium-hw",
  "gallium-hw-bitbox",
+ "gallium-hw-ledger",
  "gallium-hw-qr",
  "gallium-hw-trezor",
  "gallium-pipe",
@@ -3240,6 +3253,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "ledger_bitcoin_client"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5034367dd194606b5f993004da041657516dabbb85a478eabe99c81a3e83068b"
+dependencies = [
+ "bitcoin",
+ "miniscript",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3448,6 +3471,16 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
+name = "miniscript"
+version = "12.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06a2f93613888f7d069f00cb94f83dab82f01f78a50c9935814a2547fa30ceba"
+dependencies = [
+ "bech32",
+ "bitcoin",
+]
 
 [[package]]
 name = "miniz_oxide"

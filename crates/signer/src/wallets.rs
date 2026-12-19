@@ -391,6 +391,9 @@ pub struct HeldDevice {
     /// `"passport"` (see `gallium_core::types::DEVICES`).
     pub id: String,
     pub accounts: Vec<gallium_core::device::Account>,
+    /// Read from an emulator (the Ledger emulator in demo mode): its
+    /// wallet is a demo wallet, never a real one.
+    pub emulator: bool,
 }
 
 impl HeldSeed {
@@ -457,6 +460,7 @@ impl HeldSeed {
         id: &str,
         accounts: Vec<gallium_core::device::Account>,
         chain: Chain,
+        emulator: bool,
     ) -> HeldSeed {
         let fingerprint = accounts
             .first()
@@ -470,6 +474,7 @@ impl HeldSeed {
             device: Some(HeldDevice {
                 id: id.to_string(),
                 accounts,
+                emulator,
             }),
         }
     }
@@ -505,6 +510,7 @@ impl HeldSeed {
         }
         let mut w = Wallet::watch_only(name, self.chain);
         w.device = Some(d.id.clone());
+        w.demo = d.emulator;
         for spec in specs {
             let a = d
                 .accounts

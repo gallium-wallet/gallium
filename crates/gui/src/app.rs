@@ -109,6 +109,7 @@ fn wizard_device(card: i32) -> Option<&'static str> {
     match card {
         1 => Some("bitbox02"),
         2 => Some("trezor"),
+        3 => Some("ledger"),
         4 => Some("passport"),
         _ => None,
     }
@@ -1015,8 +1016,50 @@ impl App {
         data: &WalletData,
     ) -> Result<(), String> {
         let (w, _) = Wallet::restore(data, backend_of(data.demo)).map_err(|e| e.to_string())?;
+        let empty = w.history().is_empty();
         self.add_session(w, file, Some(wallet), encrypted);
+        if data.demo && self.demo_mode && empty {
+            self.fund_demo(self.sessions.len() - 1);
+        }
         Ok(())
+    }
+
+    /// A demo wallet opened without any history gets something to spend:
+    /// on the demo chain, two confirmed payments to each of its accounts
+    /// (and one to each watched address).
+    fn fund_demo(&mut self, idx: usize) {
+        let spks: Vec<bitcoin::ScriptBuf> = {
+            let mut w = self.sessions[idx].wallet.borrow_mut();
+            let kcs: Vec<_> = w
+                .keychains()
+                .iter()
+                .filter(|k| k.is_account())
+                .map(|k| k.id)
+                .collect();
+            let mut out = Vec::new();
+            for kc in kcs {
+                for _ in 0..2 {
+                    if let Some(id) = w.reveal(kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT)
+                    {
+                        out.push(w.addr(id).spk.clone());
+                    }
+                }
+            }
+            out
+        };
+        if spks.is_empty() {
+            return;
+        }
+        {
+            let mut chain = self.chain.borrow_mut();
+            for (i, spk) in spks.iter().enumerate() {
+                let sats = 250_000 + 125_000 * (i as u64 % 4);
+                chain.incoming(spk, Amount::from_sat(sats), ScriptType::P2wpkh);
+            }
+            chain.mine(1);
+        }
+        self.tick();
+        self.set_note("Demo: the demo chain paid this new wallet a few coins.");
     }
 
     /// Screenshots only: a wallet made here, without the signer; never saved.

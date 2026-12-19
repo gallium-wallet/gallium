@@ -97,6 +97,20 @@ fn was_applied(step: &str) -> Option<Result<(), String>> {
 /// Applies every protection for `role` this OS has. Call it once, first
 /// thing in `main`. Failures are logged and show up in [`self_check`];
 /// the process carries on (a missing protection is reported, not hidden).
+static LOOPBACK: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
+/// One exception to the signer's "no network", set before [`lock_down`]:
+/// outgoing TCP to `127.0.0.1:port` and nothing else (the Ledger emulator
+/// in demo mode). macOS only; elsewhere the sandbox stays as it is.
+pub fn allow_loopback_port(port: u16) {
+    let _ = LOOPBACK.set(port);
+}
+
+/// The loopback port allowed, if any.
+pub fn loopback_port() -> Option<u16> {
+    LOOPBACK.get().copied()
+}
+
 pub fn lock_down(role: Role) {
     #[cfg(unix)]
     applied("no-core-dumps", unix::no_core_dumps());
@@ -151,7 +165,12 @@ fn network_check() -> Check {
         (Err(_), Err(_)) => Check::new(
             NAME,
             State::On,
-            "Blocked by the OS: a test socket was refused.",
+            match loopback_port() {
+                Some(p) => format!(
+                    "Blocked by the OS: a test socket was refused. Allowed: only 127.0.0.1:{p} (the Ledger emulator, demo mode)."
+                ),
+                None => "Blocked by the OS: a test socket was refused.".into(),
+            },
         ),
         _ => Check::new(
             NAME,

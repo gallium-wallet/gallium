@@ -1,5 +1,5 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02, Trezor; Ledger later). Each device's driver is a crate
+//! (BitBox02, Trezor, Ledger). Each device's driver is a crate
 //! of its own (`gallium-hw-bitbox`, …) holding its vendor library; the
 //! signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.
@@ -39,6 +39,8 @@ pub enum Prompt {
     /// The device asks whether to let this computer connect (or pair):
     /// the user allows it there.
     Allow,
+    /// The device's app of this name must be opened on it (Ledger).
+    OpenApp(String),
 }
 
 /// What a driver needs typed on the signer (see [`Ui::ask`]).
@@ -134,6 +136,81 @@ pub fn account_path(script_type: ScriptType, network: Network, account: u32) -> 
     let coin = if network == Network::Bitcoin { 0 } else { 1 };
     let h = |index| ChildNumber::Hardened { index };
     DerivationPath::from(vec![h(script_type.purpose()), h(coin), h(account)])
+}
+
+/// Checks every signature in the PSBT (ECDSA in `partial_sigs` for
+/// P2PKH, P2WPKH and P2SH-P2WPKH inputs, taproot key-path in
+/// `tap_key_sig`) against the PSBT's own transaction, so a device cannot
+/// slip in a signature for anything else. Inputs of other kinds are left
+/// to the finalizer. The index of the first bad input on failure.
+pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
+    use bitcoin::hashes::Hash;
+    use bitcoin::secp256k1::{Message, Secp256k1, XOnlyPublicKey};
+    use bitcoin::sighash::{Prevouts, SighashCache};
+    let secp = Secp256k1::verification_only();
+    let tx = &psbt.unsigned_tx;
+    let utxo = |i: usize| -> Option<bitcoin::TxOut> {
+        let pin = psbt.inputs.get(i)?;
+        pin.witness_utxo.clone().or_else(|| {
+            let op = tx.input.get(i)?.previous_output;
+            pin.non_witness_utxo
+                .as_ref()
+                .and_then(|t| t.output.get(op.vout as usize).cloned())
+        })
+    };
+    let utxos: Option<Vec<bitcoin::TxOut>> = (0..tx.input.len()).map(utxo).collect();
+    let mut cache = SighashCache::new(tx);
+    for (i, pin) in psbt.inputs.iter().enumerate() {
+        let Some(spent) = utxo(i) else {
+            if pin.partial_sigs.is_empty() && pin.tap_key_sig.is_none() {
+                continue;
+            }
+            return Err(i);
+        };
+        let spk = &spent.script_pubkey;
+        for (pk, sig) in &pin.partial_sigs {
+            let wpkh_program = if spk.is_p2wpkh() {
+                Some(spk.clone())
+            } else if spk.is_p2sh() {
+                pin.redeem_script.clone().filter(|r| r.is_p2wpkh())
+            } else {
+                None
+            };
+            let hash: Option<[u8; 32]> = if let Some(program) = wpkh_program {
+                cache
+                    .p2wpkh_signature_hash(i, &program, spent.value, sig.sighash_type)
+                    .ok()
+                    .map(|h| h.to_byte_array())
+            } else if spk.is_p2pkh() {
+                cache
+                    .legacy_signature_hash(i, spk, sig.sighash_type.to_u32())
+                    .ok()
+                    .map(|h| h.to_byte_array())
+            } else {
+                continue;
+            };
+            let msg = Message::from_digest(hash.ok_or(i)?);
+            if secp.verify_ecdsa(&msg, &sig.signature, &pk.inner).is_err() {
+                return Err(i);
+            }
+        }
+        if let Some(sig) = &pin.tap_key_sig {
+            let Some(all) = &utxos else { return Err(i) };
+            let b = spk.as_bytes();
+            let key = (spk.is_p2tr() && b.len() == 34)
+                .then(|| XOnlyPublicKey::from_slice(&b[2..]).ok())
+                .flatten()
+                .ok_or(i)?;
+            let hash = cache
+                .taproot_key_spend_signature_hash(i, &Prevouts::All(all), sig.sighash_type)
+                .map_err(|_| i)?;
+            let msg = Message::from_digest(hash.to_byte_array());
+            if secp.verify_schnorr(&sig.signature, &msg, &key).is_err() {
+                return Err(i);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

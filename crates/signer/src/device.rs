@@ -3021,8 +3021,8 @@ impl Device {
             return self
                 .sign_message_by_qr(call, wallet, dev, restored, id, a, origin, message, summary);
         }
-        let driver =
-            crate::hw::driver(dev).ok_or(format!("message signing with {name} comes later"))?;
+        let driver = crate::hw::wallet_driver(dev, restored.demo)?
+            .ok_or(format!("message signing with {name} comes later"))?;
         let info = restored.addr(id);
         let script_type = info.script_type;
         let path = restored.keychains()[info.keychain as usize]
@@ -3265,7 +3265,7 @@ impl Device {
         let on_device = restored
             .device
             .as_deref()
-            .and_then(crate::hw::driver)
+            .and_then(|d| crate::hw::wallet_driver(d, restored.demo).ok().flatten())
             .zip(kc.full_path(info.path));
         if let Some((driver, (_, path))) = on_device {
             let (net, script_type, name) = (w.network(), info.script_type, driver.name());
@@ -3309,7 +3309,7 @@ impl Device {
             .device
             .as_deref()
             .ok_or("this wallet is not on a hardware wallet")?;
-        if let Some(driver) = crate::hw::driver(id) {
+        if let Some(driver) = crate::hw::wallet_driver(id, restored.demo)? {
             let (_, path) = kc
                 .full_path(info.path)
                 .ok_or("this address has no path on the device")?;
@@ -3650,7 +3650,7 @@ impl Device {
         accounts: Vec<gallium_core::device::Account>,
         chain: Chain,
     ) {
-        let held = HeldSeed::from_device(id, accounts, chain);
+        let held = HeldSeed::from_device(id, accounts, chain, crate::hw::is_emulated(id));
         let fingerprint = held.fingerprint.clone();
         let keys = held.device_keys();
         let n = keys.len();
@@ -3683,9 +3683,10 @@ impl Device {
         dev: &str,
     ) -> Result<(), String> {
         let qr = gallium_hw_qr::profile(dev);
+        let demo = self.wallets.get(wallet)?.wallet()?.demo;
         let driver = match qr {
             Some(_) => None,
-            None => Some(crate::hw::driver(dev).ok_or(format!(
+            None => Some(crate::hw::wallet_driver(dev, demo)?.ok_or(format!(
                 "this signer cannot talk to {} (device {dev:?})",
                 gallium_core::types::device_name(dev)
             ))?),
@@ -4096,6 +4097,11 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
             "ALLOW",
             &format!("On {name}"),
             "It asks whether this\ncomputer may connect.\nAllow it there.",
+        ),
+        Prompt::OpenApp(app) => text(
+            "OPEN APP",
+            &format!("On {name}"),
+            &format!("Open its {app} app.\n\n✕ stops."),
         ),
         Prompt::Pairing(code) => text(
             "PAIRING",

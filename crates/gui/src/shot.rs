@@ -183,7 +183,7 @@ pub fn run(dir: &str) {
         save(w, (1100, 820), &dir.join("import-keys.png"));
     }
     if let Some(w) = ws.get(before + 3) {
-        save(w, (360, 280), &dir.join("about.png"));
+        save(w, (400, 400), &dir.join("about.png"));
     }
     drop(ws);
     app.borrow_mut().shot_start();

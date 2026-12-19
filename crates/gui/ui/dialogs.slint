@@ -929,8 +929,8 @@ export component WatchDialog inherits Window {
 
 export component AboutDialog inherits Window {
     title: "About Gallium";
-    preferred-width: 360px;
-    preferred-height: 280px;
+    preferred-width: 400px;
+    preferred-height: 400px;
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
@@ -949,13 +949,25 @@ export component AboutDialog inherits Window {
             font-weight: 700;
             horizontal-alignment: center;
         }
-        Rectangle { height: Theme.s3; }
-        // Credit only: Slint's royalty-free license is met by its badge
-        // on the download page instead of AboutSlint here.
+        Rectangle { height: Theme.s2; }
+        Text {
+            text: "Free software under the GNU General Public License, version 3 (GPL-3.0-only). You may use, study, share and change it; copies and changed versions must be shared under the same license, with their source code. It comes with absolutely no warranty.";
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        Text {
+            text: "gnu.org/licenses/gpl-3.0";
+            color: Theme.muted;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        Rectangle { height: Theme.s2; }
         Text {
             text: "UI made with Slint (slint.dev)";
             color: Theme.muted;
             horizontal-alignment: center;
+            font-size: Theme.font-small;
         }
     }
 }

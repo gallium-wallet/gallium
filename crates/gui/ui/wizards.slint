@@ -35,11 +35,15 @@ export struct MsKey {
     source: int,
     device: int,
     // Imported (descriptor, setup file): where it is, `place` (0
-    // elsewhere, 1 seed words here, 2.. BitBox02, Trezor, Ledger), and
-    // its fingerprint.
+    // elsewhere, 1 seed words here, 2.. BitBox02, Trezor, Ledger, 5 a
+    // key file here), and its fingerprint.
     pasted: bool,
     place: int,
     fp: string,
+    // A seed made or typed here goes in a key file of its own.
+    own-file: bool,
+    // An existing key file (source 4): its index in `key-files`.
+    file: int,
     text: string,
     status: string,
     ok: bool,
@@ -333,6 +337,12 @@ export component WalletWizard inherits Window {
     // Seed words: format (0 BIP39, 1 SLIP-39 shares) and length; a
     // share's length (0: 20 words, 1: 33); one key of a multisig.
     in-out property <int> seed-format: 0;
+    // Key files the signer found (for this network), the one picked, and
+    // where a new seed is kept (0 the wallet file, 1 a key file).
+    in property <[string]> key-files;
+    in-out property <int> key-file: 0;
+    in-out property <int> seed-place: 0;
+    out property <bool> from-key-file: root.source == 1 && root.seed-format == 2;
     in-out property <int> words: 0;
     in-out property <int> share-words: 0;
     // Multisig: script (0 P2WSH, 1 P2SH-P2WSH), the keys, whether they
@@ -356,11 +366,12 @@ export component WalletWizard inherits Window {
     in-out property <bool> seed-ok;
     in-out property <string> seed-status;
     // Changing what the seed was made with means making it again.
-    changed network => { root.seed-changed(); }
+    changed network => { root.seed-changed(); root.refresh-key-files(); }
     changed words => { root.seed-changed(); }
     changed new-words => { root.seed-changed(); }
     changed passphrase => { root.seed-changed(); }
     changed seed-format => { root.seed-changed(); }
+    changed key-file => { root.seed-changed(); }
     changed share-words => { root.seed-changed(); }
     changed threshold => { root.ms-changed(); }
     changed ms-script => { root.ms-changed(); }
@@ -399,6 +410,9 @@ export component WalletWizard inherits Window {
     // The threshold was set by hand: it no longer follows the keys.
     callback ms-threshold-set();
     callback ms-remove(int);
+    callback ms-own-file(int, bool);
+    callback ms-file(int, int);
+    callback refresh-key-files();
     callback ms-paste(string);
     callback copy-descriptor();
     callback toggle-account(int);
@@ -558,7 +572,7 @@ export component WalletWizard inherits Window {
                         FieldLabel { text: "Kind"; width: 120px; }
                         ComboBox {
                             width: 360px;
-                            model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)"];
+                            model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file"];
                             current-index <=> root.seed-format;
                         }
                         Rectangle { }
@@ -587,7 +601,29 @@ export component WalletWizard inherits Window {
                         title: "Shamir backup (SLIP-39)";
                         text: "Shares use their own word list, not BIP39's. Any X of your Y shares rebuild the seed; the signer reads X from the first share and asks for more until it has enough (with groups: enough shares of enough groups). Recent Trezors make a single 20-word share by default.";
                     }
-                    CheckBox {
+                    if root.seed-format == 2: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Key file"; width: 120px; }
+                        if root.key-files.length > 0: ComboBox {
+                            width: 360px;
+                            model: root.key-files;
+                            current-index <=> root.key-file;
+                        }
+                        if root.key-files.length == 0: Muted {
+                            text: "None found on this network.";
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: "Look again";
+                            clicked => { root.refresh-key-files(); }
+                        }
+                        Rectangle { }
+                    }
+                    if root.seed-format == 2: Note {
+                        title: "Key files";
+                        text: "A key file holds one seed under its own password, apart from any wallet file. Gallium Signer looks in its own keys folder and in a folder named “Gallium Keys” at the top of each connected drive. The new wallet signs with this key file wherever it is then; the seed is not copied into the wallet file.";
+                    }
+                    if root.seed-format != 2: CheckBox {
                         text: "The wallet uses a passphrase (\"25th word\")";
                         checked <=> root.passphrase;
                     }
@@ -706,7 +742,7 @@ export component WalletWizard inherits Window {
                         }
                         if k.pasted: ComboBox {
                             width: 230px;
-                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)"];
+                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Key file here"];
                             current-index: k.place;
                             enabled: !k.busy;
                             selected => { root.ms-place(i, self.current-index); }
@@ -718,9 +754,23 @@ export component WalletWizard inherits Window {
                             horizontal-stretch: 1;
                         }
                         if !k.pasted && (k.source == 0 || k.source == 1): Text {
-                            width: 230px;
-                            text: k.source == 0 ? "New seed on Gallium Signer" : "Imported seed on Gallium Signer";
+                            width: 150px;
+                            text: k.source == 0 ? "New seed" : "Imported seed";
                             vertical-alignment: center;
+                        }
+                        if k.source == 0 || k.source == 1: ComboBox {
+                            width: k.pasted ? 140px : 220px;
+                            model: ["in the wallet file", "in its own key file"];
+                            current-index: k.own-file ? 1 : 0;
+                            enabled: !k.busy;
+                            selected => { root.ms-own-file(i, self.current-index == 1); }
+                        }
+                        if !k.pasted && k.source == 4: ComboBox {
+                            width: 370px;
+                            model: root.key-files;
+                            current-index: k.file;
+                            enabled: !k.busy && root.key-files.length > 0;
+                            selected => { root.ms-file(i, self.current-index); }
                         }
                         if !k.pasted && k.source == 3: ComboBox {
                             width: 230px;
@@ -736,7 +786,7 @@ export component WalletWizard inherits Window {
                             edited(t) => { root.ms-text(i, t); }
                         }
                         if k.source != 2: Button {
-                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
+                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
                             enabled: !k.busy;
                             clicked => { root.ms-seed(i); }
                         }
@@ -790,13 +840,18 @@ export component WalletWizard inherits Window {
                             clicked => { root.ms-add(3); }
                         }
                         Button {
+                            text: "+ Key file";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15;
+                            clicked => { root.ms-add(4); }
+                        }
+                        Button {
                             text: "+ Cosigner's public key";
                             enabled: !root.ms-busy && root.ms-rows.length < 15;
                             clicked => { root.ms-add(2); }
                         }
                         Rectangle { }
                     }
-                    Muted { text: "New and imported seeds are kept by Gallium Signer. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
+                    Muted { text: "New and imported seeds are kept by Gallium Signer: in the wallet file, or each in a key file of its own with its own password (it can then live apart, say on a USB stick in a folder named “Gallium Keys”). A key file already made here can be a key too. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Spending needs"; width: 120px; }
@@ -949,16 +1004,18 @@ export component WalletWizard inherits Window {
                 // ---- enter the seed on the signer
                 if root.page == 4 && root.source == 1: VerticalLayout {
                     spacing: Theme.s3;
-                    SectionTitle { text: "Type the words on Gallium Signer"; }
+                    SectionTitle { text: root.from-key-file ? "Unlock the key file on Gallium Signer" : "Type the words on Gallium Signer"; }
                     Text {
                         wrap: word-wrap;
-                        text: "Never here, and never in a program connected to the internet. Against keyloggers, the signer asks for the words in a random order and mixes in decoy words that it shows you; its own keyboard makes no keystrokes at all, and can be shuffled. Each word completes from the word list, and the checksum catches a wrong word.";
+                        text: root.from-key-file
+                            ? "Gallium Signer asks for the key file's password, checks that it holds the seed its name says, and keeps the seed only until the wallet is created."
+                            : "Never here, and never in a program connected to the internet. Against keyloggers, the signer asks for the words in a random order and mixes in decoy words that it shows you; its own keyboard makes no keystrokes at all, and can be shuffled. Each word completes from the word list, and the checksum catches a wrong word.";
                     }
                     HorizontalLayout {
                         alignment: start;
                         spacing: Theme.s3;
                         Button {
-                            text: root.seed-ok ? "Type them again" : "Start on the signer";
+                            text: root.from-key-file ? (root.seed-ok ? "Unlock again" : "Unlock on the signer") : root.seed-ok ? "Type them again" : "Start on the signer";
                             primary: !root.seed-ok;
                             enabled: !root.seed-busy;
                             clicked => { root.check-seed(); }
@@ -1146,7 +1203,20 @@ export component WalletWizard inherits Window {
                     }
                     if root.source == 1 && !root.multisig: SummaryRow {
                         key: "Seed";
-                        value: (root.seed-format == 1 ? "Shamir shares" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                    }
+                    if (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Keep the seed in"; width: 150px; vertical-alignment: center; }
+                        ComboBox {
+                            width: 320px;
+                            model: ["the wallet file", "a key file of its own (own password)"];
+                            current-index <=> root.seed-place;
+                        }
+                        Rectangle { }
+                    }
+                    if root.seed-place == 1 && (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: Muted {
+                        text: "The key file goes in Gallium Signer's keys folder; you can move it to a folder named “Gallium Keys” on a USB stick. Back it up apart from the wallet file: the wallet signs only with it (or the seed words).";
                     }
                     if root.multisig: SummaryRow {
                         key: "Multisig";
@@ -1185,17 +1255,21 @@ export component WalletWizard inherits Window {
                     }
                     SummaryRow {
                         key: "Wallet file";
-                        value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
+                        value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) || (!root.multisig && (root.from-key-file || ((root.source == 0 || root.source == 1) && root.seed-place == 1))) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
                     }
                     Rectangle { height: Theme.s2; }
                     Note {
                         title: root.importing ? "When you click Import" : "When you click Create";
                         text: root.multisig
                             ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then."
+                            : root.source == 0 && root.seed-place == 1
+                            ? "Gallium Signer shows the account's first address, then asks for a password for the key file and one for the wallet file. It forgets its copy of the seed afterwards: the key file and your paper are the only copies."
                             : root.source == 0
                             ? "Gallium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
+                            : root.source == 1 && root.from-key-file
+                                ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file. The wallet signs with the key file, asking for its password when it is needed."
                             : root.source == 1
-                                ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for a password for the wallet file. The wallet then syncs its history."
+                                ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for " + (root.seed-place == 1 ? "a password for the key file and one" : "a password") + " for the wallet file. The wallet then syncs its history."
                                 : root.source == 2
                                     ? ("The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
                                     : root.source == 3

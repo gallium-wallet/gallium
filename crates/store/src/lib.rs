@@ -21,8 +21,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
-use gallium_core::persist::{SealedVault, WalletData};
-use gallium_core::secrets::{Secrets, SecretsData};
+use gallium_core::persist::WalletData;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -178,105 +177,11 @@ fn xopen(
         .map_err(|_| StoreError::Decrypt)
 }
 
-// ---------------------------------------------------------------- vault
+mod keyfile;
+mod vault;
 
-const VAULT_AAD: &[u8] = b"gallium-vault-v1";
-
-/// Seals secrets with a key derived from the password (its own salt).
-pub fn seal_vault(
-    secrets: &SecretsData,
-    password: &str,
-    params: KdfParams,
-) -> Result<SealedVault, StoreError> {
-    let key = Key32::new(password, params)?;
-    seal_vault_with(secrets, &key)
-}
-
-/// Seals secrets with an already derived vault key.
-pub fn seal_vault_with(secrets: &SecretsData, key: &Key32) -> Result<SealedVault, StoreError> {
-    let nonce = random::<24>()?;
-    let plain =
-        Zeroizing::new(serde_json::to_vec(secrets).map_err(|e| StoreError::Data(e.to_string()))?);
-    let ct = xseal(&key.key, nonce, &plain, VAULT_AAD)?;
-    Ok(SealedVault {
-        kdf: "argon2id".into(),
-        m_kib: key.params.m_kib,
-        t: key.params.t,
-        p: key.params.p,
-        salt: B64.encode(key.salt),
-        cipher: "xchacha20poly1305".into(),
-        nonce: B64.encode(nonce),
-        ct: B64.encode(ct),
-    })
-}
-
-/// Opens a sealed vault; also returns the vault key (for re-sealing after
-/// a change while the wallet stays unlocked).
-pub fn open_vault(v: &SealedVault, password: &str) -> Result<(Secrets, Key32), StoreError> {
-    if v.kdf != "argon2id" || v.cipher != "xchacha20poly1305" {
-        return Err(StoreError::Format);
-    }
-    let salt: [u8; 16] = B64
-        .decode(&v.salt)
-        .ok()
-        .and_then(|s| s.try_into().ok())
-        .ok_or(StoreError::Format)?;
-    let params = KdfParams {
-        m_kib: v.m_kib,
-        t: v.t,
-        p: v.p,
-    };
-    let key = Key32::derive(password, salt, params)?;
-    let secrets = open_vault_with(v, &key)?;
-    Ok((secrets, key))
-}
-
-pub fn open_vault_with(v: &SealedVault, key: &Key32) -> Result<Secrets, StoreError> {
-    let nonce: [u8; 24] = B64
-        .decode(&v.nonce)
-        .ok()
-        .and_then(|s| s.try_into().ok())
-        .ok_or(StoreError::Format)?;
-    let ct = B64.decode(&v.ct).map_err(|_| StoreError::Format)?;
-    let plain = xopen(&key.key, nonce, &ct, VAULT_AAD)?;
-    let d: SecretsData =
-        serde_json::from_slice(&plain).map_err(|e| StoreError::Data(e.to_string()))?;
-    Secrets::from_data(&d).map_err(StoreError::Data)
-}
-
-/// Secrets kept in memory between uses, encrypted with a random key made
-/// for this session. Not protection against code that can read this
-/// process's memory (the key is there too), but the seed words and keys
-/// do not appear in plain form in memory, swap or crash dumps, so simple
-/// scanners do not find them.
-pub struct SessionVault {
-    key: Zeroizing<[u8; 32]>,
-    nonce: [u8; 24],
-    ct: Vec<u8>,
-}
-
-impl SessionVault {
-    pub fn new(secrets: &SecretsData) -> Result<SessionVault, StoreError> {
-        let key = Zeroizing::new(random::<32>()?);
-        let nonce = random::<24>()?;
-        let plain = Zeroizing::new(
-            serde_json::to_vec(secrets).map_err(|e| StoreError::Data(e.to_string()))?,
-        );
-        let ct = xseal(&key, nonce, &plain, b"session")?;
-        Ok(SessionVault { key, nonce, ct })
-    }
-
-    /// The secrets, for one operation; dropped (wiped) right after.
-    pub fn unlock(&self) -> Result<Secrets, StoreError> {
-        let d = self.data()?;
-        Secrets::from_data(&d).map_err(StoreError::Data)
-    }
-
-    pub fn data(&self) -> Result<SecretsData, StoreError> {
-        let plain = xopen(&self.key, self.nonce, &self.ct, b"session")?;
-        serde_json::from_slice(&plain).map_err(|e| StoreError::Data(e.to_string()))
-    }
-}
+pub use keyfile::*;
+pub use vault::*;
 
 /// Serializes and (with a key) encrypts wallet data.
 pub fn seal(d: &WalletData, key: Option<&Key32>) -> Result<Zeroizing<Vec<u8>>, StoreError> {
@@ -392,7 +297,12 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension(format!("{EXTENSION}.tmp"));
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or(EXTENSION)
+        .to_string();
+    let tmp = path.with_extension(format!("{ext}.tmp"));
     {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -406,7 +316,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
         f.sync_all()?;
     }
     if path.exists() {
-        let _ = fs::copy(path, path.with_extension(format!("{EXTENSION}.bak")));
+        let _ = fs::copy(path, path.with_extension(format!("{ext}.bak")));
     }
     fs::rename(&tmp, path)?;
     Ok(())
@@ -458,6 +368,12 @@ pub fn wallets_dir() -> PathBuf {
 /// A new file name for a wallet: `<name>-<random>.gallium`, lowercase
 /// letters, digits and dashes only.
 pub fn new_file_name(name: &str) -> Result<String, StoreError> {
+    let tag: String = random::<3>()?.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{}-{tag}.{EXTENSION}", slug(name, "wallet")))
+}
+
+/// Lowercase letters, digits and dashes from `name` (`empty` if none).
+fn slug(name: &str, empty: &str) -> String {
     let slug = name
         .chars()
         .map(|c| {
@@ -473,13 +389,7 @@ pub fn new_file_name(name: &str) -> Result<String, StoreError> {
         .take(8)
         .collect::<Vec<_>>()
         .join("-");
-    let tag: String = random::<3>()?.iter().map(|b| format!("{b:02x}")).collect();
-    let slug = if slug.is_empty() {
-        "wallet".into()
-    } else {
-        slug
-    };
-    Ok(format!("{slug}-{tag}.{EXTENSION}"))
+    if slug.is_empty() { empty.into() } else { slug }
 }
 
 /// Whether `file` is a plain wallet file name (no directories, no `..`),
@@ -526,39 +436,13 @@ mod tests {
         let mut d = w.snapshot("demo");
         d.vault = Some(gallium_core::persist::VaultData {
             plain: None,
-            sealed: Some(seal_vault(&sd, pw, KdfParams::TEST).unwrap()),
+            sealed: Some(new_vault(&sd, pw, KdfParams::TEST, b"").unwrap().0),
         });
         (d, sd.mnemonic.clone().unwrap())
     }
 
     fn data() -> WalletData {
         Wallet::demo(Chain::Mainnet).0.snapshot("demo")
-    }
-
-    #[test]
-    fn vaults() {
-        let (_, secrets) = Wallet::demo(Chain::Mainnet);
-        let sd = secrets.to_data(bitcoin::Network::Bitcoin);
-        let words = sd.mnemonic.clone().unwrap();
-        let sealed = seal_vault(&sd, "pw", KdfParams::TEST).unwrap();
-        let json = serde_json::to_string(&sealed).unwrap();
-        assert!(!json.contains(&words) && !json.contains("xprv"));
-        assert!(matches!(
-            open_vault(&sealed, "nope"),
-            Err(StoreError::Decrypt)
-        ));
-        let (back, key) = open_vault(&sealed, "pw").unwrap();
-        assert_eq!(
-            back.mnemonic.as_deref().map(|s| s.as_str()),
-            Some(words.as_str())
-        );
-        // Re-seal with the same key (no password needed while unlocked).
-        let again = seal_vault_with(&sd, &key).unwrap();
-        assert!(open_vault(&again, "pw").is_ok());
-        // Session vault: no plain secrets in its ciphertext.
-        let sv = SessionVault::new(&sd).unwrap();
-        assert!(!String::from_utf8_lossy(&sv.ct).contains(&words));
-        assert_eq!(sv.unlock().unwrap().imported.len(), 2);
     }
 
     #[test]
@@ -611,6 +495,7 @@ mod tests {
         let (secrets, _) = open_vault(
             back.vault.as_ref().unwrap().sealed.as_ref().unwrap(),
             "correct horse battery staple",
+            b"",
         )
         .unwrap();
         assert_eq!(

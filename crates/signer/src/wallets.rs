@@ -111,6 +111,9 @@ pub struct OpenWallet {
     allowed: Vec<KeyId>,
     /// Policy and approval log: the signer's alone.
     record: SignerRecord,
+    /// Key files of this wallet unlocked this session (by id), kept like
+    /// the vault's secrets; forgotten when the wallet is locked.
+    pub key_files: BTreeMap<String, gallium_store::SessionVault>,
 }
 
 impl OpenWallet {
@@ -132,6 +135,7 @@ impl OpenWallet {
             file_keys,
             public,
             record,
+            key_files: BTreeMap::new(),
         })
     }
 
@@ -212,8 +216,37 @@ impl OpenWallet {
         self.allowed.extend(ids);
     }
 
+    /// The vault's secrets plus those of the unlocked key files.
     pub fn secrets(&self) -> Option<Result<Secrets, String>> {
-        self.vault.unlocked()
+        let mut s = match self.vault.unlocked()? {
+            Ok(s) => s,
+            Err(e) => return Some(Err(e)),
+        };
+        for kf in self.key_files.values() {
+            match kf.unlock() {
+                Ok(k) => s.absorb(k),
+                Err(e) => return Some(Err(err(e))),
+            }
+        }
+        Some(Ok(s))
+    }
+
+    /// The secrets of one unlocked key file of this wallet.
+    pub fn key_file_secrets(&self, id: &str) -> Option<Result<Secrets, String>> {
+        self.key_files.get(id).map(|v| v.unlock().map_err(err))
+    }
+
+    /// Keeps a key file's secrets unlocked for this session.
+    pub fn keep_key_file(&mut self, id: &str, s: &Secrets) -> Result<(), String> {
+        let v = gallium_store::SessionVault::new(&s.to_data(self.network())).map_err(err)?;
+        self.key_files.insert(id.to_string(), v);
+        Ok(())
+    }
+
+    /// Locks the vault and forgets the unlocked key files.
+    pub fn lock(&mut self) {
+        self.vault.lock();
+        self.key_files.clear();
     }
 
     pub fn record(&self) -> &SignerRecord {
@@ -249,6 +282,14 @@ impl Wallets {
 
     pub fn kdf(&self) -> KdfParams {
         self.kdf
+    }
+
+    /// Where key files are looked for: the signer's own folder, then a
+    /// `Gallium Keys` folder on each mounted drive.
+    pub fn key_dirs(&self) -> Vec<PathBuf> {
+        let mut v = vec![keys_dir(&self.dir)];
+        v.extend(gallium_store::drive_key_dirs());
+        v
     }
 
     pub fn list(&self) -> Vec<WalletFile> {
@@ -385,6 +426,9 @@ pub struct HeldSeed {
     pub passphrase: bool,
     /// Accounts read from a hardware wallet (then there are no secrets).
     pub device: Option<HeldDevice>,
+    /// Read from this key file (its id): a wallet made from it signs with
+    /// that file, and the seed is not copied into the wallet file.
+    pub key_file: Option<String>,
 }
 
 /// A hardware wallet's accounts, as its export gave them.
@@ -414,6 +458,7 @@ impl HeldSeed {
             chain,
             passphrase: !passphrase.is_empty(),
             device: None,
+            key_file: None,
         })
     }
 
@@ -437,6 +482,29 @@ impl HeldSeed {
             chain,
             passphrase,
             device: None,
+            key_file: None,
+        })
+    }
+
+    /// The seed of a key file (unlocked), which stays in that file.
+    pub fn from_key_file(
+        secrets: Secrets,
+        chain: Chain,
+        header: &gallium_store::KeyHeader,
+    ) -> Result<HeldSeed, String> {
+        if !header.network.eq_ignore_ascii_case(chain.name()) {
+            return Err(format!("that key file is for {}", header.network));
+        }
+        if secrets.master.is_none() {
+            return Err("that key file holds no seed".into());
+        }
+        Ok(HeldSeed {
+            fingerprint: header.fingerprint.clone(),
+            secrets,
+            chain,
+            passphrase: false,
+            device: None,
+            key_file: Some(header.id.clone()),
         })
     }
 
@@ -453,6 +521,7 @@ impl HeldSeed {
             chain,
             passphrase: false,
             device: None,
+            key_file: None,
         }
     }
 
@@ -477,6 +546,7 @@ impl HeldSeed {
                 accounts,
                 emulator,
             }),
+            key_file: None,
         }
     }
 
@@ -675,12 +745,71 @@ pub fn seed_wallet(
 pub fn write_new(
     dir: &Path,
     kdf: KdfParams,
-    mut w: Wallet,
+    w: Wallet,
     secrets: &Secrets,
     dust: u64,
     password: Option<&str>,
 ) -> Result<OpenWallet, String> {
+    write_with_key_files(dir, kdf, w, secrets, &[], dust, password)
+}
+
+/// The signer's own key files: `keys` next to the wallets folder.
+pub fn keys_dir(wallets: &Path) -> PathBuf {
+    wallets
+        .parent()
+        .map(|p| p.join("keys"))
+        .unwrap_or_else(|| PathBuf::from("keys"))
+}
+
+/// *Slow*: like [`write_new`], after writing `key_files` (new key files
+/// of seeds that are not in the wallet file) to the signer's keys folder.
+/// The key files stay unlocked for this session, like the vault.
+pub fn write_with_key_files(
+    dir: &Path,
+    kdf: KdfParams,
+    mut w: Wallet,
+    secrets: &Secrets,
+    key_files: &[crate::keyfiles::PendingKeyFile],
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
     check_name(&w.name)?;
+    let keys = keys_dir(dir);
+    let mut written = Vec::new();
+    for k in key_files {
+        match k.write(&keys, kdf) {
+            Ok(p) => written.push(p),
+            Err(e) => {
+                for p in &written {
+                    let _ = std::fs::remove_file(p);
+                }
+                return Err(format!("key file: {e}"));
+            }
+        }
+    }
+    let r = write_wallet(dir, kdf, &mut w, secrets, dust, password).and_then(|mut ow| {
+        for k in key_files {
+            let s = Secrets::from_data(&k.secrets)?;
+            ow.keep_key_file(&k.header.id, &s)?;
+        }
+        Ok(ow)
+    });
+    if r.is_err() {
+        for p in &written {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    r
+}
+
+fn write_wallet(
+    dir: &Path,
+    kdf: KdfParams,
+    w: &mut Wallet,
+    secrets: &Secrets,
+    dust: u64,
+    password: Option<&str>,
+) -> Result<OpenWallet, String> {
     w.dust_threshold = bitcoin::Amount::from_sat(dust);
     let key = password
         .map(|pw| Key32::new(pw, kdf).map_err(err))
@@ -876,7 +1005,7 @@ pub fn check_password(
 ) -> Result<Option<Secrets>, String> {
     gallium_store::load(path, Some(password)).map_err(err)?;
     vault
-        .map(|v| gallium_store::open_vault(&v, password).map(|(s, _)| s))
+        .map(|v| gallium_store::open_vault(&v, password, b"").map(|(s, _)| s))
         .transpose()
         .map_err(err)
 }
@@ -910,6 +1039,71 @@ mod tests {
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A wallet whose seed is in a key file of its own: the wallet file
+    /// holds no keys; reopened, it signs only once the key file is
+    /// unlocked; locking forgets it again.
+    #[test]
+    fn seed_in_a_key_file() {
+        let base = tmp();
+        let dir = base.join("wallets");
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let words = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let m = bip39::Mnemonic::parse(words).unwrap();
+        let held = HeldSeed::new(&m, "", Chain::Mainnet).unwrap();
+        let accounts = vec![gallium_pipe::AccountSpec {
+            script_type: "segwit".into(),
+            account: 0,
+            path: None,
+        }];
+        let mut w = seed_wallet("Cold", Chain::Mainnet, &held.secrets, &accounts).unwrap();
+        let pending = crate::keyfiles::PendingKeyFile::new(
+            Chain::Mainnet,
+            &held.fingerprint,
+            "Cold",
+            &held.secrets,
+            zeroize::Zeroizing::new("kpw".into()),
+        )
+        .unwrap();
+        w.device = Some(pending.device());
+        let ow = write_with_key_files(
+            &dir,
+            ws.kdf(),
+            w,
+            &Secrets::empty(),
+            &[pending],
+            546,
+            Some("pw"),
+        )
+        .unwrap();
+        let found = crate::keyfiles::list(&ws.key_dirs(), Some(Chain::Mainnet));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fingerprint, held.fingerprint);
+        assert_eq!(found[0].place, "this computer");
+        assert!(crate::keyfiles::list(&ws.key_dirs(), Some(Chain::Signet)).is_empty());
+        let raw = std::fs::read_to_string(&ow.path).unwrap();
+        assert!(!raw.contains("abandon") && !raw.contains("xprv"));
+        // Unlocked for the session it was made in.
+        assert!(ow.secrets().unwrap().unwrap().master.is_some());
+        let (file, path) = (ow.file.clone(), ow.path.clone());
+        drop(ow);
+
+        let mut back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
+        assert!(back.secrets().unwrap().unwrap().master.is_none());
+        let restored = back.wallet().unwrap();
+        assert!(restored.hardware().is_none() && !restored.is_watch_only());
+        let id = restored.key_file().unwrap().to_string();
+        let (_, f) = crate::keyfiles::find(&ws.key_dirs(), &id).unwrap();
+        assert!(crate::keyfiles::unlock(&f, "pw").is_err());
+        let s = crate::keyfiles::unlock(&f, "kpw").unwrap();
+        back.keep_key_file(&id, &s).unwrap();
+        let all = back.secrets().unwrap().unwrap();
+        assert_eq!(all.mnemonic.as_deref().map(|w| w.as_str()), Some(words));
+        assert!(back.key_file_secrets(&id).is_some());
+        back.lock();
+        assert!(back.key_files.is_empty());
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

@@ -409,7 +409,7 @@ export component ReviewDialog inherits Window {
                 clicked => { root.cancel(); }
             }
             for dev[i] in root.devices: Button {
-                text: "Sign on " + dev;
+                text: dev;
                 enabled: !root.busy && !root.signed;
                 clicked => { root.sign-device(i); }
             }

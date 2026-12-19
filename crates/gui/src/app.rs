@@ -79,9 +79,13 @@ impl ChainSource for NoServer {
 #[derive(Clone, Debug, Default)]
 struct MsRow {
     /// 0 a new seed on the signer, 1 seed words there, 2 a pasted key,
-    /// 3 a hardware wallet ([`MS_DEVICES`]`[device]`).
+    /// 3 a hardware wallet ([`MS_DEVICES`]`[device]`), 4 a key file
+    /// ([`App::wizard_key_files`]`[file]`).
     source: i32,
     device: i32,
+    /// A new or typed seed goes in a key file of its own.
+    own_file: bool,
+    file: i32,
     text: String,
     /// The seed the signer keeps for it.
     seed: Option<SeedId>,
@@ -428,15 +432,25 @@ struct Review {
     devices: Vec<String>,
 }
 
-/// A multisig wallet's keys on hardware wallets, in key order:
-/// (fingerprint, "Trezor [fingerprint]").
+/// A multisig wallet's keys on hardware wallets and in key files, in key
+/// order: (fingerprint, "Trezor [fingerprint]" or "key file [fingerprint]").
 fn key_devices(w: &Wallet) -> Vec<(String, String)> {
+    key_holders(w, false)
+}
+
+/// Like [`key_devices`], hardware wallets only (they have a screen).
+fn hw_key_devices(w: &Wallet) -> Vec<(String, String)> {
+    key_holders(w, true)
+}
+
+fn key_holders(w: &Wallet, hardware_only: bool) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for p in w.keychains().iter().filter_map(|k| k.policy()) {
         for k in &p.keys {
             let fp = k.fingerprint.to_string();
             if let Some(d) = w.key_devices.get(&fp)
                 && !out.iter().any(|(f, _)| *f == fp)
+                && (!hardware_only || gallium_core::types::is_hardware(d))
             {
                 let label = format!("{} [{fp}]", gallium_core::types::device_name(d));
                 out.push((fp, label));
@@ -444,6 +458,15 @@ fn key_devices(w: &Wallet) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// The review dialog's button for a key holder's label.
+fn sign_button(label: &str) -> String {
+    if label.starts_with("key file") {
+        format!("Sign with {label}")
+    } else {
+        format!("Sign on {label}")
+    }
 }
 
 /// The fingerprint of a `[fingerprint/path]xpub` key.
@@ -496,6 +519,8 @@ pub struct App {
     wizard: Option<WalletWizard>,
     /// The wizard's seed, kept on the signer, and its network.
     wiz_seed: Option<(SeedId, Chain)>,
+    /// The key files the signer found (all networks).
+    key_files: Vec<gallium_pipe::KeyFileInfo>,
     /// A typed seed's accounts, as looked up on the server.
     found: Vec<lookup::Found>,
     /// Which entry of `found` each row of the wizard's list is.
@@ -595,6 +620,7 @@ pub fn start(
             watch: None,
             wizard: None,
             wiz_seed: None,
+            key_files: Vec::new(),
             found: Vec::new(),
             found_rows: Vec::new(),
             lookup_rx: None,
@@ -1406,6 +1432,10 @@ impl App {
             (Purpose::List, Response::Wallets { dir, wallets }) => {
                 self.fill_open_dialog(dir, wallets);
             }
+            (Purpose::KeyFiles, Response::KeyFiles { files }) => {
+                self.key_files = files;
+                self.fill_key_files();
+            }
             (
                 Purpose::Create,
                 Response::Opened {
@@ -1600,6 +1630,8 @@ impl App {
                         }
                     }
                     Purpose::Seed | Purpose::Account { .. } => self.info_message(&e, false),
+                    // An older signer, or none: no key files to offer.
+                    Purpose::KeyFiles => {}
                     Purpose::Address => self.set_note(format!("Signer: {e}")),
                     Purpose::CreateWatch | Purpose::Watch { .. } => {
                         if let Some(d) = &self.watch {
@@ -2155,13 +2187,12 @@ impl App {
         g.set_addr_device(
             s.wallet
                 .borrow()
-                .device
-                .as_deref()
+                .hardware()
                 .map(gallium_core::types::device_name)
                 .unwrap_or_default()
                 .into(),
         );
-        g.set_addr_key_devices(vm(key_devices(&s.wallet.borrow())
+        g.set_addr_key_devices(vm(hw_key_devices(&s.wallet.borrow())
             .into_iter()
             .map(|(_, l)| SharedString::from(l))
             .collect()));
@@ -3022,7 +3053,7 @@ impl App {
         r.devices = left.iter().map(|(fp, _)| fp.clone()).collect();
         r.dialog.set_devices(vm(left
             .into_iter()
-            .map(|(_, l)| SharedString::from(l))
+            .map(|(_, l)| SharedString::from(sign_button(&l)))
             .collect()));
     }
 
@@ -3263,7 +3294,7 @@ impl App {
                 let fp = k[4..]
                     .parse::<usize>()
                     .ok()
-                    .and_then(|i| key_devices(&s.wallet.borrow()).get(i).cloned());
+                    .and_then(|i| hw_key_devices(&s.wallet.borrow()).get(i).cloned());
                 if let Some((fp, label)) = fp {
                     let idx = self.active;
                     if self.wallet_call(
@@ -3716,7 +3747,9 @@ impl App {
                         }
                     };
                     &device_kind
-                } else if let Some(dev) = &w.device {
+                } else if w.key_file().is_some() {
+                    "seed · in a key file of its own"
+                } else if let Some(dev) = w.hardware() {
                     device_kind = format!(
                         "hardware wallet · signs on {}",
                         gallium_core::types::device_name(dev)
@@ -3909,6 +3942,9 @@ impl App {
         d.on_ms_text(with_app!(self.me, |a, i: i32, t: SharedString| a.ms_text(i, &t)));
         d.on_ms_seed(with_app!(self.me, |a, i: i32| a.ms_seed(i)));
         d.on_ms_device(with_app!(self.me, |a, i: i32, v: i32| a.ms_device(i, v)));
+        d.on_ms_own_file(with_app!(self.me, |a, i: i32, v: bool| a.ms_own_file(i, v)));
+        d.on_ms_file(with_app!(self.me, |a, i: i32, v: i32| a.ms_file(i, v)));
+        d.on_refresh_key_files(with_app!(self.me, |a| a.list_key_files()));
         d.on_ms_paste(with_app!(self.me, |a, t: SharedString| a.ms_paste(&t)));
         d.on_copy_descriptor(with_app!(self.me, |a| {
             if let Some(t) = a.wizard.as_ref().map(|d| d.get_ms_descriptor().to_string())
@@ -3932,6 +3968,46 @@ impl App {
         let _ = d.show();
         self.wizard = Some(d);
         self.ms_changed();
+        self.list_key_files();
+    }
+
+    /// Asks the signer which key files it finds now.
+    fn list_key_files(&mut self) {
+        self.signer.call(Request::ListKeyFiles, Purpose::KeyFiles);
+    }
+
+    /// The key files on the wizard's network, in the order shown.
+    fn wizard_key_files(&self, d: &WalletWizard) -> Vec<gallium_pipe::KeyFileInfo> {
+        let chain = Self::wizard_chain(d);
+        self.key_files
+            .iter()
+            .filter(|k| k.network.eq_ignore_ascii_case(chain.name()))
+            .cloned()
+            .collect()
+    }
+
+    fn fill_key_files(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let files = self.wizard_key_files(&d);
+        d.set_key_files(vm(files
+            .iter()
+            .map(|k| {
+                // A multisig's key files are named "<vault> [fingerprint]".
+                let fp = format!("[{}]", k.fingerprint);
+                let name = if k.label.contains(&fp) {
+                    k.label.clone()
+                } else {
+                    format!("{} {fp}", k.label)
+                };
+                SharedString::from(format!("{name} · {}", k.place))
+            })
+            .collect()));
+        if d.get_key_file() >= files.len() as i32 {
+            d.set_key_file(0);
+        }
+        self.ms_refresh();
     }
 
     fn forget_seed(&mut self, seed: SeedId) {
@@ -3987,7 +4063,18 @@ impl App {
         let chain = Self::wizard_chain(&d);
         let passphrase = d.get_passphrase();
         let network = chain.name().to_string();
-        let req = if typed && d.get_seed_format() == 1 {
+        let req = if typed && d.get_source() == 1 && d.get_seed_format() == 2 {
+            let files = self.wizard_key_files(&d);
+            let Some(k) = files.get(d.get_key_file().max(0) as usize) else {
+                d.set_seed_ok(false);
+                d.set_seed_status("No key file picked: go back a step.".into());
+                return;
+            };
+            Request::OpenKeyFile {
+                id: k.id.clone(),
+                network,
+            }
+        } else if typed && d.get_seed_format() == 1 {
             Request::EnterShares {
                 words: if d.get_share_words() == 1 { 33 } else { 20 },
                 passphrase,
@@ -4375,10 +4462,31 @@ impl App {
         }
         let old = r.seed.take();
         let fp = key_fingerprint(&expected);
+        let file = self
+            .wizard
+            .as_ref()
+            .map(|d| self.wizard_key_files(d))
+            .unwrap_or_default()
+            .iter()
+            .position(|k| k.fingerprint == fp);
+        let Some(r) = self.ms.get_mut(i as usize) else {
+            return;
+        };
         *r = match v {
             1 => MsRow {
                 source: 1,
                 status: format!("Import the seed of [{fp}] to sign here"),
+                ..Default::default()
+            },
+            5 => MsRow {
+                source: 4,
+                file: file.map_or(-1, |f| f as i32),
+                status: match file {
+                    Some(_) => format!("Unlock its key file [{fp}] to sign here"),
+                    None => format!(
+                        "No key file of [{fp}] found: put it in “Gallium Keys” on a drive, then pick this again"
+                    ),
+                },
                 ..Default::default()
             },
             2..=4 => MsRow {
@@ -4418,7 +4526,7 @@ impl App {
             return;
         }
         self.ms.push(MsRow {
-            source: source.clamp(0, 3),
+            source: source.clamp(0, 4),
             // Trezor first: the device list's middle.
             device: 1,
             ..Default::default()
@@ -4427,6 +4535,9 @@ impl App {
         if source == 0 || source == 1 {
             self.ms_seed(i as i32);
         } else {
+            if source == 4 {
+                self.list_key_files();
+            }
             self.ms_refresh();
         }
     }
@@ -4439,6 +4550,31 @@ impl App {
         }
         let r = self.ms.remove(i as usize);
         if let Some(seed) = r.seed {
+            self.forget_seed(seed);
+        }
+        self.ms_refresh();
+    }
+
+    /// Whether row `i`'s seed goes in a key file of its own.
+    fn ms_own_file(&mut self, i: i32, v: bool) {
+        if let Some(r) = self.ms.get_mut(i as usize).filter(|r| !r.busy) {
+            r.own_file = v;
+        }
+        self.ms_refresh();
+    }
+
+    /// Row `i` uses key file `v` (of the wizard's list): unlock it again.
+    fn ms_file(&mut self, i: i32, v: i32) {
+        let Some(r) = self.ms.get_mut(i as usize) else {
+            return;
+        };
+        if r.file == v || r.busy {
+            return;
+        }
+        r.file = v;
+        r.key = None;
+        r.status = String::new();
+        if let Some(seed) = r.seed.take() {
             self.forget_seed(seed);
         }
         self.ms_refresh();
@@ -4535,6 +4671,42 @@ impl App {
             self.ms_refresh();
             return;
         }
+        if r.source == 4 {
+            let files = self.wizard_key_files(&d);
+            let Some(r) = self.ms.get_mut(row) else {
+                return;
+            };
+            let Some(k) = usize::try_from(r.file).ok().and_then(|f| files.get(f)) else {
+                r.status = "No key file picked".into();
+                self.ms_refresh();
+                return;
+            };
+            if let Some(e) = &r.expected
+                && key_fingerprint(e) != k.fingerprint
+            {
+                r.status = format!(
+                    "That key file is [{}], not the imported key [{}]",
+                    k.fingerprint,
+                    key_fingerprint(e)
+                );
+                self.ms_refresh();
+                return;
+            }
+            let old = r.seed.take();
+            r.key = None;
+            r.busy = true;
+            r.status = String::new();
+            let req = Request::OpenKeyFile {
+                id: k.id.clone(),
+                network: chain.name().into(),
+            };
+            if let Some(seed) = old {
+                self.forget_seed(seed);
+            }
+            self.signer.call(req, Purpose::MsSeed { row, chain });
+            self.ms_refresh();
+            return;
+        }
         let old = r.seed.take();
         r.key = None;
         r.busy = true;
@@ -4598,10 +4770,14 @@ impl App {
             self.ms_refresh();
             return;
         }
-        r.status = format!(
-            "{} · seed [{fp}] on the signer",
-            if r.source == 0 { "Made" } else { "Imported" }
-        );
+        r.status = if r.source == 4 {
+            format!("Unlocked · key file [{fp}]")
+        } else {
+            format!(
+                "{} · seed [{fp}] on the signer",
+                if r.source == 0 { "Made" } else { "Imported" }
+            )
+        };
         r.key = Some(key);
         self.ms_refresh();
     }
@@ -4720,8 +4896,11 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
+                    4 => 5,
                     _ => 0,
                 },
+                own_file: r.own_file,
+                file: r.file,
                 fp: r
                     .expected
                     .as_deref()
@@ -4744,7 +4923,10 @@ impl App {
             d.set_threshold(n.max(1));
         }
         d.set_ms_busy(self.ms.iter().any(|r| r.busy));
-        let seeds = self.ms.iter().filter(|r| r.seed.is_some()).count();
+        // Seeds that go in the wallet file (not in key files).
+        let in_file =
+            |r: &&MsRow| r.seed.is_some() && (r.source == 0 || r.source == 1) && !r.own_file;
+        let seeds = self.ms.iter().filter(in_file).count();
         d.set_ms_has_seeds(seeds > 0);
         let m = d.get_threshold();
         let mut warnings = Vec::new();
@@ -4760,21 +4942,32 @@ impl App {
         }
         if seeds > 1 {
             warnings.push(SharedString::from(format!(
-                "{seeds} seeds on this signer go in one wallet file under one password: fine for trying, but for savings keep the keys on different devices."
+                "{seeds} seeds on this signer go in one wallet file under one password: fine for trying, but for savings keep the keys on different devices, or each in a key file of its own."
             )));
         }
         match self.ms_policy(&d) {
             Ok(p) => {
-                let here = self.ms.iter().filter(|r| r.seed.is_some()).count();
+                let here = self.ms.iter().filter(in_file).count();
+                let files = self
+                    .ms
+                    .iter()
+                    .filter(|r| r.seed.is_some() && (r.source == 4 || r.own_file))
+                    .count();
                 let devices = self.ms.iter().filter(|r| r.source == 3).count();
                 let mut parts = Vec::new();
                 if here > 0 {
-                    parts.push(format!("{here} on this signer"));
+                    parts.push(format!("{here} in the wallet file"));
+                }
+                if files > 0 {
+                    parts.push(format!(
+                        "{files} in key file{}",
+                        if files == 1 { "" } else { "s" }
+                    ));
                 }
                 if devices > 0 {
                     parts.push(format!("{devices} on hardware wallets"));
                 }
-                let elsewhere = p.keys.len() - here - devices;
+                let elsewhere = p.keys.len().saturating_sub(here + files + devices);
                 if elsewhere > 0 {
                     parts.push(format!("{elsewhere} elsewhere (Copy PSBT to sign)"));
                 }
@@ -4821,6 +5014,12 @@ impl App {
                 Err(e) => return fail(&d, &e),
             };
             let seeds: Vec<SeedId> = self.ms.iter().filter_map(|r| r.seed).collect();
+            let key_files: Vec<SeedId> = self
+                .ms
+                .iter()
+                .filter(|r| r.own_file && (r.source == 0 || r.source == 1))
+                .filter_map(|r| r.seed)
+                .collect();
             let devices = self
                 .ms
                 .iter()
@@ -4842,6 +5041,7 @@ impl App {
                     seeds,
                     dust,
                     devices,
+                    key_files,
                 },
                 Purpose::CreateSeed,
             );
@@ -4867,6 +5067,8 @@ impl App {
                         name,
                         accounts: self.wizard_accounts(&d),
                         dust,
+                        key_file: (source == 0 || (source == 1 && !d.get_from_key_file()))
+                            && d.get_seed_place() == 1,
                     }
                 };
                 self.signer.call(req, Purpose::CreateSeed);
@@ -5857,7 +6059,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 19] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 21] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -5877,7 +6079,30 @@ impl App {
         ("import-keys-addresses", true, 3, 3),
         ("import-brain-sweep", true, 5, 3),
         ("import-ms-keys", true, 1, 1),
+        ("import-key-file", true, 0, 1),
+        ("new-ms-key-files", false, 1, 1),
     ];
+
+    /// Key files as the signer would list them, for screenshots.
+    fn shot_key_files(&mut self) {
+        self.key_files = vec![
+            gallium_pipe::KeyFileInfo {
+                id: "0".repeat(32),
+                label: "Savings".into(),
+                network: "Mainnet".into(),
+                fingerprint: "73c5da0a".into(),
+                place: "drive KEYS".into(),
+            },
+            gallium_pipe::KeyFileInfo {
+                id: "1".repeat(32),
+                label: "Family vault [9a6a2580]".into(),
+                network: "Mainnet".into(),
+                fingerprint: "9a6a2580".into(),
+                place: "this computer".into(),
+            },
+        ];
+        self.fill_key_files();
+    }
 
     /// A sample multisig key (BIP48) of a well-known test seed.
     fn sample_ms_key(words: &str) -> String {
@@ -6013,6 +6238,47 @@ impl App {
             "import-shares" => {
                 d.set_seed_format(1);
                 d.set_passphrase(true);
+            }
+            "import-key-file" => {
+                d.set_seed_format(2);
+                self.shot_key_files();
+            }
+            "new-ms-key-files" => {
+                d.set_name("Family vault".into());
+                self.shot_key_files();
+                self.ms_changed();
+                let a = Self::sample_ms_key(
+                    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+                );
+                let b = Self::sample_ms_key(
+                    "legal winner thank year wave sausage worth useful legal winner thank yellow",
+                );
+                self.ms.push(MsRow {
+                    source: 0,
+                    own_file: true,
+                    key: Some(a),
+                    seed: Some(0),
+                    status: "Made · seed [73c5da0a] on the signer".into(),
+                    ..Default::default()
+                });
+                self.ms.push(MsRow {
+                    source: 4,
+                    file: 1,
+                    key: Some(b),
+                    seed: Some(0),
+                    status: "Unlocked · key file [9a6a2580]".into(),
+                    ..Default::default()
+                });
+                self.ms.push(MsRow {
+                    source: 3,
+                    device: 1,
+                    ..Default::default()
+                });
+                self.ms_refresh();
+                // Not real seeds: nothing to forget.
+                for r in &mut self.ms {
+                    r.seed = None;
+                }
             }
             "import-keys-addresses" => {
                 d.set_seed_ok(true);

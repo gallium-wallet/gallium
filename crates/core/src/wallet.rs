@@ -222,7 +222,8 @@ pub struct Wallet {
     /// Created from seed words (they live in the vault, not here).
     pub(crate) has_seed: bool,
     /// The hardware wallet that holds the keys (`"passport"`), if any:
-    /// the wallet then has no keys of its own but can still sign.
+    /// the wallet then has no keys of its own but can still sign. Or the
+    /// seed's own key file (`"keyfile:<id>"`, see `types::key_file_id`).
     pub device: Option<String>,
     /// Multisig keys held by hardware wallets: master fingerprint (hex)
     /// → device id (`"trezor"`). They sign there; other keys sign on the
@@ -676,6 +677,19 @@ impl Wallet {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The hardware wallet holding the keys, if any (not a key file).
+    pub fn hardware(&self) -> Option<&str> {
+        self.device
+            .as_deref()
+            .filter(|d| crate::types::is_hardware(d))
+    }
+
+    /// The key file holding the seed (its id), for a wallet whose seed is
+    /// in a key file of its own.
+    pub fn key_file(&self) -> Option<&str> {
+        self.device.as_deref().and_then(crate::types::key_file_id)
     }
 
     /// True when nothing in this wallet has a key: it can only watch.

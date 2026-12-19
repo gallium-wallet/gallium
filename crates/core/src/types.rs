@@ -248,8 +248,26 @@ pub const DEVICES: [(&str, &str); 4] = [
     ("ledger", "Ledger"),
 ];
 
-/// The name of a hardware wallet by its id (the id itself if unknown).
+/// A seed in a key file of its own is recorded like a device:
+/// `"keyfile:<id>"` (see `gallium_store::keyfile`).
+pub const KEY_FILE_PREFIX: &str = "keyfile:";
+
+/// The key-file id of a device entry, if it is a key file.
+pub fn key_file_id(device: &str) -> Option<&str> {
+    device.strip_prefix(KEY_FILE_PREFIX)
+}
+
+/// Whether a device entry is a real hardware wallet (not a key file).
+pub fn is_hardware(device: &str) -> bool {
+    key_file_id(device).is_none()
+}
+
+/// The name of a hardware wallet by its id (the id itself if unknown);
+/// "key file" for a key file.
 pub fn device_name(id: &str) -> &str {
+    if key_file_id(id).is_some() {
+        return "key file";
+    }
     DEVICES
         .iter()
         .find(|(i, _)| *i == id)

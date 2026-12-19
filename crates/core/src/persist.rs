@@ -76,18 +76,63 @@ pub struct VaultData {
     pub sealed: Option<SealedVault>,
 }
 
-/// Secrets encrypted with a key derived from the password (separate salt,
-/// so the file key kept in memory for autosave cannot open it).
+/// Secrets encrypted with a random vault key, which is itself sealed in
+/// one or more slots (like LUKS): any one slot opens the vault. A slot
+/// needs all of its factors (a password, later a security key or card).
+/// A password slot has its own salt, so the file key kept in memory for
+/// autosave cannot open the vault.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SealedVault {
+    pub cipher: String,
+    pub nonce: String,
+    pub ct: String,
+    #[serde(default)]
+    pub slots: Vec<Slot>,
+    /// A vault written before slots (sealed straight under the password's
+    /// key): read once, re-sealed with slots when the wallet is opened.
+    #[serde(flatten, default)]
+    pub v1: Option<VaultV1>,
+}
+
+/// The key derivation of a vault written before slots.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VaultV1 {
     pub kdf: String,
     pub m_kib: u32,
     pub t: u32,
     pub p: u32,
     pub salt: String,
-    pub cipher: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Slot {
+    /// All of them are needed to open this slot.
+    pub factors: Vec<Factor>,
     pub nonce: String,
-    pub ct: String,
+    /// The vault key, encrypted with the key the factors give.
+    pub wrapped: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Factor {
+    /// A password through Argon2id.
+    Password {
+        kdf: String,
+        m_kib: u32,
+        t: u32,
+        p: u32,
+        salt: String,
+    },
+}
+
+impl SealedVault {
+    /// Whether a password alone opens it (one of its slots).
+    pub fn opens_with_password(&self) -> bool {
+        self.slots
+            .iter()
+            .any(|s| matches!(s.factors.as_slice(), [Factor::Password { .. }]))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

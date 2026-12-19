@@ -896,6 +896,56 @@ words.
   start) → FIDO2 slot and OR rules → largeBlob store → OpenPGP card / PIV
   slots and the OpenPGP backup export → Secure Enclave / TPM (after
   Developer ID signing is set up).
+- **Not planned**: Trezor as an unlocker (CipherKeyValue): the user said
+  no (2026-12-19). The user's key for testing: YubiKey 5C, firmware 5.4.3
+  (FIDO2 hmac-secret, OpenPGP 3.4, PIV; no largeBlob, which needs 5.5+,
+  and YubiKey firmware cannot be updated): "stored on the device" for it
+  means PIV or OpenPGP data objects.
+
+### Step 1 done (2026-12-19; pipe protocol 12): slots and key files
+
+- **Vault format** (`core::persist::SealedVault`, `store::vault`): the
+  secrets are sealed (XChaCha20-Poly1305, AAD `gallium-vault-v2` + a
+  context) under a random vault key; each `Slot` wraps that key and lists
+  its `factors` (all needed); any slot opens the vault. Only the
+  `password` factor exists so far (Argon2id, own salt). Slots can be added
+  or removed with the vault key alone. Wallet files use it too (context
+  empty: the encrypted envelope authenticates everything). Vaults written
+  before slots (`v1` fields) are re-sealed with slots when the wallet is
+  opened with its password. The wallet *file's* envelope is still
+  password-only: unlockers other than a password will need it on slots
+  too.
+- **Key files** (`store::keyfile`, `signer/keyfiles.rs`):
+  `<label>-<id8>.gallium-key`, JSON `{header, vault}`; header: format,
+  version, random 32-hex id, network, master fingerprint, label (clear, so
+  they can be listed without unlocking); id, network and fingerprint are
+  the vault's context, so they cannot be swapped. A key file always has a
+  password. New ones go to `<config>/Gallium/keys` (next to `wallets`);
+  the signer also looks in `Gallium Keys` at the top of every mounted
+  drive (`/Volumes/*`, `/media/…`, `/run/media/…`, `/mnt/*`, drive
+  letters), so no file dialog is needed.
+- **Wallets name their key file like a device**: `device` (single-sig) or
+  `key_devices[fp]` (a multisig key) is `"keyfile:<id>"`
+  (`types::key_file_id`, `Wallet::hardware()` / `key_file()`). The wallet
+  file then holds no copy of that seed. Unlocking a key-file wallet asks
+  the wallet's password, then the key file's (with "not found: connect
+  its drive, then ✓" if it is missing); a multisig key file is unlocked
+  only when its "Sign with key file [fp]" button is used. Unlocked key
+  files stay in memory (session-encrypted) like the vault until the wallet
+  is locked or closed. Show seed / add account work through it.
+- **Pipe 12**: `CreateFromSeed.key_file`, `CreateMultisig.key_files`
+  (seeds to put in new key files), `ListKeyFiles` → `KeyFiles`,
+  `OpenKeyFile { id, network }` → `SeedReady` (a held seed remembers its
+  key file; wallets made from it sign with that file).
+- **Wizard**: Finish has "Keep the seed in: the wallet file / a key file
+  of its own" (new seed and seed words); Import → Seed words → Kind "A
+  Gallium key file" picks one the signer found; multisig rows of new or
+  typed seeds choose "in the wallet file / in its own key file", "+ Key
+  file" adds an existing one, and an imported key's place can be "Key file
+  here" (matched by fingerprint). New key files are written together with
+  the wallet (removed again if writing the wallet fails).
+- **Open**: changing a key file's password, adding a second password slot
+  (UI), FIDO2 slot next.
 
 ## Lightning (postponed)
 

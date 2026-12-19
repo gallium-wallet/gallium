@@ -94,6 +94,26 @@ fn warn(p: Page) -> Page {
     Page { tone: 2, ..p }
 }
 
+/// Before setting the passwords of `n` new key files.
+pub fn key_file_page(n: usize) -> Page {
+    let (seed, it) = if n == 1 {
+        ("This seed goes in a\nkey file", "it")
+    } else {
+        ("Each seed goes in a\nkey file", "them")
+    };
+    text(
+        "KEY FILE",
+        if n == 1 {
+            "Its own file"
+        } else {
+            "Their own files"
+        },
+        &format!(
+            "{seed} apart from the\nwallet file, with its own\npassword, in the signer's\nkeys folder. Move {it} to\n“Gallium Keys” on a drive\nif you like; back {it} up."
+        ),
+    )
+}
+
 fn groups(addr: &str) -> ModelRc<SharedString> {
     let g: Vec<SharedString> = addr
         .chars()
@@ -179,6 +199,8 @@ enum NewKind {
         wallet: Box<gallium_core::wallet::Wallet>,
         secrets: gallium_core::secrets::Secrets,
         seeds: Vec<SeedId>,
+        /// New key files of seeds kept apart, written with the wallet.
+        key_files: Vec<crate::keyfiles::PendingKeyFile>,
     },
 }
 
@@ -262,11 +284,7 @@ fn keychain_pages(
                 {
                     pages.push(Page {
                         qr: crate::qr::image(&first),
-                        body: format!(
-                            "On {dev}: Verify Address,
-then scan this code."
-                        )
-                        .into(),
+                        body: format!("On {dev}: Verify Address,\nthen scan this code.").into(),
                         ..page(QR, account_title)
                     });
                 }
@@ -291,9 +309,7 @@ then scan this code."
                     &n,
                     &first,
                     &format!(
-                        "{} · {}
-keys {}
-first receive address",
+                        "{} · {}\nkeys {}\nfirst receive address",
                         p.size(),
                         p.script_type.label(),
                         fps.join(" ")
@@ -320,6 +336,7 @@ type Then = Box<dyn FnOnce(&mut Device, u64)>;
 type OnPassword = Box<dyn FnOnce(&mut Device, u64, Zeroizing<String>)>;
 type OnWork = Box<dyn FnOnce(&mut Device, u64, Box<dyn Any + Send>)>;
 type KeysDone = Box<dyn FnOnce(&mut Device, u64, Vec<bitcoin::PrivateKey>)>;
+type KeyFilesDone = Box<dyn FnOnce(&mut Device, u64, Vec<crate::keyfiles::PendingKeyFile>)>;
 
 /// What the device is waiting for in the current device call.
 enum Step {
@@ -793,6 +810,7 @@ impl Device {
                 | Request::CreateMultisig { .. }
                 | Request::SignHeld { .. }
                 | Request::CreateFromSeed { .. }
+                | Request::OpenKeyFile { .. }
                 | Request::DeviceAccounts { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
@@ -898,8 +916,14 @@ impl Device {
                 }
             }),
             Request::LockWallet { wallet } => self.wallets.get_mut(wallet).map(|w| {
-                w.vault.lock();
+                w.lock();
             }),
+            Request::ListKeyFiles => {
+                let files = crate::keyfiles::list(&self.wallets.key_dirs(), None);
+                self.reply(id, Response::KeyFiles { files });
+                Ok(())
+            }
+            Request::OpenKeyFile { id: file, network } => self.open_key_file(id, file, &network),
             Request::CreateWallet { name, dust } => self.create(id, name, dust),
             Request::EnterSeed {
                 words,
@@ -916,7 +940,8 @@ impl Device {
                 name,
                 accounts,
                 dust,
-            } => self.create_from_seed(id, seed, name, accounts, dust),
+                key_file,
+            } => self.create_from_seed(id, seed, name, accounts, dust, key_file),
             Request::EnterShares {
                 words,
                 passphrase,
@@ -945,7 +970,10 @@ impl Device {
                 seeds,
                 dust,
                 devices,
-            } => self.create_multisig(id, name, &network, descriptor, seeds, devices, dust),
+                key_files,
+            } => self.create_multisig(
+                id, name, &network, descriptor, seeds, devices, key_files, dust,
+            ),
             Request::DeviceKey {
                 device,
                 network,
@@ -1849,6 +1877,7 @@ impl Device {
                     wallet: Box::new(preview),
                     secrets,
                     seeds: vec![seed],
+                    key_files: Vec::new(),
                 },
                 None,
             )
@@ -1867,24 +1896,76 @@ impl Device {
         descriptor: String,
         seeds: Vec<SeedId>,
         devices: std::collections::BTreeMap<String, String>,
+        key_files: Vec<SeedId>,
         dust: u64,
     ) -> Result<(), String> {
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
-        let held: Vec<&HeldSeed> = seeds
-            .iter()
-            .map(|s| self.held_seed(*s))
-            .collect::<Result<_, _>>()?;
-        let here: Vec<String> = held.iter().map(|h| h.fingerprint.clone()).collect();
-        let (mut wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &held)?;
+        if let Some(s) = key_files.iter().find(|s| !seeds.contains(s)) {
+            return Err(format!(
+                "key file for seed {s}, which is not one of the seeds"
+            ));
+        }
+        if devices
+            .values()
+            .any(|d| !gallium_core::types::is_hardware(d))
+        {
+            return Err("key files are named by their seeds, not as devices".into());
+        }
+        // Seeds in the wallet file, and seeds in key files of their own
+        // (read from one, or to be written to a new one).
+        let mut in_file: Vec<&HeldSeed> = Vec::new();
+        let mut apart: Vec<(SeedId, &HeldSeed)> = Vec::new();
+        for s in &seeds {
+            let h = self.held_seed(*s)?;
+            if h.key_file.is_some() || key_files.contains(s) {
+                apart.push((*s, h));
+            } else {
+                in_file.push(h);
+            }
+        }
+        let here: Vec<String> = in_file.iter().map(|h| h.fingerprint.clone()).collect();
+        let (mut wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &in_file)?;
         let p = wallet.keychains()[0]
             .policy()
             .ok_or("not multisig")?
             .clone();
+        let mut all_devices = devices.clone();
+        // Existing key files go in now; new ones get their ids once their
+        // passwords are set.
+        let mut to_write: Vec<(String, String, gallium_core::secrets::Secrets)> = Vec::new();
+        for (_, h) in &apart {
+            if h.chain != chain {
+                return Err("a seed for another network".into());
+            }
+            if !h.holds_key_of(&p) {
+                return Err(format!(
+                    "seed [{}] is none of the multisig's keys",
+                    h.fingerprint
+                ));
+            }
+            if here.contains(&h.fingerprint) || all_devices.contains_key(&h.fingerprint) {
+                return Err(format!("seed [{}] twice", h.fingerprint));
+            }
+            match &h.key_file {
+                Some(id) => {
+                    all_devices.insert(
+                        h.fingerprint.clone(),
+                        format!("{}{id}", gallium_core::types::KEY_FILE_PREFIX),
+                    );
+                }
+                None => to_write.push((
+                    format!("{name} [{}]", h.fingerprint),
+                    h.fingerprint.clone(),
+                    h.secrets()?,
+                )),
+            }
+        }
+        let new_files: Vec<String> = to_write.iter().map(|(_, fp, _)| fp.clone()).collect();
         for (fp, dev) in &devices {
             if !p.keys.iter().any(|k| k.fingerprint.to_string() == *fp) {
                 return Err(format!("[{fp}] on {dev} is none of the multisig's keys"));
             }
-            if here.contains(fp) {
+            if here.contains(fp) || apart.iter().any(|(_, h)| h.fingerprint == *fp) {
                 return Err(format!("[{fp}] is both a seed here and on a device"));
             }
             if crate::hw::driver(dev).is_none() {
@@ -1894,7 +1975,7 @@ impl Device {
                 ));
             }
         }
-        wallet.key_devices = devices.clone();
+        wallet.key_devices = all_devices.clone();
         let keys: Vec<String> = p
             .keys
             .iter()
@@ -1902,8 +1983,14 @@ impl Device {
                 let f = k.fingerprint.to_string();
                 if here.contains(&f) {
                     format!("{f} here")
-                } else if let Some(d) = devices.get(&f) {
-                    format!("{f} on {}", gallium_core::types::device_name(d))
+                } else if new_files.contains(&f) {
+                    format!("{f} new key file")
+                } else if let Some(d) = all_devices.get(&f) {
+                    if gallium_core::types::is_hardware(d) {
+                        format!("{f} on {}", gallium_core::types::device_name(d))
+                    } else {
+                        format!("{f} key file")
+                    }
                 } else {
                     format!("{f} elsewhere")
                 }
@@ -1919,12 +2006,15 @@ impl Device {
                 keys.join("\n")
             ),
         )];
-        if held.len() > 1 {
+        if in_file.len() > 1 {
             pages.push(warn(text(
                 "SEVERAL KEYS",
-                &format!("{} keys here", held.len()),
-                "They go in one wallet file:\nwhoever opens it holds\nall of them. Fine for\ntrying; for savings, keep\nkeys on different devices.",
+                &format!("{} keys here", in_file.len()),
+                "They go in one wallet file:\nwhoever opens it holds\nall of them. Fine for\ntrying; for savings, keep\nkeys on different devices\nor in key files of\ntheir own.",
             )));
+        }
+        if !to_write.is_empty() {
+            pages.push(key_file_page(to_write.len()));
         }
         pages.extend(keychain_pages(&wallet, 0, "MULTISIG", None));
         pages.push(text(
@@ -1934,19 +2024,104 @@ impl Device {
         ));
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
-            d.new_password(
+            d.key_file_passwords(
                 call,
-                name,
-                dust,
-                NewKind::Built {
-                    wallet: Box::new(wallet),
-                    secrets,
-                    seeds,
-                },
-                None,
+                chain,
+                to_write,
+                Vec::new(),
+                Box::new(move |d, call, pending| {
+                    let mut wallet = wallet;
+                    for k in &pending {
+                        wallet
+                            .key_devices
+                            .insert(k.header.fingerprint.clone(), k.device());
+                    }
+                    d.new_password(
+                        call,
+                        name,
+                        dust,
+                        NewKind::Built {
+                            wallet: Box::new(wallet),
+                            secrets,
+                            seeds,
+                            key_files: pending,
+                        },
+                        None,
+                    )
+                }),
             )
         });
         Ok(())
+    }
+
+    /// Asks a password for each seed in `todo` (label, fingerprint,
+    /// secrets), in order, for a new key file of its own; then `then`
+    /// with them all.
+    fn key_file_passwords(
+        &mut self,
+        call: u64,
+        chain: Chain,
+        mut todo: Vec<(String, String, gallium_core::secrets::Secrets)>,
+        mut done: Vec<crate::keyfiles::PendingKeyFile>,
+        then: KeyFilesDone,
+    ) {
+        if todo.is_empty() {
+            return then(self, call, done);
+        }
+        let (label, fp, secrets) = todo.remove(0);
+        self.new_key_file_password(call, label.clone(), fp.clone(), None, move |d, call, pw| {
+            match crate::keyfiles::PendingKeyFile::new(chain, &fp, &label, &secrets, pw) {
+                Ok(k) => {
+                    done.push(k);
+                    d.key_file_passwords(call, chain, todo, done, then)
+                }
+                Err(e) => d.finish(call, failed(e), None),
+            }
+        });
+    }
+
+    /// A new key file's password, twice; never empty.
+    fn new_key_file_password(
+        &mut self,
+        call: u64,
+        label: String,
+        fp: String,
+        error: Option<&str>,
+        then: impl FnOnce(&mut Device, u64, Zeroizing<String>) + 'static,
+    ) {
+        let body = format!("Password for the key file\n{label}\nseed [{fp}]");
+        self.ask_password(
+            call,
+            password("KEY FILE", &body, error),
+            move |d, call, pw1| {
+                if pw1.is_empty() {
+                    return d.new_key_file_password(
+                        call,
+                        label,
+                        fp,
+                        Some("a key file needs a password"),
+                        then,
+                    );
+                }
+                let body = format!("Repeat the password of\nkey file {label}");
+                d.ask_password(
+                    call,
+                    password("REPEAT", &body, None),
+                    move |d, call, pw2| {
+                        if pw1 != pw2 {
+                            return d.new_key_file_password(
+                                call,
+                                label,
+                                fp,
+                                Some("the passwords differ"),
+                                then,
+                            );
+                        }
+                        then(d, call, pw1)
+                    },
+                );
+            },
+        );
     }
 
     /// A hardware wallet's key at `path`, for a multisig.
@@ -2058,8 +2233,12 @@ impl Device {
         name: String,
         accounts: Vec<AccountSpec>,
         dust: u64,
+        key_file: bool,
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
+        if (key_file || held.key_file.is_some()) && held.device.is_none() {
+            return self.create_with_key_file(call, seed, name, accounts, dust);
+        }
         if let Some(dev) = &held.device {
             let w = held.device_wallet(&name, &accounts)?;
             let n = w.keychains().len();
@@ -2087,6 +2266,7 @@ impl Device {
                         wallet: Box::new(w),
                         secrets: gallium_core::secrets::Secrets::empty(),
                         seeds: vec![seed],
+                        key_files: Vec::new(),
                     },
                     None,
                 )
@@ -2124,6 +2304,151 @@ impl Device {
             )
         });
         Ok(())
+    }
+
+    /// A wallet whose seed is in a key file of its own: the one it was
+    /// read from, or a new one (its password is asked first). The wallet
+    /// file then holds no keys.
+    fn create_with_key_file(
+        &mut self,
+        call: u64,
+        seed: SeedId,
+        name: String,
+        accounts: Vec<AccountSpec>,
+        dust: u64,
+    ) -> Result<(), String> {
+        let held = self.held_seed(seed)?;
+        if held.secrets.master.is_none() {
+            return Err("only a seed can go in a key file".into());
+        }
+        let mut preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
+        let n = preview.keychains().len();
+        let existing = held.key_file.clone();
+        let mut pages = vec![text(
+            "NEW WALLET",
+            &name,
+            &format!(
+                "From seed [{}]{}\non {}, {n} account{}.\n{}\n\nCheck each one's first\naddress next.",
+                held.fingerprint,
+                if held.passphrase { " + passphrase" } else { "" },
+                held.chain.name(),
+                if n == 1 { "" } else { "s" },
+                if existing.is_some() {
+                    "Signs with its key file."
+                } else {
+                    "In a new key file."
+                },
+            ),
+        )];
+        if existing.is_none() {
+            pages.push(key_file_page(1));
+        }
+        pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
+        let (chain, fp, secrets) = (held.chain, held.fingerprint.clone(), held.secrets()?);
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let todo = match &existing {
+                Some(_) => Vec::new(),
+                None => vec![(name.clone(), fp, secrets)],
+            };
+            d.key_file_passwords(
+                call,
+                chain,
+                todo,
+                Vec::new(),
+                Box::new(move |d, call, pending| {
+                    preview.device = match (&existing, pending.first()) {
+                        (Some(id), _) => {
+                            Some(format!("{}{id}", gallium_core::types::KEY_FILE_PREFIX))
+                        }
+                        (None, Some(k)) => Some(k.device()),
+                        (None, None) => return d.finish(call, failed("no key file"), None),
+                    };
+                    d.new_password(
+                        call,
+                        name,
+                        dust,
+                        NewKind::Built {
+                            wallet: Box::new(preview),
+                            secrets: gallium_core::secrets::Secrets::empty(),
+                            seeds: vec![seed],
+                            key_files: pending,
+                        },
+                        None,
+                    )
+                }),
+            )
+        });
+        Ok(())
+    }
+
+    /// *Device*: unlocks key file `file` and keeps its seed for the wizard.
+    fn open_key_file(&mut self, call: u64, file: String, network: &str) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or("unknown network")?;
+        let (path, f) = crate::keyfiles::find(&self.wallets.key_dirs(), &file)
+            .ok_or("that key file is not here any more")?;
+        if !f.header.network.eq_ignore_ascii_case(chain.name()) {
+            return Err(format!("that key file is for {}", f.header.network));
+        }
+        let place = crate::keyfiles::place(&path, &self.wallets.key_dirs()[0]);
+        let body = format!(
+            "Unlock key file\n{}\nseed [{}]\non {place}",
+            f.header.label, f.header.fingerprint
+        );
+        self.bring_to_front();
+        self.open_key_file_page(call, f, chain, body, None);
+        Ok(())
+    }
+
+    fn open_key_file_page(
+        &mut self,
+        call: u64,
+        f: gallium_store::KeyFile,
+        chain: Chain,
+        body: String,
+        error: Option<&str>,
+    ) {
+        self.ask_password(
+            call,
+            password("KEY FILE", &body, error),
+            move |d, call, pw| {
+                let f2 = f.clone();
+                d.work(
+                    call,
+                    "Unlocking the key file…",
+                    move || {
+                        let secrets = crate::keyfiles::unlock(&f2, &pw)?;
+                        let held = HeldSeed::from_key_file(secrets, chain, &f2.header)?;
+                        let keys = held.account_keys(LOOKUP_ACCOUNTS)?;
+                        Ok::<_, String>((held, keys))
+                    },
+                    move |d, call, r| match r {
+                        Ok((held, accounts)) => {
+                            let (fingerprint, passphrase) =
+                                (held.fingerprint.clone(), held.passphrase);
+                            let seed = d.hold(held);
+                            let body = format!(
+                                "Key file unlocked.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
+                            );
+                            d.finish(
+                                call,
+                                Response::SeedReady {
+                                    seed,
+                                    fingerprint,
+                                    passphrase,
+                                    accounts,
+                                },
+                                Some(result(true, &body)),
+                            )
+                        }
+                        Err(e) if e.contains("wrong password") => {
+                            d.open_key_file_page(call, f, chain, body, Some("wrong password"))
+                        }
+                        Err(e) => d.finish(call, failed(e), None),
+                    },
+                );
+            },
+        );
     }
 
     fn create(&mut self, call: u64, name: String, dust: u64) -> Result<(), String> {
@@ -2311,8 +2636,11 @@ impl Device {
                                     wallet,
                                     secrets,
                                     seeds,
-                                } => wallets::write_new(&dir, kdf, *wallet, &secrets, dust, pw)
-                                    .map(|w| (w, seeds)),
+                                    key_files,
+                                } => wallets::write_with_key_files(
+                                    &dir, kdf, *wallet, &secrets, &key_files, dust, pw,
+                                )
+                                .map(|w| (w, seeds)),
                             }
                         },
                         |d, call, r| match r {
@@ -2552,14 +2880,121 @@ impl Device {
         then: impl FnOnce(&mut Device, u64) + 'static,
     ) -> Result<(), String> {
         let w = self.wallets.get(wallet)?;
+        // A wallet whose seed is in a key file: that file too.
+        let file = w
+            .public()
+            .device
+            .as_deref()
+            .and_then(gallium_core::types::key_file_id)
+            .filter(|id| !w.key_files.contains_key(*id))
+            .map(str::to_string);
+        let then: Then = match file {
+            Some(id) => {
+                let reason = reason.to_string();
+                Box::new(move |d: &mut Device, call| {
+                    d.key_file_unlocked(call, wallet, id, None, reason, Box::new(then))
+                })
+            }
+            None => Box::new(then),
+        };
         if !w.vault.locked() {
             then(self, call);
             return Ok(());
         }
         let sealed = w.vault.sealed_form().cloned().ok_or("no sealed keys")?;
         let body = format!("{reason}\n{}", w.name());
-        self.unlock_page(call, wallet, sealed, body, None, Box::new(then));
+        self.unlock_page(call, wallet, sealed, body, None, then);
         Ok(())
+    }
+
+    /// Continues with `then` once the wallet's key file `id` is unlocked
+    /// (found, and its password typed), unless it already is. `fp`: the
+    /// seed it must hold, when known.
+    fn key_file_unlocked(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        id: String,
+        fp: Option<String>,
+        reason: String,
+        then: Then,
+    ) {
+        match self.wallets.get(wallet) {
+            Ok(w) if w.key_files.contains_key(&id) => return then(self, call),
+            Ok(_) => {}
+            Err(e) => return self.finish(call, failed(e), None),
+        }
+        let dirs = self.wallets.key_dirs();
+        let Some((path, f)) = crate::keyfiles::find(&dirs, &id) else {
+            let which = fp.as_deref().map(|f| format!(" [{f}]")).unwrap_or_default();
+            let p = warn(text(
+                "KEY FILE",
+                "Not found",
+                &format!(
+                    "The key file{which}\nis in neither the signer's\nkeys folder nor “Gallium\nKeys” on a drive.\nConnect its drive, then ✓."
+                ),
+            ));
+            return self.pages(call, vec![p], move |d, call| {
+                d.key_file_unlocked(call, wallet, id, fp, reason, then)
+            });
+        };
+        if let Some(want) = &fp
+            && *want != f.header.fingerprint
+        {
+            return self.finish(
+                call,
+                failed(format!(
+                    "key file {} holds [{}], not [{want}]",
+                    f.header.label, f.header.fingerprint
+                )),
+                None,
+            );
+        }
+        let place = crate::keyfiles::place(&path, &dirs[0]);
+        let body = format!(
+            "{reason}\nkey file {}\nseed [{}] on {place}",
+            f.header.label, f.header.fingerprint
+        );
+        self.key_file_page(call, wallet, f, body, None, then);
+    }
+
+    fn key_file_page(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        f: gallium_store::KeyFile,
+        body: String,
+        error: Option<&str>,
+        then: Then,
+    ) {
+        self.ask_password(
+            call,
+            password("KEY FILE", &body, error),
+            move |d, call, pw| {
+                let f2 = f.clone();
+                d.work(
+                    call,
+                    "Unlocking the key file…",
+                    move || crate::keyfiles::unlock(&f2, &pw),
+                    move |d, call, r| match r {
+                        Ok(secrets) => {
+                            let kept = d
+                                .wallets
+                                .get_mut(wallet)
+                                .and_then(|w| w.keep_key_file(&f.header.id, &secrets));
+                            match kept {
+                                Ok(()) => then(d, call),
+                                Err(e) => d.finish(call, failed(e), None),
+                            }
+                        }
+                        Err(e) if e.contains("wrong password") => {
+                            d.key_file_page(call, wallet, f, body, Some("wrong password"), then)
+                        }
+                        Err(e) => d.finish(call, failed(e), None),
+                    },
+                );
+            },
+        );
     }
 
     fn unlock_page(
@@ -2579,7 +3014,7 @@ impl Device {
                 d.work(
                     call,
                     "Unlocking the keys…",
-                    move || gallium_store::open_vault(&s2, &pw).map_err(|e| e.to_string()),
+                    move || gallium_store::open_vault(&s2, &pw, b"").map_err(|e| e.to_string()),
                     move |d, call, r| match r {
                         Ok((secrets, key)) => {
                             let kept = d.wallets.get_mut(wallet).and_then(|w| {
@@ -3042,7 +3477,7 @@ impl Device {
             .take(80)
             .collect();
         let summary = format!("“{first}” with {a}");
-        if let Some(dev) = restored.device.clone() {
+        if let Some(dev) = restored.hardware().map(str::to_string) {
             return self.sign_message_on_device(
                 call, wallet, &dev, restored, id, a, origin, message, summary,
             );
@@ -3490,21 +3925,46 @@ impl Device {
         let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
         self.bring_to_front();
         if let Some(fp) = key {
+            let dev = self
+                .wallets
+                .get(wallet)?
+                .wallet()?
+                .key_devices
+                .get(&fp)
+                .cloned();
+            if let Some(id) = dev.as_deref().and_then(gallium_core::types::key_file_id) {
+                let id = id.to_string();
+                self.key_file_unlocked(
+                    call,
+                    wallet,
+                    id.clone(),
+                    Some(fp.clone()),
+                    "Unlock to sign with".into(),
+                    Box::new(move |d, call| d.sign_here(call, wallet, psbt, Some(id))),
+                );
+                return Ok(());
+            }
             return self.sign_with_device_key(call, wallet, psbt, &fp);
         }
-        if let Some(dev) = self.wallets.get(wallet)?.wallet()?.device {
-            return self.sign_on_device(call, wallet, psbt, &dev);
+        if let Some(dev) = self.wallets.get(wallet)?.wallet()?.hardware() {
+            return self.sign_on_device(call, wallet, psbt, dev);
         }
-        self.unlocked(call, wallet, "Unlock to sign with", move |d, call| match d
-            .review(wallet, &psbt, None)
-        {
+        self.unlocked(call, wallet, "Unlock to sign with", move |d, call| {
+            d.sign_here(call, wallet, psbt, None)
+        })
+    }
+
+    /// Reviews and signs with keys on this signer: the wallet's (its vault
+    /// and its own key file), or only those of its key file `file`.
+    fn sign_here(&mut self, call: u64, wallet: WalletId, psbt: Psbt, file: Option<String>) {
+        match self.review(wallet, &psbt, None, file.as_deref()) {
             Ok((review, violations)) if !violations.is_empty() => {
                 let why = violations
                     .iter()
                     .map(|v| v.title().to_lowercase())
                     .collect::<Vec<_>>()
                     .join(", ");
-                d.pages(call, refusal_pages(&review, &violations), move |d, call| {
+                self.pages(call, refusal_pages(&review, &violations), move |d, call| {
                     d.finish(
                         call,
                         failed(format!("refused by the signer's policy: {why}")),
@@ -3515,9 +3975,9 @@ impl Device {
                     )
                 })
             }
-            Ok((review, _)) => d.pages(call, review_pages(&review), move |d, call| {
+            Ok((review, _)) => self.pages(call, review_pages(&review), move |d, call| {
                 let mut psbt = psbt;
-                let r = d.secrets(wallet).and_then(|s| {
+                let r = d.signing_secrets(wallet, file.as_deref()).and_then(|s| {
                     let net = d.wallets.get(wallet)?.network();
                     gallium_core::device::sign(&mut psbt, &s, net).map_err(|e| e.to_string())
                 });
@@ -3532,6 +3992,11 @@ impl Device {
                             fee: review.fee,
                             summary: tx_summary(&review),
                         };
+                        let done = if file.is_some() {
+                            "Signed with the key file.\nSent back to the wallet."
+                        } else {
+                            "Signed.\nSent back to the wallet."
+                        };
                         d.approved(
                             call,
                             wallet,
@@ -3539,14 +4004,30 @@ impl Device {
                             Response::PsbtSigned {
                                 psbt: psbt.to_string(),
                             },
-                            result(true, "Signed.\nSent back to the wallet."),
+                            result(true, done),
                         )
                     }
                     Err(e) => d.finish(call, failed(e), None),
                 }
             }),
-            Err(e) => d.finish(call, failed(e), None),
-        })
+            Err(e) => self.finish(call, failed(e), None),
+        }
+    }
+
+    /// The secrets to sign with: the wallet's, or one key file's.
+    fn signing_secrets(
+        &self,
+        wallet: WalletId,
+        file: Option<&str>,
+    ) -> Result<gallium_core::secrets::Secrets, String> {
+        match file {
+            None => self.secrets(wallet),
+            Some(id) => self
+                .wallets
+                .get(wallet)?
+                .key_file_secrets(id)
+                .ok_or("the key file is locked")?,
+        }
     }
 
     // -------------------------------------------------------- air-gapped devices
@@ -3833,7 +4314,7 @@ impl Device {
                 gallium_core::types::device_name(dev)
             ))?),
         };
-        let (review, violations) = self.review(wallet, &psbt, None)?;
+        let (review, violations) = self.review(wallet, &psbt, None, None)?;
         if !violations.is_empty() {
             let why = violations
                 .iter()
@@ -3962,7 +4443,7 @@ impl Device {
             path: key.path.clone(),
             xpub: key.xpub,
         };
-        let (review, violations) = self.review(wallet, &psbt, Some(&account))?;
+        let (review, violations) = self.review(wallet, &psbt, Some(&account), None)?;
         if !violations.is_empty() {
             let why = violations
                 .iter()
@@ -4244,6 +4725,7 @@ impl Device {
         wallet: WalletId,
         psbt: &Psbt,
         as_key: Option<&gallium_core::device::AccountXpub>,
+        file: Option<&str>,
     ) -> Result<(gallium_core::device::Review, Vec<Violation>), String> {
         let w = self.wallets.get(wallet)?;
         let restored = w.wallet()?;
@@ -4259,13 +4741,13 @@ impl Device {
                 w.network(),
                 &policies,
             )
-        } else if restored.device.is_some() {
+        } else if restored.hardware().is_some() {
             // The keys are on the device: ours is what its accounts'
             // public keys derive to.
             let accounts = restored.device_accounts();
             gallium_core::device::review_accounts(psbt, &accounts, w.network(), &policies)
         } else {
-            let secrets = self.secrets(wallet)?;
+            let secrets = self.signing_secrets(wallet, file)?;
             gallium_core::device::review_with(psbt, &secrets, w.network(), &policies)
         }
         .map_err(|e| e.to_string())?;

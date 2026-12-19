@@ -9,12 +9,12 @@
 use gallium_core::persist::{SealedVault, VaultData, WalletData, legacy_secrets};
 use gallium_core::secrets::{Secrets, SecretsData};
 use gallium_core::types::Chain;
-use gallium_store::{KdfParams, Key32, SessionVault};
+use gallium_store::{KdfParams, SessionVault, VaultKey};
 
 pub enum Vault {
     Open {
         session: SessionVault,
-        sealed: Option<(SealedVault, Key32)>,
+        sealed: Option<(SealedVault, VaultKey)>,
     },
     Locked {
         sealed: SealedVault,
@@ -44,8 +44,7 @@ impl Vault {
         keep_unlocked: bool,
         kdf: KdfParams,
     ) -> Result<Vault, String> {
-        let key = Key32::new(password, kdf).map_err(err)?;
-        let sealed = gallium_store::seal_vault_with(sd, &key).map_err(err)?;
+        let (sealed, key) = gallium_store::new_vault(sd, password, kdf, b"").map_err(err)?;
         Ok(if keep_unlocked {
             Vault::Open {
                 session: SessionVault::new(sd).map_err(err)?,
@@ -91,11 +90,20 @@ impl Vault {
             Some(VaultData {
                 plain: Some(sd), ..
             }) => Vault::plain(&sd),
+            // Written before slots: re-sealed with them now (the file is
+            // rewritten with the next save).
+            Some(VaultData {
+                sealed: Some(sv), ..
+            }) if sv.v1.is_some() => {
+                let pw = password.ok_or("the password is needed to open these keys")?;
+                let sd = gallium_store::open_vault_v1(&sv, pw).map_err(err)?;
+                Vault::sealed(&sd, pw, keep_unlocked, kdf)
+            }
             Some(VaultData {
                 sealed: Some(sv), ..
             }) => {
                 if keep_unlocked && let Some(pw) = password {
-                    let (secrets, key) = gallium_store::open_vault(&sv, pw).map_err(err)?;
+                    let (secrets, key) = gallium_store::open_vault(&sv, pw, b"").map_err(err)?;
                     Ok(Vault::Open {
                         session: SessionVault::new(&secrets.to_data(network(d))).map_err(err)?,
                         sealed: Some((sv, key)),
@@ -151,17 +159,17 @@ impl Vault {
 
     /// Stores changed secrets. `key`: the vault key, needed for a locked
     /// vault (the one just derived from the password).
-    pub fn update(&mut self, sd: &SecretsData, key: Option<&Key32>) -> Result<(), String> {
+    pub fn update(&mut self, sd: &SecretsData, key: Option<&VaultKey>) -> Result<(), String> {
         match self {
             Vault::Open { session, sealed } => {
                 if let Some((s, k)) = sealed {
-                    *s = gallium_store::seal_vault_with(sd, k).map_err(err)?;
+                    *s = gallium_store::reseal_vault(s, sd, k, b"").map_err(err)?;
                 }
                 *session = SessionVault::new(sd).map_err(err)?;
             }
             Vault::Locked { sealed } => {
                 let k = key.ok_or("the vault key is needed to store the change")?;
-                *sealed = gallium_store::seal_vault_with(sd, k).map_err(err)?;
+                *sealed = gallium_store::reseal_vault(sealed, sd, k, b"").map_err(err)?;
             }
         }
         Ok(())
@@ -171,7 +179,7 @@ impl Vault {
     pub fn keep_unlocked(
         &mut self,
         secrets: &Secrets,
-        key: Key32,
+        key: VaultKey,
         net: bitcoin::Network,
     ) -> Result<(), String> {
         if let Vault::Locked { sealed } = self {
@@ -200,6 +208,71 @@ mod tests {
     use gallium_core::wallet::Wallet;
 
     use super::*;
+
+    /// A vault sealed before slots is re-sealed with them on opening.
+    #[test]
+    fn reseals_vault_v1() {
+        let (w, secrets) = Wallet::demo(Chain::Mainnet);
+        let sd = secrets.to_data(bitcoin::Network::Bitcoin);
+        // A version-1 vault: the new one's fields, sealed the old way.
+        let (mut sv, _) = gallium_store::new_vault(&sd, "pw", KdfParams::TEST, b"").unwrap();
+        let old = old_seal(&sd, "pw");
+        sv.ct = old.0;
+        sv.nonce = old.1;
+        sv.slots.clear();
+        sv.v1 = Some(old.2);
+        let mut d = w.snapshot("demo");
+        d.vault = Some(VaultData {
+            plain: None,
+            sealed: Some(sv),
+        });
+        assert!(Vault::from_file(&mut d.clone(), Some("nope"), true, KdfParams::TEST).is_err());
+        let v = Vault::from_file(&mut d, Some("pw"), false, KdfParams::TEST).unwrap();
+        let sealed = v.sealed_form().unwrap();
+        assert!(sealed.v1.is_none() && sealed.opens_with_password());
+        let (back, _) = gallium_store::open_vault(sealed, "pw", b"").unwrap();
+        assert_eq!(
+            back.mnemonic.as_deref().map(|s| s.as_str()),
+            sd.mnemonic.as_deref()
+        );
+    }
+
+    /// Seals as version 1 did: (ct, nonce, kdf) in base64.
+    fn old_seal(sd: &SecretsData, pw: &str) -> (String, String, gallium_core::persist::VaultV1) {
+        use base64::Engine;
+        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let salt = [7u8; 16];
+        let mut key = [0u8; 32];
+        argon2::Argon2::new(
+            argon2::Algorithm::Argon2id,
+            argon2::Version::V0x13,
+            argon2::Params::new(64, 1, 1, Some(32)).unwrap(),
+        )
+        .hash_password_into(pw.as_bytes(), &salt, &mut key)
+        .unwrap();
+        let nonce = [9u8; 24];
+        let ct = chacha20poly1305::XChaCha20Poly1305::new(&key.into())
+            .encrypt(
+                &nonce.into(),
+                Payload {
+                    msg: &serde_json::to_vec(sd).unwrap(),
+                    aad: b"gallium-vault-v1",
+                },
+            )
+            .unwrap();
+        (
+            b64.encode(ct),
+            b64.encode(nonce),
+            gallium_core::persist::VaultV1 {
+                kdf: "argon2id".into(),
+                m_kib: 64,
+                t: 1,
+                p: 1,
+                salt: b64.encode(salt),
+            },
+        )
+    }
 
     /// A file written before the vault existed (version 1) opens, keeps
     /// its addresses and moves its secrets into the vault.

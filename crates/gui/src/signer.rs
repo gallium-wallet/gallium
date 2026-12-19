@@ -35,6 +35,8 @@ pub enum State {
 #[derive(Clone, Debug)]
 pub enum Purpose {
     List,
+    /// The key files the signer finds, for the wizard.
+    KeyFiles,
     Create,
     /// Renaming or deleting a wallet file from the start screen.
     FileEdit,

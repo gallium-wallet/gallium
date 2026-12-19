@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -171,6 +171,11 @@ pub enum Request {
         name: String,
         accounts: Vec<AccountSpec>,
         dust: u64,
+        /// The seed goes in a new key file of its own (its own password,
+        /// asked first), not in the wallet file. A seed read from a key
+        /// file ([`Request::OpenKeyFile`]) stays in that file either way.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        key_file: bool,
     },
     /// *Device*: SLIP-39 Shamir shares (`words` each: 20 or 33) typed on
     /// the signer, one share after another until there are enough, then
@@ -231,6 +236,23 @@ pub enum Request {
         /// signer shows them; they sign on those devices.
         #[serde(default)]
         devices: std::collections::BTreeMap<String, String>,
+        /// Those of `seeds` that go in new key files of their own (each
+        /// with its own password) instead of the wallet file. Seeds read
+        /// from key files stay in them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        key_files: Vec<SeedId>,
+    },
+    /// The key files the signer finds (its `keys` folder, then a
+    /// `Gallium Keys` folder on each drive). Answered with
+    /// [`Response::KeyFiles`].
+    ListKeyFiles,
+    /// *Device*: unlocks the key file `id` (asks its password) and keeps
+    /// its seed like [`Request::EnterSeed`], answered with
+    /// [`Response::SeedReady`]. A wallet made from it signs with that key
+    /// file, wherever it is then.
+    OpenKeyFile {
+        id: String,
+        network: String,
     },
     /// *Device*: reviews and signs a PSBT with kept keys (a brain wallet
     /// sweep). Outputs paying the open wallet `to` are shown as going there.
@@ -371,6 +393,18 @@ pub struct WalletFile {
     pub modified: u64,
 }
 
+/// A key file the signer found (see [`Request::ListKeyFiles`]).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct KeyFileInfo {
+    pub id: String,
+    pub label: String,
+    pub network: String,
+    pub fingerprint: String,
+    /// Where: "this computer" or the drive's name.
+    pub place: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Imported {
@@ -394,6 +428,9 @@ pub enum Response {
         /// The folder, for display.
         dir: String,
         wallets: Vec<WalletFile>,
+    },
+    KeyFiles {
+        files: Vec<KeyFileInfo>,
     },
     /// A wallet was created or opened: its public data (no vault).
     Opened {

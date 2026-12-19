@@ -11,6 +11,7 @@ mod approvals;
 mod device;
 mod entropy;
 mod hw;
+mod keyfiles;
 mod phrase;
 mod pipe;
 mod qr;
@@ -414,6 +415,30 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ),
         // As `device::address_to_device` shows it for a QR device.
         ("Verify on Passport", 1, verify_passport),
+        // A new key file, then a wallet's key file unlocked to sign, then
+        // one that is not plugged in (as `device` shows them).
+        (
+            "Key file",
+            1,
+            vec![
+                device::key_file_page(1),
+                Page {
+                    body: "Password for the key file\nSavings\nseed [73c5da0a]".into(),
+                    ..page(5, "KEY FILE")
+                },
+                Page {
+                    body: "Unlock to sign with\nkey file Savings\nseed [73c5da0a] on drive KEYS"
+                        .into(),
+                    ..page(5, "KEY FILE")
+                },
+                Page {
+                    big: "Not found".into(),
+                    body: "The key file [73c5da0a]\nis in neither the signer's\nkeys folder nor “Gallium\nKeys” on a drive.\nConnect its drive, then ✓.".into(),
+                    tone: 2,
+                    ..page(0, "KEY FILE")
+                },
+            ],
+        ),
     ]
 }
 

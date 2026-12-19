@@ -145,6 +145,14 @@ pub fn run(dir: &str) {
         p.ui.set_page(1);
         save(&window, &dir.join("signer-policy-refusal.png"));
     }
+    // Key files: a new one's password, unlocking one, one not found.
+    if let Some(i) = p.scenario_index("Key file") {
+        p.set_scenario(i);
+        for pg in 0..4 {
+            p.ui.set_page(pg);
+            save(&window, &dir.join(format!("signer-key-file-{pg}.png")));
+        }
+    }
     // The settings window with sample data.
     let _ = slint::ComponentHandle::hide(&p.ui);
     settings(&window, &dir.join("signer-settings.png"));

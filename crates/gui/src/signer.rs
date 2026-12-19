@@ -37,6 +37,8 @@ pub enum Purpose {
     List,
     /// The key files the signer finds, for the wizard.
     KeyFiles,
+    /// A key file's new password.
+    KeyFilePassword,
     Create,
     /// Renaming or deleting a wallet file from the start screen.
     FileEdit,

@@ -96,6 +96,29 @@ pub fn find(dirs: &[PathBuf], id: &str) -> Option<(PathBuf, KeyFile)> {
     gallium_store::find_key_file(dirs, id)
 }
 
+/// *Slow*: key file `f` with its password slots replaced by one for
+/// `new` (other slots kept), written back to `path`. `old` must open it.
+pub fn change_password(
+    path: &Path,
+    f: &KeyFile,
+    old: &str,
+    new: &str,
+    kdf: KdfParams,
+) -> Result<(), String> {
+    unlock(f, old)?;
+    let key = gallium_store::vault_key(&f.vault, old).map_err(err)?;
+    let mut g = f.clone();
+    g.vault.slots.retain(|s| {
+        !s.factors
+            .iter()
+            .all(|x| matches!(x, gallium_core::persist::Factor::Password { .. }))
+    });
+    g.vault
+        .slots
+        .push(gallium_store::password_slot(&key, new, kdf).map_err(err)?);
+    gallium_store::write_key_file(path, &g).map_err(err)
+}
+
 /// *Slow*: the secrets of key file `f` with `password`, checked to be
 /// the seed its header names.
 pub fn unlock(f: &KeyFile, password: &str) -> Result<Secrets, String> {
@@ -142,6 +165,13 @@ mod tests {
         assert!(unlock(&f, "nope").is_err());
         let back = unlock(&f, "pw").unwrap();
         assert_eq!(back.mnemonic, secrets.mnemonic);
+        assert!(change_password(&path, &f, "nope", "new", KdfParams::TEST).is_err());
+        change_password(&path, &f, "pw", "new", KdfParams::TEST).unwrap();
+        let f = gallium_store::read_key_file(&path).unwrap();
+        assert!(unlock(&f, "pw").is_err());
+        assert_eq!(unlock(&f, "new").unwrap().mnemonic, secrets.mnemonic);
+        assert_eq!(f.vault.slots.len(), 1);
+        assert!(!path.with_extension("gallium-key.bak").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

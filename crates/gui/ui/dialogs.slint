@@ -538,8 +538,11 @@ export component WalletInfoDialog inherits Window {
     in property <bool> ok;
     // A multisig's descriptor (its backup), "" for other wallets.
     in property <string> descriptor;
+    // The public keys in other wallets' forms (see `core::backup`).
+    in property <string> backup;
     callback show-seed();
     callback copy-descriptor();
+    callback copy-backup();
     callback add-standard();
     callback add-custom();
 
@@ -576,6 +579,27 @@ export component WalletInfoDialog inherits Window {
                     Button {
                         text: "Copy descriptor";
                         clicked => { root.copy-descriptor(); }
+                    }
+                }
+            }
+
+            if root.backup != "": VerticalLayout {
+                spacing: Theme.s2;
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Backup / use elsewhere"; }
+                Muted { text: "The public keys in the forms other wallets take: to watch this wallet in Electrum or Sparrow, or to register a multisig on a hardware wallet. They cannot spend."; }
+                TextEdit {
+                    height: 220px;
+                    text: root.backup;
+                    read-only: true;
+                    wrap: char-wrap;
+                    font-family: Theme.mono;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Copy all";
+                        clicked => { root.copy-backup(); }
                     }
                 }
             }

@@ -201,6 +201,10 @@ export component MainWindow inherits Window {
                 title: "Password…";
                 activated => { root.menu("password"); }
             }
+            for f[i] in WalletUi.key-files: MenuItem {
+                title: "Password of " + f + "…";
+                activated => { root.menu("keyfile-password:" + i); }
+            }
             MenuItem {
                 title: "Lock keys now";
                 activated => { root.menu("lock"); }

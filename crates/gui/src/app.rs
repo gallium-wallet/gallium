@@ -460,6 +460,27 @@ fn key_holders(w: &Wallet, hardware_only: bool) -> Vec<(String, String)> {
     out
 }
 
+/// The wallet's key files, by seed fingerprint: its own (single-sig) and
+/// its multisig keys in key files.
+fn wallet_key_files(w: &Wallet) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if w.key_file().is_some()
+        && let Some(a) = w.device_accounts().first()
+    {
+        out.push(a.fingerprint.to_string());
+    }
+    for (fp, _) in key_devices(w) {
+        if w.key_devices
+            .get(&fp)
+            .is_some_and(|d| !gallium_core::types::is_hardware(d))
+            && !out.contains(&fp)
+        {
+            out.push(fp);
+        }
+    }
+    out
+}
+
 /// The review dialog's button for a key holder's label.
 fn sign_button(label: &str) -> String {
     if label.starts_with("key file") {
@@ -903,6 +924,20 @@ impl App {
                     |file| Purpose::Password { file },
                 );
                 self.set_note("Set the password on the signer.");
+            }
+            k if k.starts_with("keyfile-password:") => {
+                let fp = self.session().and_then(|s| {
+                    let i: usize = k["keyfile-password:".len()..].parse().ok()?;
+                    wallet_key_files(&s.wallet.borrow()).get(i).cloned()
+                });
+                if let Some(key) = fp {
+                    self.wallet_call(
+                        self.active,
+                        move |wallet| Request::KeyFilePassword { wallet, key },
+                        |_| Purpose::KeyFilePassword,
+                    );
+                    self.set_note("Set the key file's password on the signer.");
+                }
             }
             "lock" => {
                 self.wallet_call(
@@ -1432,6 +1467,9 @@ impl App {
             (Purpose::List, Response::Wallets { dir, wallets }) => {
                 self.fill_open_dialog(dir, wallets);
             }
+            (Purpose::KeyFilePassword, Response::PasswordChanged { .. }) => {
+                self.set_note("Key file password changed.");
+            }
             (Purpose::KeyFiles, Response::KeyFiles { files }) => {
                 self.key_files = files;
                 self.fill_key_files();
@@ -1632,6 +1670,7 @@ impl App {
                     Purpose::Seed | Purpose::Account { .. } => self.info_message(&e, false),
                     // An older signer, or none: no key files to offer.
                     Purpose::KeyFiles => {}
+                    Purpose::KeyFilePassword => self.set_note(format!("Signer: {e}")),
                     Purpose::Address => self.set_note(format!("Signer: {e}")),
                     Purpose::CreateWatch | Purpose::Watch { .. } => {
                         if let Some(d) = &self.watch {
@@ -2192,6 +2231,10 @@ impl App {
                 .unwrap_or_default()
                 .into(),
         );
+        g.set_key_files(vm(wallet_key_files(&s.wallet.borrow())
+            .into_iter()
+            .map(|fp| SharedString::from(format!("key file [{fp}]")))
+            .collect()));
         g.set_addr_key_devices(vm(hw_key_devices(&s.wallet.borrow())
             .into_iter()
             .map(|(_, l)| SharedString::from(l))
@@ -3705,6 +3748,12 @@ impl App {
                 a.info_message("Descriptor copied.", true);
             }
         }));
+        d.on_copy_backup(with_app!(self.me, |a| {
+            if let Some(t) = a.info.as_ref().map(|d| d.get_backup().to_string()) {
+                a.copy(&t);
+                a.info_message("Copied: public keys only.", true);
+            }
+        }));
         d.on_show_seed(with_app!(self.me, |a| {
             if a.wallet_call(
                 a.active,
@@ -3814,6 +3863,7 @@ impl App {
             })
             .collect()));
         d.set_has_seed(w.has_seed());
+        d.set_backup(gallium_core::backup::backup_text(&w).into());
         d.set_descriptor(
             w.keychains()
                 .iter()

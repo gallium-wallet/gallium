@@ -818,6 +818,7 @@ impl Device {
                 | Request::RenameWallet { .. }
                 | Request::DeleteWallet { .. }
                 | Request::ChangePassword { .. }
+                | Request::KeyFilePassword { .. }
                 | Request::ShowSeed { .. }
                 | Request::AddAccount { .. }
                 | Request::ImportKeys { .. }
@@ -859,6 +860,7 @@ impl Device {
                     .map(|(_, h)| h.name)
                     .unwrap_or_default(),
                 Request::ChangePassword { wallet }
+                | Request::KeyFilePassword { wallet, .. }
                 | Request::ShowSeed { wallet }
                 | Request::AddAccount { wallet, .. }
                 | Request::AddWatch { wallet, .. }
@@ -1001,6 +1003,7 @@ impl Device {
             Request::RenameWallet { file, name } => self.rename(id, file, name),
             Request::DeleteWallet { file } => self.delete(id, file),
             Request::ChangePassword { wallet } => self.change_password(id, wallet),
+            Request::KeyFilePassword { wallet, key } => self.key_file_password(id, wallet, key),
             Request::ShowSeed { wallet } => self.show_seed(id, wallet),
             Request::AddAccount {
                 wallet,
@@ -3055,6 +3058,90 @@ impl Device {
         let body = format!("Current password of\n{}", w.name());
         self.current_password(call, wallet, body, None);
         Ok(())
+    }
+
+    /// A new password for the wallet's key file of seed `fp`.
+    fn key_file_password(&mut self, call: u64, wallet: WalletId, fp: String) -> Result<(), String> {
+        let restored = self.wallets.get(wallet)?.wallet()?;
+        let ids: Vec<String> = restored
+            .key_file()
+            .into_iter()
+            .chain(
+                restored
+                    .key_devices
+                    .values()
+                    .filter_map(|d| gallium_core::types::key_file_id(d)),
+            )
+            .map(str::to_string)
+            .collect();
+        if ids.is_empty() {
+            return Err("this wallet has no key file".into());
+        }
+        let dirs = self.wallets.key_dirs();
+        let found = ids
+            .iter()
+            .filter_map(|id| crate::keyfiles::find(&dirs, id))
+            .find(|(_, f)| f.header.fingerprint == fp);
+        let Some((path, f)) = found else {
+            let p = warn(text(
+                "KEY FILE",
+                "Not found",
+                &format!(
+                    "The key file [{fp}]\nis in neither the signer's\nkeys folder nor “Gallium\nKeys” on a drive.\nConnect its drive, then ✓."
+                ),
+            ));
+            self.bring_to_front();
+            self.pages(call, vec![p], move |d, call| {
+                if let Err(e) = d.key_file_password(call, wallet, fp) {
+                    d.finish(call, failed(e), None)
+                }
+            });
+            return Ok(());
+        };
+        self.bring_to_front();
+        self.key_file_old_password(call, path, f, None);
+        Ok(())
+    }
+
+    fn key_file_old_password(
+        &mut self,
+        call: u64,
+        path: std::path::PathBuf,
+        f: gallium_store::KeyFile,
+        error: Option<&str>,
+    ) {
+        let body = format!(
+            "Current password of\nkey file {}\nseed [{}]",
+            f.header.label, f.header.fingerprint
+        );
+        self.ask_password(
+            call,
+            password("KEY FILE", &body, error),
+            move |d, call, old| {
+                let (label, fp) = (f.header.label.clone(), f.header.fingerprint.clone());
+                d.new_key_file_password(call, label, fp, None, move |d, call, new| {
+                    let kdf = d.wallets.kdf();
+                    let f2 = f.clone();
+                    let p2 = path.clone();
+                    d.work(
+                        call,
+                        "Changing the key file's\npassword…",
+                        move || crate::keyfiles::change_password(&p2, &f2, &old, &new, kdf),
+                        move |d, call, r| match r {
+                            Ok(()) => d.finish(
+                                call,
+                                Response::PasswordChanged { encrypted: true },
+                                Some(result(true, "Key file password\nchanged.")),
+                            ),
+                            Err(e) if e.contains("wrong password") => {
+                                d.key_file_old_password(call, path, f, Some("wrong password"))
+                            }
+                            Err(e) => d.finish(call, failed(e), None),
+                        },
+                    );
+                });
+            },
+        );
     }
 
     fn current_password(&mut self, call: u64, wallet: WalletId, body: String, error: Option<&str>) {

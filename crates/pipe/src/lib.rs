@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -241,6 +241,13 @@ pub enum Request {
         /// from key files stay in them.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         key_files: Vec<SeedId>,
+    },
+    /// *Device*: a new password for the wallet's key file holding seed
+    /// `key` (master fingerprint): asks the current one, then the new one
+    /// twice. Answered with [`Response::PasswordChanged`].
+    KeyFilePassword {
+        wallet: WalletId,
+        key: String,
     },
     /// The key files the signer finds (its `keys` folder, then a
     /// `Gallium Keys` folder on each drive). Answered with

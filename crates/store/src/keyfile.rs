@@ -84,10 +84,13 @@ pub fn read_key_file(path: &Path) -> Result<KeyFile, StoreError> {
     Ok(f)
 }
 
-/// Writes atomically, owner-only (see `write`).
+/// Writes atomically, owner-only (see `write`), and keeps no `.bak`: a
+/// copy that still opens with an old password would undo changing it.
 pub fn write_key_file(path: &Path, f: &KeyFile) -> Result<(), StoreError> {
     let bytes = serde_json::to_vec_pretty(f).map_err(|e| StoreError::Data(e.to_string()))?;
-    write(path, &bytes)
+    write(path, &bytes)?;
+    let _ = fs::remove_file(path.with_extension(format!("{KEY_EXTENSION}.bak")));
+    Ok(())
 }
 
 /// `Gallium Keys` folders at the top of mounted drives (that exist).

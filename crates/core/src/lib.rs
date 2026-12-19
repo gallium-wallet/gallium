@@ -1,6 +1,7 @@
 //! Gallium wallet core: keys, addresses, compartments, wallet state,
 //! transaction building and signing. No I/O and no GUI.
 
+pub mod backup;
 pub mod builder;
 pub mod bump;
 pub mod device;

@@ -944,8 +944,18 @@ words.
   file" adds an existing one, and an imported key's place can be "Key file
   here" (matched by fingerprint). New key files are written together with
   the wallet (removed again if writing the wallet fails).
-- **Open**: changing a key file's password, adding a second password slot
-  (UI), FIDO2 slot next.
+- **Key file password** (pipe 13, `KeyFilePassword { wallet, key }`):
+  Wallet menu "Password of key file [fp]…"; replaces the file's password
+  slots with one new one (vault key unchanged, other slots kept) and leaves
+  no `.bak` (a copy opening with the old password would undo it). The
+  wallet file's own `.bak` after a password change still opens with the
+  old password (unchanged, open).
+- **Backup / use elsewhere** (`core::backup`, Information window): per
+  account its SLIP-132 key for Electrum (zpub/ypub; none for Taproot) and
+  its descriptor; per multisig each key as Zpub/Ypub, the descriptor and a
+  Coldcard-style setup file (reads back with `parse_import`). Public data
+  only.
+- **Open**: adding a second password slot (UI), FIDO2 slot next.
 
 ## Lightning (postponed)
 

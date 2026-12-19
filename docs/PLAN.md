@@ -454,6 +454,42 @@ animated QR, read the signed one back with the camera).
   offline for good.
 - Pick up after Passport is settled.
 
+### Idea: phone as a QR scanner for the Mac (not started, 2026-12-19)
+
+Laptop cameras are poor scanners (often covered, fixed angle, can't
+read a small device screen). The hard direction is device → Mac;
+devices read the Mac's screen fine. A phone app with no keys does the
+scanning and sends the code text to the Mac.
+
+- Pairing: the Mac shows one QR code, the phone scans it (the easy
+  direction) and sets up an end-to-end encrypted link (Noise-style).
+- Transport: local network first (the main app has network; iOS asks
+  for Local Network), Bluetooth later if needed.
+- The phone is trusted for nothing. Signed PSBTs can pass through the
+  main app: the signer takes only signatures for exactly the reviewed
+  transaction, so the worst is withholding them. Account exports are the
+  weak spot: a swapped xpub would show the attacker's addresses, so
+  setup over this path needs the first receive address compared on the
+  device (Passport: Verify Address) and in the signer.
+- Works for any UR device (Passport, Keystone, SeedSigner, Jade); the
+  Mac camera becomes optional.
+- First step of the phone app; the companion signer below grows from it.
+
+### Idea: connected companion signer on the phone (not started, 2026-12-19)
+
+The phone app as a full signer over the same paired link (network or
+Bluetooth), with no QR codes.
+
+- With network and keys on the phone, it is a hot wallet with its own
+  confirmation screen. It keeps the second-screen benefit (a compromised
+  Mac cannot fake what is approved) but loses the offline guarantee: a
+  phone exploit can reach the keys and send them out.
+- Best as one cosigner in a 2-of-3 multisig, where losing it is not
+  fatal; as the only signer, about as safe as a good phone wallet.
+- One app, two modes chosen at setup and shown plainly: offline signer
+  (QR only, see the phone signer idea above) or connected companion.
+- Order: scanner first, then companion, reusing pairing and link.
+
 ### Wallet setup wizard (decided 2026-12-18)
 
 New wallet and Import wallet are one wizard; they differ only in the first

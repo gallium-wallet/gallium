@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/hw-bitbox"]
 
 [workspace.package]
 version = "0.0.1"
@@ -25,6 +25,10 @@ gallium-store = { path = "crates/store" }
 gallium-pipe = { path = "crates/pipe" }
 gallium-harden = { path = "crates/harden" }
 gallium-camera = { path = "crates/camera" }
+gallium-hw = { path = "crates/hw" }
+gallium-hw-qr = { path = "crates/hw-qr" }
+gallium-usb = { path = "crates/usb" }
+gallium-hw-bitbox = { path = "crates/hw-bitbox" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
 slint-build = "1.19"
 qrcode = { version = "0.14", default-features = false }

@@ -14,7 +14,6 @@ pub mod secrets;
 pub mod sign;
 pub mod sweep;
 pub mod types;
-pub mod ur;
 pub mod uri;
 pub mod verify;
 pub mod wallet;

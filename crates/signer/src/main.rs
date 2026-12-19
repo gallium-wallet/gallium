@@ -10,6 +10,7 @@ slint::include_modules!();
 mod approvals;
 mod device;
 mod entropy;
+mod hw;
 mod phrase;
 mod pipe;
 mod qr;
@@ -35,6 +36,7 @@ USAGE:
     gallium-signer --pipe         run as Gallium's signer (started by Gallium)
     gallium-signer --self-check   lock down as in --pipe, then print what the OS enforces
     gallium-signer --cameras      list the cameras that can read QR codes
+    gallium-signer --devices      USB hardware wallets: plugged in or not
 ";
 
 /// Moves the frameless window with the mouse (the OS does the dragging).
@@ -352,6 +354,25 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 qr: sample_picture(),
                 ..page(13, "READ SIGNED")
             }],
+        ),
+        // As `device::on_device` shows a USB device's prompts.
+        (
+            "BitBox02 pairing",
+            2,
+            vec![device::hw_page(
+                "BitBox02",
+                &gallium_hw::Prompt::Pairing("IHDQS TEJ5X\n2L4ZF CEQRY".into()),
+                "",
+            )],
+        ),
+        (
+            "BitBox02 confirm",
+            2,
+            vec![device::hw_page(
+                "BitBox02",
+                &gallium_hw::Prompt::Confirm,
+                "Check the amounts and\naddresses on its screen,\nthen confirm there.",
+            )],
         ),
         // As `device::ask_key` shows it.
         (
@@ -711,6 +732,19 @@ fn main() {
             println!("access: {:?}", gallium_camera::access());
             for d in gallium_camera::devices() {
                 println!("{}  ({})", d.name, d.id);
+            }
+        }
+        Some("--devices") => {
+            // USB hardware wallets this build has drivers for.
+            for (id, name) in gallium_core::types::DEVICES {
+                if let Some(d) = hw::driver(id) {
+                    let state = if d.present() {
+                        "plugged in"
+                    } else {
+                        "not found"
+                    };
+                    println!("{name}: {state}");
+                }
             }
         }
         Some("--preview") => {

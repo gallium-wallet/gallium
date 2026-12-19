@@ -133,6 +133,41 @@ fn message_roundtrip_all_types() {
     assert_eq!(w.sign_message(tr, "x", &sec()), Err(MessageError::Taproot));
 }
 
+/// A device's raw signature (recovery id + compact) becomes the same
+/// BIP-137 text, and is refused for another message or another address.
+#[test]
+fn device_message_signature_is_checked() {
+    use base64::Engine;
+    let w = test_wallet();
+    let net = w.network();
+    for t in [ScriptType::P2shP2wpkh, ScriptType::P2wpkh] {
+        let id = first_receive(&w, t);
+        let sig = w.sign_message(id, "hello", &sec()).unwrap();
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(&sig)
+            .unwrap();
+        let recid = (raw[0] - 27) % 4;
+        assert_eq!(
+            w.message_signature(id, "hello", recid, &raw[1..], net),
+            Ok(sig.clone()),
+            "{t:?}"
+        );
+        assert_eq!(
+            w.message_signature(id, "hellO", recid, &raw[1..], net),
+            Err(MessageError::Recover)
+        );
+        let other = first_receive(&w, ScriptType::P2pkh);
+        assert!(
+            w.message_signature(other, "hello", recid, &raw[1..], net)
+                .is_err()
+        );
+        assert_eq!(
+            w.message_signature(id, "hello", 4, &raw[1..], net),
+            Err(MessageError::Encoding)
+        );
+    }
+}
+
 #[test]
 fn spend_signs_every_script_type() {
     let mut w = test_wallet();

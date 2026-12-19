@@ -396,13 +396,15 @@ export component WalletWizard inherits Window {
         ? "m/48'/" + root.coin + "/" + root.account + "'/2'"
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
+    // Devices whose accounts the signer reads so far (BitBox02, Passport).
+    property <bool> device-reads: root.device == 1 || root.device == 4;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : true)
         : root.page == 3 ? root.source == 2 || root.ms-ready
         : root.page == 4 && (root.source == 0 || root.source == 1 || root.source == 3) ? root.seed-ok
         : root.page == 4 && root.source == 5 ? root.sweep-ready
-        : root.page == 4 && root.source == 2 && root.device == 4 ? root.seed-ok && !root.multisig
-        : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device == 4)) ? !root.scanning && root.any-account
+        : root.page == 4 && root.source == 2 && root.device-reads ? root.seed-ok && !root.multisig
+        : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device-reads)) ? !root.scanning && root.any-account
         : root.page == 6 ? (root.source == 5 ? root.sweep-ready : root.name != "")
         : true;
 
@@ -930,11 +932,23 @@ export component WalletWizard inherits Window {
                 }
 
                 // ---- connect a hardware device
-                if root.page == 4 && root.source == 2 && root.device == 1: DevicePanel {
-                    device: "BitBox02";
-                    howto: "Plug it in and enter its password on the device. A new BitBox02 sets up its own seed first (on its screen).";
-                    status: "Looking for a BitBox02… (prototype: devices are not detected yet)";
-                    extra: "The first time, both screens show a pairing code: check that they match. Gallium reads only public keys; the device shows the first receive address to compare.";
+                if root.page == 4 && root.source == 2 && root.device == 1: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "BitBox02";
+                        howto: "Plug it in with its USB cable. Gallium Signer then asks you to enter its password on the device. A new BitBox02 sets up its own seed first (on its screen, with the BitBoxApp).";
+                        status: root.multisig ? "Multisig with BitBox02 comes later: single-sig only for now." : root.seed-busy ? "Continue on the signer and the BitBox02." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the BitBox02's accounts.";
+                        extra: "The first time, both screens show a pairing code: check that they match and confirm on the BitBox02. The signer reads only public keys; the BitBox02 keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy && !root.multisig;
+                            clicked => { root.scan-device(); }
+                        }
+                    }
                 }
                 if root.page == 4 && root.source == 2 && root.device == 2: DevicePanel {
                     device: "Trezor";

@@ -1,7 +1,7 @@
 //! What a camera reads off an air-gapped device: UR codes (animated QR
 //! parts) and the account exports and PSBTs inside them.
 #![no_main]
-use gallium_core::ur::{self, Progress, Scanner};
+use gallium_hw_qr::ur::{self, Progress, Scanner};
 use libfuzzer_sys::fuzz_target;
 
 const TYPES: [&str; 6] = [

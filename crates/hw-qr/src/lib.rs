@@ -1,0 +1,34 @@
+//! Hardware wallets that talk only through QR codes (air-gapped).
+//!
+//! [`ur`] is the format they share (BC-UR); a [`Profile`] is what differs
+//! per device: its name and the steps to take on it. The signer does the
+//! rest the same way for each: it shows codes on its screen and reads the
+//! device's with the camera.
+
+pub mod ur;
+
+/// One QR device: what the signer tells the user to do on it.
+#[derive(Debug)]
+pub struct Profile {
+    /// Kept in the wallet file (see `gallium_core::types::DEVICES`).
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The device's menu steps to show its account export.
+    pub export: &'static str,
+    /// The device's menu steps to sign a transaction it is shown.
+    pub sign: &'static str,
+}
+
+pub const PASSPORT: Profile = Profile {
+    id: "passport",
+    name: "Passport",
+    export: "Manage Account\n→ Connect Wallet → Sparrow\n→ Single-sig → QR Code.",
+    sign: "Sign with QR Code.",
+};
+
+pub const PROFILES: &[&Profile] = &[&PASSPORT];
+
+/// The QR device with this id.
+pub fn profile(id: &str) -> Option<&'static Profile> {
+    PROFILES.iter().copied().find(|p| p.id == id)
+}

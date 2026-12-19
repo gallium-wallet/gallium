@@ -241,10 +241,10 @@ fn main() {
     {
         let psbt = vec![0x70u8; 700];
         let mut lines = vec![1u8];
-        lines.extend(gallium_core::ur::psbt_parts(&psbt, 60, 4).join("\n").as_bytes());
+        lines.extend(gallium_hw_qr::ur::psbt_parts(&psbt, 60, 4).join("\n").as_bytes());
         put("ur", "psbt-parts", &lines);
         let mut one = vec![1u8];
-        one.extend(gallium_core::ur::psbt_parts(b"psbt", 60, 0)[0].as_bytes());
+        one.extend(gallium_hw_qr::ur::psbt_parts(b"psbt", 60, 0)[0].as_bytes());
         put("ur", "psbt-single", &one);
         let json = format!(
             r#"{{"xfp":"73C5DA0A","bip84":{{"deriv":"m/84'/0'/0'","xpub":"{}"}}}}"#,

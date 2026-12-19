@@ -390,7 +390,7 @@ pub struct HeldSeed {
 pub struct HeldDevice {
     /// `"passport"` (see `gallium_core::types::DEVICES`).
     pub id: String,
-    pub accounts: Vec<gallium_core::ur::Account>,
+    pub accounts: Vec<gallium_core::device::Account>,
 }
 
 impl HeldSeed {
@@ -455,7 +455,7 @@ impl HeldSeed {
     /// A hardware wallet's accounts (no secrets: the device keeps them).
     pub fn from_device(
         id: &str,
-        accounts: Vec<gallium_core::ur::Account>,
+        accounts: Vec<gallium_core::device::Account>,
         chain: Chain,
     ) -> HeldSeed {
         let fingerprint = accounts

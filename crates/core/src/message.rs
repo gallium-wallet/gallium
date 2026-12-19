@@ -31,15 +31,11 @@ pub enum MessageError {
 }
 
 impl Wallet {
-    /// Signs `message` with the key of one of our addresses; returns base64.
-    pub fn sign_message(
-        &self,
-        addr: AddrId,
-        message: &str,
-        secrets: &crate::secrets::Secrets,
-    ) -> Result<String, MessageError> {
+    /// The BIP-137 header base for one of our addresses (the recovery id
+    /// is added to it).
+    fn header_base(&self, addr: AddrId) -> Result<u8, MessageError> {
         let info = &self.addrs[addr];
-        let base = match info.script_type {
+        Ok(match info.script_type {
             ScriptType::P2pkh if info.pubkey.ok_or(MessageError::NoKey)?.compressed => 31,
             ScriptType::P2pkh => 27,
             ScriptType::P2shP2wpkh => 35,
@@ -48,7 +44,48 @@ impl Wallet {
             ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
                 return Err(MessageError::NoKey);
             }
-        };
+        })
+    }
+
+    /// A signature made elsewhere (a hardware wallet: recovery id and the
+    /// 64-byte compact signature) as base64 BIP-137, once it is checked to
+    /// be by this address's key for `message`.
+    pub fn message_signature(
+        &self,
+        addr: AddrId,
+        message: &str,
+        recid: u8,
+        compact: &[u8],
+        network: Network,
+    ) -> Result<String, MessageError> {
+        if recid > 3 || compact.len() != 64 {
+            return Err(MessageError::Encoding);
+        }
+        let mut out = Vec::with_capacity(65);
+        out.push(self.header_base(addr)? + recid);
+        out.extend_from_slice(compact);
+        let sig = B64.encode(out);
+        let info = &self.addrs[addr];
+        let pk = info.pubkey.ok_or(MessageError::NoKey)?;
+        let address = info
+            .script_type
+            .address(&self.secp, &pk, network)
+            .ok_or(MessageError::NoKey)?;
+        match verify_message(&address, &sig, message, network)? {
+            true => Ok(sig),
+            false => Err(MessageError::Recover),
+        }
+    }
+
+    /// Signs `message` with the key of one of our addresses; returns base64.
+    pub fn sign_message(
+        &self,
+        addr: AddrId,
+        message: &str,
+        secrets: &crate::secrets::Secrets,
+    ) -> Result<String, MessageError> {
+        let info = &self.addrs[addr];
+        let base = self.header_base(addr)?;
         let mut sk = self.keychains[info.keychain as usize]
             .private_key(&self.secp, info.path, secrets)
             .ok_or(MessageError::NoKey)?;

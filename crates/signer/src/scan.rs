@@ -172,7 +172,7 @@ fn preview(f: &Frame) -> Image {
 /// The QR codes of a PSBT as images, in the order to show them (plain
 /// parts, then mixed ones: a camera that missed some finishes from those).
 pub fn psbt_images(psbt: &[u8]) -> Vec<Image> {
-    gallium_core::ur::psbt_parts(psbt, FRAGMENT, extra(psbt.len()))
+    gallium_hw_qr::ur::psbt_parts(psbt, FRAGMENT, extra(psbt.len()))
         .iter()
         .map(|p| crate::qr::coarse(p))
         .collect()
@@ -195,11 +195,11 @@ mod tests {
     #[test]
     fn psbt_codes_cover_the_message() {
         let psbt = vec![9u8; 950];
-        let parts = gallium_core::ur::psbt_parts(&psbt, super::FRAGMENT, super::extra(psbt.len()));
-        let mut s = gallium_core::ur::Scanner::new();
+        let parts = gallium_hw_qr::ur::psbt_parts(&psbt, super::FRAGMENT, super::extra(psbt.len()));
+        let mut s = gallium_hw_qr::ur::Scanner::new();
         let mut done = false;
         for p in &parts {
-            if s.receive(p).unwrap() == gallium_core::ur::Progress::Complete {
+            if s.receive(p).unwrap() == gallium_hw_qr::ur::Progress::Complete {
                 done = true;
                 break;
             }

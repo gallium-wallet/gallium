@@ -19,8 +19,8 @@ use bitcoin::{Network, NetworkKind};
 use minicbor::Decoder;
 use minicbor::data::Type;
 
-use crate::device::AccountXpub;
-use crate::types::ScriptType;
+use gallium_core::device::{Account, AccountXpub};
+use gallium_core::types::ScriptType;
 
 /// Longest message accepted (a PSBT with many inputs fits easily).
 pub const MAX_MESSAGE: usize = 4 * 1024 * 1024;
@@ -205,23 +205,6 @@ fn byte_string(cbor: &[u8]) -> Result<&[u8], UrError> {
 }
 
 // ------------------------------------------------------------ accounts
-
-/// An account a device exported: its type and key with origin.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Account {
-    pub script_type: ScriptType,
-    pub key: AccountXpub,
-}
-
-impl Account {
-    /// The account number: the last step of the path (`84'/0'/3'` → 3).
-    pub fn number(&self) -> u32 {
-        match self.key.path.as_ref().last() {
-            Some(ChildNumber::Hardened { index } | ChildNumber::Normal { index }) => *index,
-            None => 0,
-        }
-    }
-}
 
 /// The accounts in a device's export, for `network`.
 pub fn accounts(ur_type: &str, cbor: &[u8], network: Network) -> Result<Vec<Account>, UrError> {
@@ -557,7 +540,7 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
         ) else {
             continue;
         };
-        let (xpub, _) = crate::watch::parse_any_xpub(x).map_err(|e| bad(e.to_string()))?;
+        let (xpub, _) = gallium_core::watch::parse_any_xpub(x).map_err(|e| bad(e.to_string()))?;
         if xpub.network != NetworkKind::from(network) {
             return Err(UrError::Network {
                 got: format!("{:?}", xpub.network),

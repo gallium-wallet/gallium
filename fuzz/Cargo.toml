@@ -14,6 +14,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 gallium-core = { path = "../crates/core" }
+gallium-hw-qr = { path = "../crates/hw-qr" }
 gallium-chain = { path = "../crates/chain", features = ["fuzz"] }
 gallium-pipe = { path = "../crates/pipe" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }

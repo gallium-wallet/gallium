@@ -1,0 +1,126 @@
+//! The interface between Gallium Signer and a connected hardware wallet
+//! (BitBox02 now; Trezor and Ledger later). Each device's driver is a crate
+//! of its own (`gallium-hw-bitbox`, …) holding its vendor library; the
+//! signer only sees this. Air-gapped QR devices are not drivers: see
+//! `gallium-hw-qr`.
+//!
+//! A driver call is one whole session, run on a worker thread: find the
+//! device, wait for it to be unlocked, pair if needed, do the work. On the
+//! way it tells the signer what the device waits for ([`Prompt`]), and it
+//! gives up soon after the user does ([`Ui::cancelled`]).
+//!
+//! The device's own screen is the trust anchor: it shows what it signs and
+//! the addresses it owns. The signer still reviews every transaction from
+//! the PSBT and its own copy of the accounts' public keys, and keeps only
+//! signatures for exactly the transaction it reviewed.
+
+use bitcoin::bip32::{ChildNumber, DerivationPath};
+use bitcoin::{Network, Psbt};
+use gallium_core::device::Account;
+use gallium_core::types::ScriptType;
+
+/// What the device waits for; the signer shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Prompt {
+    /// None plugged in (yet); the driver keeps looking.
+    Connect,
+    /// Plugged in and locked: its password or PIN goes in on the device.
+    Unlock,
+    /// First time on this computer: both screens show this code; the user
+    /// confirms on the device if they match.
+    Pairing(String),
+    /// Talking to the device.
+    Working,
+    /// The device shows something to check and confirm on its screen.
+    Confirm,
+}
+
+/// The signer's side of a driver call.
+pub trait Ui: Send + Sync {
+    /// The device now waits for this.
+    fn prompt(&self, p: Prompt);
+    /// The user gave up (✕); the driver stops at the next chance.
+    fn cancelled(&self) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("cancelled")]
+    Cancelled,
+    #[error("declined on the device")]
+    Declined,
+    #[error("{0}")]
+    Device(String),
+}
+
+/// A kind of USB hardware wallet.
+pub trait Driver: Send + Sync {
+    /// Kept in the wallet file (see `gallium_core::types::DEVICES`).
+    fn id(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    /// Whether one is plugged in (without opening it).
+    fn present(&self) -> bool;
+    /// The single-key accounts `wanted` (type, number) on `network`, with
+    /// their origin (master fingerprint, path). Types the device does not
+    /// do are left out.
+    fn accounts(
+        &self,
+        network: Network,
+        wanted: &[(ScriptType, u32)],
+        ui: &dyn Ui,
+    ) -> Result<Vec<Account>, Error>;
+    /// Signs the inputs whose keys the device holds, after the user checks
+    /// the transaction on the device's screen.
+    fn sign(&self, psbt: &mut Psbt, network: Network, ui: &dyn Ui) -> Result<(), Error>;
+    /// Shows the address at `path` (full path from the master) on the
+    /// device's screen, and returns it as the device worked it out.
+    fn show_address(
+        &self,
+        network: Network,
+        script_type: ScriptType,
+        path: &DerivationPath,
+        ui: &dyn Ui,
+    ) -> Result<String, Error>;
+    /// Signs `message` ("Bitcoin Signed Message") with the key at `path`
+    /// after the user checks it on the device's screen: the recovery id
+    /// and the 64-byte compact signature (the signer checks both and makes
+    /// the BIP-137 text).
+    fn sign_message(
+        &self,
+        network: Network,
+        script_type: ScriptType,
+        path: &DerivationPath,
+        message: &[u8],
+        ui: &dyn Ui,
+    ) -> Result<(u8, [u8; 64]), Error> {
+        let _ = (network, script_type, path, message, ui);
+        Err(Error::Device(format!(
+            "{} cannot sign messages here yet",
+            self.name()
+        )))
+    }
+}
+
+/// The standard path of a single-key account: purpose' / coin' / account'.
+pub fn account_path(script_type: ScriptType, network: Network, account: u32) -> DerivationPath {
+    let coin = if network == Network::Bitcoin { 0 } else { 1 };
+    let h = |index| ChildNumber::Hardened { index };
+    DerivationPath::from(vec![h(script_type.purpose()), h(coin), h(account)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standard_paths() {
+        assert_eq!(
+            account_path(ScriptType::P2wpkh, Network::Bitcoin, 2).to_string(),
+            "84'/0'/2'"
+        );
+        assert_eq!(
+            account_path(ScriptType::P2tr, Network::Testnet, 0).to_string(),
+            "86'/1'/0'"
+        );
+    }
+}

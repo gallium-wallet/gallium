@@ -241,7 +241,7 @@ pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
 
 /// Hardware wallets a wallet can sign with: (id kept in the wallet file,
 /// name shown).
-pub const DEVICES: [(&str, &str); 1] = [("passport", "Passport")];
+pub const DEVICES: [(&str, &str); 2] = [("passport", "Passport"), ("bitbox02", "BitBox02")];
 
 /// The name of a hardware wallet by its id (the id itself if unknown).
 pub fn device_name(id: &str) -> &str {

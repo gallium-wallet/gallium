@@ -151,6 +151,26 @@ pub struct AccountXpub {
     pub xpub: Xpub,
 }
 
+/// An account a hardware wallet gave: its type and key with origin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub script_type: crate::types::ScriptType,
+    pub key: AccountXpub,
+}
+
+impl Account {
+    /// The account number: the last step of the path (`84'/0'/3'` → 3).
+    pub fn number(&self) -> u32 {
+        match self.key.path.as_ref().last() {
+            Some(
+                bitcoin::bip32::ChildNumber::Hardened { index }
+                | bitcoin::bip32::ChildNumber::Normal { index },
+            ) => *index,
+            None => 0,
+        }
+    }
+}
+
 /// The accounts of a wallet whose keys are elsewhere (a hardware wallet).
 pub struct Accounts<'a>(pub &'a [AccountXpub]);
 

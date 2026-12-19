@@ -103,6 +103,16 @@ fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
+/// The wizard's device card (`Devices` in wizards.slint) as a device id,
+/// for the devices that work so far.
+fn wizard_device(card: i32) -> Option<&'static str> {
+    match card {
+        1 => Some("bitbox02"),
+        4 => Some("passport"),
+        _ => None,
+    }
+}
+
 fn field(k: &str, v: impl Into<String>) -> Field {
     Field {
         key: k.into(),
@@ -3351,6 +3361,7 @@ impl App {
             return;
         };
         let w = s.wallet.borrow();
+        let device_kind: String;
         d.set_window_title(format!("Wallet information — {}", w.name).into());
         d.set_fields(vm(vec![
             field("Name", w.name.clone()),
@@ -3366,10 +3377,11 @@ impl App {
                         "multisig · some keys on the signer"
                     }
                 } else if let Some(dev) = &w.device {
-                    match gallium_core::types::device_name(dev) {
-                        "Passport" => "hardware wallet · signs on Passport",
-                        _ => "hardware wallet",
-                    }
+                    device_kind = format!(
+                        "hardware wallet · signs on {}",
+                        gallium_core::types::device_name(dev)
+                    );
+                    &device_kind
                 } else if w.is_watch_only() {
                     "watch-only · no keys"
                 } else if w.has_seed() {
@@ -3649,10 +3661,13 @@ impl App {
     }
 
     /// A hardware wallet's accounts, read by the signer (Passport: its
-    /// animated QR export, with the signer's camera). Kept on the signer
-    /// and looked up like a typed seed's.
+    /// animated QR export, with the signer's camera; BitBox02: over USB).
+    /// Kept on the signer and looked up like a typed seed's.
     fn wizard_scan_device(&mut self) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let Some(device) = wizard_device(d.get_device()) else {
             return;
         };
         let chain = Self::wizard_chain(&d);
@@ -3661,8 +3676,8 @@ impl App {
         d.set_seed_ok(false);
         d.set_seed_status("".into());
         self.signer.call(
-            Request::ScanAccounts {
-                device: "passport".into(),
+            Request::DeviceAccounts {
+                device: device.into(),
                 network: chain.name().into(),
             },
             Purpose::WizardSeed { typed: true, chain },
@@ -3721,7 +3736,10 @@ impl App {
         d.set_seed_status(
             if d.get_source() == 2 {
                 format!(
-                    "Read from Passport · fingerprint {fingerprint} · {n} account{}",
+                    "Read from {} · fingerprint {fingerprint} · {n} account{}",
+                    wizard_device(d.get_device())
+                        .map(gallium_core::types::device_name)
+                        .unwrap_or("the device"),
                     if n == 1 { "" } else { "s" }
                 )
             } else {
@@ -4252,9 +4270,9 @@ impl App {
             );
             return;
         }
-        let passport = source == 2 && d.get_device() == 4;
+        let device = source == 2 && wizard_device(d.get_device()).is_some();
         match source {
-            _ if source == 0 || source == 1 || source == 3 || passport => {
+            _ if source == 0 || source == 1 || source == 3 || device => {
                 let Some((seed, _)) = self.wiz_seed else {
                     return fail(&d, "The signer has nothing for this yet: go back a step.");
                 };

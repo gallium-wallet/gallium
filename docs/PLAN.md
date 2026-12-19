@@ -364,7 +364,7 @@ distinct accent colour, always shown in the title bar).
 | Device | Transport | Library | Notes |
 |---|---|---|---|
 | Foundation Passport | animated QR (BC-UR) both ways, microSD | `ur`, own AVFoundation capture (`crates/camera`), `rqrr` | done (single-sig, macOS camera); also covers SeedSigner/Keystone/Jade |
-| BitBox02 | USB, Noise pairing | `bitbox-api` | |
+| BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` | done (single-sig; simulator-tested, real device untested) |
 | Trezor | USB | `trezor-client` | own protocol, PSBT translation |
 | Tangem | NFC via USB PC/SC reader | `pcsc` + Tangem protocol | experimental; Macs have no NFC; card has no screen → blind signing |
 | Ledger | USB HID (APDU) | Ledger's Rust Bitcoin-app client | testable on the Speculos emulator without a device |
@@ -378,6 +378,52 @@ take them on the device (the signer shows "on device"); Trezor Model One
 shows scrambled digits and the signer a blank 3×3 grid (positions only).
 Trezor Safe 7 Bluetooth: documented for Trezor Suite only (THP); USB
 first. Satscard/Tangem wait for an NFC reader (Satscard as Import → sweep).
+
+### Crates (decided 2026-12-19)
+
+Each device's code is a crate of its own; only the signer links them, and
+the main app knows device ids and names only (`core::types::DEVICES`).
+
+- `crates/hw` (`gallium-hw`): the interface every USB driver implements
+  (`Driver`: present, accounts, sign, show_address) and the `Prompt`s it
+  sends while it works (connect, unlock, pairing code, working, confirm);
+  `Ui::cancelled` lets ✕ stop it. A driver call is one whole session on a
+  worker thread (find, unlock, pair, work). Standard account paths.
+- `crates/usb` (`gallium-usb`): HID through `hidapi` (IOKit backend on
+  macOS, pure-Rust hidraw on Linux, Win32 on Windows); the only crate that
+  touches USB. Trezor (WebUSB, libusb) will add raw USB here.
+- `crates/hw-qr` (`gallium-hw-qr`): BC-UR (was `core::ur`) and a
+  `Profile` per QR device (name, menu steps); Keystone, SeedSigner and
+  Jade are a profile each. `crates/camera` stays the capture.
+- `crates/hw-bitbox` (`gallium-hw-bitbox`): the BitBox02 driver.
+  Later `hw-trezor`, `hw-ledger`, `hw-tangem` the same way.
+- In the signer: `hw.rs` maps ids to drivers, each behind a cargo feature
+  (`bitbox`, on by default); `device::on_device` runs a driver call and
+  shows its prompts. `Account` (type + `AccountXpub`) moved to
+  `core::device`.
+
+### BitBox02 (done 2026-12-19; pipe protocol 8)
+
+- `Request::ScanAccounts` became `DeviceAccounts` (any device id).
+- **Wizard**: Hardware → BitBox02 → "Read it on the signer": plug in,
+  unlock on the device, first time compare the pairing code on both
+  screens and confirm on the device. Reads segwit, nested and taproot
+  accounts 0–4 (no legacy: the BitBox02 does not do P2PKH single-sig),
+  checked for network and depth, then lookup and ticks as for Passport.
+- **Signing**: the signer's review and policy first; ✓ sends the PSBT, the
+  BitBox02 shows the transaction and signs; only its signatures for the
+  reviewed transaction are kept (`take_signatures`). The PSBT needs the
+  previous transactions of non-taproot inputs (the builder adds them).
+- **Show address**: a third page shows the address on the BitBox02 too
+  and compares what it works out.
+- **Pairing** (Noise channel key + paired devices) in
+  `<config>/Gallium/signer/bitbox02.json`, owner-only; no wallet keys.
+- **Testing**: `./build.sh sim` downloads BitBox's firmware simulator
+  (checksum from bitbox-api's tests), runs it as x86-64 in Docker and runs
+  `crates/hw-bitbox/examples/simulator.rs`: pairing, accounts against the
+  simulator's known seed, address on screen, a signed PSBT that verifies.
+- Not yet: multisig (script config registration), message signing, a
+  real-device run, Linux udev rules note for users.
 
 ### Foundation Passport (done 2026-12-19; pipe protocol 7)
 
@@ -401,7 +447,7 @@ first. Satscard/Tangem wait for an NFC reader (Satscard as Import → sweep).
   responsibility disclaimed (`harden::spawn`, posix_spawn) so it asks
   for itself; macOS still files the permission under Gallium. Linux (V4L2) and Windows (Media
   Foundation): later.
-- **UR** (`core::ur`): `Scanner` collects fountain-coded parts (any
+- **UR** (`gallium-hw-qr`, was `core::ur`): `Scanner` collects fountain-coded parts (any
   order, repeats fine); part headers are checked before the decoder
   allocates (at most 20 000 parts, 4 MiB). Account exports:
   `crypto-account` (Passport → Connect Wallet → Sparrow → Single-sig →
@@ -412,7 +458,7 @@ first. Satscard/Tangem wait for an NFC reader (Satscard as Import → sweep).
   correction so the codes stay coarse on the small screen, 250 ms per
   code, plain parts then as many mixed ones. Fuzz target `ur`.
 - **Wizard**: Hardware → Passport → "Open camera on the signer" →
-  `ScanAccounts` → the signer reads the export and keeps the accounts
+  `DeviceAccounts` (was `ScanAccounts`) → the signer reads the export and keeps the accounts
   like a seed (public keys only) → `SeedReady` → lookup and ticks as for
   a typed seed (only the exported accounts; no other path) →
   `CreateFromSeed` shows each account's first address and writes a

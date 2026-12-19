@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -199,12 +199,14 @@ pub enum Request {
         keys: Vec<KeySpec>,
         dust: u64,
     },
-    /// *Device*: reads a hardware wallet's account export with the
-    /// signer's camera (`device`: `"passport"`; animated QR, BC-UR). The
-    /// signer keeps the accounts (public keys only) like a seed and answers
-    /// [`Response::SeedReady`]; [`Request::CreateFromSeed`] then makes a
-    /// wallet that signs on that device.
-    ScanAccounts {
+    /// *Device*: reads a hardware wallet's accounts (`device`, an id of
+    /// `gallium_core::types::DEVICES`): a QR device's export with the
+    /// signer's camera (`"passport"`), or a USB device's keys
+    /// (`"bitbox02"`). The signer keeps the accounts (public keys only)
+    /// like a seed and answers [`Response::SeedReady`];
+    /// [`Request::CreateFromSeed`] then makes a wallet that signs on that
+    /// device.
+    DeviceAccounts {
         device: String,
         network: String,
     },

@@ -8,6 +8,8 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -306,13 +308,24 @@ enum Step {
     Entropy(Box<EntropyStep>),
     /// The camera is reading QR codes; done once a whole message is in.
     Scan(Box<ScanStep>),
+    /// A USB hardware wallet is at work (worker thread); ✕ stops it.
+    Hardware(Box<HwStep>),
+}
+
+/// A driver call on its worker thread (see [`Device::on_device`]).
+struct HwStep {
+    name: &'static str,
+    /// What to check on the device when it asks for confirmation.
+    confirm: String,
+    cancel: Arc<AtomicBool>,
+    done: OnWork,
 }
 
 type OnScanned = Box<dyn FnOnce(&mut Device, u64, String, Vec<u8>)>;
 
 struct ScanStep {
     live: Option<scan::Live>,
-    reader: gallium_core::ur::Scanner,
+    reader: gallium_hw_qr::ur::Scanner,
     title: String,
     hint: String,
     progress: String,
@@ -593,7 +606,11 @@ impl Device {
                     self.show_new_words(call, m, passphrase, chain);
                 }
             }
-            Some(Flow { call, .. }) => {
+            Some(Flow { call, step }) => {
+                if let Step::Hardware(h) = &step {
+                    // The driver gives up at its next read.
+                    h.cancel.store(true, Ordering::Relaxed);
+                }
                 self.reply(
                     call,
                     Response::Error {
@@ -708,7 +725,7 @@ impl Device {
                 | Request::CreateMultisig { .. }
                 | Request::SignHeld { .. }
                 | Request::CreateFromSeed { .. }
-                | Request::ScanAccounts { .. }
+                | Request::DeviceAccounts { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
                 | Request::OpenWallet { .. }
@@ -833,7 +850,9 @@ impl Device {
                 network,
             } => self.enter_shares(id, words, passphrase, &network),
             Request::EnterKeys { network } => self.enter_keys(id, &network),
-            Request::ScanAccounts { device, network } => self.scan_accounts(id, &device, &network),
+            Request::DeviceAccounts { device, network } => {
+                self.device_accounts(id, &device, &network)
+            }
             Request::EnterBrain { network } => self.enter_brain(id, &network),
             Request::CreateFromKeys {
                 seed,
@@ -2733,6 +2752,11 @@ impl Device {
             .take(80)
             .collect();
         let summary = format!("“{first}” with {a}");
+        if let Some(dev) = restored.device.clone() {
+            return self.sign_message_on_device(
+                call, wallet, &dev, restored, id, a, origin, message, summary,
+            );
+        }
         let pages = vec![
             text("SIGN MESSAGE", "", &message),
             address("WITH ADDRESS", "", &a.to_string(), &origin, true),
@@ -2770,6 +2794,84 @@ impl Device {
                 });
             },
         )
+    }
+
+    /// A message for a hardware wallet to sign: shown here, then checked
+    /// and signed on the device; its signature is checked against the
+    /// address before it goes back.
+    #[allow(clippy::too_many_arguments)]
+    fn sign_message_on_device(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        dev: &str,
+        restored: gallium_core::wallet::Wallet,
+        id: gallium_core::wallet::AddrId,
+        a: bitcoin::Address,
+        origin: String,
+        message: String,
+        summary: String,
+    ) -> Result<(), String> {
+        let name = gallium_core::types::device_name(dev);
+        let driver =
+            crate::hw::driver(dev).ok_or(format!("message signing with {name} comes later"))?;
+        let info = restored.addr(id);
+        let script_type = info.script_type;
+        let path = restored.keychains()[info.keychain as usize]
+            .full_path(info.path)
+            .map(|(_, p)| p)
+            .ok_or("this address has no path on the device")?;
+        let net = self.wallets.get(wallet)?.network();
+        let pages = vec![
+            text("SIGN MESSAGE", "", &message),
+            address("WITH ADDRESS", "", &a.to_string(), &origin, true),
+            text(
+                &format!("SIGN ON {}", name.to_uppercase()),
+                "Sign message",
+                &format!("BIP-137 signature\n\n✓ sends it to {name};\ncheck it there and confirm."),
+            ),
+        ];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let name = driver.name();
+            let bytes = message.clone().into_bytes();
+            d.on_device(
+                call,
+                driver,
+                "Check the message and\naddress on its screen,\nthen confirm there.".into(),
+                move |dr, ui| dr.sign_message(net, script_type, &path, &bytes, ui),
+                move |d, call, r| {
+                    let sig = r
+                        .map_err(|e| hw_failed(name, e))
+                        .and_then(|(recid, compact)| {
+                            restored
+                                .message_signature(id, &message, recid, &compact, net)
+                                .map_err(|e| failed(format!("{name}'s signature: {e}")))
+                        });
+                    match sig {
+                        Ok(signature) => d.approved(
+                            call,
+                            wallet,
+                            Approval {
+                                time: now(),
+                                kind: ApprovalKind::Message,
+                                txid: None,
+                                sent: 0,
+                                fee: 0,
+                                summary,
+                            },
+                            Response::MessageSigned { signature },
+                            result(
+                                true,
+                                &format!("Signed on {name}.\nSent back to the wallet."),
+                            ),
+                        ),
+                        Err(res) => d.finish(call, res, None),
+                    }
+                },
+            )
+        });
+        Ok(())
     }
 
     /// Shows an address the signer derives itself, with a QR code. With
@@ -2824,7 +2926,7 @@ impl Device {
             body.push_str("\nfrom the xpub; unlock to prove");
         }
         let s = a.to_string();
-        let pages = vec![
+        let mut pages = vec![
             address(title, "", &s, &body, proven),
             Page {
                 qr: crate::qr::image(&s),
@@ -2832,6 +2934,25 @@ impl Device {
                 ..page(QR, "QR")
             },
         ];
+        // A USB device's own address, to compare on its screen.
+        let on_device = restored
+            .device
+            .as_deref()
+            .and_then(crate::hw::driver)
+            .zip(kc.full_path(info.path));
+        if let Some((driver, (_, path))) = on_device {
+            let (net, script_type, name) = (w.network(), info.script_type, driver.name());
+            pages.push(text(
+                &format!("ON {}", name.to_uppercase()),
+                "Compare",
+                &format!("✓ shows this address\non {name} too."),
+            ));
+            self.bring_to_front();
+            self.pages(call, pages, move |d, call| {
+                d.address_on_device(call, driver, net, script_type, path, s)
+            });
+            return Ok(());
+        }
         self.bring_to_front();
         self.pages(call, pages, |d, call| {
             d.reply(call, Response::AddressShown);
@@ -2918,7 +3039,7 @@ impl Device {
         };
         let step = ScanStep {
             live: Some(live),
-            reader: gallium_core::ur::Scanner::new(),
+            reader: gallium_hw_qr::ur::Scanner::new(),
             title: title.into(),
             hint: hint.into(),
             progress: String::new(),
@@ -2965,7 +3086,7 @@ impl Device {
         }
         for c in codes {
             match s.reader.receive(&c) {
-                Ok(gallium_core::ur::Progress::Complete) => {
+                Ok(gallium_hw_qr::ur::Progress::Complete) => {
                     let (kind, data) = s
                         .reader
                         .message()
@@ -2974,7 +3095,7 @@ impl Device {
                     drop_later(s.live.take());
                     return (s.then)(self, call, kind, data);
                 }
-                Ok(gallium_core::ur::Progress::Part { done, total }) => {
+                Ok(gallium_hw_qr::ur::Progress::Part { done, total }) => {
                     s.progress = format!("{done} of {total} parts");
                     s.problem.clear();
                 }
@@ -3031,58 +3152,105 @@ impl Device {
         }
     }
 
-    /// Reads a hardware wallet's account export with the camera and keeps
-    /// the accounts like a seed (public keys only).
-    fn scan_accounts(&mut self, call: u64, device: &str, network: &str) -> Result<(), String> {
+    /// Reads a hardware wallet's accounts and keeps them like a seed
+    /// (public keys only): a QR device's export with the camera, or a USB
+    /// device's keys from its driver.
+    fn device_accounts(&mut self, call: u64, device: &str, network: &str) -> Result<(), String> {
         let chain = Chain::parse(network).ok_or("unknown network")?;
-        if device != "passport" {
-            return Err(format!("unknown device {device:?}"));
-        }
         self.room_to_hold()?;
+        if let Some(p) = gallium_hw_qr::profile(device) {
+            return self.qr_accounts(call, p, chain);
+        }
+        let driver = crate::hw::driver(device).ok_or(format!("unknown device {device:?}"))?;
+        let (id, name) = (driver.id(), driver.name());
+        let wanted: Vec<(ScriptType, u32)> =
+            [ScriptType::P2wpkh, ScriptType::P2shP2wpkh, ScriptType::P2tr]
+                .into_iter()
+                .flat_map(|t| (0..LOOKUP_ACCOUNTS).map(move |n| (t, n)))
+                .collect();
+        let net = chain.network();
+        self.on_device(
+            call,
+            driver,
+            "Confirm on the device\nif it asks.".into(),
+            move |dr, ui| dr.accounts(net, &wanted, ui),
+            move |d, call, r| match r {
+                Ok(accounts) if accounts.is_empty() => {
+                    d.finish(call, failed(format!("{name} gave no accounts")), None)
+                }
+                Ok(accounts) => d.device_read(call, id, name, accounts, chain),
+                Err(e) => d.finish(call, hw_failed(name, e), None),
+            },
+        );
+        Ok(())
+    }
+
+    fn qr_accounts(
+        &mut self,
+        call: u64,
+        p: &'static gallium_hw_qr::Profile,
+        chain: Chain,
+    ) -> Result<(), String> {
+        let name = p.name;
         let intro = text(
-            "PASSPORT",
-            "Connect Passport",
-            "On Passport: Manage Account\n→ Connect Wallet → Sparrow\n→ Single-sig → QR Code.\n\n✓ opens the camera here.",
+            &name.to_uppercase(),
+            &format!("Connect {name}"),
+            &format!("On {name}: {}\n\n✓ opens the camera here.", p.export),
         );
         self.bring_to_front();
         self.pages(call, vec![intro], move |d, call| {
             d.scan(
                 call,
-                "SCAN PASSPORT",
-                "Hold up Passport's\nQR code.",
-                move |d, call, kind, data| match gallium_core::ur::accounts(&kind, &data, chain.network()) {
-                    Ok(accounts) => {
-                        let held = HeldSeed::from_device("passport", accounts, chain);
-                        let fingerprint = held.fingerprint.clone();
-                        let keys = held.device_keys();
-                        let n = keys.len();
-                        let seed = d.hold(held);
-                        let body = format!(
-                            "Read {n} account{} from\nPassport [{fingerprint}].\n\nGallium looks up\ntheir history now.",
-                            if n == 1 { "" } else { "s" }
-                        );
-                        d.finish(
-                            call,
-                            Response::SeedReady {
-                                seed,
-                                fingerprint,
-                                passphrase: false,
-                                accounts: keys,
-                            },
-                            Some(result(true, &body)),
-                        )
-                    }
-                    Err(e) => d.finish(call, failed(format!("Passport's export: {e}")), None),
+                &format!("SCAN {}", name.to_uppercase()),
+                &format!("Hold up {name}'s\nQR code."),
+                move |d, call, kind, data| match gallium_hw_qr::ur::accounts(
+                    &kind,
+                    &data,
+                    chain.network(),
+                ) {
+                    Ok(accounts) => d.device_read(call, p.id, name, accounts, chain),
+                    Err(e) => d.finish(call, failed(format!("{name}'s export: {e}")), None),
                 },
             )
         });
         Ok(())
     }
 
-    /// A wallet whose keys are on an air-gapped device: the signer reviews
-    /// (from the accounts' public keys), shows the PSBT as QR codes, reads
-    /// the signed one back and keeps only signatures for the transaction
-    /// it reviewed.
+    /// A device's accounts are in: kept like a seed, sent to the app to
+    /// look up.
+    fn device_read(
+        &mut self,
+        call: u64,
+        id: &str,
+        name: &str,
+        accounts: Vec<gallium_core::device::Account>,
+        chain: Chain,
+    ) {
+        let held = HeldSeed::from_device(id, accounts, chain);
+        let fingerprint = held.fingerprint.clone();
+        let keys = held.device_keys();
+        let n = keys.len();
+        let seed = self.hold(held);
+        let body = format!(
+            "Read {n} account{} from\n{name} [{fingerprint}].\n\nGallium looks up\ntheir history now.",
+            if n == 1 { "" } else { "s" }
+        );
+        self.finish(
+            call,
+            Response::SeedReady {
+                seed,
+                fingerprint,
+                passphrase: false,
+                accounts: keys,
+            },
+            Some(result(true, &body)),
+        )
+    }
+
+    /// A wallet whose keys are on a hardware wallet: the signer reviews
+    /// (from the accounts' public keys, policy included), then the device
+    /// signs (QR codes both ways, or over USB) and the signer keeps only
+    /// signatures for the transaction it reviewed.
     fn sign_on_device(
         &mut self,
         call: u64,
@@ -3090,6 +3258,14 @@ impl Device {
         psbt: Psbt,
         dev: &str,
     ) -> Result<(), String> {
+        let qr = gallium_hw_qr::profile(dev);
+        let driver = match qr {
+            Some(_) => None,
+            None => Some(crate::hw::driver(dev).ok_or(format!(
+                "this signer cannot talk to {} (device {dev:?})",
+                gallium_core::types::device_name(dev)
+            ))?),
+        };
         let (review, violations) = self.review(wallet, &psbt)?;
         if !violations.is_empty() {
             let why = violations
@@ -3111,55 +3287,54 @@ impl Device {
         }
         let name = gallium_core::types::device_name(dev).to_string();
         let mut pages = review_pages(&review);
-        // The last page is hold-to-sign; here ✓ shows it to the device.
+        // The last page is hold-to-sign; here ✓ hands it to the device.
         if let Some(last) = pages.pop() {
+            let how = if qr.is_some() {
+                format!("✓ shows it to {name}\nas QR codes.")
+            } else {
+                format!("✓ sends it to {name};\nconfirm there.")
+            };
             pages.push(text(
                 &format!("SIGN ON {}", name.to_uppercase()),
                 &last.big,
-                &format!("{}\n\n✓ shows it to {name}\nas QR codes.", last.body),
+                &format!("{}\n\n{how}", last.body),
             ));
         }
+        if let Some(driver) = driver {
+            let net = self.wallets.get(wallet)?.network();
+            self.pages(call, pages, move |d, call| {
+                let mut signed = psbt.clone();
+                let name = driver.name();
+                d.on_device(
+                    call,
+                    driver,
+                    "Check the amounts and\naddresses on its screen,\nthen confirm there.".into(),
+                    move |dr, ui| dr.sign(&mut signed, net, ui).map(|_| signed),
+                    move |d, call, r| match r {
+                        Ok(signed) => d.device_signed(call, wallet, psbt, &signed, &review, name),
+                        Err(e) => d.finish(call, hw_failed(name, e), None),
+                    },
+                )
+            });
+            return Ok(());
+        }
+        let p = qr.expect("a QR device");
         self.pages(call, pages, move |d, call| {
             let codes = scan::psbt_images(&psbt.serialize());
-            let hint = format!("{name}: Sign with QR Code.\n✓ once it shows its own.");
-            d.show_codes(call, "SCAN WITH PASSPORT", &hint, codes, move |d, call| {
+            let hint = format!("{name}: {}\n✓ once it shows its own.", p.sign);
+            let title = format!("SCAN WITH {}", name.to_uppercase());
+            d.show_codes(call, &title, &hint, codes, move |d, call| {
                 d.scan(
                     call,
                     "READ SIGNED",
-                    "Hold up Passport's\nsigned QR code.",
+                    &format!("Hold up {name}'s\nsigned QR code."),
                     move |d, call, kind, data| {
-                        let mut psbt = psbt;
-                        let r = gallium_core::ur::psbt_of(&kind, &data)
+                        let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
                             .map_err(|e| e.to_string())
-                            .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")))
-                            .and_then(|signed| {
-                                gallium_core::device::take_signatures(&mut psbt, &signed)
-                                    .map_err(|e| e.to_string())
-                            });
+                            .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")));
                         match r {
-                            Ok(0) => d.finish(
-                                call,
-                                failed("Passport signed nothing (was it the right wallet?)"),
-                                None,
-                            ),
-                            Ok(_) => {
-                                let approval = Approval {
-                                    time: now(),
-                                    kind: ApprovalKind::Transaction,
-                                    txid: Some(psbt.unsigned_tx.compute_txid().to_string()),
-                                    sent: review.sending(),
-                                    fee: review.fee,
-                                    summary: tx_summary(&review),
-                                };
-                                d.approved(
-                                    call,
-                                    wallet,
-                                    approval,
-                                    Response::PsbtSigned {
-                                        psbt: psbt.to_string(),
-                                    },
-                                    result(true, "Signed on Passport.\nSent back to the wallet."),
-                                )
+                            Ok(signed) => {
+                                d.device_signed(call, wallet, psbt, &signed, &review, &name)
                             }
                             Err(e) => d.finish(call, failed(e), None),
                         }
@@ -3168,6 +3343,152 @@ impl Device {
             });
         });
         Ok(())
+    }
+
+    /// The device's signed PSBT is back: its signatures go into the one
+    /// reviewed (only if it is the same transaction), then the approval is
+    /// logged and the PSBT sent.
+    fn device_signed(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        mut psbt: Psbt,
+        signed: &Psbt,
+        review: &gallium_core::device::Review,
+        name: &str,
+    ) {
+        match gallium_core::device::take_signatures(&mut psbt, signed) {
+            Ok(0) => self.finish(
+                call,
+                failed(format!("{name} signed nothing (was it the right wallet?)")),
+                None,
+            ),
+            Ok(_) => {
+                let approval = Approval {
+                    time: now(),
+                    kind: ApprovalKind::Transaction,
+                    txid: Some(psbt.unsigned_tx.compute_txid().to_string()),
+                    sent: review.sending(),
+                    fee: review.fee,
+                    summary: tx_summary(review),
+                };
+                self.approved(
+                    call,
+                    wallet,
+                    approval,
+                    Response::PsbtSigned {
+                        psbt: psbt.to_string(),
+                    },
+                    result(
+                        true,
+                        &format!("Signed on {name}.\nSent back to the wallet."),
+                    ),
+                )
+            }
+            Err(e) => self.finish(call, failed(e.to_string()), None),
+        }
+    }
+
+    // -------------------------------------------------------- USB devices
+
+    /// Runs `job` with a USB device's driver on a worker thread; the
+    /// screen follows what the device waits for, ✕ stops it, and `done`
+    /// gets the result here. `confirm`: what to check when the device asks.
+    fn on_device<T: Send + 'static>(
+        &mut self,
+        call: u64,
+        driver: Arc<dyn gallium_hw::Driver>,
+        confirm: String,
+        job: impl FnOnce(&dyn gallium_hw::Driver, &dyn gallium_hw::Ui) -> Result<T, gallium_hw::Error>
+        + Send
+        + 'static,
+        done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
+    ) {
+        let name = driver.name();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.show(
+            LED_WAITING,
+            vec![hw_page(name, &gallium_hw::Prompt::Working, &confirm)],
+        );
+        self.flow = Some(Flow {
+            call,
+            step: Step::Hardware(Box::new(HwStep {
+                name,
+                confirm,
+                cancel: cancel.clone(),
+                done: Box::new(move |d, call, r| {
+                    let r = *r
+                        .downcast::<Result<T, gallium_hw::Error>>()
+                        .expect("driver result type");
+                    done(d, call, r)
+                }),
+            })),
+        });
+        self.bring_to_front();
+        std::thread::spawn(move || {
+            let ui = crate::hw::Relay { call, cancel };
+            let r: Box<dyn Any + Send> = Box::new(job(&*driver, &ui));
+            let _ = slint::invoke_from_event_loop(move || {
+                with_device(|d| match d.flow.take() {
+                    Some(Flow {
+                        call: c,
+                        step: Step::Hardware(h),
+                    }) if c == call => (h.done)(d, call, r),
+                    other => d.flow = other,
+                })
+            });
+        });
+    }
+
+    /// A driver's prompt, for the call it belongs to (if still running).
+    pub fn hw_prompt(&mut self, call: u64, p: gallium_hw::Prompt) {
+        let page = match &self.flow {
+            Some(Flow {
+                call: c,
+                step: Step::Hardware(h),
+            }) if *c == call => hw_page(h.name, &p, &h.confirm),
+            _ => return,
+        };
+        let led = if p == gallium_hw::Prompt::Working {
+            LED_WAITING
+        } else {
+            LED_ALERT
+        };
+        self.show(led, vec![page]);
+    }
+
+    /// Shows an address of a USB-device wallet on the device, to compare.
+    fn address_on_device(
+        &mut self,
+        call: u64,
+        driver: Arc<dyn gallium_hw::Driver>,
+        net: bitcoin::Network,
+        script_type: ScriptType,
+        path: bitcoin::bip32::DerivationPath,
+        addr: String,
+    ) {
+        let name = driver.name();
+        self.on_device(
+            call,
+            driver,
+            format!("Does it show\n{addr}?\nConfirm there."),
+            move |dr, ui| dr.show_address(net, script_type, &path, ui),
+            move |d, call, r| match r {
+                Ok(shown) if shown == addr => d.finish(
+                    call,
+                    Response::AddressShown,
+                    Some(result(true, &format!("{name} has\nthe same address."))),
+                ),
+                Ok(shown) => d.finish(
+                    call,
+                    failed(format!(
+                        "{name} works out another address ({shown}): do not use this one"
+                    )),
+                    None,
+                ),
+                Err(e) => d.finish(call, hw_failed(name, e), None),
+            },
+        );
     }
 
     /// The review, worked out from the PSBT and the signer's own keys, and
@@ -3284,6 +3605,45 @@ impl Device {
 }
 
 /// Seconds since 1970 on the signer's clock.
+/// The screen while a USB device works (see [`gallium_hw::Prompt`]).
+pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
+    use gallium_hw::Prompt;
+    match p {
+        Prompt::Connect => text(
+            "CONNECT",
+            &format!("Plug in {name}"),
+            "Connect it with its\nUSB cable.\n\n✕ stops.",
+        ),
+        Prompt::Unlock => text(
+            "UNLOCK",
+            &format!("Unlock {name}"),
+            "Enter its password\non the device.\n\n✕ stops.",
+        ),
+        Prompt::Pairing(code) => text(
+            "PAIRING",
+            "Pairing code",
+            &format!("{code}\n\nThe same code on {name}?\nThen confirm there."),
+        ),
+        Prompt::Working => text("DEVICE", "…", &format!("Talking to {name}…")),
+        Prompt::Confirm => text("CONFIRM", &format!("On {name}"), confirm),
+    }
+}
+
+/// A driver's error as the answer to the app.
+fn hw_failed(name: &str, e: gallium_hw::Error) -> Response {
+    match e {
+        gallium_hw::Error::Cancelled => Response::Error {
+            code: ErrorCode::Rejected,
+            message: "rejected on the signer".into(),
+        },
+        gallium_hw::Error::Declined => Response::Error {
+            code: ErrorCode::Rejected,
+            message: format!("declined on {name}"),
+        },
+        gallium_hw::Error::Device(m) => failed(m),
+    }
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

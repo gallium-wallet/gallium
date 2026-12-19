@@ -12,6 +12,9 @@
 #   ./build.sh windows    Windows x86_64 + arm64: dist/windows-*/gallium.exe
 #   ./build.sh shots      render every window headlessly to dist/shots/*.png
 #                         (and the signer's screens to dist/signer-shots/)
+#   ./build.sh sim        the BitBox02 driver against BitBox's firmware
+#                         simulator (downloaded once to dist/sim, checksum
+#                         checked; runs as x86-64 in Docker)
 #   ./build.sh fuzz [T] [S]  run fuzz target T (default: all) for S seconds
 #                         each (default 60); crashes land in fuzz/artifacts/
 #   ./build.sh all        check, macos, linux, windows
@@ -36,7 +39,7 @@ builder() {
 # run <shell script>: runs in the build container with the repo at /src.
 run() {
   tty=; [ -t 1 ] && tty=-t
-  docker run --rm $tty \
+  docker run --rm $tty ${RUN_NET:+--network "$RUN_NET"} \
     -v "$PWD":/src \
     -v gallium-cargo-registry:/usr/local/cargo/registry \
     -v gallium-cargo-git:/usr/local/cargo/git \
@@ -53,10 +56,32 @@ build_check() {
     echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
                       GALLIUM_STYLE=cupertino cargo clippy -p gallium-gui --features screenshot --locked -- -D warnings
                       cargo clippy -p gallium-signer --features screenshot --locked -- -D warnings
-                      # The camera code only builds for macOS.
-                      cargo-zigbuild clippy -p gallium-camera -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
+                      # The camera only builds for macOS; USB has a macOS backend of its own.
+                      cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-hw-bitbox -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
     echo "== test";   cargo test --workspace --locked
   '
+}
+
+# The BitBox02 simulator: the vendor's firmware built for Linux, with a
+# fixed test seed; it confirms every screen by itself. Version and checksum
+# as listed in bitbox-api's tests (tests/simulators.json).
+BITBOX_SIM=https://github.com/BitBoxSwiss/bitbox02-firmware/releases/download/firmware%2Fv9.29.0/bitbox02-multi-v9.29.0-simulator1.0.0-linux-amd64
+BITBOX_SIM_SHA256=4680422baba4be26ad3d72ff3e6cc3c1d7cb95f5c4cb95f5acdf653a5bee53ed
+
+build_sim() {
+  builder
+  run "
+    mkdir -p dist/sim
+    [ -f dist/sim/bitbox02 ] || curl -sSfL -o dist/sim/bitbox02 '$BITBOX_SIM'
+    echo '$BITBOX_SIM_SHA256  dist/sim/bitbox02' | sha256sum -c --quiet || { rm -f dist/sim/bitbox02; exit 1; }
+    chmod +x dist/sim/bitbox02
+    cargo build --locked -p gallium-hw-bitbox --features simulator --example simulator
+  "
+  docker rm -f gallium-bbsim >/dev/null 2>&1 || true
+  docker run -d --name gallium-bbsim --platform linux/amd64 -v "$PWD/dist/sim":/sim:ro \
+    debian:bookworm-slim /sim/bitbox02 >/dev/null
+  trap 'docker rm -f gallium-bbsim >/dev/null 2>&1' EXIT
+  RUN_NET=container:gallium-bbsim run 'timeout 180 /target/debug/examples/simulator'
 }
 
 build_fuzz() {
@@ -178,11 +203,12 @@ for t in $targets; do
     demo) build_macos; exec dist/Gallium.app/Contents/MacOS/gallium --demo ;;
     signer) build_macos; exec "dist/Gallium.app/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer" --preview ;;
     linux) build_linux ;;
+    sim) build_sim ;;
     windows) build_windows ;;
     shell) builder; docker run --rm -it -v "$PWD":/src \
              -v gallium-cargo-registry:/usr/local/cargo/registry \
              -v gallium-cargo-git:/usr/local/cargo/git \
              -v gallium-target:/target -v gallium-cache:/root/.cache "$IMAGE" bash ;;
-    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, fuzz, all or shell)" >&2; exit 2 ;;
+    *) echo "unknown target $t (want check, shots, macos, demo, signer, linux, windows, sim, fuzz, all or shell)" >&2; exit 2 ;;
   esac
 done

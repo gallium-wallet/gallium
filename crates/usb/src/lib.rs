@@ -1,0 +1,105 @@
+//! USB HID for hardware wallet drivers: list the devices with a vendor and
+//! product id, open one, write and read 64-byte reports.
+//!
+//! The only crate that talks to USB. The system's HID library may only be
+//! open once per process, so it is kept here, opened on first use.
+
+use std::ffi::CString;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("USB: {0}")]
+    Hid(String),
+    #[error("the device was unplugged or is in use by another program")]
+    Gone,
+}
+
+fn hid(e: hidapi::HidError) -> Error {
+    Error::Hid(e.to_string())
+}
+
+fn api() -> Result<MutexGuard<'static, hidapi::HidApi>, Error> {
+    static API: OnceLock<Result<Mutex<hidapi::HidApi>, Error>> = OnceLock::new();
+    let init = || {
+        // Devices are listed per vendor and product when asked, not all
+        // at once on opening.
+        hidapi::HidApi::disable_device_discovery();
+        hidapi::HidApi::new().map(Mutex::new).map_err(hid)
+    };
+    match API.get_or_init(init) {
+        Ok(m) => Ok(m.lock().unwrap_or_else(|p| p.into_inner())),
+        Err(e) => Err(e.clone()),
+    }
+}
+
+/// A HID interface of a plugged-in device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Info {
+    /// The system's path for opening it.
+    pub path: CString,
+    pub vendor: u16,
+    pub product: u16,
+    pub product_name: Option<String>,
+    pub serial: Option<String>,
+    pub usage_page: u16,
+    pub interface: i32,
+}
+
+/// The HID interfaces of the devices with this vendor and product id.
+pub fn list(vendor: u16, product: u16) -> Result<Vec<Info>, Error> {
+    let mut api = api()?;
+    api.reset_devices().map_err(hid)?;
+    api.add_devices(vendor, product).map_err(hid)?;
+    Ok(api
+        .device_list()
+        .map(|d| Info {
+            path: d.path().to_owned(),
+            vendor: d.vendor_id(),
+            product: d.product_id(),
+            product_name: d.product_string().map(str::to_string),
+            serial: d.serial_number().map(str::to_string),
+            usage_page: d.usage_page(),
+            interface: d.interface_number(),
+        })
+        .collect())
+}
+
+/// An open HID interface.
+pub struct Hid {
+    device: hidapi::HidDevice,
+}
+
+impl std::fmt::Debug for Hid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hid")
+    }
+}
+
+impl Hid {
+    pub fn open(info: &Info) -> Result<Hid, Error> {
+        let device = api()?.open_path(&info.path).map_err(|_| Error::Gone)?;
+        Ok(Hid { device })
+    }
+
+    /// Writes one report (without report id: report 0 is added).
+    pub fn write(&self, report: &[u8]) -> Result<usize, Error> {
+        let mut v = Vec::with_capacity(report.len() + 1);
+        v.push(0);
+        v.extend_from_slice(report);
+        let n = self.device.write(&v).map_err(|_| Error::Gone)?;
+        Ok(n.saturating_sub(1))
+    }
+
+    /// Reads one report, waiting at most `timeout`; empty if none came.
+    pub fn read(&self, timeout: Duration) -> Result<Vec<u8>, Error> {
+        let mut buf = [0u8; 64];
+        let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let n = self
+            .device
+            .read_timeout(&mut buf, ms)
+            .map_err(|_| Error::Gone)?;
+        Ok(buf[..n].to_vec())
+    }
+}

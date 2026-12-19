@@ -488,6 +488,45 @@ fn wallet_key_files(w: &Wallet) -> Vec<String> {
     out
 }
 
+/// A transaction as pasted: a PSBT (base64 or hex), or a raw transaction
+/// (hex), unsigned or signed (its signatures become the PSBT's final ones).
+fn parse_tx_text(text: &str) -> Result<bitcoin::Psbt, String> {
+    if let Ok(p) = bitcoin::Psbt::from_str(text) {
+        return Ok(p);
+    }
+    let bytes = text
+        .len()
+        .is_multiple_of(2)
+        .then(|| {
+            (0..text.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+                .collect::<Option<Vec<u8>>>()
+        })
+        .flatten()
+        .ok_or("Not a PSBT (base64 or hex) or a transaction (hex).")?;
+    if bytes.starts_with(b"psbt\xff") {
+        return bitcoin::Psbt::deserialize(&bytes).map_err(|e| format!("PSBT: {e}"));
+    }
+    let tx: bitcoin::Transaction =
+        bitcoin::consensus::deserialize(&bytes).map_err(|e| format!("Transaction: {e}"))?;
+    let mut bare = tx.clone();
+    for i in &mut bare.input {
+        i.script_sig = bitcoin::ScriptBuf::new();
+        i.witness = bitcoin::Witness::new();
+    }
+    let mut psbt = bitcoin::Psbt::from_unsigned_tx(bare).map_err(|e| e.to_string())?;
+    for (pin, txin) in psbt.inputs.iter_mut().zip(&tx.input) {
+        if !txin.script_sig.is_empty() {
+            pin.final_script_sig = Some(txin.script_sig.clone());
+        }
+        if !txin.witness.is_empty() {
+            pin.final_script_witness = Some(txin.witness.clone());
+        }
+    }
+    Ok(psbt)
+}
+
 /// The review dialog's button for a key holder's label.
 fn sign_button(label: &str) -> String {
     if label.starts_with("key file") {
@@ -537,6 +576,8 @@ pub struct App {
     clipboard: Option<arboard::Clipboard>,
     review: Option<Review>,
     cosign: Option<CosignDialog>,
+    /// A loaded signed transaction that is not this wallet's.
+    cosign_tx: Option<bitcoin::Transaction>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
@@ -641,6 +682,7 @@ pub fn start(
             clipboard: arboard::Clipboard::new().ok(),
             review: None,
             cosign: None,
+            cosign_tx: None,
             bump: None,
             tx_dialogs: Vec::new(),
             addr_txs: None,
@@ -3026,6 +3068,7 @@ impl App {
         }
         let d = CosignDialog::new().expect("dialog");
         d.on_review(with_app!(self.me, |a| a.cosign_review()));
+        d.on_broadcast(with_app!(self.me, |a| a.cosign_broadcast()));
         d.on_cancel(with_app!(self.me, |a| {
             if let Some(d) = a.cosign.take() {
                 let _ = d.hide();
@@ -3040,19 +3083,65 @@ impl App {
             return;
         };
         let text: String = d.get_psbt().split_whitespace().collect();
-        let psbt = match bitcoin::Psbt::from_str(&text) {
+        self.cosign_tx = None;
+        d.set_can_broadcast(false);
+        let mut psbt = match parse_tx_text(&text) {
             Ok(p) => p,
-            Err(e) => return d.set_error(format!("Not a PSBT (base64): {e}").into()),
+            Err(e) => return d.set_error(e.into()),
         };
         let Some(s) = self.session() else { return };
-        let draft = s.wallet.borrow().draft_from_psbt(psbt);
+        s.wallet.borrow().fill_psbt(&mut psbt);
+        let signed = psbt.inputs.iter().any(|i| {
+            !i.partial_sigs.is_empty()
+                || i.final_script_witness.is_some()
+                || i.final_script_sig.is_some()
+        });
+        let complete = psbt
+            .inputs
+            .iter()
+            .all(|i| i.final_script_witness.is_some() || i.final_script_sig.is_some());
+        let draft = s.wallet.borrow().draft_from_psbt(psbt.clone());
         match draft {
             Ok(draft) => {
                 let _ = d.hide();
                 self.cosign = None;
-                self.open_review(draft, "From a cosigner".into());
+                self.open_review(draft, "Loaded transaction".into());
+                // Its signatures count: complete, it can be broadcast.
+                if signed {
+                    self.review_add(&psbt.to_string());
+                }
             }
-            Err(e) => d.set_error(format!("Cannot sign this here: {e}").into()),
+            Err(e) if complete => {
+                self.cosign_tx = Some(psbt.extract_tx_unchecked_fee_rate());
+                d.set_can_broadcast(true);
+                d.set_error(
+                    format!("Not this wallet's: {e}. It is fully signed: Broadcast as is sends it unchanged.")
+                        .into(),
+                );
+            }
+            Err(e) => d.set_error(format!("Cannot review this here: {e}").into()),
+        }
+    }
+
+    /// Sends a loaded signed transaction that is not this wallet's.
+    fn cosign_broadcast(&mut self) {
+        let Some(tx) = self.cosign_tx.clone() else {
+            return;
+        };
+        let Some(d) = self.cosign.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let Some(s) = self.sessions.get_mut(self.active) else {
+            return;
+        };
+        match s.client.broadcast(&tx) {
+            Ok(txid) => {
+                let _ = d.hide();
+                self.cosign = None;
+                self.cosign_tx = None;
+                self.set_note(format!("Broadcast: {txid}"));
+            }
+            Err(e) => d.set_error(format!("Broadcast failed: {e}").into()),
         }
     }
 
@@ -6741,5 +6830,46 @@ impl App {
     pub fn shot_dialogs(&mut self) {
         self.open_info();
         self.open_message(None);
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use bitcoin::hashes::Hash as _;
+
+    use super::parse_tx_text;
+
+    #[test]
+    fn pasted_transactions() {
+        use bitcoin::{OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness};
+        let mut tx = Transaction {
+            version: bitcoin::transaction::Version::TWO,
+            lock_time: bitcoin::absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(bitcoin::Txid::from_byte_array([1; 32]), 0),
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: vec![TxOut {
+                value: bitcoin::Amount::from_sat(1000),
+                script_pubkey: ScriptBuf::new_op_return([0u8; 4]),
+            }],
+        };
+        let p = bitcoin::Psbt::from_unsigned_tx(tx.clone()).unwrap();
+        // PSBT: base64 and hex.
+        assert_eq!(parse_tx_text(&p.to_string()).unwrap(), p);
+        let hex: String = p.serialize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(parse_tx_text(&hex).unwrap(), p);
+        // A signed raw transaction: its witness becomes the final one.
+        tx.input[0].witness = Witness::from_slice(&[vec![1u8; 71], vec![2u8; 33]]);
+        let raw = bitcoin::consensus::encode::serialize_hex(&tx);
+        let q = parse_tx_text(&raw).unwrap();
+        assert_eq!(q.unsigned_tx.compute_txid(), tx.compute_txid());
+        assert_eq!(
+            q.inputs[0].final_script_witness,
+            Some(tx.input[0].witness.clone())
+        );
+        assert!(parse_tx_text("hello").is_err());
     }
 }

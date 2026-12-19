@@ -655,6 +655,69 @@ impl Wallet {
         })
     }
 
+    /// Adds what this wallet knows to a PSBT made elsewhere (or from a
+    /// bare transaction): the amounts and parents of the coins it spends
+    /// and the origins of its keys, where they are missing, so it can be
+    /// reviewed and signed. Inputs already final are left alone.
+    pub fn fill_psbt(&self, psbt: &mut Psbt) {
+        let tx = psbt.unsigned_tx.clone();
+        for (i, txin) in tx.input.iter().enumerate() {
+            let op = txin.previous_output;
+            let pin = &mut psbt.inputs[i];
+            if pin.final_script_witness.is_some() || pin.final_script_sig.is_some() {
+                // Signed already: only the amount, for the review.
+                if pin.witness_utxo.is_none()
+                    && let Some(t) = self.txs.get(&op.txid)
+                {
+                    pin.witness_utxo = t.tx.output.get(op.vout as usize).cloned();
+                }
+                continue;
+            }
+            let parent = self.txs.get(&op.txid).map(|t| t.tx.clone());
+            let Some(out) = pin
+                .witness_utxo
+                .clone()
+                .or_else(|| parent.as_ref()?.output.get(op.vout as usize).cloned())
+            else {
+                continue;
+            };
+            let Some(a) = self.addr_by_spk(&out.script_pubkey) else {
+                continue;
+            };
+            if a.script_type.is_segwit() && pin.witness_utxo.is_none() {
+                pin.witness_utxo = Some(out.clone());
+            }
+            if pin.non_witness_utxo.is_none() && a.script_type != ScriptType::P2tr {
+                pin.non_witness_utxo = parent;
+            }
+            if let Some((ws, keys)) = self.multisig_info(a.id) {
+                if a.script_type == ScriptType::P2shP2wshMulti && pin.redeem_script.is_none() {
+                    pin.redeem_script = Some(ScriptBuf::new_p2wsh(&ws.wscript_hash()));
+                }
+                pin.witness_script.get_or_insert(ws);
+                for (pk, fp, path) in keys {
+                    pin.bip32_derivation.entry(pk.inner).or_insert((fp, path));
+                }
+                continue;
+            }
+            let (Some(pubkey), Some(origin)) = (
+                a.pubkey,
+                self.keychains[a.keychain as usize].full_path(a.path),
+            ) else {
+                continue;
+            };
+            if a.script_type == ScriptType::P2tr {
+                let xonly = pubkey.inner.x_only_public_key().0;
+                pin.tap_internal_key.get_or_insert(xonly);
+                pin.tap_key_origins
+                    .entry(xonly)
+                    .or_insert((Vec::new(), origin));
+            } else {
+                pin.bip32_derivation.entry(pubkey.inner).or_insert(origin);
+            }
+        }
+    }
+
     /// A PSBT made elsewhere (a cosigner's), as a draft to review and
     /// sign: every input needs its amount (`witness_utxo` or the previous
     /// transaction), at least one must be this wallet's, and the

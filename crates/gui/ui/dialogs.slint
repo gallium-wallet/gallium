@@ -468,19 +468,22 @@ export component ReviewDialog inherits Window {
 
 // A cosigner's PSBT, pasted to review and sign.
 export component CosignDialog inherits Window {
-    title: "Sign a cosigner's transaction";
+    title: "Load transaction";
     preferred-width: 620px;
-    preferred-height: 380px;
+    preferred-height: 400px;
     in-out property <string> psbt;
     in property <string> error;
+    // A signed transaction that is not this wallet's: can be sent as is.
+    in property <bool> can-broadcast;
     callback review();
+    callback broadcast();
     callback cancel();
 
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
-        SectionTitle { text: "Paste the PSBT"; }
-        Muted { text: "The partly signed transaction (base64) your cosigner sent. Gallium shows where every coin goes before anything is signed."; }
+        SectionTitle { text: "Paste a transaction"; }
+        Muted { text: "A PSBT (base64 or hex), unsigned, partly signed (a cosigner's) or fully signed, or a raw transaction (hex). Gallium shows where every coin goes; then it can sign what is missing, or broadcast it once it is complete."; }
         TextEdit {
             vertical-stretch: 1;
             text <=> root.psbt;
@@ -498,6 +501,10 @@ export component CosignDialog inherits Window {
             Button {
                 text: "Cancel";
                 clicked => { root.cancel(); }
+            }
+            if root.can-broadcast: Button {
+                text: "Broadcast as is";
+                clicked => { root.broadcast(); }
             }
             Button {
                 text: "Review";

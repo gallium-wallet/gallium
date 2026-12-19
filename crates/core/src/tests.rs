@@ -1668,6 +1668,14 @@ fn cosigner_psbt_reads_back_as_the_draft() {
         d.vsize
     );
     assert!(w.check_change(&back).is_ok());
+    // The bare transaction, filled in again, reads back the same.
+    let mut bare = bitcoin::Psbt::from_unsigned_tx(d.psbt.unsigned_tx.clone()).unwrap();
+    w.fill_psbt(&mut bare);
+    assert_eq!(
+        bare.inputs[0].bip32_derivation,
+        d.psbt.inputs[0].bip32_derivation
+    );
+    assert_eq!(w.draft_from_psbt(bare).unwrap().fee, d.fee);
     // Not this wallet's coins: refused.
     let mut other = d.psbt.clone();
     other.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey =

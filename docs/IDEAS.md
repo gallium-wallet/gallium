@@ -1,0 +1,178 @@
+# Gallium — Ideas
+
+**Rule for this file: it holds only ideas the project's author created
+or agreed to**, with the date they were noted where known. Nothing here
+is built (what is built is in `FEATURES.md`). An idea that is agreed to
+come next moves to `PLAN.md`; a built one is described in `FEATURES.md`
+and removed here; a dropped one is deleted.
+
+## Gaps in what is built
+
+- **Decoy addresses** (built, paused 2026-12-18): the code is in
+  `chain::multi` but the app sets `decoys_per_address: 0`. Tested live it
+  cost the server too much: dozens of `id_from_pos` lookups (a block read
+  each) per usable decoy, and a decoy on a busy address stalled electrs
+  until restarted. As built (0–3 per address, two servers or more): real
+  addresses from past blocks, chosen by the privacy key, subscribed and
+  fetched like the wallet's but never reported; a decoy's transaction is
+  looked up on another server than the one subscribing it; found decoys
+  cached in `<config>/Gallium/decoys/`; busy addresses avoided. The author's
+  idea for picking it up again: no big batch, one decoy address every few
+  minutes, kept for later sessions.
+- **SPV**: refresh the mainnet checkpoint each release; Testnet4 and
+  Signet checkpoints.
+- **Main app file sandbox**: sandboxes are inherited and the app starts
+  the signer, so fencing the app out of the wallets folder needs a small
+  unsandboxed launcher that starts signers. The signer may still write
+  anywhere in the user's files (only network and programs are denied).
+- **Windows signer network block**: an AppContainer, with file access to
+  the wallets folder only. Windows same-user isolation is the weakest
+  (other programs can read memory; the self-check says so).
+- **One Argon2 run on open**: the file envelope and the vault slot each
+  run Argon2id; derive both from one run. The file envelope is still
+  password-only: unlockers other than a password need it on slots too.
+- **Second password slot** in the UI.
+- **Fuzzing** the signer's own request handlers (UI-bound).
+- **Clipboard**: show a pasted address back for confirmation.
+- **Address warnings**: flag address reuse and look-alike addresses
+  (address poisoning).
+- **Privacy**: one connection / Tor circuit per compartment (now per
+  wallet).
+- **`bitcoin:` links from the OS**: macOS URL events, Windows registry,
+  Linux `.desktop` MIME type.
+- **Seeds**: BIP38 paper wallets; discovery scan of more paths
+  (Electrum seeds: see `PLAN.md`).
+- **BIP-329** label export/import.
+- **BIP-322** message signing (taproot included).
+- **Multisig**: unsorted `multi`, Taproot / miniscript, Electrum import
+  (keys without origins), BSMS export, adding a device key to an existing
+  multisig.
+- **Regtest** `bitcoind` + `electrs` (skipped: does not fit on the
+  laptop) and CI building and testing the three platforms (no CI yet).
+- **Supply chain**: `cargo-deny` / `cargo-vet`, reproducible builds
+  checked.
+- **Windows Authenticode** signing (needs a certificate).
+- **CLI** (`crates/cli`) for scripting and debugging.
+- **Performance budget** to measure: < 16 ms/frame scrolling 200k rows,
+  < 1 s warm start; confirmed raw transactions cached across sessions,
+  proofs checked lazily (coins and recent history first).
+
+## Hardware wallets
+
+- **Real-device runs**: Ledger (multisig included) and Trezor Safe 7
+  (the author's has its USB port turned off on purpose); see `TESTED.md`.
+- **Passport**: multisig key (BIP48 entries are skipped now; needs the
+  multisig imported by QR first), microSD files for signed PSBTs, cameras
+  on Linux (V4L2) and Windows (Media Foundation). Open: a Continuity
+  Camera iPhone works only locked, landscape and still; one gave black
+  frames (2026-12-19, not diagnosed). Options: a friendlier scan page,
+  microSD, a USB webcam.
+- **Other QR devices**: Keystone, SeedSigner and Jade as a `Profile` each
+  in `hw-qr` and an entry in `core::types::DEVICES`.
+- **Trezor**: RBF original transactions (`orig_hash`), QR/NFC pairing,
+  Bluetooth for the Safe 7 (documented for Trezor Suite only), passphrase
+  on the signer for models that can take it on the device.
+- **Ledger**: Bluetooth.
+- **Tangem / Satscard**: NFC via a USB PC/SC reader (`pcsc`, Macs have no
+  NFC); no screen, so blind signing; Satscard as Import → sweep. The
+  wizard shows it as "NFC · later".
+- **Linux**: udev rules note for users.
+
+## Key storage backends (agreed 2026-12-19)
+
+Step 1 (slots and key files) is built, see `FEATURES.md`. The rest:
+
+The signer always signs itself; a backend only keeps the secret between
+uses. The seed is always made by the signer (or typed as words), shown as
+seed words and checked, and only then handed to a backend, so the words
+restore the wallet anywhere. A key created inside a device (Secure
+Enclave, TPM, card) is never used as a seed.
+
+- **Slots**: FIDO2 `hmac-secret` (YubiKey 5, Security Key, Nitrokey 3,
+  SoloKey), OpenPGP card decryption (via PC/SC, not gpg: the signer may
+  not run programs), PIV, Secure Enclave (Keychain, Touch ID), TPM 2.0.
+  Rules combine them: AND (password + YubiKey), OR (YubiKey A or B).
+- **Stored on a device** instead of a file: FIDO2 largeBlob, PIV or
+  OpenPGP data objects, TPM NV, Keychain; checked per model.
+- **What is stored**: BIP39 entropy; the BIP39 passphrase only if chosen
+  ("ask every time" keeps it in no backend); SLIP-39 shares as typed or
+  made; imported xprv/WIF as is.
+- **Rules**: a backend that can be lost needs a fallback (seed words
+  checked at setup, or a second unlocker). Protection is at rest only; the
+  signer says so when every key of a vault is on this computer.
+- **Export**: a seed backup encrypted to an OpenPGP public key.
+- **Platforms**: Windows reaches FIDO2 only through WebAuthn; PC/SC and
+  TPM need narrow sandbox exceptions; Linux needs udev rules.
+- **Order**: FIDO2 slot and OR rules → largeBlob → OpenPGP card / PIV
+  slots and the OpenPGP backup → Secure Enclave / TPM (Developer ID
+  signing is now set up).
+- **Not planned**: Trezor as an unlocker (CipherKeyValue): the author said
+  no (2026-12-19). The author's test key: YubiKey 5C, firmware 5.4.3 (FIDO2
+  hmac-secret, OpenPGP 3.4, PIV; no largeBlob, which needs 5.5+), so
+  "stored on the device" means PIV or OpenPGP data objects.
+
+## Phone ideas (not started, 2026-12-19)
+
+**Phone as a QR scanner for the Mac.** Laptop cameras are poor scanners;
+the hard direction is device → Mac. A phone app with no keys scans and
+sends the code text to the Mac. Pairing: the Mac shows one QR code, the
+phone scans it and sets up an end-to-end encrypted link (Noise-style);
+local network first, Bluetooth later. The phone is trusted for nothing:
+the signer takes only signatures for exactly the reviewed transaction.
+Account exports are the weak spot (a swapped xpub), so setup over this
+path needs the first address compared on the device and the signer.
+Works for any UR device. First step of the phone app.
+
+**Phone signer (offline).** A phone app as a signer speaking the same UR
+codes as Passport, so the Mac needs nothing new. Weaker than a hardware
+wallet, stronger than the signer on the same Mac (its own screen). No
+network (no internet permission on Android; airplane mode on iOS), seed
+under the Secure Enclave / StrongBox, the same review (`gallium-core` for
+iOS/Android). Best as one cosigner of a 2-of-3 (phone, Mac signer,
+Passport).
+
+**Connected companion signer.** The same app as a full signer over the
+paired link, no QR codes. Keeps the second screen, loses the offline
+guarantee; best as one cosigner of a 2-of-3. One app, two modes chosen at
+setup and shown plainly. Order: scanner, then companion.
+
+**"Laptop + Phone" wallet over Bluetooth.** A wallet that needs both
+devices, with no multisig jargon. Setup: both show the same 6-digit code
+(app-level key exchange; Bluetooth "Just Works" can be intercepted), swap
+public keys, show the same first address. Paying: review on the Mac, the
+phone asks "Approve 0.01 BTC to bc1q…?", Face ID. Underneath 2-of-3:
+laptop + phone, plus a recovery sheet written down at setup; strict 2-of-2
+only as an advanced option. Bluetooth only (Android without internet
+permission); the signer keeps its no-network sandbox and the main app
+relays end-to-end encrypted messages (CoreBluetooth). The phone reviews
+on its own from the PSBT. iOS background limits: in practice "tap the
+notification, Face ID".
+
+## Other signer options
+
+- Bind the vault key to the Secure Enclave / TPM (stops offline cracking
+  of a stolen file; Touch ID); see Key storage backends.
+- 2-of-2 / 2-of-3 multisig with the virtual signer as one cosigner,
+  recommended for large amounts.
+
+## Lightning (postponed)
+
+Why existing wallets confuse: channels, inbound liquidity, two balances,
+reserves, many invoice formats, force-close delays, online-to-receive,
+odd backups.
+
+| Approach | Pros | Cons |
+|---|---|---|
+| **A. Swaps only** (submarine swaps from on-chain) | no channels or LN backups; fits compartments and coin control; refundable via timelock | on-chain fee + ~0.1–0.5 % per payment; slower; needs a swap provider |
+| **B. Embedded `ldk-node` + LSP (LSPS2 JIT channels)** | real LN: instant, cheap, self-custodial, one app | LSP dependency and fee; app must run to receive; channel backups critical; force-close timelocks; most code and risk |
+| **C. Remote node** (LND/CLN API) | node always online; our app is only UI | you run a node |
+
+Plan: A first, B later as an optional "Lightning" compartment.
+
+UX rules: one Pay box that accepts anything (address, BOLT11/12, LN
+address, BIP21) and shows the same flow view; Lightning is a compartment
+with "can send / can receive"; costs shown before the QR appears;
+"channel" only under Advanced; bad news stated plainly with block height
+and days ("412 000 sat back on-chain at block 981 240, ≈ 13 days, nothing
+to do"); visible backup status.
+

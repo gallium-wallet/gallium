@@ -4449,7 +4449,7 @@ impl App {
                 d.get_source() == 7
             }) {
                 d.set_choice(i);
-                d.set_position(1);
+                d.set_sweep_only(true);
             } else {
                 d.set_choice(0);
             }
@@ -6540,8 +6540,8 @@ impl App {
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 6, 1),
-        ("import-sweep-keys", true, 5, 1),
-        ("import-sweep-keys-ready", true, 5, 3),
+        ("import-sweep-keys", true, 5, 0),
+        ("import-sweep-keys-ready", true, 5, 2),
         ("new-ms-keys", false, 1, 1),
         ("new-ms-finish", false, 1, 2),
         ("import-shares", true, 0, 1),
@@ -6594,6 +6594,8 @@ impl App {
         let Some(d) = &self.wizard else { return };
         d.set_choice(choice);
         d.set_position(position);
+        // Opened from the menu's Sweep private key….
+        d.set_sweep_only(name.starts_with("import-sweep-keys"));
         match name {
             "new-2-type" => {
                 d.set_advanced(true);

@@ -311,11 +311,13 @@ global Starts {
 }
 
 export component WalletWizard inherits Window {
-    title: root.importing ? "Import wallet" : "New wallet";
+    title: root.sweep-only ? "Sweep private keys" : root.importing ? "Import wallet" : "New wallet";
     preferred-width: 720px;
     preferred-height: 620px;
 
     in property <bool> importing;
+    // Opened as Sweep private keys (from the menu): no start page.
+    in property <bool> sweep-only;
     // The card picked on the first page.
     in-out property <int> choice: 0;
     // Sources: 0 new seed, 1 seed words, 2 hardware, 3 private keys,
@@ -435,14 +437,16 @@ export component WalletWizard inherits Window {
     out property <bool> multisig: root.source == 6;
     // Brain wallet or private keys: their coins moved to an open wallet.
     out property <bool> sweeping: root.source == 5 || root.source == 7;
-    property <[int]> sequence: root.source == 0 ? [0, 1, 4, 6]
+    property <[int]> sequence: root.sweep-only ? [2, 4, 6]
+        : root.source == 0 ? [0, 1, 4, 6]
         : root.source == 1 ? [0, 2, 4, 5, 6]
         : root.source == 2 ? [0, 2, 4, 5, 6]
         : root.source == 6 ? [0, 3, 6]
         : root.source == 3 ? [0, 2, 4, 5, 6]
         : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
-    property <[string]> steps: root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
+    property <[string]> steps: root.sweep-only ? ["Destination", "Keys", "Sweep"]
+        : root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
         : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
         : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]
         : root.source == 6 ? ["Start", "Keys", "Finish"]

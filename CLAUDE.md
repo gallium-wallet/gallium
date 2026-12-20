@@ -14,6 +14,11 @@ Each file holds one kind of content and states its rule at the top:
   coming next, taken from `IDEAS.md`. Only the author promotes an item.
 - `TESTED.md`: real-device runs as reported by the author, one dated
   line per run.
+- `SECURITY.md`: any and all security issues, each taken directly from
+  the source code or its architecture (cite the file, function or
+  design it comes from). No hypotheticals without a basis in the code.
+  An issue stays until the code fixes it; then remove it in the fixing
+  commit.
 - `ANALYSIS-*.md`, `POST-ANALYSIS-*.md`: dated external audits; leave
   them as written.
 

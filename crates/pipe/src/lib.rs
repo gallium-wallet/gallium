@@ -341,6 +341,14 @@ pub enum Request {
         keys: Vec<String>,
         script_types: Vec<String>,
     },
+    /// *Device*: a new random private key for a wallet of private keys,
+    /// watched as `script_type`. The signer shows the key for its backup
+    /// and its address, then adds it like [`Request::ImportKeys`] and
+    /// answers [`Response::Imported`] (one key).
+    NewKey {
+        wallet: WalletId,
+        script_type: String,
+    },
     /// *Device*: signs a message with the key of one of the wallet's
     /// addresses, after showing both.
     SignMessage {

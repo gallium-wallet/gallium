@@ -130,6 +130,12 @@ pub fn run(dir: &str) {
         p.ui.set_page(1);
         save(&window, &dir.join("signer-watch-address.png"));
     }
+    // A new key (wallet of private keys): the key, for its backup.
+    if let Some(i) = p.scenario_index("New key") {
+        p.set_scenario(i);
+        p.ui.set_page(1);
+        save(&window, &dir.join("signer-new-key.png"));
+    }
     // A multisig spend: which keys sign here, and how many after.
     if let Some(i) = p.scenario_index("Multisig") {
         p.set_scenario(i);

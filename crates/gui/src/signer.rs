@@ -67,6 +67,13 @@ pub enum Purpose {
         types: Vec<ScriptType>,
         compartment: u32,
     },
+    /// A new key (Receive, wallet of private keys): shown once added.
+    NewKey {
+        file: String,
+        script_type: ScriptType,
+        compartment: u32,
+        label: String,
+    },
     Message,
     Address,
     Psbt {

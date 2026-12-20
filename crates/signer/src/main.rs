@@ -287,6 +287,27 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(2, "WATCH ADDRESS")
         },
     ];
+    // As `device::new_key` shows it (the key of private key 1, public).
+    let new_key = vec![
+        Page {
+            big: "Back it up".into(),
+            body: "Next: the new private key.\nWrite it down, unseen. It is\nnot in older backups of\nPaper keys.".into(),
+            tone: 2,
+            ..page(0, "NEW KEY")
+        },
+        Page {
+            big: "Private key".into(),
+            groups: groups("KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"),
+            body: "Whoever has it can take\nthe coins sent to it.".into(),
+            ..page(2, "NEW KEY")
+        },
+        Page {
+            big: "Its address".into(),
+            groups: groups("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
+            body: "Native SegWit (P2WPKH)".into(),
+            ..page(2, "NEW KEY")
+        },
+    ];
     vec![
         ("Ready", 0, ready),
         ("Locked", 2, locked),
@@ -318,6 +339,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             }],
         ),
         ("Watch", 1, watch),
+        ("New key", 1, new_key),
         ("Multisig", 0, multisig_review()),
         // As `device::show_entropy` shows it, part-way.
         (

@@ -1644,6 +1644,15 @@ impl App {
                 Response::Imported { keys },
             ) => self.imported(&file, &types, compartment, keys),
             (
+                Purpose::NewKey {
+                    file,
+                    script_type,
+                    compartment,
+                    label,
+                },
+                Response::Imported { keys },
+            ) => self.new_key_added(&file, script_type, compartment, &label, keys),
+            (
                 Purpose::CreateWatch,
                 Response::Opened {
                     wallet,
@@ -1807,6 +1816,7 @@ impl App {
                         self.run_deferred(&file, Err(e));
                     }
                     Purpose::Password { .. }
+                    | Purpose::NewKey { .. }
                     | Purpose::Ignore
                     | Purpose::List
                     | Purpose::FileEdit
@@ -1890,6 +1900,52 @@ impl App {
                 .into(),
             );
             d.set_ok(errors.is_empty());
+        }
+        self.refresh();
+    }
+
+    /// A new key the signer made and added: its address becomes the
+    /// current receive address.
+    fn new_key_added(
+        &mut self,
+        file: &str,
+        t: ScriptType,
+        compartment: CompartmentId,
+        label: &str,
+        keys: Vec<gallium_pipe::Imported>,
+    ) {
+        let Some(i) = self.sessions.iter().position(|s| s.file == file) else {
+            return;
+        };
+        let r = (|| {
+            let k = keys.first().ok_or("the signer added no key")?;
+            let pk = match (&k.pubkey, &k.error) {
+                (Some(pk), _) => bitcoin::PublicKey::from_str(pk).map_err(|e| e.to_string())?,
+                (None, e) => return Err(e.clone().unwrap_or_else(|| "not added".into())),
+            };
+            let s = &self.sessions[i];
+            let mut w = s.wallet.borrow_mut();
+            let kc = w
+                .import_pubkey(pk, &[t], compartment)
+                .map_err(|e| e.to_string())?;
+            w.recompute();
+            let id = w
+                .addresses()
+                .iter()
+                .find(|a| a.keychain == kc)
+                .map(|a| a.id)
+                .ok_or("the new key has no address")?;
+            if !label.trim().is_empty() {
+                w.set_address_label(id, label.trim());
+            }
+            Ok::<_, String>(id)
+        })();
+        match r {
+            Ok(id) => {
+                self.sessions[i].recv_current = Some(id);
+                self.set_note("New key added: back it up as the signer showed it.");
+            }
+            Err(e) => self.set_note(format!("New key: {e}")),
         }
         self.refresh();
     }
@@ -2347,14 +2403,21 @@ impl App {
         let Some(s) = self.session() else { return };
         let g = self.ui.global::<WalletUi>();
         let w = s.wallet.borrow();
-        g.set_recv_types(vm(s
-            .recv_kcs
-            .iter()
-            .map(|&k| {
-                let k = &w.keychains()[k as usize];
-                SharedString::from(format!("{}  ·  {}", k.name, k.origin()))
-            })
-            .collect()));
+        g.set_recv_types(vm(if w.is_key_wallet() {
+            // New keys: any single-key address type.
+            ScriptType::ALL
+                .iter()
+                .map(|t| SharedString::from(t.label()))
+                .collect()
+        } else {
+            s.recv_kcs
+                .iter()
+                .map(|&k| {
+                    let k = &w.keychains()[k as usize];
+                    SharedString::from(format!("{}  ·  {}", k.name, k.origin()))
+                })
+                .collect()
+        }));
         g.set_recv_current_id(s.recv_current.map(|i| i as i32).unwrap_or(-1));
         match s.recv_current {
             Some(id) => {
@@ -2424,6 +2487,26 @@ impl App {
         let Some(s) = self.sessions.get_mut(self.active) else {
             return;
         };
+        if s.wallet.borrow().is_key_wallet() {
+            // A wallet of private keys: a new key, made on the signer.
+            let t = ScriptType::ALL[g.get_recv_type().clamp(0, 3) as usize];
+            let label = g.get_recv_label().trim().to_string();
+            self.wallet_call(
+                self.active,
+                move |wallet| Request::NewKey {
+                    wallet,
+                    script_type: t.short().to_string(),
+                },
+                move |file| Purpose::NewKey {
+                    file,
+                    script_type: t,
+                    compartment: comp,
+                    label,
+                },
+            );
+            self.set_note("Make the new key on the signer…");
+            return;
+        }
         let Some(&kc) = s.recv_kcs.get(g.get_recv_type().max(0) as usize) else {
             return;
         };

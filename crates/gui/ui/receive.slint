@@ -45,7 +45,7 @@ export component ReceiveTab inherits VerticalLayout {
                     spacing: Theme.s2;
                     alignment: start;
                     Button {
-                        text: "New address";
+                        text: WalletUi.can-import-keys ? "New key…" : "New address";
                         primary: true;
                         clicked => { WalletUi.recv-new(); }
                     }
@@ -54,6 +54,13 @@ export component ReceiveTab inherits VerticalLayout {
                         enabled: WalletUi.recv-has-address;
                         clicked => { WalletUi.recv-save-label(); }
                     }
+                }
+            }
+            if WalletUi.can-import-keys: Row {
+                Rectangle { }
+                Muted {
+                    text: "Each new key is a secret of its own: the signer shows it for you to back up. Older backups of this wallet don't have it.";
+                    wrap: word-wrap;
                 }
             }
         }

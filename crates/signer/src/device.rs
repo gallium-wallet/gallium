@@ -823,6 +823,7 @@ impl Device {
                 | Request::ShowSeed { .. }
                 | Request::AddAccount { .. }
                 | Request::ImportKeys { .. }
+                | Request::NewKey { .. }
                 | Request::SignMessage { .. }
                 | Request::SignPsbt { .. }
                 | Request::ShowAddress { .. }
@@ -867,6 +868,7 @@ impl Device {
                 | Request::AddAccount { wallet, .. }
                 | Request::AddWatch { wallet, .. }
                 | Request::ImportKeys { wallet, .. }
+                | Request::NewKey { wallet, .. }
                 | Request::SignMessage { wallet, .. }
                 | Request::SignPsbt { wallet, .. }
                 | Request::ShowAddress { wallet, .. } => self
@@ -1018,6 +1020,10 @@ impl Device {
                 account,
                 path,
             } => self.add_account(id, wallet, script_type, account, path),
+            Request::NewKey {
+                wallet,
+                script_type,
+            } => self.new_key(id, wallet, &script_type),
             Request::ImportKeys {
                 wallet,
                 keys,
@@ -3493,6 +3499,80 @@ private keys.",
             return Ok(());
         }
         self.import_confirmed(call, wallet, keys, types)
+    }
+
+    /// A new random key for a wallet of private keys: shown for its backup
+    /// with its address, then added like an import.
+    fn new_key(&mut self, call: u64, wallet: WalletId, script_type: &str) -> Result<(), String> {
+        let t = ScriptType::parse_single(script_type).ok_or("unknown script type")?;
+        let w = self.wallets.get(wallet)?;
+        if !w.wallet()?.is_key_wallet() {
+            return Err("new keys go only into a wallet of private keys".into());
+        }
+        let name = w.name().to_string();
+        let chain = Chain::parse(&w.public().chain).ok_or("unknown network")?;
+        let net = chain.network();
+        let sk = loop {
+            let mut b = Zeroizing::new([0u8; 32]);
+            getrandom::fill(b.as_mut())
+                .map_err(|e| format!("no randomness from the system: {e}"))?;
+            if let Ok(sk) = bitcoin::secp256k1::SecretKey::from_slice(b.as_ref()) {
+                break sk;
+            }
+        };
+        let mut key = bitcoin::PrivateKey::new(sk, net);
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let addr = t
+            .address(&secp, &key.public_key(&secp), net)
+            .ok_or("this address type needs another key")?
+            .to_string();
+        let wif = Zeroizing::new(key.to_wif());
+        key.inner.non_secure_erase();
+        let pages = vec![
+            warn(text(
+                "NEW KEY",
+                "Back it up",
+                &format!(
+                    "Next: the new private key.\nWrite it down, unseen. It is\nnot in older backups of\n{name}."
+                ),
+            )),
+            address(
+                "NEW KEY",
+                "Private key",
+                &wif,
+                "Whoever has it can take\nthe coins sent to it.",
+                false,
+            ),
+            address("NEW KEY", "Its address", &addr, t.label(), false),
+        ];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let r = d.unlocked(
+                call,
+                wallet,
+                "Unlock to add the new key to",
+                move |d, call| match d.do_import(wallet, std::slice::from_ref(&*wif), &[t]) {
+                    Ok((list, job)) => {
+                        let ok = list.iter().any(|k| k.pubkey.is_some());
+                        let _ = d.writer.send(SaveJob {
+                            call,
+                            ok: Response::Imported { keys: list },
+                            ..job
+                        });
+                        d.flow = None;
+                        d.show(
+                            LED_IDLE,
+                            vec![result(ok, if ok { "Key added." } else { "Not added." })],
+                        );
+                    }
+                    Err(e) => d.finish(call, failed(e), None),
+                },
+            );
+            if let Err(e) = r {
+                d.finish(call, failed(e), None);
+            }
+        });
+        Ok(())
     }
 
     /// The import, once the keys are known: confirm, unlock, add.

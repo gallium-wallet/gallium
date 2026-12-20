@@ -1,4 +1,4 @@
-# Runs Trezor's emulators (x86-64 Linux builds, see build.sh trezor-sim)
+# Runs Trezor's emulators (x86-64 Linux builds, see make trezor-sim)
 # and, for the Safe 7, Tropic Square's model of its secure element.
 FROM --platform=linux/amd64 debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

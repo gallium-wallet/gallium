@@ -1,4 +1,4 @@
-# Fuzz targets (cargo-fuzz, nightly): `./build.sh fuzz [target] [seconds]`.
+# Fuzz targets (cargo-fuzz, nightly): `make fuzz [FUZZ=target] [FUZZ_SECONDS=n]`.
 # A workspace of its own, so the main build never needs nightly.
 [package]
 name = "gallium-fuzz"

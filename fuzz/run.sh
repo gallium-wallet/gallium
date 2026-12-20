@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside the build container (see ./build.sh fuzz): writes the seed
+# Runs inside the build container (see make fuzz): writes the seed
 # corpus, then runs each fuzz target for FUZZ_SECONDS. Fails if a target
 # found a crash (its input is in fuzz/artifacts/<target>/).
 set -eu

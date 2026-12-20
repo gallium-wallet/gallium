@@ -278,6 +278,7 @@ fn main() {
             req: Request::SignPsbt {
                 wallet: 1,
                 psbt: p2s.to_string(),
+                key: None,
             },
         },
         Call {
@@ -288,6 +289,8 @@ fn main() {
                 descriptor: policy.descriptor(),
                 seeds: vec![1, 2],
                 dust: 546,
+                devices: Default::default(),
+                key_files: Default::default(),
             },
         },
     ];

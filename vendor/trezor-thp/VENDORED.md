@@ -9,7 +9,7 @@ THP.
 - License: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE)
 - `src/` is copied unchanged. To update: copy `rust/trezor-thp/src` from a
   newer commit, update the commit in Cargo.toml and here, and run
-  `./build.sh trezor-sim`.
+  `make trezor-sim`.
 - Why vendored: crates.io has 0.1.1, which lacks `channel::blocking` and
   about a year of fixes; a git dependency would fetch the whole firmware
   repository.

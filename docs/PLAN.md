@@ -48,7 +48,7 @@ crates/
   gui/     Slint app (binary `gallium`): ui/*.slint + Rust controller;
            no keys, no wallet files: everything secret goes through the
            signer (`signer.rs`). `--screenshot DIR` renders every window
-           headlessly (./build.sh shots)
+           headlessly (make shots)
   signer/  Gallium Signer (binary `gallium-signer`): `--pipe` is the
            trusted side (wallets.rs: files and key checks; device.rs:
            screens and flows; vault.rs; phrase.rs), `--preview` the look
@@ -223,7 +223,7 @@ Gallium runs as two processes with no overlap:
   itself; it can only catch contradictions. Its inputs are treated as
   hostile (fuzzed PSBT parsing, strict metadata limits, opaque blobs).
 - **Fuzzing** (`fuzz/`, cargo-fuzz on a pinned nightly in the build
-  image; `./build.sh fuzz [target|all] [seconds]`, crashes in
+  image; `make fuzz [FUZZ=target] [FUZZ_SECONDS=n]`, crashes in
   `fuzz/artifacts/`): `pipe_signer` (frames, calls, session rules),
   `pipe_app` (replies), `psbt` (review, sign, finalize, combine; single
   key and 2-of-3), `wallet_data` (saved wallets: restore and re-save),
@@ -427,7 +427,7 @@ the main app knows device ids and names only (`core::types::DEVICES`).
   and compares what it works out.
 - **Pairing** (Noise channel key + paired devices) in
   `<config>/Gallium/signer/bitbox02.json`, owner-only; no wallet keys.
-- **Testing**: `./build.sh sim` downloads BitBox's firmware simulator
+- **Testing**: `make sim` downloads BitBox's firmware simulator
   (checksum from bitbox-api's tests), runs it as x86-64 in Docker and runs
   `crates/hw-bitbox/examples/simulator.rs`: pairing, accounts against the
   simulator's known seed, address on screen, a signed PSBT that verifies.
@@ -485,9 +485,9 @@ T, Safe 3, Safe 5 and Safe 7, built on Trezor's protobuf messages
   transaction other than the reviewed one cannot slip through.
 - **Show address** (chunked on the screen) and **message signing**
   (legacy, nested, segwit; up to 1024 bytes; no BIP-322 so no taproot).
-- **Testing**: `./build.sh trezor-sim [MODEL…]` runs Trezor's release
+- **Testing**: `make trezor-sim [MODELS="…"]` runs Trezor's release
   emulators (x86-64, debug link; core 2.13.2, legacy 1.15.0, checksums
-  pinned in build.sh) in a Debian trixie container
+  pinned in packaging/build/trezor-sim.sh) in a Debian trixie container
   (`packaging/trezor-emu`), the Safe 7 with Tropic Square's secure-element
   model (`tvl` 2.5 and trezor-user-env's config, pinned). The example
   `crates/hw-trezor/examples/emulator.rs` seeds the standard test mnemonic,
@@ -538,14 +538,14 @@ Bluetooth.
   (`gallium_hw::check_signatures`, shared) before it is kept.
 - **Show address** (any standard receive/change path) and **message
   signing** (legacy, nested, segwit; no BIP-322).
-- **Testing**: `./build.sh ledger-sim` builds the Bitcoin app 2.4.2 from
+- **Testing**: `make ledger-sim` builds the Bitcoin app 2.4.2 from
   source (pinned commit, with Ledger's app builder 4.26.2, pinned digest)
   for the Nano S Plus, runs it in Speculos (pinned digest) with the test
   seed, and runs `crates/hw-ledger/examples/speculos.rs`: accounts (all
   four types against local keys), an address of each type on the screen,
   a message signature, one transaction per account type that finalizes.
   Screens are confirmed through Speculos's HTTP API. Passes (about 23 s).
-- **Demo mode with the emulator**: `./build.sh ledger-emulator` runs
+- **Demo mode with the emulator**: `make ledger-emulator` runs
   Speculos with the mainnet Bitcoin app (APDU 127.0.0.1:9999, screen and
   buttons at http://127.0.0.1:5000); `gallium --demo --ledger-emulator
   9999` passes `--ledger-emulator 9999` to the signer. The signer's
@@ -844,8 +844,8 @@ used, the wizard closes (`ForgetSeed`) or it is replaced:
   key alone (`review_accounts` with that key's account, policy included),
   then the device signs (`SignPsbt { key }`). Addresses: "Show on Trezor
   [fp]" in the address list (`ShowAddress { key }`).
-- **Tests**: `./build.sh trezor-sim` (all five models), `./build.sh sim`
-  and `./build.sh ledger-sim` each make a 2-of-3 with the emulator's seed
+- **Tests**: `make trezor-sim` (all five models), `make sim`
+  and `make ledger-sim` each make a 2-of-3 with the emulator's seed
   as key 1 (`gallium_hw::testing`), check its key, show an address (both
   kinds), sign a spend with multisig change and complete it with a second
   key. All pass; real devices untested.
@@ -986,7 +986,7 @@ real; only the chain is simulated.
 The demo controls window (incoming payments, mining, fee spikes, dust,
 generated history, a lying server) was removed on 2026-12-18 at the user's
 request. Demo wallets stay (`--demo`, File → New demo wallet…); the
-simulated chain now serves the screenshot tool (`./build.sh shots`), which
+simulated chain now serves the screenshot tool (`make shots`), which
 drives it directly, and tests.
 
 ## Milestones
@@ -1004,7 +1004,7 @@ drives it directly, and tests.
 
 ## Build
 
-Everything builds in Docker (`./build.sh`), see the script header. macOS is
+Everything builds in Docker (`make`, see the Makefile header). macOS is
 cross-compiled with zig and the macOS SDK from the `cargo-zigbuild` image and
 signed on the Mac, inside out, with the hardened runtime: ad hoc by default
 (runs on this Mac); with `SIGN_IDENTITY="Developer ID Application: …"` for

@@ -1,4 +1,4 @@
-//! The Ledger driver against the Speculos emulator (`./build.sh
+//! The Ledger driver against the Speculos emulator (`make
 //! ledger-sim`), running the Bitcoin Test app with the standard test seed:
 //! reads the accounts, shows an address, signs a message and a
 //! transaction with one input of each kind, and checks every answer

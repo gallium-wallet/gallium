@@ -1,4 +1,4 @@
-//! The Trezor driver against Trezor's emulator (`./build.sh trezor-sim`):
+//! The Trezor driver against Trezor's emulator (`make trezor-sim`):
 //! puts the standard test seed on it, then reads the accounts, shows an
 //! address, signs a message and a transaction with one input of each
 //! kind, and checks every answer against keys worked out here from the

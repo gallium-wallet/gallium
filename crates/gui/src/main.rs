@@ -25,7 +25,7 @@ OPTIONS:
     --ledger-emulator PORT
               with --demo: the signer talks to the Speculos Ledger
               emulator on 127.0.0.1:PORT instead of USB Ledgers
-              (./build.sh ledger-emulator); its wallets are demo wallets
+              (make ledger-emulator); its wallets are demo wallets
     --help    show this text
 ";
 

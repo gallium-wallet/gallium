@@ -194,6 +194,11 @@ impl Model for HistoryModel {
             date: fmt::date(s.time).into(),
             status: status.into(),
             state,
+            confirmations: if s.replaced_by.is_some() || s.conflicted {
+                SharedString::new()
+            } else {
+                w.confirmations(s.height).to_string().into()
+            },
             compartment,
             color,
             mixed: s.mixed,

@@ -31,6 +31,8 @@ export struct HistoryRow {
     status: string,
     // 0 = unconfirmed, 1 = 1–5 confirmations, 2 = final, 3 = problem
     state: int,
+    // Number of confirmations; "" for replaced and conflicted ones.
+    confirmations: string,
     compartment: string,
     color: color,
     mixed: bool,

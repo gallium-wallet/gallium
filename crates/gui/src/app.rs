@@ -2223,7 +2223,12 @@ impl App {
         let w = s.wallet.borrow();
         let b = w.total_balance();
         g.set_dash_balance(fmt::amount(b.total(), unit).into());
-        let pending: Vec<_> = w.history().iter().filter(|t| t.height.is_none()).collect();
+        // Replaced and conflicted transactions never confirm: not pending.
+        let pending: Vec<_> = w
+            .history()
+            .iter()
+            .filter(|t| t.height.is_none() && t.replaced_by.is_none() && !t.conflicted)
+            .collect();
         let pending_sum: i64 = pending.iter().map(|t| t.delta).sum();
         g.set_dash_unconfirmed(
             if pending.is_empty() {
@@ -3930,6 +3935,11 @@ impl App {
                 date: fmt::date(t.time).into(),
                 status: status.into(),
                 state,
+                confirmations: if t.replaced_by.is_some() || t.conflicted {
+                    SharedString::new()
+                } else {
+                    w.confirmations(t.height).to_string().into()
+                },
                 compartment,
                 color,
                 mixed: false,

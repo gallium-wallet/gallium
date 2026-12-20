@@ -172,6 +172,7 @@ component Dashboard inherits HorizontalLayout {
 
 export component HistoryTab inherits VerticalLayout {
     property <length> w-status: 86px;
+    property <length> w-conf: 56px;
     // Amount columns sized for "+0.48 000 000" in mono, so a whole taproot
     // address fits in Description at the default window width.
     property <length> w-amount: 132px;
@@ -214,6 +215,7 @@ export component HistoryTab inherits VerticalLayout {
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
                 HeaderCell { text: "Status"; width: root.w-status; }
+                HeaderCell { text: "Conf."; width: root.w-conf; numeric: true; }
                 HeaderCell { text: "Date (UTC)"; width: root.w-date; }
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
                 HeaderCell { text: "Description"; horizontal-stretch: 1; }
@@ -261,6 +263,7 @@ export component HistoryTab inherits VerticalLayout {
                             text: row.status;
                             color: row.state == 3 ? Theme.negative : (row.state == 0 ? Theme.pending : (row.state == 1 ? Theme.warning : Theme.muted));
                         }
+                        Cell { width: root.w-conf; text: row.confirmations; numeric: true; dim: true; }
                         Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
                         HorizontalLayout {
                             width: root.w-comp;

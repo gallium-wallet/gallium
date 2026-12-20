@@ -8,9 +8,10 @@
 # Getting the certificate (once; only the team's Account Holder can make
 # Developer ID certificates):
 #   1. Xcode → Settings → Accounts → your Apple ID → Manage Certificates…
-#      → + → "Developer ID Application". Xcode makes the key and the
-#      certificate and puts both in the login keychain. (Without Xcode:
-#      Keychain Access → Certificate Assistant → Request a Certificate…,
+#      → + → "Developer ID Distribution" (Xcode's label for Developer ID
+#      Application; not "Developer ID Installer", which is for .pkg).
+#      Xcode makes the key and the certificate and puts both in the login
+#      keychain. (Without Xcode: Keychain Access → Certificate Assistant → Request a Certificate…,
 #      upload the CSR at developer.apple.com/account/resources/certificates
 #      → + → Developer ID Application, then open the downloaded .cer.)
 #   2. `security find-identity -v -p codesigning` lists it. You don't

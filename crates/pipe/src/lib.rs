@@ -280,13 +280,13 @@ pub enum Request {
         seed: SeedId,
     },
     /// *Device* if encrypted: opens a wallet file (a name from
-    /// [`Response::Wallets`], never a path).
+    /// [`Response::Wallets`], never a path). An unencrypted file opens in
+    /// the background, without bringing the device up or a result page;
+    /// an encrypted one asks for its password on the device.
     OpenWallet {
         file: String,
         /// Opened again for an app that already shows it (a new signer
-        /// session): an unencrypted file opens in the background, without
-        /// bringing the device up or a result page. An encrypted one still
-        /// asks for its password on the device.
+        /// session). The signer treats it like any open.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
     },

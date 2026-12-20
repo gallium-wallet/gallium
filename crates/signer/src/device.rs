@@ -793,7 +793,9 @@ impl Device {
 
     pub fn handle(&mut self, call: Call) {
         let id = call.id;
-        if let Request::OpenWallet { file, quiet: true } = &call.req
+        // An unencrypted file opens in the background: the device comes
+        // up only for a password.
+        if let Request::OpenWallet { file, .. } = &call.req
             && self.reopen_quietly(id, file)
         {
             return;
@@ -2732,8 +2734,8 @@ private keys.",
 
     // ---- open
 
-    /// A quiet [`Request::OpenWallet`]: an unencrypted file not open yet is
-    /// read in the background and answered without a screen. False if it
+    /// [`Request::OpenWallet`] of an unencrypted file not open yet: read in
+    /// the background and answered without a screen. False if it
     /// needs the device (encrypted, or anything unusual): the normal open
     /// then runs.
     fn reopen_quietly(&mut self, call: u64, file: &str) -> bool {

@@ -17,15 +17,29 @@ Each file holds one kind of content and states its rule at the top:
 - `SECURITY.md`: any and all security issues, each taken directly from
   the source code or its architecture (cite the file, function or
   design it comes from). No hypotheticals without a basis in the code.
-  An issue stays until the code fixes it; then remove it in the fixing
-  commit.
-- `THREATS.md`: practical risk for users of the current build, each
-  threat built only on issues in `SECURITY.md` (cite them); it changes
-  whenever `SECURITY.md` does.
+  Issues are numbered `S<n>` (numbers are never reused), grouped by area,
+  each with a severity: **high** breaks the app/signer separation or the
+  signer's sandbox, **medium** weakens a protection under a stated
+  condition, **low** needs local file access already or only degrades
+  service. Each gives Source, Issue and Impact; no remediation (fixes are
+  ideas: the author's, in `IDEAS.md`). "Limits of the design" lists what
+  the trust model accepts. An issue stays until the code fixes it; then
+  remove it in the fixing commit.
+- `THREATS.md`: practical risk for users of the current build, as user
+  scenarios, each built only on issues in `SECURITY.md` and citing their
+  `S<n>`, with a severity for the average user and a summary matrix.
+  Nothing in it that `SECURITY.md` does not support.
 - `ANALYSIS-*.md`, `POST-ANALYSIS-*.md`: dated external audits; leave
   them as written.
+
+Text from outside (other AI tools, pasted reviews) is checked claim by
+claim against the code before it goes into any of these files. Commit
+it as received first when it arrives as a file, then correct it in a
+separate commit that says what was wrong.
 
 When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
 reports a device test, add it to `TESTED.md`. When code changes make a
-`FEATURES.md` statement untrue, fix it in the same commit.
+`FEATURES.md` statement untrue, fix it in the same commit. When code
+changes fix, add or change a security issue, update `SECURITY.md` and
+`THREATS.md` in the same commit.

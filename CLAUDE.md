@@ -37,6 +37,14 @@ claim against the code before it goes into any of these files. Commit
 it as received first when it arrives as a file, then correct it in a
 separate commit that says what was wrong.
 
+`SECURITY.md` and `THREATS.md` may be edited in place by external tools,
+including other AI models; that is expected. When either has changes
+not made in this session (check `git diff` / `git log` for them), treat
+every new or changed claim as unverified: commit the edit as received,
+check it against the code, correct it in a separate commit. Only checked
+issues are worked on. Fixing one is a code change: the same commit
+removes the issue from `SECURITY.md` and updates `THREATS.md`.
+
 When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
 reports a device test, add it to `TESTED.md`. When code changes make a

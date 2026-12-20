@@ -19,6 +19,9 @@ Each file holds one kind of content and states its rule at the top:
   design it comes from). No hypotheticals without a basis in the code.
   An issue stays until the code fixes it; then remove it in the fixing
   commit.
+- `THREATS.md`: practical risk for users of the current build, each
+  threat built only on issues in `SECURITY.md` (cite them); it changes
+  whenever `SECURITY.md` does.
 - `ANALYSIS-*.md`, `POST-ANALYSIS-*.md`: dated external audits; leave
   them as written.
 

@@ -27,29 +27,24 @@ However, several specific user actions, host environments, and network condition
 
 ### Threat 2 — Public Network / MITM on Electrum Connections
 - **Underlying Issue**: `SECURITY.md` S10, S11 (`crates/chain/src/net.rs`, `crates/gui/src/app.rs`, `crates/chain/src/electrum.rs`).
-- **Severity for Average User**: **Medium–High**
+- **Severity for Average User**: **Medium** (self-signed servers), **Low** (CA-signed)
 - **Scenario**: A user connects Gallium to a custom or public Electrum server while on an untrusted network (e.g. airport/hotel Wi-Fi, malicious ISP).
 - **Reality**:
   1. *Silent TOFU Pinning*: On the initial TLS connection to an Electrum server using a self-signed certificate, Gallium accepts and pins the certificate automatically. It does not display the certificate fingerprint, warn the user, or prompt for confirmation.
   2. *Unproven Transactions Demoted to Mempool*: When an Electrum server reports a confirmed transaction but fails the SPV Merkle block header proof, the transaction is not rejected or flagged as fraudulent; it is instead demoted to `TxStatus::Mempool`.
-- **Impact**: An active network attacker on the user's first connection can permanently impersonate the Electrum server. While SPV protects mainnet confirmed transactions, a malicious server can fabricate unconfirmed mempool payments and deceive the user into believing payment has been received.
+- **Impact**: Only servers with self-signed certificates are affected; CA-signed ones are checked normally. An active network attacker on the user's first connection to such a server is pinned in its place for good, and so gains the powers of a malicious server, no more: on mainnet, confirmations still need a merkle proof against checked headers, so fake *confirmed* payments are not possible. Any server, honest-looking or not, can show fake *unconfirmed* payments; they are marked unconfirmed and not spent by automatic coin selection. Severity: Medium for self-signed servers, Low otherwise.
 
 ### Threat 3 — Host Compromise & The "Air-Gap" Illusion
-- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`).
-- **Severity for Average User**: **Medium**
+- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
+- **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
 - **Reality**:
   1. *No Filesystem Isolation*: App and signer run under the same OS user account with identical permissions. The network-facing app has direct read/write access to `<config>/Gallium/signer/security-phrase`, wallet files, and key files.
   2. *Security Phrase Spoofing*: The security phrase meant to authenticate the signer screen is stored on disk in plaintext accessible to the app, allowing a compromised app to draw identical approval screens.
-  3. *Incomplete Platform Sandboxes*: Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and inherits open file descriptors from the parent.
-- **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from reading wallets, key files, or the security phrase.
-
-### Threat 4 — Non-Standard Derivation Paths & Policy Limits Bypass
-- **Underlying Issue**: `crates/core/src/device.rs` (`review_by`).
-- **Severity for Average User**: **Low** for standard wallets; **Medium** for custom/imported derivation schemes.
-- **Scenario**: A user imports accounts or addresses using non-standard or custom derivation paths where an unhardened index `1` appears prior to the address index (e.g. `m/84'/0'/1/0/0` or `m/1/0/0`).
-- **Reality**: The signer determines whether an address is change via the substring check `p.contains("/1/")` on the formatted path string `m/{path}`.
-- **Impact**: External receive addresses matching this pattern are mistakenly classified as change. The user sees outgoing payments to these addresses categorized as internal change rather than explicit spends, and those amounts bypass the wallet's `max_send` and `max_daily` policy spending limits.
+  3. *Password-less wallets*: a wallet created without a password keeps its keys in plain JSON, readable by the app and by any program running as the user.
+  4. *Rollback*: the app can replace an encrypted wallet with an older copy, restoring an older policy and approval log (which resets the 24-hour spending limit).
+  5. *Incomplete Platform Sandboxes*: on every platform, including macOS, the signer may write files the system later runs outside its sandbox (S2). Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and the signer inherits stray descriptors from the parent.
+- **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on macOS as much as on Linux and Windows.
 
 ---
 
@@ -58,8 +53,8 @@ However, several specific user actions, host environments, and network condition
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
 | **Password rotation on an active wallet** | `SECURITY.md` S7 | Local file access, cloud backup, stolen laptop | Old password still decrypts `.bak`; unencrypted wallet leaves plain JSON backup | **High** |
-| **Connecting over public Wi-Fi** | `SECURITY.md` S10, S11 | Man-in-the-middle on initial network connection | Silent TLS certificate pinning; phantom unconfirmed mempool payments | **Medium** |
-| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Can read security phrase, wallet files, and plaintext key files directly from disk | **Medium** |
-| **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Can read wallet files, intercept clipboard, or bypass unenforced sandboxes | **Medium** |
+| **Connecting over public Wi-Fi** | `SECURITY.md` S10, S11 | Man-in-the-middle on initial network connection | Silent pinning of a self-signed server's certificate; the attacker then acts as a malicious server | **Medium** (self-signed), **Low** (CA-signed) |
+| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
+| **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; can read the clipboard (where exported private keys and copied PSBTs go); on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Standard day-to-day transaction signing** | Core architecture | Remote network attacker | Core signing, PSBT parsing, and private key isolation are secure | **Low** |
 | **Hardware wallet signing** | `gallium-hw` | Host compromise / malware | Keys never touch the host; verified on hardware screen | **Low** |

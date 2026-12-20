@@ -89,6 +89,8 @@ export global WalletUi {
     callback addr-filter-changed();
     callback addr-pick(int, int);
     in property <int> addr-selected-count;
+    // Every selected address can be spent from here.
+    in property <bool> addr-selected-spendable: true;
     callback addr-action(int, string);
     callback addr-move(int, int);
     callback addr-save-label();

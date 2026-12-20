@@ -54,6 +54,10 @@ export struct CoinRow {
     frozen: bool,
     reused: bool,
     label: string,
+    // No key in this wallet: watched only.
+    watched: bool,
+    // A transaction built here may spend it (see Wallet::can_build).
+    spendable: bool,
 }
 
 export struct AddrRow {
@@ -70,6 +74,10 @@ export struct AddrRow {
     label: string,
     fresh: bool,
     frozen: bool,
+    // No key in this wallet: watched only.
+    watched: bool,
+    // A transaction built here may spend from it (Wallet::can_build).
+    spendable: bool,
 }
 
 export struct RecvRow {

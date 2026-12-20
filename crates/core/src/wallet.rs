@@ -692,12 +692,12 @@ impl Wallet {
         self.device.as_deref().and_then(crate::types::key_file_id)
     }
 
-    /// A wallet of single private keys (no seed, device or accounts): the
-    /// only kind more private keys can be imported into.
+    /// A wallet of single private keys (no seed, device or accounts),
+    /// or an empty one made for them: the only kind more private keys
+    /// can be imported into.
     pub fn is_key_wallet(&self) -> bool {
         !self.has_seed
             && self.device.is_none()
-            && !self.keychains.is_empty()
             && self
                 .keychains
                 .iter()

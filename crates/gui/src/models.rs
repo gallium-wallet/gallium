@@ -339,6 +339,8 @@ impl Model for CoinsModel {
             frozen: u.frozen,
             reused: a.tx_count > 1,
             label: a.label.as_str().into(),
+            watched: !w.can_spend(u.addr),
+            spendable: w.can_build(u.addr),
         })
     }
 
@@ -493,6 +495,8 @@ impl Model for AddrModel {
             label: a.label.as_str().into(),
             fresh: !a.revealed && a.tx_count == 0,
             frozen: a.frozen,
+            watched: !w.can_spend(id),
+            spendable: w.can_build(id),
             selected: self.selected.borrow().contains(&id),
         })
     }

@@ -2312,6 +2312,15 @@ impl App {
         g.set_addr_selected_count(s.addrs.selected.borrow().len() as i32);
         let id = g.get_addr_selected_id();
         let w = s.wallet.borrow();
+        let n = w.addresses().len();
+        g.set_addr_selected_spendable(
+            s.addrs
+                .selected
+                .borrow()
+                .iter()
+                .chain((id >= 0).then_some(id as usize).as_ref())
+                .all(|&a| a < n && w.can_build(a)),
+        );
         if id < 0 || id as usize >= w.addresses().len() {
             g.set_addr_selected_id(-1);
             return;
@@ -5515,6 +5524,19 @@ impl App {
             return;
         }
         let device = source == 2 && wizard_device(d.get_device()).is_some();
+        if source == 3 && self.wiz_seed.is_none() {
+            // No keys entered: an empty wallet to import them into later.
+            go(&d);
+            self.signer.call(
+                Request::CreateEmptyKeys {
+                    name,
+                    network: Self::wizard_chain(&d).name().into(),
+                    dust,
+                },
+                Purpose::CreateSeed,
+            );
+            return;
+        }
         match source {
             _ if source == 0 || source == 1 || source == 3 || device => {
                 let Some((seed, _)) = self.wiz_seed else {
@@ -6418,8 +6440,30 @@ impl App {
             .inject_history(gallium_chain::demo::generate_history(
                 &ours, 3000, tip, time,
             ));
+        // A watched address (no key here) with a coin, received last.
+        let spk = {
+            let mut w = self.sessions[0].wallet.borrow_mut();
+            let item = gallium_core::watch::WatchItem::Address(
+                bitcoin::Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+                    .expect("address")
+                    .assume_checked(),
+            );
+            w.add_watch(&item, ScriptType::P2wpkh, 0)
+                .ok()
+                .and_then(|kc| w.addresses().iter().find(|a| a.keychain == kc))
+                .map(|a| a.spk.clone())
+        };
         self.chain.borrow_mut().mine(2);
         self.tick();
+        if let Some(spk) = spk {
+            self.chain.borrow_mut().incoming(
+                &spk,
+                Amount::from_sat(150_000_000),
+                ScriptType::P2wpkh,
+            );
+            self.chain.borrow_mut().mine(1);
+            self.tick();
+        }
         self.shot_dust();
         self.tick();
         self.tick();
@@ -6526,7 +6570,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 23] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 24] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -6540,6 +6584,7 @@ impl App {
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 6, 1),
+        ("new-keys-empty", false, 8, 3),
         ("import-sweep-keys", true, 5, 0),
         ("import-sweep-keys-ready", true, 5, 2),
         ("new-ms-keys", false, 1, 1),

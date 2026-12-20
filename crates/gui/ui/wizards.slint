@@ -442,7 +442,8 @@ export component WalletWizard inherits Window {
         : root.source == 1 ? [0, 2, 4, 5, 6]
         : root.source == 2 ? [0, 2, 4, 5, 6]
         : root.source == 6 ? [0, 3, 6]
-        : root.source == 3 ? [0, 2, 4, 5, 6]
+        // Private keys: none entered makes an empty wallet (no lookup).
+        : root.source == 3 ? (root.seed-ok ? [0, 2, 4, 5, 6] : [0, 2, 4, 6])
         : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
     property <[string]> steps: root.sweep-only ? ["Destination", "Keys", "Sweep"]
@@ -450,7 +451,7 @@ export component WalletWizard inherits Window {
         : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
         : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]
         : root.source == 6 ? ["Start", "Keys", "Finish"]
-        : root.source == 3 ? ["Start", "Details", "Enter", "Addresses", "Finish"]
+        : root.source == 3 ? (root.seed-ok ? ["Start", "Details", "Enter", "Addresses", "Finish"] : ["Start", "Details", "Enter", "Finish"])
         : root.source == 5 ? ["Start", "Details", "Phrase", "Sweep"]
         : root.source == 7 ? ["Start", "Destination", "Keys", "Sweep"]
         : ["Start", "Details", "Finish"];
@@ -467,7 +468,8 @@ export component WalletWizard inherits Window {
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 ? root.wallets.length > 0 : true)
         : root.page == 3 ? root.ms-ready
-        : root.page == 4 && (root.source == 0 || root.source == 1 || root.source == 3) ? root.seed-ok
+        : root.page == 4 && (root.source == 0 || root.source == 1) ? root.seed-ok
+        : root.page == 4 && root.source == 3 ? !root.seed-busy
         : root.page == 4 && root.sweeping ? root.sweep-ready
         : root.page == 4 && root.source == 2 && root.device-reads ? root.seed-ok
         : root.page == 5 && (root.source == 1 || root.source == 3 || (root.source == 2 && root.device-reads)) ? !root.scanning && root.any-account
@@ -1098,6 +1100,7 @@ export component WalletWizard inherits Window {
                         color: root.sweep-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
                     }
+                    if root.source == 3 && !root.seed-ok: Muted { text: "No keys at hand? Next makes an empty wallet; import keys into it later with Wallet → Import private keys…"; }
                     Muted { text: "The signer keeps the keys until " + (root.source == 3 ? "the wallet is created" : "the sweep is sent") + " or this window is closed, and gives Gallium only public keys."; }
                 }
 
@@ -1259,7 +1262,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.page == 6 && ((root.source == 1 && !root.multisig) || root.source == 3 || (root.source == 2 && !root.multisig)): SummaryRow {
                         key: root.source == 3 ? "Addresses" : "Accounts";
-                        value: root.accounts-summary;
+                        value: root.source == 3 && !root.seed-ok ? "none yet: an empty wallet" : root.accounts-summary;
                     }
                     if root.multisig: HorizontalLayout {
                         spacing: Theme.s3;
@@ -1307,6 +1310,8 @@ export component WalletWizard inherits Window {
                                 ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for " + (root.seed-place == 1 ? "a password for the key file and one" : "a password") + " for the wallet file. The wallet then syncs its history."
                                 : root.source == 2
                                     ? ("The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
+                                    : root.source == 3 && !root.seed-ok
+                                        ? "Gallium Signer asks for the file's password. Import keys into the wallet later with Wallet → Import private keys…"
                                     : root.source == 3
                                         ? "Gallium Signer shows each key's addresses, then asks for the file's password."
                                         : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";

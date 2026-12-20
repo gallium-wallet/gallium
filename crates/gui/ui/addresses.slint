@@ -161,11 +161,11 @@ export component AddressesTab inherits VerticalLayout {
                         title: "Show on " + dev;
                         activated => { WalletUi.addr-action(row.id, "key:" + k); }
                     }
-                    if WalletUi.addr-selected-count <= 1: MenuItem {
+                    if WalletUi.addr-selected-count <= 1 && row.spendable: MenuItem {
                         title: "Spend from this address…";
                         activated => { WalletUi.addr-action(row.id, "spend"); }
                     }
-                    if WalletUi.addr-selected-count > 1: MenuItem {
+                    if WalletUi.addr-selected-count > 1 && WalletUi.addr-selected-spendable: MenuItem {
                         title: "Spend from the " + WalletUi.addr-selected-count + " selected addresses…";
                         activated => { WalletUi.addr-action(row.id, "spend-selected"); }
                     }
@@ -182,11 +182,11 @@ export component AddressesTab inherits VerticalLayout {
                         title: "Sign / verify message…";
                         activated => { WalletUi.addr-action(row.id, "sign"); }
                     }
-                    MenuItem {
+                    if !row.watched: MenuItem {
                         title: "Receive to this address";
                         activated => { WalletUi.addr-action(row.id, "receive"); }
                     }
-                    MenuItem {
+                    if row.spendable: MenuItem {
                         title: row.frozen ? "Unfreeze address" : "Freeze address";
                         activated => { WalletUi.addr-action(row.id, row.frozen ? "unfreeze" : "freeze"); }
                     }
@@ -277,6 +277,7 @@ export component AddressesTab inherits VerticalLayout {
         Button {
             text: WalletUi.addr-selected-count > 1 ? "Spend from " + WalletUi.addr-selected-count + " addresses…" : "Spend from…";
             primary: true;
+            enabled: WalletUi.addr-selected-spendable;
             clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
         }
     }

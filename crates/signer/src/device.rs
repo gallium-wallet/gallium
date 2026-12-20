@@ -807,6 +807,7 @@ impl Device {
                 | Request::EnterKeys { .. }
                 | Request::EnterBrain { .. }
                 | Request::CreateFromKeys { .. }
+                | Request::CreateEmptyKeys { .. }
                 | Request::CreateMultisig { .. }
                 | Request::SignHeld { .. }
                 | Request::CreateFromSeed { .. }
@@ -851,6 +852,7 @@ impl Device {
                 | Request::CreateWatchOnly { name, .. }
                 | Request::CreateFromSeed { name, .. }
                 | Request::CreateFromKeys { name, .. }
+                | Request::CreateEmptyKeys { name, .. }
                 | Request::CreateMultisig { name, .. } => name.clone(),
                 Request::OpenWallet { file, .. }
                 | Request::RenameWallet { file, .. }
@@ -960,6 +962,11 @@ impl Device {
                 keys,
                 dust,
             } => self.create_from_keys(id, seed, name, keys, dust),
+            Request::CreateEmptyKeys {
+                name,
+                network,
+                dust,
+            } => self.create_empty_keys(id, name, &network, dust),
             Request::SeedKey { seed, path } => self.held_seed(seed).and_then(|h| {
                 let key = h.key_at(&path)?;
                 self.reply(id, Response::SeedKey { key });
@@ -1880,6 +1887,48 @@ impl Device {
                     wallet: Box::new(preview),
                     secrets,
                     seeds: vec![seed],
+                    key_files: Vec::new(),
+                },
+                None,
+            )
+        });
+        Ok(())
+    }
+
+    /// A wallet of private keys with none yet: the password, then empty.
+    fn create_empty_keys(
+        &mut self,
+        call: u64,
+        name: String,
+        network: &str,
+        dust: u64,
+    ) -> Result<(), String> {
+        wallets::check_name(&name)?;
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        let preview = gallium_core::wallet::Wallet::watch_only(&name, chain);
+        let pages = vec![text(
+            "NEW WALLET",
+            &name,
+            &format!(
+                "Private keys on {},
+none yet.
+
+Import them later:
+Wallet → Import
+private keys.",
+                chain.name()
+            ),
+        )];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            d.new_password(
+                call,
+                name,
+                dust,
+                NewKind::Built {
+                    wallet: Box::new(preview),
+                    secrets: gallium_core::secrets::Secrets::empty(),
+                    seeds: Vec::new(),
                     key_files: Vec::new(),
                 },
                 None,
@@ -3416,6 +3465,9 @@ impl Device {
             .collect::<Result<Vec<_>, _>>()?;
         if types.is_empty() {
             return Err("choose at least one address type".into());
+        }
+        if !self.wallets.get(wallet)?.wallet()?.is_key_wallet() {
+            return Err("private keys go only into a wallet of private keys".into());
         }
         if keys.is_empty() {
             // Typed on the signer, never in the main app.

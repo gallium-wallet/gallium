@@ -101,7 +101,7 @@ export component CoinsTab inherits VerticalLayout {
             for row[i] in WalletUi.coins: ContextMenuArea {
                 height: Theme.row-height;
                 Menu {
-                    MenuItem {
+                    if row.spendable: MenuItem {
                         title: "Spend this coin…";
                         activated => { WalletUi.coin-action(row.key, "spend"); }
                     }
@@ -109,7 +109,7 @@ export component CoinsTab inherits VerticalLayout {
                         title: "Spend the selected coins…";
                         activated => { WalletUi.coins-spend(); }
                     }
-                    MenuItem {
+                    if row.spendable: MenuItem {
                         title: row.frozen ? "Unfreeze" : "Freeze";
                         activated => { WalletUi.coin-action(row.key, row.frozen ? "unfreeze" : "freeze"); }
                     }
@@ -142,10 +142,20 @@ export component CoinsTab inherits VerticalLayout {
                         // The checkbox toggles, like Ctrl/⌘-click.
                         Rectangle {
                             width: root.w-check;
-                            Cell {
-                                width: 100%;
-                                text: row.selected ? "☑" : "☐";
-                                horizontal-alignment: center;
+                            Rectangle {
+                                width: 14px;
+                                height: 14px;
+                                border-radius: 3px;
+                                border-width: 1px;
+                                border-color: row.selected ? Theme.accent : Theme.faint;
+                                background: row.selected ? Theme.accent : transparent;
+                                if row.selected: Text {
+                                    text: "✓";
+                                    color: white;
+                                    font-size: 11px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                             TouchArea {
                                 clicked => { WalletUi.coin-pick(i, 1); }
@@ -176,7 +186,7 @@ export component CoinsTab inherits VerticalLayout {
                         Cell { width: root.w-type; text: row.kind; dim: true; }
                         Cell {
                             width: root.w-notes;
-                            text: (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
+                            text: (row.watched ? "watched only  " : "") + (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
                             color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
                         }
                     }

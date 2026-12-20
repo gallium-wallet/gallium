@@ -204,6 +204,13 @@ pub enum Request {
         keys: Vec<KeySpec>,
         dust: u64,
     },
+    /// *Device*: a new wallet of private keys with none in it yet (they
+    /// are imported later, [`Request::ImportKeys`]). Asks for the password.
+    CreateEmptyKeys {
+        name: String,
+        network: String,
+        dust: u64,
+    },
     /// *Device*: reads a hardware wallet's accounts (`device`, an id of
     /// `gallium_core::types::DEVICES`): a QR device's export with the
     /// signer's camera (`"passport"`), or a USB device's keys

@@ -1,0 +1,59 @@
+#!/bin/sh
+# On the Mac, after sign-macos.sh: packs dist/Gallium.app into
+# dist/Gallium-$VERSION.dmg (the app and an Applications link). With
+# SIGN_IDENTITY the image is signed too, and with NOTARY_PROFILE notarized
+# and stapled. That is what gets published: it opens on any Mac without a
+# Gatekeeper warning, offline as well. Without them it is a local test image.
+#
+# Getting the certificate (once; only the team's Account Holder can make
+# Developer ID certificates):
+#   1. Xcode → Settings → Accounts → your Apple ID → Manage Certificates…
+#      → + → "Developer ID Application". Xcode makes the key and the
+#      certificate and puts both in the login keychain. (Without Xcode:
+#      Keychain Access → Certificate Assistant → Request a Certificate…,
+#      upload the CSR at developer.apple.com/account/resources/certificates
+#      → + → Developer ID Application, then open the downloaded .cer.)
+#   2. `security find-identity -v -p codesigning` lists it. You don't
+#      choose its name; Apple sets it to
+#        Developer ID Application: <your legal name> (<TEAM ID>)
+#      SIGN_IDENTITY is that whole string, or its 40-character SHA-1 from
+#      the same list (unambiguous if you ever have two).
+#   3. Back up key and certificate: Keychain Access → My Certificates →
+#      right-click → Export… (.p12, with a password). A lost key means
+#      revoking and making a new certificate.
+#
+# The notary profile (once): make an app-specific password at
+# account.apple.com → Sign-In and Security → App-Specific Passwords, then
+#   xcrun notarytool store-credentials gallium --apple-id <Apple ID> --team-id <TEAM ID>
+# which asks for the password and keeps it in the keychain under the name
+# "gallium" (any name works; it is NOTARY_PROFILE).
+#
+#   make dmg SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=gallium
+set -eu
+cd "$(dirname "$0")/../.."
+. packaging/app.conf
+dmg=dist/Gallium-$VERSION.dmg
+id=${SIGN_IDENTITY:-}
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+ditto dist/Gallium.app "$stage/Gallium.app"
+ln -s /Applications "$stage/Applications"
+rm -f "$dmg"
+hdiutil create -quiet -volname Gallium -srcfolder "$stage" -fs APFS -format ULFO "$dmg"
+
+if [ -z "$id" ]; then
+  echo "warning: $dmg is not signed (no SIGN_IDENTITY): for this Mac only, see packaging/build/dmg-macos.sh" >&2
+  exit 0
+fi
+codesign -f -s "$id" --timestamp "$dmg"
+codesign --verify --strict "$dmg"
+if [ -z "${NOTARY_PROFILE:-}" ]; then
+  echo "warning: $dmg is signed but not notarized (no NOTARY_PROFILE): Gatekeeper will block it on other Macs" >&2
+  exit 0
+fi
+xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun stapler staple "$dmg"
+spctl -a -t open --context context:primary-signature -v "$dmg"
+(cd dist && shasum -a 256 "$(basename "$dmg")" >"$(basename "$dmg").sha256")
+echo "== $dmg"

@@ -6,6 +6,11 @@
 #   make macos            hoc with the hardened runtime (SIGN_IDENTITY and
 #                         NOTARY_PROFILE: Developer ID and notarized, see
 #                         packaging/build/sign-macos.sh)
+#   make dmg              the same, packed into dist/Gallium-<version>.dmg;
+#                         for publishing pass both, e.g.
+#                         SIGN_IDENTITY="Developer ID Application: … (TEAMID)"
+#                         NOTARY_PROFILE=gallium. How to get the certificate
+#                         and make the profile: packaging/build/dmg-macos.sh
 #   make demo             the same, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
 #   make check            rustfmt check, clippy (deny warnings) and tests
@@ -46,12 +51,15 @@ APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
 .DEFAULT_GOAL := macos
-.PHONY: macos demo signer check linux windows shots sim trezor-sim \
+.PHONY: macos dmg demo signer check linux windows shots sim trezor-sim \
         ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
 
 macos:
 	@$(IN_DOCKER) macos.sh
 	@sh $(B)/sign-macos.sh
+
+dmg: macos
+	@sh $(B)/dmg-macos.sh
 
 demo: macos
 	"$(APP)/Contents/MacOS/gallium" --demo

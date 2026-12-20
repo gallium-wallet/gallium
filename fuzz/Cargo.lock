@@ -172,7 +172,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "gallium-chain"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-core"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "bip39",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-fuzz"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-harden"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-qr"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-pipe"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "gallium-core",
  "gallium-harden",

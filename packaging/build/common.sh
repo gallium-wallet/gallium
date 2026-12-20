@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 . packaging/app.conf
+VERSION=$(sh packaging/build/version.sh)
 
 IMAGE=gallium-builder
 mkdir -p dist

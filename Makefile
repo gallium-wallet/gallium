@@ -10,7 +10,13 @@
 #                         for publishing pass both, e.g.
 #                         SIGN_IDENTITY="Developer ID Application: … (TEAMID)"
 #                         NOTARY_PROFILE=gallium. How to get the certificate
-#                         and make the profile: packaging/build/dmg-macos.sh
+#                         and make the profile: packaging/build/dmg-macos.sh.
+#                         A release needs everything committed; it uses the
+#                         next patch version if this one is tagged already,
+#                         and tags v<version> when done (version.sh)
+#   make version [V=X.Y.Z]
+#                         prints the version, or sets it (a minor or major
+#                         step; the next release uses it as it is)
 #   make demo             the same, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
 #   make check            rustfmt check, clippy (deny warnings) and tests
@@ -37,7 +43,7 @@
 #   make shell            a shell in the build container
 #
 # Cargo registry, build output and zig cache live in Docker volumes
-# (gallium-*), so rebuilds are incremental. Version: packaging/app.conf.
+# (gallium-*), so rebuilds are incremental. Version: Cargo.toml.
 
 SHELL := /bin/sh
 B := packaging/build
@@ -51,15 +57,22 @@ APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
 .DEFAULT_GOAL := macos
-.PHONY: macos dmg demo signer check linux windows shots sim trezor-sim \
+.PHONY: macos dmg version demo signer check linux windows shots sim trezor-sim \
         ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
 
 macos:
 	@$(IN_DOCKER) macos.sh
 	@sh $(B)/sign-macos.sh
 
-dmg: macos
+dmg:
+	@sh $(B)/version.sh prepare
+	@$(IN_DOCKER) macos.sh
+	@sh $(B)/sign-macos.sh
 	@sh $(B)/dmg-macos.sh
+	@sh $(B)/version.sh tag
+
+version:
+	@sh $(B)/version.sh $(if $(V),set $(V))
 
 demo: macos
 	"$(APP)/Contents/MacOS/gallium" --demo

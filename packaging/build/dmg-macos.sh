@@ -30,9 +30,11 @@
 # "gallium" (any name works; it is NOTARY_PROFILE).
 #
 #   make dmg SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=gallium
+# With both set it is a release: version.sh picks the version before the
+# build and tags it after (see there).
 set -eu
 cd "$(dirname "$0")/../.."
-. packaging/app.conf
+VERSION=$(sh packaging/build/version.sh)
 dmg=dist/Gallium-$VERSION.dmg
 id=${SIGN_IDENTITY:-}
 

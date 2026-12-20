@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -383,6 +383,16 @@ pub enum Request {
         #[serde(default)]
         key: Option<String>,
     },
+    /// *Device*: the private keys of some of the wallet's addresses. The
+    /// signer asks once (hold ✓) for all of them, then lists them in a
+    /// window of its own to copy from; the keys never come back here.
+    /// Addresses whose key the signer does not hold (hardware wallet,
+    /// multisig, watched) are listed as such. Answered with
+    /// [`Response::KeysExported`].
+    ExportKeys {
+        wallet: WalletId,
+        addresses: Vec<String>,
+    },
     /// *Device*: a hardware wallet's extended public key at `path`
     /// (`48'/0'/0'/2'`), as `[fingerprint/path]xpub`, for a multisig.
     /// Answered with [`Response::SeedKey`].
@@ -517,6 +527,10 @@ pub enum Response {
         psbt: String,
     },
     AddressShown,
+    /// How many private keys the signer's window lists.
+    KeysExported {
+        count: u32,
+    },
     Error {
         code: ErrorCode,
         message: String,

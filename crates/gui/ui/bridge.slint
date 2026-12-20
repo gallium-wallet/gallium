@@ -29,6 +29,8 @@ export global WalletUi {
     in property <string> dash-balance;
     in property <string> dash-unconfirmed;
     in property <string> dash-frozen;
+    // Coins on watched addresses (no key here): not part of the balance.
+    in property <string> dash-watched;
     in property <string> dash-txs;
     // Balance over time: path in a 1000 × 100 viewbox, axis ticks, and one
     // hover point per column ("" path: no transactions yet).
@@ -91,6 +93,8 @@ export global WalletUi {
     in property <int> addr-selected-count;
     // Every selected address can be spent from here.
     in property <bool> addr-selected-spendable: true;
+    // At least one selected address has its key on the signer.
+    in property <bool> addr-selected-exportable;
     callback addr-action(int, string);
     callback addr-move(int, int);
     callback addr-save-label();

@@ -1,7 +1,7 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
@@ -155,6 +155,11 @@ component Dashboard inherits HorizontalLayout {
             value: WalletUi.dash-frozen;
             color: Theme.frozen;
         }
+        if WalletUi.dash-watched != "": Stat {
+            label: "Watched";
+            value: WalletUi.dash-watched;
+            color: Theme.muted;
+        }
         Stat {
             label: "Transactions";
             value: WalletUi.dash-txs;
@@ -270,7 +275,15 @@ export component HistoryTab inherits VerticalLayout {
                                 color: row.mixed ? Theme.warning : Theme.text;
                             }
                         }
-                        Cell { text: row.description; horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            if row.icon != "": Glyph {
+                                text: row.icon;
+                                color: row.icon == "✕" ? Theme.muted : Theme.positive;
+                            }
+                            Cell { text: row.description; horizontal-stretch: 1; }
+                        }
                         Cell {
                             width: root.w-amount;
                             text: row.amount;

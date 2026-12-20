@@ -1,7 +1,7 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, SubTab, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, RowBase, SubTab, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
 
 export component AddressesTab inherits VerticalLayout {
     property <length> w-keychain: 170px;
@@ -169,6 +169,14 @@ export component AddressesTab inherits VerticalLayout {
                         title: "Spend from the " + WalletUi.addr-selected-count + " selected addresses…";
                         activated => { WalletUi.addr-action(row.id, "spend-selected"); }
                     }
+                    if WalletUi.addr-selected-count <= 1 && row.exportable: MenuItem {
+                        title: "Export private key…";
+                        activated => { WalletUi.addr-action(row.id, "export"); }
+                    }
+                    if WalletUi.addr-selected-count > 1 && WalletUi.addr-selected-exportable: MenuItem {
+                        title: "Export private keys of the " + WalletUi.addr-selected-count + " selected addresses…";
+                        activated => { WalletUi.addr-action(row.id, "export-selected"); }
+                    }
                     MenuItem {
                         title: "Transactions…";
                         activated => { WalletUi.addr-action(row.id, "txs"); }
@@ -232,10 +240,15 @@ export component AddressesTab inherits VerticalLayout {
                             color: row.txs > 1 ? Theme.warning : Theme.text;
                         }
                         Cell { width: root.w-balance; text: row.balance; numeric: true; }
-                        Cell {
+                        HorizontalLayout {
                             width: root.w-label;
-                            text: (row.frozen ? "❄ frozen  " : "") + row.label;
-                            color: row.frozen ? Theme.frozen : Theme.text;
+                            spacing: 4px;
+                            if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
+                            Cell {
+                                horizontal-stretch: 1;
+                                text: (row.frozen ? "frozen  " : "") + row.label;
+                                color: row.frozen ? Theme.frozen : Theme.text;
+                            }
                         }
                         Cell { width: root.w-type; text: row.kind; dim: true; }
                     }

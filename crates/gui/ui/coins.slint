@@ -1,7 +1,7 @@
 import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
     property <length> w-check: 22px;
@@ -184,10 +184,15 @@ export component CoinsTab inherits VerticalLayout {
                             color: row.conf == "pending" ? Theme.pending : Theme.text;
                         }
                         Cell { width: root.w-type; text: row.kind; dim: true; }
-                        Cell {
+                        HorizontalLayout {
                             width: root.w-notes;
-                            text: (row.watched ? "watched only  " : "") + (row.frozen ? "❄ frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
-                            color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
+                            spacing: 4px;
+                            if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
+                            Cell {
+                                horizontal-stretch: 1;
+                                text: (row.watched ? "watched only  " : "") + (row.frozen ? "frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
+                                color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
+                            }
                         }
                     }
                 }

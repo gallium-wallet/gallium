@@ -1,6 +1,6 @@
 // Gallium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
-import { ScrollView, ListView, LineEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
+import { ScrollView, ListView, LineEdit, TextEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
 import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
 
@@ -1562,6 +1562,7 @@ export component SignerSettings inherits Window {
                 spacing: 8px;
                 Text {
                     text: c.state == 0 ? "✓" : c.state == 1 ? "!" : "✕";
+                    font-family: Mono.family;
                     color: c.state == 0 ? #5fd38d : c.state == 1 ? #f0b44c : #ff6b6b;
                     font-size: 14px;
                     font-weight: 700;
@@ -1862,6 +1863,85 @@ export component SignerApprovals inherits Window {
                     text: "Kept in each wallet file (the last 1000); only open wallets are listed. ↑ ↓ to move, Esc to close.";
                     vertical-alignment: center;
                     horizontal-stretch: 1;
+                }
+                Chip {
+                    text: "Close";
+                    ink: #e8e8e8;
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+    }
+}
+
+// Exported private keys, one "address  p2wpkh:WIF" per line, to copy.
+// Opened by the device after the export was confirmed there.
+export component SignerExport inherits Window {
+    title: "Gallium Signer: private keys";
+    background: #1c1d20;
+    preferred-width: 980px;
+    preferred-height: 420px;
+    min-width: 600px;
+    min-height: 260px;
+    in property <string> wallet;
+    in property <string> summary;
+    in-out property <string> keys;
+    in-out property <string> copied;
+    callback dismiss();
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 10px;
+                Heading {
+                    text: "Private keys of " + root.wallet;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                Note {
+                    text: root.summary;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: "Whoever sees or gets these keys can take the coins on their addresses. Copy them only into software you trust, then clear the clipboard.";
+                color: #e0a030;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            te := TextEdit {
+                vertical-stretch: 1;
+                read-only: true;
+                font-size: 12px;
+                text: root.keys;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Note {
+                    text: root.copied != "" ? root.copied : "Address, then the key as Electrum imports it (type:WIF). Esc or Close forgets them here.";
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Chip {
+                    text: "Copy all";
+                    ink: #e8e8e8;
+                    clicked => {
+                        te.select-all();
+                        te.copy();
+                        te.clear-selection();
+                        root.copied = "Copied. Clear the clipboard once you have pasted them.";
+                    }
                 }
                 Chip {
                     text: "Close";

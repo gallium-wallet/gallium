@@ -1695,3 +1695,48 @@ fn cosigner_psbt_reads_back_as_the_draft() {
     let v = w.view_psbt(other).unwrap();
     assert!(v.flow.fee.is_none() && v.flow.inputs[0].amount.is_none());
 }
+
+#[test]
+fn private_keys_export_and_watched_balance() {
+    use crate::watch::parse_item;
+    let (mut w, secrets) = test_wallet_full();
+    // BIP-84 test vector: m/84'/0'/0'/0/0 of the "abandon … about" seed.
+    let id = first_receive(&w, ScriptType::P2wpkh);
+    assert_eq!(
+        w.addr(id).address.to_string(),
+        "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+    );
+    assert!(w.can_export_key(id));
+    assert_eq!(
+        w.export_key(id, &secrets).unwrap().as_str(),
+        "p2wpkh:KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d"
+    );
+    for t in ScriptType::ALL {
+        let a = first_receive(&w, t);
+        assert!(w.export_key(a, &secrets).is_some(), "{t:?}");
+    }
+    // Without the seed: nothing.
+    assert!(
+        w.export_key(id, &crate::secrets::Secrets::empty())
+            .is_none()
+    );
+
+    // A watched address: no key, and its coins are not in the balance.
+    let item = parse_item("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", Chain::Mainnet).unwrap();
+    w.add_watch(&item, ScriptType::P2wpkh, 0).unwrap();
+    let watched = w
+        .addresses()
+        .iter()
+        .find(|a| a.pubkey.is_none())
+        .unwrap()
+        .id;
+    assert!(!w.can_export_key(watched));
+    assert!(w.export_key(watched, &secrets).is_none());
+    let spk = w.addr(id).spk.clone();
+    fund(&mut w, &spk, 100_000, 1);
+    let spk = w.addr(watched).spk.clone();
+    fund(&mut w, &spk, 7_000, 2);
+    let b = w.total_balance();
+    assert_eq!(b.total(), 100_000);
+    assert_eq!(b.watched, 7_000);
+}

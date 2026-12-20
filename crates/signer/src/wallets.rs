@@ -187,12 +187,38 @@ impl OpenWallet {
         if !keys.starts_with(&self.file_keys) {
             return Err("the wallet's keys cannot be changed or removed".into());
         }
-        if let Some(k) = keys.iter().find(|k| !self.allowed.contains(k)) {
-            return Err(format!("unknown key {k:?}: keys are added by the signer"));
+        if let Some(k) = keys
+            .iter()
+            .find(|k| !self.allowed.contains(k) && !self.in_vault(k))
+        {
+            let what = match k {
+                KeyId::Account { xpub, .. } => format!("account {}…", &xpub[..xpub.len().min(12)]),
+                KeyId::Imported { pubkey } => format!("key {}…", &pubkey[..pubkey.len().min(12)]),
+                KeyId::Address { address } => format!("address {address}"),
+                KeyId::Multisig { .. } => "multisig".to_string(),
+            };
+            return Err(format!("the signer does not know {what}: not saved"));
         }
         self.file_keys = keys;
         self.public = d;
         Ok(())
+    }
+
+    /// An imported key whose private key is in the vault: the signer added
+    /// it (files written before the key list was saved with the vault
+    /// can lack it).
+    fn in_vault(&self, k: &KeyId) -> bool {
+        let KeyId::Imported { pubkey } = k else {
+            return false;
+        };
+        let Some(Ok(secrets)) = self.vault.unlocked() else {
+            return false;
+        };
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        secrets
+            .imported
+            .iter()
+            .any(|p| p.public_key(&secp).to_string() == *pubkey)
     }
 
     /// The whole file: public data plus the vault.

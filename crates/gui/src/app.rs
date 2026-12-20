@@ -1718,6 +1718,10 @@ impl App {
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
                 self.watched(&file, &keychains, errors)
             }
+            (Purpose::Address, Response::KeysExported { count }) => self.set_note(format!(
+                "The signer shows {count} private key{} in its own window.",
+                if count == 1 { "" } else { "s" }
+            )),
             (Purpose::Message, Response::MessageSigned { signature }) => {
                 if let Some(d) = &self.message {
                     d.set_signature(signature.into());
@@ -2239,6 +2243,11 @@ impl App {
         } else {
             SharedString::new()
         });
+        g.set_dash_watched(if b.watched > 0 {
+            fmt::amount(b.watched, unit).into()
+        } else {
+            SharedString::new()
+        });
         g.set_dash_txs(fmt::count(w.history().len() as u64).into());
         let now = if w.demo {
             self.chain.borrow().tip_time()
@@ -2376,6 +2385,13 @@ impl App {
                 .iter()
                 .chain((id >= 0).then_some(id as usize).as_ref())
                 .all(|&a| a < n && w.can_build(a)),
+        );
+        g.set_addr_selected_exportable(
+            s.addrs
+                .selected
+                .borrow()
+                .iter()
+                .any(|&a| a < n && w.can_export_key(a)),
         );
         if id < 0 || id as usize >= w.addresses().len() {
             g.set_addr_selected_id(-1);
@@ -3765,6 +3781,34 @@ impl App {
                     }
                 }
             }
+            "export" | "export-selected" => {
+                // The signer asks once for all of them and shows the keys
+                // in its own window: they never come here.
+                let mut from: std::collections::BTreeSet<AddrId> = if action == "export" {
+                    Default::default()
+                } else {
+                    s.addrs.selected.borrow().clone()
+                };
+                if from.is_empty() {
+                    from.insert(id);
+                }
+                let addresses: Vec<String> = {
+                    let w = s.wallet.borrow();
+                    from.into_iter()
+                        .filter(|&a| w.can_export_key(a))
+                        .map(|a| w.addr(a).address.to_string())
+                        .collect()
+                };
+                if addresses.is_empty() {
+                    self.set_note("The signer holds none of these keys.");
+                } else if self.wallet_call(
+                    self.active,
+                    move |wallet| Request::ExportKeys { wallet, addresses },
+                    |_| Purpose::Address,
+                ) {
+                    self.set_note("Confirm the export on the signer.");
+                }
+            }
             "spend" | "spend-selected" => {
                 // Every spendable coin on the address (or on all selected
                 // addresses), as a manual coin selection.
@@ -3890,6 +3934,7 @@ impl App {
                 color,
                 mixed: false,
                 description: description.into(),
+                icon: SharedString::new(),
                 amount: fmt::plain_signed(delta, unit).into(),
                 negative: delta < 0,
                 balance: SharedString::new(),
@@ -4132,14 +4177,11 @@ impl App {
             });
         let (text, ok) = match res {
             Ok(true) => (
-                "✔ Valid: signed by the key of this address.".to_string(),
+                "Valid: signed by the key of this address.".to_string(),
                 true,
             ),
-            Ok(false) => (
-                "✘ Not valid for this address and message.".to_string(),
-                false,
-            ),
-            Err(e) => (format!("✘ {e}"), false),
+            Ok(false) => ("Not valid for this address and message.".to_string(), false),
+            Err(e) => (e, false),
         };
         d.set_result(text.into());
         d.set_ok(ok);
@@ -6215,6 +6257,9 @@ impl App {
                 }
                 if b.frozen > 0 {
                     extra.push(format!("{} frozen", fmt::amount(b.frozen, unit)));
+                }
+                if b.watched > 0 {
+                    extra.push(format!("{} watched", fmt::amount(b.watched, unit)));
                 }
                 self.ui.set_balance_extra(extra.join("  ·  ").into());
                 self.ui.set_demo(w.demo);

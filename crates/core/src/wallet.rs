@@ -174,6 +174,9 @@ pub struct Balance {
     pub confirmed: u64,
     pub unconfirmed: u64,
     pub frozen: u64,
+    /// Coins on watched addresses of a wallet with keys: shown, never
+    /// spent, and not part of `total`.
+    pub watched: u64,
     pub coins: usize,
 }
 
@@ -658,6 +661,42 @@ impl Wallet {
         self.can_spend(addr) || self.is_watch_only()
     }
 
+    /// Whether the signer itself holds the single private key of an
+    /// address (not a hardware wallet's, not a multisig, not watched), so
+    /// it can be exported.
+    pub fn can_export_key(&self, addr: AddrId) -> bool {
+        let a = &self.addrs[addr];
+        a.pubkey.is_some()
+            && self.hardware().is_none()
+            && !self.keychains[a.keychain as usize].is_multisig()
+    }
+
+    /// The private key of one of our addresses, written as Electrum does
+    /// (`p2wpkh:WIF`; taproot as `p2tr:` with the untweaked key). None when
+    /// the key is not in `secrets`.
+    pub fn export_key(
+        &self,
+        addr: AddrId,
+        secrets: &Secrets,
+    ) -> Option<zeroize::Zeroizing<String>> {
+        if !self.can_export_key(addr) {
+            return None;
+        }
+        let a = &self.addrs[addr];
+        let prefix = match a.script_type {
+            ScriptType::P2pkh => "p2pkh",
+            ScriptType::P2shP2wpkh => "p2wpkh-p2sh",
+            ScriptType::P2wpkh => "p2wpkh",
+            ScriptType::P2tr => "p2tr",
+            ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => return None,
+        };
+        let mut k = self.keychains[a.keychain as usize].private_key(&self.secp, a.path, secrets)?;
+        let ok = Some(k.public_key(&self.secp)) == a.pubkey;
+        let wif = zeroize::Zeroizing::new(k.to_wif());
+        k.inner.non_secure_erase();
+        ok.then(|| zeroize::Zeroizing::new(format!("{prefix}:{}", wif.as_str())))
+    }
+
     /// The accounts of a hardware wallet's wallet, as its device reviews
     /// them (see `device::review_accounts`).
     pub fn device_accounts(&self) -> Vec<crate::device::AccountXpub> {
@@ -994,6 +1033,7 @@ impl Wallet {
                 confirmed: a.confirmed.saturating_add(b.confirmed),
                 unconfirmed: a.unconfirmed.saturating_add(b.unconfirmed),
                 frozen: a.frozen.saturating_add(b.frozen),
+                watched: a.watched.saturating_add(b.watched),
                 coins: a.coins + b.coins,
             })
     }
@@ -1594,7 +1634,9 @@ impl Wallet {
             let e = b.entry(u.compartment).or_default();
             let v = u.txout.value.to_sat();
             e.coins += 1;
-            let slot = if u.frozen {
+            let slot = if !self.can_build(u.addr) {
+                &mut e.watched
+            } else if u.frozen {
                 &mut e.frozen
             } else if u.height.is_some() {
                 &mut e.confirmed

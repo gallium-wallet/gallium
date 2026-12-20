@@ -22,6 +22,38 @@ export component AddressView inherits VerticalLayout {
     }
 }
 
+// A symbol the system font lacks (❄ ✕ ↩ ✔ ✘ ⇄ …), in the bundled font,
+// which has them all: Slint draws a box instead of falling back.
+export component Glyph inherits Text {
+    font-family: Theme.mono;
+    vertical-alignment: center;
+}
+
+// A small padlock, drawn: the system font has no 🔒 (and Slint draws a
+// box rather than falling back to another font).
+export component LockIcon inherits Rectangle {
+    in property <color> ink: Theme.muted;
+    width: 10px;
+    height: 12px;
+    Path {
+        x: 2px;
+        y: 0px;
+        width: 6px;
+        height: 7px;
+        viewbox-width: 6;
+        viewbox-height: 7;
+        commands: "M 0.75 7 L 0.75 3 A 2.25 2.25 0 0 1 5.25 3 L 5.25 7";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+    }
+    Rectangle {
+        y: 5px;
+        height: 7px;
+        border-radius: 1.5px;
+        background: root.ink;
+    }
+}
+
 export component Swatch inherits Rectangle {
     in property <color> tint;
     width: 10px;

@@ -6,7 +6,7 @@ import { Theme } from "theme.slint";
 import { WalletTab } from "types.slint";
 import { WalletChooser, WalletFileRow } from "dialogs.slint";
 import { WalletUi } from "bridge.slint";
-import { Badge, Muted } from "widgets.slint";
+import { Badge, LockIcon, Muted } from "widgets.slint";
 import { HistoryTab } from "history.slint";
 import { SendTab } from "send.slint";
 import { ReceiveTab } from "receive.slint";
@@ -63,10 +63,9 @@ component WalletTabButton inherits Rectangle {
                 tint: Theme.demo;
             }
         }
-        if root.tab.lock != "": Text {
-            text: root.tab.lock;
-            vertical-alignment: center;
-            font-size: Theme.font-small;
+        if root.tab.lock != "": VerticalLayout {
+            alignment: center;
+            LockIcon { }
         }
         Text {
             text: root.tab.name;

@@ -32,6 +32,8 @@ use crate::slip39;
 use crate::wallets::{self, HeldSeed, KeyId, OpenWallet, Wallets, key_ids};
 use crate::{Page, SignerWindow, page};
 
+/// Most private keys exported at once.
+const MAX_EXPORT: usize = 10_000;
 const SIGNER: &str = concat!("Gallium Signer ", env!("CARGO_PKG_VERSION"));
 
 /// Longest message accepted for signing.
@@ -829,6 +831,7 @@ impl Device {
                 | Request::SignMessage { .. }
                 | Request::SignPsbt { .. }
                 | Request::ShowAddress { .. }
+                | Request::ExportKeys { .. }
                 | Request::DeviceKey { .. }
         );
         let is_lock = matches!(call.req, Request::LockWallet { .. });
@@ -873,7 +876,8 @@ impl Device {
                 | Request::NewKey { wallet, .. }
                 | Request::SignMessage { wallet, .. }
                 | Request::SignPsbt { wallet, .. }
-                | Request::ShowAddress { wallet, .. } => self
+                | Request::ShowAddress { wallet, .. }
+                | Request::ExportKeys { wallet, .. } => self
                     .wallets
                     .get(*wallet)
                     .map(|w| w.name().to_string())
@@ -1043,6 +1047,7 @@ impl Device {
                 on_device,
                 key,
             } => self.show_address(id, wallet, address, on_device, key),
+            Request::ExportKeys { wallet, addresses } => self.export_keys(id, wallet, addresses),
         };
         match r {
             Err(e) => {
@@ -3658,14 +3663,138 @@ private keys.",
         w.allow(added);
         let sd = secrets.to_data(w.network());
         w.vault.update(&sd, None)?;
+        // The file lists the new keys too, not only the vault: if the
+        // app's next save never comes (the signer restarts first), the
+        // keys and their addresses are still the wallet's.
+        let mut data = w.file_data()?;
+        data.keychains
+            .extend(snap.keychains.iter().skip(before).cloned());
         let job = SaveJob {
             call: 0,
             path: w.path.clone(),
-            data: Box::new(w.file_data()?),
+            data: Box::new(data),
             key: w.key.clone(),
             ok: Response::Saved,
         };
         Ok((list, job))
+    }
+
+    /// Private keys of some addresses: confirmed once on the device
+    /// (hold ✓), then listed in the export window. Nothing goes back to
+    /// the app but the count.
+    fn export_keys(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        addresses: Vec<String>,
+    ) -> Result<(), String> {
+        // A refusal stays on the screen (✕ and why), not just in the app.
+        if let Err(e) = self.export_keys_checked(call, wallet, addresses) {
+            self.bring_to_front();
+            self.finish(call, failed(e), None);
+        }
+        Ok(())
+    }
+
+    fn export_keys_checked(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        addresses: Vec<String>,
+    ) -> Result<(), String> {
+        if addresses.is_empty() {
+            return Err("no addresses to export".into());
+        }
+        if addresses.len() > MAX_EXPORT {
+            return Err(format!("at most {MAX_EXPORT} keys at a time"));
+        }
+        let w = self.wallets.get(wallet)?;
+        let name = w.name().to_string();
+        let net = w.network();
+        let restored = w.wallet()?;
+        // Each address: ours, and whether its key is here.
+        let mut ids = Vec::new();
+        for s in &addresses {
+            let a = bitcoin::Address::from_str(s.trim())
+                .map_err(|e| format!("{s}: {e}"))?
+                .require_network(net)
+                .map_err(|e| format!("{s}: {e}"))?;
+            let info = restored
+                .addr_by_spk(&a.script_pubkey())
+                .ok_or_else(|| format!("{a} is not an address of this wallet"))?;
+            ids.push((info.id, a.to_string()));
+        }
+        let here = ids
+            .iter()
+            .filter(|(id, _)| restored.can_export_key(*id))
+            .count();
+        if here == 0 {
+            return Err(if ids.len() == 1 {
+                "the signer does not hold this address's key (hardware wallet, multisig or watched)"
+                    .into()
+            } else {
+                "the signer holds none of these keys (hardware wallet, multisig or watched)".into()
+            });
+        }
+        let what = if here == 1 {
+            "1 private key".to_string()
+        } else {
+            format!("{here} private keys")
+        };
+        let pages = vec![
+            warn(text(
+                "EXPORT KEYS",
+                &what,
+                &format!(
+                    "of {name}\n\nWhoever gets them can take\nthe coins. They open in a\nwindow here, to copy."
+                ),
+            )),
+            Page {
+                big: "Export".into(),
+                body: what.as_str().into(),
+                ..page(HOLD, "EXPORT?")
+            },
+        ];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            let r = d.unlocked(call, wallet, "Unlock to export keys of", move |d, call| {
+                let secrets = match d.secrets(wallet) {
+                    Ok(s) => s,
+                    Err(e) => return d.finish(call, failed(e), None),
+                };
+                let mut list = Zeroizing::new(String::new());
+                let mut count = 0u32;
+                for (id, a) in &ids {
+                    match restored.export_key(*id, &secrets) {
+                        Some(k) => {
+                            count += 1;
+                            list.push_str(&format!("{a}  {}\n", k.as_str()));
+                        }
+                        None => list.push_str(&format!("{a}  (no key on this signer)\n")),
+                    }
+                }
+                drop(secrets);
+                let summary = format!(
+                    "{count} key{} · {} address{}",
+                    if count == 1 { "" } else { "s" },
+                    ids.len(),
+                    if ids.len() == 1 { "" } else { "es" }
+                );
+                crate::export::open(&name, &summary, &list);
+                d.finish(
+                    call,
+                    Response::KeysExported { count },
+                    Some(result(
+                        count > 0,
+                        &format!("{summary}\nin the window “private\nkeys”. Close it when done."),
+                    )),
+                );
+            });
+            if let Err(e) = r {
+                d.finish(call, failed(e), None);
+            }
+        });
+        Ok(())
     }
 
     // ---- signing

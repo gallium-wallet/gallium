@@ -91,6 +91,24 @@ fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
         .is_some_and(|r| r.kind != TxKind::Outgoing)
 }
 
+/// The symbol before a description: ✕ cancelled (the coins came back),
+/// ↩ the cancel that brought them back. Drawn in the bundled font (the
+/// system font lacks both).
+fn tx_icon(w: &Wallet, s: &TxSummary) -> &'static str {
+    if s.replaced_by.is_some() {
+        return if replaced_by_cancel(w, s) { "✕" } else { "" };
+    }
+    let replaced_something = w
+        .history()
+        .iter()
+        .any(|o| o.replaced_by == Some(s.txid) && o.txid != s.txid);
+    if replaced_something && s.kind != TxKind::Outgoing {
+        "↩"
+    } else {
+        ""
+    }
+}
+
 pub fn describe(w: &Wallet, s: &TxSummary) -> String {
     let label = if s.label == "Cancelled" {
         ""
@@ -105,7 +123,7 @@ pub fn describe(w: &Wallet, s: &TxSummary) -> String {
     // Replaced by one of ours: what happened instead.
     if s.replaced_by.is_some() {
         return if replaced_by_cancel(w, s) {
-            format!("✕ {what} · cancelled, the coins came back")
+            format!("{what} · cancelled, the coins came back")
         } else {
             format!("{what} · replaced by a higher fee")
         };
@@ -123,9 +141,9 @@ pub fn describe(w: &Wallet, s: &TxSummary) -> String {
                 o.label.clone()
             };
             if label.is_empty() {
-                format!("↩ Cancel of {theirs} · coins back to you")
+                format!("Cancel of {theirs} · coins back to you")
             } else {
-                format!("↩ {label}")
+                label.to_string()
             }
         }
         Some(_) => format!("{what} · fee raised"),
@@ -180,6 +198,7 @@ impl Model for HistoryModel {
             color,
             mixed: s.mixed,
             description: description.into(),
+            icon: tx_icon(&w, s).into(),
             amount: fmt::plain_signed(s.delta, unit).into(),
             negative: s.delta < 0,
             balance: if self.show_balance.get() {
@@ -497,6 +516,7 @@ impl Model for AddrModel {
             frozen: a.frozen,
             watched: !w.can_spend(id),
             spendable: w.can_build(id),
+            exportable: w.can_export_key(id),
             selected: self.selected.borrow().contains(&id),
         })
     }

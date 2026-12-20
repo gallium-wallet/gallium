@@ -35,6 +35,8 @@ export struct HistoryRow {
     color: color,
     mixed: bool,
     description: string,
+    // "✕" cancelled, "↩" a cancel, or "": drawn in the bundled font.
+    icon: string,
     amount: string,
     negative: bool,
     balance: string,
@@ -78,6 +80,8 @@ export struct AddrRow {
     watched: bool,
     // A transaction built here may spend from it (Wallet::can_build).
     spendable: bool,
+    // The signer holds its single key (Wallet::can_export_key).
+    exportable: bool,
 }
 
 export struct RecvRow {

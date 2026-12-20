@@ -1,7 +1,7 @@
 import { Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, TableHeader, Muted, FieldLabel, AddressView } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, RowBase, TableHeader, Muted, FieldLabel, AddressView } from "widgets.slint";
 
 export component ReceiveTab inherits VerticalLayout {
     property <length> w-type: 70px;
@@ -156,10 +156,15 @@ export component ReceiveTab inherits VerticalLayout {
                         spacing: Theme.s3;
                         Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
                         Cell { width: root.w-type; text: row.kind; dim: true; }
-                        Cell {
+                        HorizontalLayout {
                             width: root.w-used;
-                            text: row.frozen ? "❄ frozen" : row.used;
-                            color: row.frozen ? Theme.frozen : Theme.muted;
+                            spacing: 4px;
+                            if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
+                            Cell {
+                                horizontal-stretch: 1;
+                                text: row.frozen ? "frozen" : row.used;
+                                color: row.frozen ? Theme.frozen : Theme.muted;
+                            }
                         }
                         Cell { width: 220px; text: row.label; }
                     }

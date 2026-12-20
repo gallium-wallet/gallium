@@ -10,6 +10,7 @@ slint::include_modules!();
 mod approvals;
 mod device;
 mod entropy;
+mod export;
 mod hw;
 mod keyfiles;
 mod phrase;

@@ -26,17 +26,18 @@ Each file holds one kind of content and states its rule at the top:
   ideas: the author's, in `IDEAS.md`). "Limits of the design" lists what
   the trust model accepts. An issue stays until the code fixes it; then
   remove it in the fixing commit.
-- `CODE.md`: code quality, robustness, and defensive programming findings
-  taken directly from the source code (cite the file and function). No
-  security vulnerabilities or broken sandbox boundaries (those belong in
-  `SECURITY.md`). This includes code that is safe only because of an API
-  contract, a caller or a distant invariant, worded as what the safety
-  rests on, not as a bug. Issues are numbered `C<n>` (numbers are never
-  reused), grouped by area. Each gives Source, Finding and Defensive
-  Improvement; the improvement is checked like the finding (it must not
-  be worse than the code it replaces), and is not an agreed plan until
-  the author promotes it to `PLAN.md`. An issue stays until the code
-  fixes it; then remove it in the fixing commit.
+- `CODE.md`: unsafe or fragile code found by external tools or AI
+  agents, to be reviewed and fixed where needed and possible, though not
+  an imminent threat; lower in the queue than `SECURITY.md`. Each entry
+  is checked against the code first and worded as what is true (cite the
+  file and function, and who found it). No security vulnerabilities or
+  broken sandbox boundaries (those belong in `SECURITY.md`). Issues are
+  numbered `C<n>` (numbers are never reused), grouped by area. Each
+  gives Source, Found by, Finding and Defensive Improvement; the
+  improvement is checked like the finding (it must not be worse than the
+  code it replaces) and is not agreed work until the author promotes it
+  to `PLAN.md`. An issue stays until the code fixes it or the author
+  drops it; remove it in the fixing commit.
 - `THREATS.md`: practical risk for users of the current build, as user
   scenarios, each built only on issues in `SECURITY.md` and citing their
   `S<n>`, with a severity for the average user and a summary matrix.

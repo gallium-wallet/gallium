@@ -25,6 +25,12 @@ Each file holds one kind of content and states its rule at the top:
   ideas: the author's, in `IDEAS.md`). "Limits of the design" lists what
   the trust model accepts. An issue stays until the code fixes it; then
   remove it in the fixing commit.
+- `CODE.md`: code quality, robustness, and defensive programming findings
+  taken directly from the source code (cite the file and function). No
+  security vulnerabilities or broken sandbox boundaries (those belong in
+  `SECURITY.md`). Issues are numbered `C<n>` (numbers are never reused).
+  An issue stays until the code fixes it; then remove it in the fixing
+  commit.
 - `THREATS.md`: practical risk for users of the current build, as user
   scenarios, each built only on issues in `SECURITY.md` and citing their
   `S<n>`, with a severity for the average user and a summary matrix.

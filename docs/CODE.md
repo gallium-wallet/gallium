@@ -1,6 +1,15 @@
 # Gallium — Code Quality & Robustness Findings
 
-**Rule for this file: code-level quality, robustness, and defensive programming findings taken directly from the source code (cite the file and function). No security vulnerabilities or broken sandbox boundaries (those belong in `SECURITY.md`). Each entry states the Source, Finding, and Defensive Improvement. An entry stays until the code fixes it; then remove it in the fixing commit.**
+**Rule for this file: code quality, robustness, and defensive
+programming findings taken directly from the source code (cite the file
+and function), including code that is safe only because of an API
+contract, a caller or a distant invariant (worded as what the safety
+rests on). No security vulnerabilities or broken sandbox boundaries
+(those belong in `SECURITY.md`). Numbered `C<n>` (numbers are never
+reused), grouped by area. Each entry states the Source, Finding, and
+Defensive Improvement; the improvement is checked like the finding and
+is not agreed work until it is in `PLAN.md`. An entry stays until the
+code fixes it; then remove it in the fixing commit.**
 
 ---
 

@@ -1,9 +1,10 @@
 # Gallium — Plan
 
 **Rule for this file: only work the project's author has agreed is
-coming next**, taken from `IDEAS.md`, written as direct, concise plans.
-No new ideas here (they go to `IDEAS.md`). When an item is built, it is
-described in `FEATURES.md` from the code and removed here.
+coming next**, taken from `IDEAS.md` or `CODE.md`, written as direct,
+concise plans. No new ideas here (they go to `IDEAS.md`). When an item
+is built, it is described in `FEATURES.md` from the code and removed
+here.
 
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 

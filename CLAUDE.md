@@ -11,7 +11,8 @@ Each file holds one kind of content and states its rule at the top:
 - `IDEAS.md`: only ideas the author created or agreed to. Never add
   your own suggestions, priorities or orderings.
 - `PLAN.md`: direct, concise plans for work the author has agreed is
-  coming next, taken from `IDEAS.md`. Only the author promotes an item.
+  coming next, taken from `IDEAS.md` or `CODE.md`. Only the author
+  promotes an item.
 - `TESTED.md`: real-device runs as reported by the author, one dated
   line per run.
 - `SECURITY.md`: any and all security issues, each taken directly from
@@ -28,9 +29,14 @@ Each file holds one kind of content and states its rule at the top:
 - `CODE.md`: code quality, robustness, and defensive programming findings
   taken directly from the source code (cite the file and function). No
   security vulnerabilities or broken sandbox boundaries (those belong in
-  `SECURITY.md`). Issues are numbered `C<n>` (numbers are never reused).
-  An issue stays until the code fixes it; then remove it in the fixing
-  commit.
+  `SECURITY.md`). This includes code that is safe only because of an API
+  contract, a caller or a distant invariant, worded as what the safety
+  rests on, not as a bug. Issues are numbered `C<n>` (numbers are never
+  reused), grouped by area. Each gives Source, Finding and Defensive
+  Improvement; the improvement is checked like the finding (it must not
+  be worse than the code it replaces), and is not an agreed plan until
+  the author promotes it to `PLAN.md`. An issue stays until the code
+  fixes it; then remove it in the fixing commit.
 - `THREATS.md`: practical risk for users of the current build, as user
   scenarios, each built only on issues in `SECURITY.md` and citing their
   `S<n>`, with a severity for the average user and a summary matrix.
@@ -43,17 +49,19 @@ claim against the code before it goes into any of these files. Commit
 it as received first when it arrives as a file, then correct it in a
 separate commit that says what was wrong.
 
-`SECURITY.md` and `THREATS.md` may be edited in place by external tools,
-including other AI models; that is expected. When either has changes
+`SECURITY.md`, `THREATS.md` and `CODE.md` may be edited in place by
+external tools, including other AI models; that is expected. When any has changes
 not made in this session (check `git diff` / `git log` for them), treat
 every new or changed claim as unverified: commit the edit as received,
 check it against the code, correct it in a separate commit. Only checked
 issues are worked on. Fixing one is a code change: the same commit
-removes the issue from `SECURITY.md` and updates `THREATS.md`.
+removes the issue from `SECURITY.md` and updates `THREATS.md` (for a
+`CODE.md` issue, removes it from `CODE.md`).
 
 When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
 reports a device test, add it to `TESTED.md`. When code changes make a
 `FEATURES.md` statement untrue, fix it in the same commit. When code
 changes fix, add or change a security issue, update `SECURITY.md` and
-`THREATS.md` in the same commit.
+`THREATS.md` in the same commit; when they fix, add or change a code
+quality issue, update `CODE.md` in the same commit.

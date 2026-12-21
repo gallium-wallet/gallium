@@ -11,7 +11,8 @@ GPL-3.0-only.
 No test results reported by people, no decisions or their dates, no
 intentions. Anything else goes elsewhere: ideas to `IDEAS.md`, what is
 coming next to `PLAN.md`, results on real devices to `HARDWARE.md`,
-test suites, emulators, fuzzing and coverage gaps to `TESTS.md`. When
+test suites, emulators, fuzzing and coverage gaps to `TESTS.md`,
+architecture and process boundaries to `ARCHITECTURE.md`. When
 something from `PLAN.md` is built, it is described here from the code
 and removed there.
 

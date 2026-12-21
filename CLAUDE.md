@@ -20,6 +20,12 @@ Each file holds one kind of content and states its rule at the top:
   and build scripts. Facts only: no test results reported by people, no
   plans. When tests are added, modified, or removed, update this file in
   the same commit.
+- `ARCHITECTURE.md`: only facts found in the source code: the system
+  architecture, process boundaries, IPC protocol, crate hierarchy,
+  security barriers, trust assumptions and data flow. No aspirations, no
+  test results, no intentions. Check every claim against the code before
+  writing it. When architecture or boundaries change, update this file in
+  the same commit.
 - `SECURITY.md`: any and all security issues, each taken directly from
   the source code or its architecture (cite the file, function or
   design it comes from). No hypotheticals without a basis in the code.
@@ -73,7 +79,8 @@ When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
 reports a device test, add it to `HARDWARE.md`. When code changes add,
 modify or remove tests or change what is covered, update `TESTS.md` in the
-same commit. When code changes make a `FEATURES.md` statement untrue, fix it
-in the same commit. When code changes fix, add or change a security issue,
-update `SECURITY.md` and `THREATS.md` in the same commit; when they fix, add
-or change a code quality issue, update `CODE.md` in the same commit.
+same commit. When code changes make a `FEATURES.md` or `ARCHITECTURE.md`
+statement untrue, fix it in the same commit. When code changes fix, add or
+change a security issue, update `SECURITY.md` and `THREATS.md` in the same
+commit; when they fix, add or change a code quality issue, update `CODE.md`
+in the same commit.

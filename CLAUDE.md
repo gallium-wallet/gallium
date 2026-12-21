@@ -13,8 +13,13 @@ Each file holds one kind of content and states its rule at the top:
 - `PLAN.md`: direct, concise plans for work the author has agreed is
   coming next, taken from `IDEAS.md` or `CODE.md`. Only the author
   promotes an item.
-- `TESTED.md`: real-device runs as reported by the author, one dated
+- `HARDWARE.md`: real-device runs as reported by the author, one dated
   line per run.
+- `TESTS.md`: automated test suites, emulators, fuzz targets, tested
+  invariants, and untested gaps, checked against the code, manifests,
+  and build scripts. Facts only: no test results reported by people, no
+  plans. When tests are added, modified, or removed, update this file in
+  the same commit.
 - `SECURITY.md`: any and all security issues, each taken directly from
   the source code or its architecture (cite the file, function or
   design it comes from). No hypotheticals without a basis in the code.
@@ -66,8 +71,9 @@ other entry, in a commit of its own; it is fixed later, not on the spot.
 
 When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
-reports a device test, add it to `TESTED.md`. When code changes make a
-`FEATURES.md` statement untrue, fix it in the same commit. When code
-changes fix, add or change a security issue, update `SECURITY.md` and
-`THREATS.md` in the same commit; when they fix, add or change a code
-quality issue, update `CODE.md` in the same commit.
+reports a device test, add it to `HARDWARE.md`. When code changes add,
+modify or remove tests or change what is covered, update `TESTS.md` in the
+same commit. When code changes make a `FEATURES.md` statement untrue, fix it
+in the same commit. When code changes fix, add or change a security issue,
+update `SECURITY.md` and `THREATS.md` in the same commit; when they fix, add
+or change a code quality issue, update `CODE.md` in the same commit.

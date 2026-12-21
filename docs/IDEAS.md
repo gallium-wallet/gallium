@@ -60,7 +60,7 @@ and removed here; a dropped one is deleted.
 ## Hardware wallets
 
 - **Real-device runs**: Ledger (multisig included) and Trezor Safe 7
-  (the author's has its USB port turned off on purpose); see `TESTED.md`.
+  (the author's has its USB port turned off on purpose); see `HARDWARE.md`.
 - **Passport**: multisig key (BIP48 entries are skipped now; needs the
   multisig imported by QR first), microSD files for signed PSBTs, cameras
   on Linux (V4L2) and Windows (Media Foundation). Open: a Continuity

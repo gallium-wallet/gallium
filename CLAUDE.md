@@ -26,8 +26,8 @@ Each file holds one kind of content and states its rule at the top:
   ideas: the author's, in `IDEAS.md`). "Limits of the design" lists what
   the trust model accepts. An issue stays until the code fixes it; then
   remove it in the fixing commit.
-- `CODE.md`: unsafe or fragile code found by external tools or AI
-  agents, to be reviewed and fixed where needed and possible, though not
+- `CODE.md`: unsafe or fragile code found by external tools, AI agents
+  or Claude while working here, to be reviewed and fixed where needed and possible, though not
   an imminent threat; lower in the queue than `SECURITY.md`. Each entry
   is checked against the code first and worded as what is true (cite the
   file and function, and who found it). No security vulnerabilities or
@@ -58,6 +58,11 @@ check it against the code, correct it in a separate commit. Only checked
 issues are worked on. Fixing one is a code change: the same commit
 removes the issue from `SECURITY.md` and updates `THREATS.md` (for a
 `CODE.md` issue, removes it from `CODE.md`).
+
+A security issue or a piece of unsafe or fragile code noticed while
+working on something else goes into `SECURITY.md` (and `THREATS.md` if
+it changes a user's risk) or `CODE.md` right away, checked like any
+other entry, in a commit of its own; it is fixed later, not on the spot.
 
 When a feature is built, describe it in `FEATURES.md` from the code and
 remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author

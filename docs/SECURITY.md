@@ -121,6 +121,23 @@ sandbox; **medium** weakens a protection under a stated condition;
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
 
+### S12 — Address counts come from the wallet data unchecked (low)
+
+- **Source**: `crates/core/src/persist.rs` (`restore`: `gap_limit` is
+  `d.gap_limit.max(1)`; `add_keychain_data`: `derive_to(id, …,
+  k.derived[0])` and `[1]`), `crates/core/src/wallet.rs` (`derive_to`
+  derives and keeps every address up to the count; `add_account_xpub`,
+  `add_multisig` derive up to `gap_limit`). Run by the app on open
+  (`crates/gui/src/app.rs`, `add_opened`) and by the signer whenever it
+  rebuilds a wallet (`crates/signer/src/wallets.rs`, `OpenWallet::wallet`).
+- **Issue**: the gap limit and each keychain's derived counts (`u32`)
+  have no upper bound; restoring derives that many addresses per account
+  and multisig, synchronously.
+- **Impact**: a wallet whose data holds a huge count makes the app and
+  the signer hang or run out of memory when it is opened. An encrypted
+  wallet's body is authenticated, so this needs its password; a wallet
+  without one needs only write access to the file.
+
 ## Network
 
 ### S10 — Self-signed server certificates are pinned silently on first use (medium)

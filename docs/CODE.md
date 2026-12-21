@@ -4,7 +4,34 @@
 
 ---
 
+## FFI & Unsafe Code
+
+### C8 — Camera row offsets are unchecked arithmetic in `unsafe`
+- **Source**: `crates/camera/src/macos.rs` (`luma`), `crates/camera/src/vision.rs` (`Pixels::of`).
+- **Finding**: Each row is reached with `base.add(y * stride)`, `stride` being CoreVideo's bytes-per-row. That it stays inside the buffer rests on CoreVideo's layout (`y < h`, buffer at least `h × stride`); the code checks `stride >= w` and `w, h <= 8192` but neither bounds `stride` nor checks the multiplication.
+- **Defensive Improvement**: Compute each offset with `y.checked_mul(stride)` and return `None` on overflow; keep one slice per row (a single `stride × h` slice over the plane would assume a padded last row, which nothing guarantees).
+
+### C9 — `CVPixelBuffer` lock and unlock are paired by hand
+- **Source**: `crates/camera/src/macos.rs` (`luma`), `crates/camera/src/vision.rs` (`Pixels::of`).
+- **Finding**: `CVPixelBufferLockBaseAddress` and `CVPixelBufferUnlockBaseAddress` are separate calls; `luma` gets the pairing right by putting its early returns inside a closure, `Pixels::of` by having none. A later edit that adds a return between them leaves the buffer locked.
+- **Defensive Improvement**: A guard type whose `Drop` unlocks.
+
+### C10 — Windows AppData path: scan bounded only by the API's NUL
+- **Source**: `crates/harden/src/windows.rs` (`roaming_app_data`).
+- **Finding**: The length scan `(0..).take_while(|&i| unsafe { *p.add(i) } != 0)` has no upper limit; it relies on `SHGetKnownFolderPath` returning a NUL-terminated string on success (it runs only when `hr >= 0`).
+- **Defensive Improvement**: Return early on `hr < 0` (still freeing `p`), then cap the scan (32 768 UTF-16 units, the longest Windows path).
+
 ## Process & Error Handling
+
+### C11 — macOS child state: any `waitpid` error counts as exited; no `Drop`
+- **Source**: `crates/harden/src/spawn.rs` (`Process::exited`, `Process::kill`, `Inner::Raw`).
+- **Finding**: `exited` sets `done = r == *pid || r < 0`, so any error from `waitpid` marks the child gone, which is right only for `ECHILD` (the only error a valid `WNOHANG` call on our own child gives). `Process` has no `Drop`; that the child is killed and reaped rests on its one caller, `SignerProcess`'s `Drop` (`crates/pipe/src/lib.rs`).
+- **Defensive Improvement**: Set `done` on `r == *pid` or `ECHILD` only; give `Process` a `Drop` that calls `kill`.
+
+### C12 — `fcntl` results ignored when making the signer's pipes
+- **Source**: `crates/harden/src/spawn.rs` (`pipe`, macOS).
+- **Finding**: Both `fcntl(F_SETFD, FD_CLOEXEC)` return values are discarded. It cannot fail on a pipe just opened, and the signer itself is started with `POSIX_SPAWN_CLOEXEC_DEFAULT`, but the code does not say so by checking.
+- **Defensive Improvement**: Check both results and return `io::Error::last_os_error()` on failure.
 
 ### C6 — Worker results reach the current flow by kind, not by call
 - **Source**: `crates/signer/src/device.rs` (`Device::work`, `Device::on_device`).

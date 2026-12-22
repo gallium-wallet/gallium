@@ -8,8 +8,6 @@ here.
 
 ## Servers and certificates (asked 2026-12-22: now)
 
-- **Turn a server off** in Settings without removing it: kept in the
-  list, never connected to; on again with one click.
 - **Whole certificate**, as browsers show it: version, serial, signature
   algorithm, issuer, subject, validity, public key, extensions (names,
   usages, constraints, key ids), SHA-256 and SHA-1, from the dialog

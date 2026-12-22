@@ -14,6 +14,9 @@ pub struct Server {
     /// server of their own network.
     #[serde(default = "mainnet")]
     pub network: String,
+    /// Off: kept in the list, never connected to.
+    #[serde(default = "on")]
+    pub enabled: bool,
     /// Read from older settings only: the SHA-256 of a certificate pinned
     /// on first use, moved to `Settings::certs` as trusted on load.
     #[serde(default, skip_serializing)]
@@ -45,6 +48,10 @@ pub struct KnownCert {
     pub decided: u64,
 }
 
+fn on() -> bool {
+    true
+}
+
 fn mainnet() -> String {
     "Mainnet".into()
 }
@@ -71,6 +78,7 @@ pub fn default_servers() -> Vec<Server> {
         port: p,
         tls: true,
         network: n.into(),
+        enabled: true,
         cert: None,
     })
     .collect()
@@ -238,11 +246,11 @@ impl Settings {
     }
 
     /// The servers a wallet on `network` uses: the first
-    /// `servers_at_once` of its network.
+    /// `servers_at_once` of its network that are on.
     pub fn servers_for(&self, network: &str) -> Vec<&Server> {
         self.servers
             .iter()
-            .filter(|s| s.network == network)
+            .filter(|s| s.network == network && s.enabled)
             .take(self.servers_at_once.max(1) as usize)
             .collect()
     }
@@ -292,6 +300,11 @@ mod tests {
         assert_eq!(s.servers_for("Mainnet")[0].host, "node");
         assert_eq!(s.servers_for("Testnet4")[0].host, "blackie.c3-soft.com");
         assert!(!s.servers_for("Signet").is_empty());
+        // Turned off: kept, but not used; older files have them on.
+        s.servers[0].enabled = false;
+        assert!(s.servers_for("Mainnet").is_empty());
+        assert_eq!(s.servers.len(), 4);
+        s.servers[0].enabled = true;
         // Removed by the user: not added again.
         s.servers.truncate(1);
         s.add_defaults();

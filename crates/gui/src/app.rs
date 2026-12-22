@@ -1156,7 +1156,7 @@ impl App {
     fn server_targets(&self, chain: Chain) -> Result<Vec<Target>, &'static str> {
         let servers = self.settings.servers_for(chain.name());
         if servers.is_empty() {
-            return Err("no Electrum server for this network: add one in Settings");
+            return Err("no Electrum server on for this network: add or turn one on in Settings");
         }
         let proxy = Proxy::parse(&self.settings.tor_proxy)
             .map_err(|_| "the proxy setting is invalid: fix it in Settings")?;
@@ -6021,6 +6021,7 @@ impl App {
                     port: s.port as i32,
                     tls: s.tls,
                     network: s.network.as_str().into(),
+                    on: s.enabled,
                     cert: cert_note(&st.certs, s).into(),
                 })
                 .collect::<Vec<_>>(),
@@ -6046,6 +6047,7 @@ impl App {
                         network: Chain::ALL[d.get_new_network().clamp(0, 3) as usize]
                             .name()
                             .into(),
+                        on: true,
                         cert: Default::default(),
                     });
                     d.set_new_host("".into());
@@ -6056,6 +6058,14 @@ impl App {
                     d.set_ok(false);
                     d.set_message("Enter a host name and a port number.".into());
                 }
+            }
+        });
+        let list = servers.clone();
+        d.on_server_on(move |i, on| {
+            let i = i as usize;
+            if let Some(mut r) = slint::Model::row_data(&*list, i) {
+                r.on = on;
+                slint::Model::set_row_data(&*list, i, r);
             }
         });
         let list = servers.clone();
@@ -6085,6 +6095,7 @@ impl App {
                 port: r.port as u16,
                 tls: r.tls,
                 network: r.network.to_string(),
+                enabled: r.on,
                 cert: None,
             })
             .collect();
@@ -6675,6 +6686,7 @@ impl App {
                 port: 50002,
                 tls: true,
                 network: "Mainnet".into(),
+                enabled: true,
                 cert: None,
             },
             Server {
@@ -6682,6 +6694,7 @@ impl App {
                 port: 50001,
                 tls: false,
                 network: "Mainnet".into(),
+                enabled: true,
                 cert: None,
             },
             Server {
@@ -6689,6 +6702,7 @@ impl App {
                 port: 50002,
                 tls: true,
                 network: "Mainnet".into(),
+                enabled: false,
                 cert: None,
             },
         ];

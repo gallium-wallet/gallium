@@ -194,7 +194,10 @@ wallet; those within 6 blocks of the tip are rechecked on each connection.
 **Connections**: TCP, TLS, SOCKS5 proxy/Tor with names resolved by the proxy, `.onion`
 servers, one Tor circuit per wallet. Resync starts from the transactions
 in the wallet file; only new ones are fetched. Reconnects by itself.
-Servers have a network; a wallet uses the first servers of its own.
+Servers have a network; a wallet uses the first servers of its own that
+are on. Each server in Settings has an On checkbox: one turned off stays
+in the list (and in `settings.json`, `enabled: false`) and is never
+connected to; turning one on or off reconnects the wallets.
 Test networks come with public TLS servers (Testnet4:
 blackie.c3-soft.com:57010, fulcrum.theuplink.net:60002; Signet:
 mempool.space:60602). `cargo run -p gallium-chain --example

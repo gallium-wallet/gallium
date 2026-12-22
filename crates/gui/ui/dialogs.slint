@@ -990,6 +990,8 @@ export struct ServerRow {
     tls: bool,
     /// The network it serves ("Mainnet", "Testnet4", "Signet", "Regtest").
     network: string,
+    /// Off: kept, never connected to.
+    on: bool,
     /// What is decided about its certificate ("" none): "trusted",
     /// "rejected".
     cert: string,
@@ -1020,6 +1022,7 @@ export component SettingsDialog inherits Window {
     in property <bool> ok: true;
     callback add-server();
     callback remove-server(int);
+    callback server-on(int, bool);
     callback save();
     callback cancel();
 
@@ -1130,7 +1133,7 @@ export component SettingsDialog inherits Window {
 
                 Rectangle { height: Theme.s3; }
                 SectionTitle { text: "Network"; }
-                Muted { text: "Each wallet connects to the first servers of its network in this list (as many as set below). The demo chain ignores these settings."; }
+                Muted { text: "Each wallet connects to the first servers of its network in this list that are on (as many as set below). A server turned off stays in the list. The demo chain ignores these settings."; }
                 // Servers: a fixed-height list, so the window never grows.
                 Rectangle {
                     height: 150px;
@@ -1144,6 +1147,7 @@ export component SettingsDialog inherits Window {
                                 padding-left: Theme.s2;
                                 padding-right: Theme.s2 + 12px;
                                 spacing: Theme.s3;
+                                HeaderCell { text: "On"; width: 28px; }
                                 HeaderCell { text: "Server"; horizontal-stretch: 1; }
                                 HeaderCell { text: "Network"; width: 80px; }
                                 HeaderCell { text: "Port"; width: 60px; numeric: true; }
@@ -1160,9 +1164,14 @@ export component SettingsDialog inherits Window {
                                     padding-left: Theme.s2;
                                     padding-right: Theme.s2;
                                     spacing: Theme.s3;
-                                    Cell { text: srv.host; font-family: Theme.mono; horizontal-stretch: 1; }
-                                    Cell { text: srv.network; width: 80px; dim: srv.network != "Mainnet"; }
-                                    Cell { text: srv.port; width: 60px; numeric: true; }
+                                    CheckBox {
+                                        width: 28px;
+                                        checked: srv.on;
+                                        toggled => { root.server-on(i, self.checked); }
+                                    }
+                                    Cell { text: srv.host; font-family: Theme.mono; horizontal-stretch: 1; dim: !srv.on; }
+                                    Cell { text: srv.network; width: 80px; dim: !srv.on || srv.network != "Mainnet"; }
+                                    Cell { text: srv.port; width: 60px; numeric: true; dim: !srv.on; }
                                     Cell {
                                         text: !srv.tls ? "plain TCP" : srv.cert != "" ? "TLS · " + srv.cert : "TLS";
                                         width: 120px;

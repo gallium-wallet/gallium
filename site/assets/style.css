@@ -143,7 +143,7 @@ table.issues { width: 100%; border-collapse: collapse; background: var(--paper);
 .download p { color: #c3c5cf; margin: 0.3em 0; }
 .download code { background: #2d3038; color: #e9e9ee; word-break: break-all; }
 .download .note { color: #8f93a0; }
-.download.none { display: block; background: var(--alt); color: var(--ink); }
+.download.none { display: block; background: var(--alt); color: var(--ink); margin-top: 32px; }
 .download.none p { color: var(--ink); }
 .steps { margin-top: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .platforms { grid-template-columns: repeat(3, minmax(0, 1fr)); }

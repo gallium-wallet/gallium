@@ -10,6 +10,7 @@
     "repository": "https://github.com/gallium-wallet/gallium",
     "branch": "main",
     "license": "GPL-3.0-only",
+    "publish_builds": false,
     "download_url": ""
   },
 
@@ -137,7 +138,7 @@
   ],
 
   "platforms": [
-    { "name": "macOS", "text": "Apple Silicon. A .dmg signed with a Developer ID and notarized, or built from source and signed ad hoc for your own Mac. The signer runs in a Seatbelt sandbox.", "source": "FEATURES.md#Build and release" },
+    { "name": "macOS", "text": "Apple Silicon, built from source: signed ad hoc for your own Mac, or with a Developer ID of your own for any Mac. The signer runs in a Seatbelt sandbox.", "source": "FEATURES.md#Build and release" },
     { "name": "Linux", "text": "x86-64 and aarch64, built from source. The signer runs under seccomp. NFC readers need pcscd.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)" },
     { "name": "Windows", "text": "x86-64 and aarch64, built from source. The signer's network and program sandbox is not enforced on Windows yet.", "source": "SECURITY.md#S3 — Windows: the signer's sandbox is not enforced (high)" }
   ],

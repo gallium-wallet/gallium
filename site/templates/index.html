@@ -34,10 +34,7 @@
     <h1>{{headline}}</h1>
     <p class="tagline">{{tagline}}</p>
     <p class="lead">{{{lead}}}</p>
-    <div class="actions">
-      <a class="button primary" href="{{download_href}}">{{download_label}}</a>
-      <a class="button ghost" href="#install">Build from source</a>
-    </div>
+    <div class="actions">{{{hero_actions}}}</div>
     <p class="meta">Free software, {{license}} · macOS, Linux, Windows · <a href="{{repository}}">Source code</a></p>
   </div>
   <div class="hero-shots">
@@ -106,7 +103,6 @@
   <h2>Get Gallium</h2>
   <div class="grid platforms">{{{platforms}}}</div>
 
-  <h3 class="sub">Download</h3>
   {{{download}}}
 
   <h3 class="sub" id="build">Build it from the repository</h3>

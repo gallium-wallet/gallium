@@ -121,6 +121,21 @@ class Site(unittest.TestCase):
         with self.assertRaises(g.Problems):
             g.prepare(g.REPO / "dist" / "site")
 
+    def test_no_builds_published_unless_asked(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            (repo / "dist").mkdir()
+            (repo / "dist/Gallium-1.0.0.dmg").write_bytes(b"x")
+            for publish in (None, False, "yes"):
+                site = {} if publish is None else {"publish_builds": publish}
+                s = g.Site(repo, {"site": site}, {}, [("1.0.0", "2026-12-20")])
+                html, href = s.download()
+                self.assertEqual((href, s.copies), ("", []))
+                self.assertNotIn(".dmg", html)
+            s = g.Site(repo, {"site": {"publish_builds": True}}, {}, [("1.0.0", "2026-12-20")])
+            self.assertEqual(s.download()[1], "download/Gallium-1.0.0.dmg")
+            self.assertEqual(len(s.copies), 1)
+
     def test_the_real_data_file_parses(self):
         data = json.loads((g.REPO / "docs/site.json").read_text())
         for key in ("site", "why", "features", "hardware", "screenshots", "protections"):

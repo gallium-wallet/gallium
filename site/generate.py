@@ -419,7 +419,11 @@ class Site:
         return "".join(out)
 
     def download(self):
-        """The latest release's .dmg: a link, or a copy into OUT/download/."""
+        """The latest release's .dmg: a link, or a copy into OUT/download/;
+        nothing unless site.publish_builds is true."""
+        if self.data.get("site", {}).get("publish_builds") is not True:
+            return render("no-download.html",
+                          reason="Ready-made builds are not published yet."), ""
         latest = self.latest()
         if not latest:
             return render("no-download.html", reason="No release has been tagged yet."), ""
@@ -456,8 +460,8 @@ class Site:
             repository=repo,
             license=self.site("license"),
             version=self.latest() or "",
-            download_href=href or "#install",
-            download_label=f"Download for macOS · {self.latest()}" if href else "Build it yourself",
+            hero_actions=(render("hero-download.html", href=href, version=self.latest())
+                          if href else render("hero-build.html")),
             why=self.why(),
             shots=self.shots(),
             features=self.features(),

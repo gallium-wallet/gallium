@@ -791,9 +791,11 @@ devices (`HARDWARE.md`, rows whose result is "works", matched by device
 name), emulator suites (`TESTS.md` §2), open security issues
 (`SECURITY.md`) and what the trust model accepts (`ARCHITECTURE.md` §8).
 Items marked `"since": "next"` show as the next release; `make dmg`
-stamps them with the version it releases. The latest tagged release's
-`dist/Gallium-<version>.dmg` is copied into the site with its SHA-256
-(or linked from `download_url`). Nothing is written if a cited heading,
+stamps them with the version it releases. No build is offered for download
+unless `publish_builds` in `site.json` is `true` (it is `false`): the page
+says how to build Gallium from the repository instead. With it, the
+latest tagged release's `dist/Gallium-<version>.dmg` is copied into the
+site with its SHA-256 (or linked from `download_url`). Nothing is written if a cited heading,
 screenshot or version is missing; OUT must lie outside the repository
 and is replaced except `.git`, `.github`, `CNAME`, `README.md` and
 `LICENSE`, and only if it is empty or made by `make site` before.

@@ -1125,7 +1125,8 @@ impl App {
                     self.open_import()
                 }
             }
-            "sweep" => self.open_sweep(),
+            "sweep" => self.open_sweep(7),
+            "sweep-satscard" => self.open_sweep(8),
             "new-watch" => self.open_watch(true),
             "new-wallet" => self.open_wizard(false),
             "import-wallet" => self.open_wizard(true),
@@ -4747,18 +4748,18 @@ impl App {
             .call(Request::ForgetSeed { seed }, Purpose::Ignore);
     }
 
-    /// Sweep private keys: the import wizard at its sweep's first step,
-    /// to the active wallet.
-    fn open_sweep(&mut self) {
+    /// A sweep (`source` 7: private keys, 8: a SATSCARD): the import
+    /// wizard at its sweep's first step, to the active wallet.
+    fn open_sweep(&mut self, source: i32) {
         if self.session().is_none() {
             return;
         }
         self.open_wizard(true);
         if let Some(d) = &self.wizard {
-            // The card whose source is 7 (sweep private keys).
+            // The card whose source it is.
             if let Some(i) = (0..16).find(|&i| {
                 d.set_choice(i);
-                d.get_source() == 7
+                d.get_source() == source
             }) {
                 d.set_choice(i);
                 d.set_sweep_only(true);

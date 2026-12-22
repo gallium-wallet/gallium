@@ -73,8 +73,8 @@ SegWit.
   must hash to its txid and pay the script), builds one sweep
   (`core::sweep`) to a fresh address of an open wallet, the signer reviews
   and signs (`SignHeld`), the app broadcasts. Nothing is saved.
-- **Sweep a SATSCARD** (Import → Sweep a SATSCARD, pipe 18): Destination,
-  Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
+- **Sweep a SATSCARD** (Import → Sweep a SATSCARD, or Wallet → Sweep
+  SATSCARD… to the open wallet; pipe 18): Destination, Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
   the card on an NFC reader without its code and answers each slot's
   state and address (`Satscard`); a card for another network than the
   destination wallet's is refused. The app shows the slots and looks up

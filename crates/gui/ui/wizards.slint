@@ -313,7 +313,7 @@ global Starts {
 }
 
 export component WalletWizard inherits Window {
-    title: root.sweep-only ? "Sweep private keys" : root.importing ? "Import wallet" : "New wallet";
+    title: root.sweep-only ? (root.source == 8 ? "Sweep a SATSCARD" : "Sweep private keys") : root.importing ? "Import wallet" : "New wallet";
     preferred-width: 720px;
     preferred-height: 620px;
 
@@ -457,7 +457,7 @@ export component WalletWizard inherits Window {
         : root.source == 3 ? (root.seed-ok ? [0, 2, 4, 5, 6] : [0, 2, 4, 6])
         : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
-    property <[string]> steps: root.sweep-only ? ["Destination", "Keys", "Sweep"]
+    property <[string]> steps: root.sweep-only ? ["Destination", root.source == 8 ? "Card" : "Keys", "Sweep"]
         : root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
         : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
         : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]

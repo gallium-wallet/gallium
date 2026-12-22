@@ -6084,6 +6084,7 @@ impl App {
             }
         });
         d.on_certificates(with_app!(self.me, |a| a.open_certs()));
+        d.on_signer_settings(with_app!(self.me, |a| a.signer.show_settings()));
         d.on_save(with_app!(self.me, |a| a.save_settings()));
         let _ = d.show();
         self.settings_dialog = Some(d);

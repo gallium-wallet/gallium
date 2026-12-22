@@ -808,6 +808,9 @@ fn main() {
                 .any(|c| c.state == gallium_harden::State::Off && !cfg!(windows));
             std::process::exit(i32::from(off));
         }
+        Some("--camera-test" | "--cameras") if hw::is_off("camera") => {
+            println!("the camera is turned off in the signer's Settings (Devices)");
+        }
         Some("--camera-test") => {
             // Opens the chosen camera (or the one named) for a few seconds
             // and reports what arrives.

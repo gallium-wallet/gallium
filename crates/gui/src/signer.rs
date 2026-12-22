@@ -128,6 +128,8 @@ pub struct SignerLink {
     started: Instant,
     /// Bring the window up once the session is ready.
     show_when_ready: bool,
+    /// Open the signer's Settings once it is ready.
+    settings_when_ready: bool,
     pending: HashMap<u64, Purpose>,
     /// Calls made before the session was ready.
     queued: Vec<(Request, Purpose)>,
@@ -184,6 +186,7 @@ impl SignerLink {
             hello: None,
             started: Instant::now(),
             show_when_ready: false,
+            settings_when_ready: false,
             pending: HashMap::new(),
             queued: Vec::new(),
             lost: Vec::new(),
@@ -286,6 +289,19 @@ impl SignerLink {
             .any(|p| matches!(p, Purpose::Save { file: f, .. } if f == file))
     }
 
+    /// Opens the signer's Settings window, starting the signer if it is
+    /// not running.
+    pub fn show_settings(&mut self) {
+        match &self.state {
+            State::Ready => self.call(Request::ShowSettings, Purpose::Ignore),
+            State::Starting => self.settings_when_ready = true,
+            State::Off(_) | State::Closed(_) => {
+                self.start();
+                self.settings_when_ready = true;
+            }
+        }
+    }
+
     /// Shows the device window, starting the signer if it is not running.
     pub fn show(&mut self) {
         match &self.state {
@@ -359,6 +375,9 @@ impl SignerLink {
                 }
                 if std::mem::take(&mut self.show_when_ready) {
                     self.call(Request::Show, Purpose::Ignore);
+                }
+                if std::mem::take(&mut self.settings_when_ready) {
+                    self.call(Request::ShowSettings, Purpose::Ignore);
                 }
             }
             Response::Hello { version, .. } => self.end(format!(

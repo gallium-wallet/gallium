@@ -53,6 +53,7 @@ impl Live {
     /// Opens the chosen camera; `tick` runs on the UI thread a few times
     /// a second (it calls [`Live::poll`]).
     pub fn start(tick: impl Fn() + 'static) -> Result<Live, String> {
+        crate::hw::check_on("camera")?;
         let asked = gallium_camera::access() == Access::NotAsked;
         if asked {
             gallium_camera::ask();

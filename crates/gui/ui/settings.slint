@@ -189,6 +189,7 @@ export component SettingsDialog inherits Window {
     callback remove-server(int);
     callback server-on(int, bool);
     callback certificates();
+    callback signer-settings();
     callback save();
     callback cancel();
 
@@ -513,6 +514,12 @@ export component SettingsDialog inherits Window {
                         Card {
                             SettingRow {
                                 first: true;
+                                link: true;
+                                title: "Hardware wallets, camera and NFC";
+                                description: "Turned on or off in Gallium Signer's Settings, which this opens. What is off is never run: its code stays in the program but cannot be reached, so there is less to attack.";
+                                clicked => { root.signer-settings(); }
+                            }
+                            SettingRow {
                                 title: "Gallium Signer";
                                 description: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
                             }

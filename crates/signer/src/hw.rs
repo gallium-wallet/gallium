@@ -24,11 +24,29 @@ fn off_path() -> Option<std::path::PathBuf> {
     gallium_store::config_dir().map(|d| d.join("signer").join("devices-off"))
 }
 
-/// The ids in the file that name a device; anything else is ignored.
+/// What can be turned off besides the devices: the camera (every QR
+/// read) and NFC (nothing uses it yet).
+pub const FEATURES: [(&str, &str); 2] = [("camera", "Camera"), ("nfc", "NFC")];
+
+/// The name of a device or feature id.
+pub fn name(id: &str) -> &str {
+    FEATURES
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map_or_else(|| gallium_core::types::device_name(id), |(_, n)| *n)
+}
+
+/// The ids in the file that name a device or feature; anything else is
+/// ignored.
 fn read_off(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
-        .filter(|l| gallium_core::types::DEVICES.iter().any(|(id, _)| id == l))
+        .filter(|l| {
+            gallium_core::types::DEVICES
+                .iter()
+                .chain(FEATURES.iter())
+                .any(|(id, _)| id == l)
+        })
         .map(String::from)
         .collect()
 }
@@ -47,18 +65,18 @@ fn off() -> std::sync::MutexGuard<'static, Vec<String>> {
     .unwrap_or_else(|p| p.into_inner())
 }
 
-/// Whether device `id` is turned off in Settings: its driver is never
-/// made (for Passport, the camera never opened for it).
+/// Whether device or feature `id` is turned off in Settings: a device's
+/// driver is never made, the camera never opened.
 pub fn is_off(id: &str) -> bool {
     off().iter().any(|d| d == id)
 }
 
-/// An error naming device `id` if it is turned off.
+/// An error naming device or feature `id` if it is turned off.
 pub fn check_on(id: &str) -> Result<(), String> {
     if is_off(id) {
         return Err(format!(
             "{} is turned off in the signer's Settings (Devices)",
-            gallium_core::types::device_name(id)
+            name(id)
         ));
     }
     Ok(())
@@ -219,9 +237,11 @@ mod tests {
     #[test]
     fn devices_off_file() {
         assert_eq!(
-            read_off("trezor\n ledger \nnot-a-device\n\n../x"),
-            vec!["trezor", "ledger"]
+            read_off("trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc"),
+            vec!["trezor", "ledger", "camera", "nfc"]
         );
+        assert_eq!(name("camera"), "Camera");
+        assert_eq!(name("passport"), "Passport");
         assert!(read_off("").is_empty());
     }
 }

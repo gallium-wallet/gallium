@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -119,6 +119,10 @@ pub enum Request {
     },
     /// Bring the device window to the front.
     Show,
+    /// Open the signer's Settings window (devices, policies), answered
+    /// with [`Response::Shown`]. Changes there are made by the user on
+    /// the signer only.
+    ShowSettings,
     /// The wallet files in the signer's wallets folder.
     ListWallets,
     /// *Device*: a new demo wallet; its password is set on the device.

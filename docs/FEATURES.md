@@ -168,7 +168,8 @@ without it).
   freezing small incoming coins. Servers: the server list (see "Server
   trust model"; "Add…" opens a form for host, port, network and TLS) and
   several servers at once. Privacy and security: the SOCKS5 proxy, a row
-  that opens Server certificates, what the signer does. Changes take
+  that opens Server certificates, a row that opens the signer's Settings
+  (hardware wallets, camera and NFC on or off), what the signer does. Changes take
   effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
 - **Server certificates** (Tools): see "Server trust model".
@@ -413,15 +414,19 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
   `hidapi`, raw USB via `nusb`, no libusb); `hw-qr` (BC-UR, one `Profile`
   per QR device: only `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
-- **Devices on or off** (signer's Settings → Devices): each device this
-  build supports (Passport and each USB driver compiled in) can be turned
-  off. Its driver is then never made (a running one is dropped, session
-  and all). Choosing it in the wizard, signing with a USB device, showing
-  an address or adding it to a multisig is refused (a Passport wallet
-  still signs by QR: `SECURITY.md` S13) ("… is turned off in the signer's Settings (Devices)"). Kept in
-  `<config>/Gallium/signer/devices-off`, one id per line (unknown ids
-  ignored, files over 4 KiB not read). The code stays in the program,
-  unused.
+- **Devices on or off** (signer's Settings → Devices; the app's
+  Settings → Privacy and security opens it, pipe 15): each device this
+  build supports (Passport and each USB driver compiled in), the camera
+  and NFC can be turned off. A device's driver is then never made (a
+  running one is dropped, session and all); choosing it in the wizard,
+  signing a transaction or message with it, showing an address or adding
+  it to a multisig is refused ("… is turned off in the signer's Settings
+  (Devices)"). The camera off is never opened or listed (the camera
+  picker shows "Camera off", `--cameras` and `--camera-test` say so), so
+  no QR code is read. NFC is only a switch: nothing uses NFC yet. The
+  page says what is off keeps its code in the program but never runs it.
+  Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
+  ids ignored, files over 4 KiB not read).
 - **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer
   says so); Trezor Model One: scrambled on the device, a blank 3×3 grid on
   the signer (positions only).

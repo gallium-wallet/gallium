@@ -1543,6 +1543,7 @@ export component SignerSettings inherits Window {
     in property <bool> status-bad;
     // Cameras for air-gapped devices: "System default" first.
     in property <[string]> cameras;
+    in property <bool> camera-on: true;
     in-out property <int> camera-index;
     in property <string> camera-note;
     callback pick-camera(int);
@@ -1600,6 +1601,7 @@ export component SignerSettings inherits Window {
                 text: "Reads QR codes from air-gapped devices (Passport). An iPhone near this Mac can be the camera (Continuity Camera).";
             }
             ComboBox {
+                enabled: root.camera-on;
                 model: root.cameras;
                 current-index <=> root.camera-index;
                 selected => { root.pick-camera(self.current-index); }
@@ -1615,7 +1617,7 @@ export component SignerSettings inherits Window {
                 text: "Devices";
             }
             Note {
-                text: "A device that is off is never started: its driver (for Passport, the camera) does not run, and its wallets cannot sign or show addresses until it is on again.";
+                text: "What is off is never started: a hardware wallet's driver does not run, the camera is never opened. Its code stays in this program but cannot be reached, so there is less to attack: turn off what you do not use. Wallets that need it cannot sign or show addresses until it is on again.";
             }
             for d[i] in root.devices: CheckBox {
                 text: d.name;

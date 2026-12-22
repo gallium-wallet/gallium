@@ -93,6 +93,18 @@ fn fill(w: &SignerSettings) {
 }
 
 fn fill_cameras(w: &SignerSettings) {
+    let on = !crate::hw::is_off("camera");
+    w.set_camera_on(on);
+    if !on {
+        // Not even listed: the camera code is not run.
+        CAMERAS.with(|c| c.borrow_mut().clear());
+        w.set_cameras(ModelRc::new(VecModel::from(vec![SharedString::from(
+            "Camera off",
+        )])));
+        w.set_camera_index(0);
+        w.set_camera_note("Turned off below, in Devices.".into());
+        return;
+    }
     let found = gallium_camera::devices();
     let chosen = crate::scan::chosen();
     let mut names: Vec<SharedString> = vec!["System default".into()];
@@ -123,12 +135,13 @@ fn fill_cameras(w: &SignerSettings) {
     w.set_camera_note(note.into());
 }
 
-/// The devices this build supports: Passport (camera) and each USB
-/// driver compiled in.
+/// What can be turned off: the devices this build supports (Passport and
+/// each USB driver compiled in), then the camera and NFC.
 fn devices() -> Vec<(&'static str, &'static str)> {
     gallium_core::types::DEVICES
         .into_iter()
         .filter(|(id, _)| *id == "passport" || crate::hw::built_in(id))
+        .chain(crate::hw::FEATURES)
         .collect()
 }
 
@@ -136,7 +149,11 @@ fn fill_devices(w: &SignerSettings, note: &str) {
     let rows: Vec<DeviceRow> = devices()
         .into_iter()
         .map(|(id, name)| DeviceRow {
-            name: name.into(),
+            name: match id {
+                "camera" => "Camera (reads QR codes, e.g. Passport's)".into(),
+                "nfc" => "NFC (not used yet)".into(),
+                _ => name.into(),
+            },
             on: !crate::hw::is_off(id),
         })
         .collect();
@@ -153,6 +170,9 @@ fn device_on(w: &SignerSettings, i: usize, on: bool) {
         Err(e) => format!("Not saved: {e}"),
     };
     fill_devices(w, &note);
+    if id == "camera" {
+        fill_cameras(w);
+    }
 }
 
 fn pick_camera(w: &SignerSettings, i: usize) {

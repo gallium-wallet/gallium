@@ -916,6 +916,11 @@ impl Device {
                 self.reply(id, Response::Shown);
                 Ok(())
             }
+            Request::ShowSettings => {
+                crate::settings::open();
+                self.reply(id, Response::Shown);
+                Ok(())
+            }
             Request::ListWallets => {
                 self.reply(
                     id,
@@ -3895,6 +3900,7 @@ private keys.",
         message: String,
         summary: String,
     ) -> Result<(), String> {
+        crate::hw::check_on(dev)?;
         let name = gallium_core::types::device_name(dev);
         if gallium_hw_qr::profile(dev).is_some() {
             return self
@@ -4664,6 +4670,7 @@ private keys.",
         psbt: Psbt,
         dev: &str,
     ) -> Result<(), String> {
+        crate::hw::check_on(dev)?;
         let qr = gallium_hw_qr::profile(dev);
         let demo = self.wallets.get(wallet)?.wallet()?.demo;
         let driver = match qr {

@@ -35,3 +35,8 @@ check it with one command.
   macOS the comparison covers the app with its signature taken off.
 - Each release records its SHA-256s; the website lists reproducible
   builds among the protections and says how to check one.
+
+## `make` builds every platform (asked by the author 2026-12-22)
+
+Plain `make` builds macOS, Linux and Windows; `make macos` stays for the
+Mac alone.

@@ -12,6 +12,13 @@ The reader code and Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) are
 built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and SATSCARD");
 still to do:
 
+- **The signer shows it is reading** (asked 2026-12-22): its status light
+  blinks green while it looks for a card on the reader and while it
+  talks to one.
+- **A card of the wrong kind is named** (from the author's run
+  2026-12-22: a Tangem card or SATSCARD held while a TAPSIGNER was
+  wanted did nothing visible): the signer says what is on the reader
+  and what it waits for instead.
 - **Tangem (`crates/hw-tangem`)**: Tangem Wallet cards and rings, from
   Tangem's open-source SDK (TLV over APDU, its session encryption):
   read the card, its secp256k1 wallet's account keys (derived on the

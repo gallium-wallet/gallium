@@ -6,6 +6,17 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
+## Servers and certificates (asked 2026-12-22: now)
+
+- **Turn a server off** in Settings without removing it: kept in the
+  list, never connected to; on again with one click.
+- **Whole certificate**, as browsers show it: version, serial, signature
+  algorithm, issuer, subject, validity, public key, extensions (names,
+  usages, constraints, key ids), SHA-256 and SHA-1, from the dialog
+  asking about a certificate and from the Server certificates window;
+  copy as PEM. Parsed like everything from a server: bounded, control
+  characters replaced, fuzzed.
+
 ## Passport multisig (agreed 2026-12-22: next)
 
 Passport imports a multisig as a setup (script type, threshold, every

@@ -509,7 +509,9 @@ impl ChainSource for DemoClient {
                         out.push(ev.clone());
                     }
                 }
-                ChainEvent::Status { txid, .. } | ChainEvent::Dropped { txid } => {
+                ChainEvent::Status { txid, .. }
+                | ChainEvent::Dropped { txid }
+                | ChainEvent::BadProof { txid, .. } => {
                     if self.known.contains(txid) {
                         out.push(ev.clone());
                     }

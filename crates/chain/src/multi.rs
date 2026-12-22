@@ -242,6 +242,8 @@ impl MultiClient {
                 self.views[i].txs.remove(&txid);
                 self.update(txid, out);
             }
+            // Each server's own: passed on as it is.
+            ev @ ChainEvent::BadProof { .. } => out.push(ev),
         }
     }
 

@@ -1371,6 +1371,18 @@ impl Wallet {
                     }
                     None => {}
                 },
+                ChainEvent::BadProof {
+                    txid,
+                    height,
+                    server,
+                } => self.alert(
+                    format!(
+                        "Server {server} says {txid} confirmed in block {height}, but its proof does not match \
+                         the checked block header: the claim is false. The transaction is shown as unconfirmed. \
+                         Consider removing this server."
+                    ),
+                    Some(txid),
+                ),
             }
         }
         self.recompute()

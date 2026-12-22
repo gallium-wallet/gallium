@@ -36,6 +36,15 @@ pub enum ChainEvent {
     Status { txid: Txid, status: TxStatus },
     /// A mempool transaction disappeared (replaced or evicted).
     Dropped { txid: Txid },
+    /// `server` claimed `txid` confirmed at `height` and sent a merkle
+    /// branch that does not lead to the checked header's root: a provably
+    /// false claim (an unanswered request is not one). The transaction
+    /// stays unconfirmed.
+    BadProof {
+        txid: Txid,
+        height: u32,
+        server: String,
+    },
 }
 
 /// Fee rate estimates in sat/vB.

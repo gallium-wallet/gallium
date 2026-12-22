@@ -119,16 +119,6 @@ sandbox; **medium** weakens a protection under a stated condition;
   (txids, parents, SPV on mainnet), so this gives the attacker the
   powers of a malicious server, not more.
 
-### S11 — A merkle proof that fails is ignored, not treated as a lie (low)
-
-- **Source**: `crates/chain/src/electrum.rs` (`prove`: a branch that does
-  not verify is skipped; `report`: unproven → `TxStatus::Mempool`).
-- **Issue**: a server that claims a confirmation and sends a branch that
-  fails against the checked header is not distinguished from one that
-  has not answered yet: no alert, the server is kept.
-- **Impact**: provable lying goes unreported; the transaction is shown
-  as unconfirmed (as any server-claimed mempool transaction would be).
-
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

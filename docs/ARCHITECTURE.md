@@ -153,7 +153,7 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 
 1. **Transport**: TLS with `rustls` and `webpki-roots`; a certificate that fails the CA checks is pinned on first use (SHA-256 kept per server in `settings.json`); optional SOCKS5 proxy (e.g. Tor at `127.0.0.1:9050`).
 2. **SPV**: `spv::checkpoint(chain)` gives mainnet a checkpoint (every 2016th block hash up to a height C, and the header at C); headers after C must extend it under the consensus rules (links, proof of work, difficulty), headers before C must link to a listed hash. Other networks have no checkpoint.
-3. **Merkle proofs**: a confirmation counts when the transaction's merkle branch leads to the checked header's root; otherwise the transaction is reported as `TxStatus::Mempool`.
+3. **Merkle proofs**: a confirmation counts when the transaction's merkle branch leads to the checked header's root; otherwise the transaction is reported as `TxStatus::Mempool`. A branch that fails twice against the same checked header (once could be a reorg the headers have not caught up with) is sent once as `ChainEvent::BadProof`, which the wallet turns into a security alert naming the server; the server stays connected.
 4. **Servers** (`chain::multi`): one server, *Split* (each address asked of one server) or *Compare*. Decoy addresses are built but the app sets `decoys_per_address: 0`.
 
 ---

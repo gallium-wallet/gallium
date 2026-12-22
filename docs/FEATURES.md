@@ -176,7 +176,7 @@ marked unverified (`core::verify`, wallet events):
 | An unconfirmed spend of our coins | Every such input must be validly signed by our key (ECDSA/Schnorr checked locally), else rejected with an alert. |
 | Our own transactions | Recorded locally at broadcast with their verified parents; "dropped" claims only flag them. |
 | Double spends | Resolved locally: confirmed > our own (newest wins) > others. A validly signed spend this wallet did not make raises an alert (seed used elsewhere?). |
-| Confirmations (mainnet) | Merkle proof against checked headers (below). Until proven, a transaction is unconfirmed and the status line counts it. Test networks: the server's word, said in the status line. |
+| Confirmations (mainnet) | Merkle proof against checked headers (below). Until proven, a transaction is unconfirmed and the status line counts it. A proof that fails twice against the same checked header raises a security alert naming the server. Test networks: the server's word, said in the status line. |
 | Fee estimates | Median across servers; high rates warned about. |
 | Broadcast | Returned txid must equal the computed one. |
 | Amounts | Anything above 21 M BTC is refused everywhere. |

@@ -357,6 +357,11 @@ struct Worker {
     old_headers: HashMap<u32, Header>,
     /// Transactions whose merkle branch was checked, with the height.
     proven: HashMap<Txid, u32>,
+    /// Confirmations whose proof failed, with the checked header it failed
+    /// against. A second failure against the same header is reported
+    /// (`ChainEvent::BadProof`), once: the first may be a reorg our headers
+    /// have not caught up with.
+    bad_proofs: HashMap<(Txid, u32), (BlockHash, bool)>,
     /// Confirmed (says the server) but not proven.
     unproven: usize,
     /// Histories were fetched at least once: reporting may begin.
@@ -402,6 +407,7 @@ impl Worker {
                 .map(|cp| HeaderChain::new(chain.network(), cp.height, cp.header)),
             old_headers: HashMap::new(),
             proven: HashMap::new(),
+            bad_proofs: HashMap::new(),
             unproven: 0,
             synced: false,
         };
@@ -1194,12 +1200,33 @@ impl Worker {
                 .as_ref()
                 .and_then(|c| c.get(h))
                 .or_else(|| self.old_headers.get(&h));
-            if let (Some(branch), Some(pos), Some(header), Some(tx)) =
+            let (Some(branch), Some(pos), Some(header), Some(tx)) =
                 (branch, pos, header, self.txs.get(&txid))
-                && pos <= u32::MAX as u64
-                && spv::tx_in_block(tx, header, &branch, pos as u32)
-            {
+            else {
+                continue;
+            };
+            if pos <= u32::MAX as u64 && spv::tx_in_block(tx, header, &branch, pos as u32) {
                 self.proven.insert(txid, h);
+                self.bad_proofs.remove(&(txid, h));
+            } else {
+                // A whole answer that fails against our own header, twice: a lie.
+                let block = header.block_hash();
+                let seen = self.bad_proofs.insert((txid, h), (block, false));
+                match seen {
+                    Some((b, false)) if b == block => {
+                        self.bad_proofs.insert((txid, h), (block, true));
+                        let server = format!("{}:{}", self.target.host, self.target.port);
+                        let _ = self.events.send(ChainEvent::BadProof {
+                            txid,
+                            height: h,
+                            server,
+                        });
+                    }
+                    Some((b, true)) if b == block => {
+                        self.bad_proofs.insert((txid, h), (block, true));
+                    }
+                    _ => {}
+                }
             }
         }
         Ok(())
@@ -2016,6 +2043,34 @@ mod tests {
         });
         assert_eq!(status, Some(TxStatus::Mempool), "{d}");
         assert!(d.contains("1 confirmations not proven"), "{d}");
+        // One failed proof may be a reorg in flight: not reported yet.
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, ChainEvent::BadProof { .. })),
+            "{events:?}"
+        );
+        // Checked again against the same header (here: a new script makes
+        // the client sync and report): the claim is false, said once.
+        let other = ScriptBuf::from_hex("0014000000000000000000000000000000000000000a").unwrap();
+        c.watch(&[spk, other]);
+        let (events, d) = wait_for(&mut c, |e, _| {
+            e.iter().any(|e| matches!(e, ChainEvent::BadProof { .. }))
+        });
+        let bad: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                ChainEvent::BadProof {
+                    txid,
+                    height,
+                    server,
+                } => Some((*txid, *height, server.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bad.len(), 1, "{d}");
+        assert_eq!((bad[0].0, bad[0].1), (tx.compute_txid(), cp.height), "{d}");
+        assert!(bad[0].2.starts_with("127.0.0.1:"), "{d}");
     }
 
     #[test]

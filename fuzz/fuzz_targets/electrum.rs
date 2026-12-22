@@ -650,6 +650,12 @@ fuzz_target!(|data: &[u8]| {
             ChainEvent::Dropped { txid } => {
                 assert!(reported.remove(txid), "{txid} dropped, never reported");
             }
+            // Only checked headers can show a proof false.
+            ChainEvent::BadProof { txid, server, .. } => {
+                assert!(mainnet, "bad proof for {txid} without checked headers");
+                assert!(pool_ids.contains(txid), "bad proof for {txid}, not the server's");
+                assert!(!server.is_empty());
+            }
         }
     }
     if let Some(f) = out.fees {

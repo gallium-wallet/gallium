@@ -59,6 +59,14 @@ fn save(win: &MinimalSoftwareWindow, size: (u32, u32), path: &Path) {
     eprintln!("wrote {}", path.display());
 }
 
+/// Closes an open popup (the ☰ menu) as Escape does, so later shots of
+/// the same window do not show it.
+fn escape(win: &MinimalSoftwareWindow) {
+    let key: slint::SharedString = slint::platform::Key::Escape.into();
+    win.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+    win.dispatch_event(WindowEvent::KeyReleased { text: key });
+}
+
 pub fn run(dir: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).expect("output dir");
@@ -87,6 +95,7 @@ pub fn run(dir: &str) {
     }
     app.borrow().shot_app_menu();
     save(&main(), main_size, &dir.join("app-menu.png"));
+    escape(&main());
     app.borrow_mut().shot_tab(0);
     app.borrow_mut().shot_tab(2);
     app.borrow_mut().shot_receive();

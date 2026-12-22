@@ -39,7 +39,7 @@ not a risk beyond that of a typical wallet.
 
 ## Process isolation
 
-### S1 — The main app can read and write the signer's files, encrypted or not (high)
+### S1 — The main app is not kept out of the signer's files; encrypted ones stay sealed (high)
 
 - **Source**: `crates/harden/src/lib.rs` (module doc: "the app itself
   gets no file or network sandbox"), `lock_down(Role::App)`;

@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+"""The Gallium website: python3 site/generate.py OUT (make site OUT=dir).
+
+Writes a static site to OUT from docs/site.json, the docs it cites, the
+screenshots in dist/ (make shots) and the release tags. Page layout and
+pieces are in site/templates/, styles and script in site/assets/.
+Nothing is written if a cited heading, screenshot or version is wrong.
+Standard library only.
+"""
+
+import hashlib
+import html
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SITE = REPO / "site"
+TEMPLATES = SITE / "templates"
+
+# Docs a "source" may cite.
+DOCS = ["FEATURES.md", "ARCHITECTURE.md", "SECURITY.md", "HARDWARE.md", "TESTS.md", "THREATS.md"]
+
+# Kept in OUT when it is replaced (the site repository's own files).
+KEEP = {".git", ".github", "CNAME", "README.md", "LICENSE"}
+MARK = ".gallium-site"
+
+
+class Problems(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- docs
+
+
+def headings(md):
+    """The headings of a Markdown text, without their #s, outside fences."""
+    out, fence = [], False
+    for line in md.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        m = None if fence else re.match(r"(#{1,6}) (.*)", line)
+        if m:
+            out.append(m.group(2).strip())
+    return out
+
+
+def slug(heading):
+    """GitHub's anchor for a heading."""
+    out = []
+    for c in heading.lower():
+        if c == " ":
+            out.append("-")
+        elif c.isalnum() or c in "-_":
+            out.append(c)
+    return "".join(out)
+
+
+def section(md, heading):
+    """The lines under a heading, up to the next one of its level or higher."""
+    out, level = [], 0
+    for line in md.splitlines():
+        m = re.match(r"(#{1,6}) (.*)", line)
+        if level:
+            if m and len(m.group(1)) <= level:
+                break
+            out.append(line)
+        elif m and m.group(2).strip() == heading:
+            level = len(m.group(1))
+    return out
+
+
+def cells(line):
+    """A Markdown table row's cells; None for other lines and separators."""
+    line = line.strip()
+    if len(line) < 2 or not (line.startswith("|") and line.endswith("|")):
+        return None
+    row = [c.strip() for c in line[1:-1].split("|")]
+    if all(re.fullmatch(r":?-*:?", c) for c in row):
+        return None
+    return row
+
+
+def hardware_runs(md):
+    """HARDWARE.md's table: dicts of date, device, what, result."""
+    runs = []
+    for line in md.splitlines():
+        row = cells(line)
+        if row and len(row) == 4 and row[0] != "Date":
+            runs.append(dict(zip(("date", "device", "what", "result"), row)))
+    return runs
+
+
+def emulator_suites(md):
+    """The bold names in the first column of TESTS.md §2."""
+    out = []
+    for line in section(md, "2. Hardware simulators and emulators"):
+        row = cells(line)
+        m = row and re.fullmatch(r"\*\*(.+)\*\*", row[0])
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def security_issues(md):
+    """SECURITY.md's '### S<n> — title (severity)' headings with their area."""
+    out, area = [], ""
+    for line in md.splitlines():
+        if line.startswith("## "):
+            area = line[3:].strip()
+            continue
+        m = re.fullmatch(r"### (S\d+) — (.*) \((\w+)\)", line.strip())
+        if m:
+            out.append(dict(id=m.group(1), title=m.group(2), severity=m.group(3),
+                            area=area, heading=line[4:].strip()))
+    return out
+
+
+def bold_bullets(md, heading):
+    """'- **Lead**: text' bullets of a section as (lead, the rest as written:
+    ': text' or ' (`x`): text'), continuation lines joined."""
+    out = []
+    for line in section(md, heading):
+        m = re.match(r"- \*\*(.+?)\*\*(.*)", line)
+        if m:
+            out.append([m.group(1), m.group(2).rstrip()])
+        elif out and line.startswith("  ") and line.strip():
+            out[-1][1] += " " + line.strip()
+    return [tuple(b) for b in out]
+
+
+def bullets(md, heading):
+    return [l[2:].strip() for l in section(md, heading) if l.startswith("- ")]
+
+
+# ---------------------------------------------------------------- html
+
+
+def esc(s):
+    return html.escape(str(s), quote=True)
+
+
+TOKEN = re.compile(r"`([^`]+)`|\*\*([^\s*](?:.*?[^\s])?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*")
+
+
+def inline(s):
+    """Escapes s, then renders `code`, **bold** and *italic*."""
+    s, out, pos = str(s), [], 0
+    for m in TOKEN.finditer(s):
+        out.append(esc(s[pos:m.start()]))
+        code, bold, em = m.groups()
+        if code is not None:
+            out.append(f"<code>{esc(code)}</code>")
+        elif bold is not None:
+            out.append(f"<strong>{inline(bold)}</strong>")
+        else:
+            out.append(f"<em>{inline(em)}</em>")
+        pos = m.end()
+    out.append(esc(s[pos:]))
+    return "".join(out)
+
+
+_cache = {}
+
+
+def render(template, **values):
+    """Fills site/templates/<name>: {{{key}}} as raw HTML, {{key}} escaped."""
+    if template not in _cache:
+        _cache[template] = (TEMPLATES / template).read_text()
+    text = _cache[template]
+
+    def fill(m):
+        raw, key = m.group(1) is not None, m.group(1) or m.group(2)
+        if key not in values:
+            raise Problems([f"template {template}: no value for {key}"])
+        return str(values[key]) if raw else esc(values[key])
+
+    return re.sub(r"\{\{\{\s*(\w+)\s*\}\}\}|\{\{\s*(\w+)\s*\}\}", fill, text)
+
+
+# ---------------------------------------------------------------- site
+
+
+def version_key(v):
+    return tuple(int(p) for p in v.split("."))
+
+
+def release_tags(repo):
+    """Released versions, newest first, with their dates (from git tags)."""
+    try:
+        text = subprocess.run(
+            ["git", "-C", str(repo), "tag", "-l", "v*",
+             "--format=%(refname:short) %(creatordate:short)"],
+            check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return parse_tags(text)
+
+
+def parse_tags(text):
+    tags = []
+    for line in text.splitlines():
+        parts = line.split()
+        if parts and re.fullmatch(r"v\d+\.\d+\.\d+", parts[0]):
+            tags.append((parts[0][1:], parts[1] if len(parts) > 1 else ""))
+    return sorted(tags, key=lambda t: version_key(t[0]), reverse=True)
+
+
+class Site:
+    def __init__(self, repo, data, docs, releases):
+        self.repo, self.data, self.docs, self.releases = repo, data, docs, releases
+        self.problems = []
+        self.copies = []  # (from, path in OUT)
+
+    def site(self, key):
+        return self.data.get("site", {}).get(key, "")
+
+    def items(self, key):
+        return self.data.get(key, [])
+
+    def need(self, item, key, what):
+        if not isinstance(item.get(key), str):
+            self.problems.append(f'{what}: no "{key}"')
+            return ""
+        return item[key]
+
+    def doc_link(self, file, heading=""):
+        repo = self.site("repository")
+        if not repo:
+            return ""
+        anchor = f"#{slug(heading)}" if heading else ""
+        return f"{repo}/blob/{self.site('branch') or 'main'}/docs/{file}{anchor}"
+
+    def source(self, item, what):
+        """Checks an item's FILE.md#Heading source; its link on the repository."""
+        src = self.need(item, "source", what)
+        file, _, heading = src.partition("#")
+        if file not in DOCS or not heading:
+            self.problems.append(f"{what}: source {src!r} is not one of {DOCS} with #Heading")
+        elif heading not in headings(self.docs[file]):
+            self.problems.append(f"{what}: docs/{file} has no heading {heading!r}")
+        else:
+            return self.doc_link(file, heading)
+        return ""
+
+    def since(self, item, what):
+        since = self.need(item, "since", what)
+        if since and since != "next" and since not in [v for v, _ in self.releases]:
+            known = ", ".join(v for v, _ in self.releases) or "none"
+            self.problems.append(f'{what}: since {since!r} is neither "next" nor a release (tags: {known})')
+        return since
+
+    def latest(self):
+        return self.releases[0][0] if self.releases else None
+
+    def badge(self, since):
+        if since == "next":
+            return render("badge.html", kind="next", text="next release")
+        if len(self.releases) > 1 and since == self.latest():
+            return render("badge.html", kind="new", text=f"new in {since}")
+        return ""
+
+    def source_link(self, link):
+        return render("source-link.html", href=link) if link else ""
+
+    # -- sections
+
+    def why(self):
+        out = []
+        for i, w in enumerate(self.items("why")):
+            what = f"why[{i}]"
+            out.append(render("why.html", title=self.need(w, "title", what),
+                              text=inline(self.need(w, "text", what)),
+                              source=self.source_link(self.source(w, what))))
+        return "".join(out)
+
+    def shots(self):
+        out, names = [], set()
+        for i, s in enumerate(self.items("screenshots")):
+            what = f"screenshots[{i}]"
+            file = self.need(s, "file", what)
+            src = self.repo / "dist" / file
+            name = Path(file).name
+            if not src.is_file():
+                self.problems.append(f"{what}: dist/{file} is missing (make shots)")
+            elif name in names:
+                self.problems.append(f"{what}: {name} is used twice")
+            names.add(name)
+            self.copies.append((src, f"img/{name}"))
+            out.append(render("shot.html", src=f"img/{name}", kind=s.get("kind", "app"),
+                              title=self.need(s, "title", what),
+                              caption=inline(self.need(s, "caption", what))))
+        return "".join(out)
+
+    def features(self):
+        areas = {}
+        for i, f in enumerate(self.items("features")):
+            what = f"features[{i}]"
+            since = self.since(f, what)
+            card = render("feature.html", title=self.need(f, "title", what),
+                          text=inline(self.need(f, "text", what)),
+                          badge=self.badge(since),
+                          source=self.source_link(self.source(f, what)),
+                          next="next" if since == "next" else "")
+            areas.setdefault(self.need(f, "area", what), []).append(card)
+        return "".join(render("feature-area.html", area=a, id=slug(a), cards="".join(c))
+                       for a, c in areas.items())
+
+    def hardware(self):
+        runs = [r for r in hardware_runs(self.docs["HARDWARE.md"])
+                if r["result"].lower().startswith("works")]
+        suites = emulator_suites(self.docs["TESTS.md"])
+        out = []
+        for i, d in enumerate(self.items("hardware")):
+            what = f"hardware[{i}]"
+            name = self.need(d, "name", what)
+            since = self.since(d, what)
+            link = self.source(d, what)
+            matches = d.get("match") or []
+            if not matches:
+                self.problems.append(f'{what}: no "match"')
+            mine = [r for r in runs if any(m in r["device"] for m in matches)]
+            status = []
+            if mine:
+                last = max(mine, key=lambda r: r["date"].replace("by ", ""))
+                status.append(render(
+                    "status.html", kind="real",
+                    text=f"Real device · {len(mine)} run{'s' if len(mine) > 1 else ''} · {last['date']}",
+                    title=f"{last['device']}: {last['what']}",
+                    href=self.doc_link("HARDWARE.md")))
+            else:
+                status.append(render("status.html", kind="none",
+                                     text="Not yet run on a real device", title="",
+                                     href=self.doc_link("HARDWARE.md", "Not yet run on a real device")))
+            emu = d.get("emulator", "")
+            if emu and emu not in suites:
+                self.problems.append(f"{what}: TESTS.md §2 has no suite {emu!r} (has {suites})")
+            elif emu:
+                status.append(render("status.html", kind="emu", text="Emulator suite",
+                                     title=f"TESTS.md §2: {emu}",
+                                     href=self.doc_link("TESTS.md", "2. Hardware simulators and emulators")))
+            out.append(render("device.html", name=name,
+                              transport=self.need(d, "transport", what),
+                              status="".join(status), badge=self.badge(since),
+                              source=self.source_link(link)))
+        return "".join(out)
+
+    def protections(self):
+        out = []
+        for i, p in enumerate(self.items("protections")):
+            what = f"protections[{i}]"
+            out.append(render("protection.html", title=self.need(p, "title", what),
+                              text=inline(self.need(p, "text", what)),
+                              source=self.source_link(self.source(p, what))))
+        return "".join(out)
+
+    def issues(self):
+        issues = security_issues(self.docs["SECURITY.md"])
+        if not issues:
+            return render("no-issues.html")
+        rows = "".join(render("issue.html", id=i["id"], area=i["area"], title=inline(i["title"]),
+                              severity=i["severity"],
+                              href=self.doc_link("SECURITY.md", i["heading"]))
+                       for i in issues)
+        return render("issues.html", rows=rows, count=len(issues))
+
+    def accepted(self):
+        items = bold_bullets(self.docs["ARCHITECTURE.md"], "What the trust model accepts")
+        if not items:
+            self.problems.append("ARCHITECTURE.md: no bullets under 'What the trust model accepts'")
+        return "".join(render("accepted.html", lead=inline(l), text=inline(t)) for l, t in items)
+
+    def platforms(self):
+        out = []
+        for i, p in enumerate(self.items("platforms")):
+            what = f"platforms[{i}]"
+            out.append(render("platform.html", name=self.need(p, "name", what),
+                              text=inline(self.need(p, "text", what)),
+                              source=self.source_link(self.source(p, what))))
+        return "".join(out)
+
+    def releases_html(self):
+        """What is new per version: the next release first, then each tag."""
+        groups = {}
+        for f in self.items("features"):
+            groups.setdefault(f.get("since"), []).append(("feature", f.get("title", "")))
+        for d in self.items("hardware"):
+            groups.setdefault(d.get("since"), []).append(("hardware", d.get("name", "")))
+        for i, x in enumerate(self.items("fixes")):
+            what = f"fixes[{i}]"
+            self.source(x, what)
+            groups.setdefault(self.since(x, what), []).append(("fix", x.get("text", "")))
+        out = []
+        versions = [("next", "")] + list(self.releases)
+        first = self.releases[-1][0] if self.releases else None
+        for version, date in versions:
+            entries = groups.get(version, [])
+            if not entries:
+                continue
+            lines = "".join(render("release-item.html", kind=k, text=inline(t),
+                                   label={"feature": "New", "hardware": "Device", "fix": "Fixed"}[k])
+                            for k, t in entries)
+            if version == "next":
+                title, note = "Next release", "Built and in the repository; not yet in a release build."
+            elif version == first:
+                title, note = f"Gallium {version}", f"The first release · {date}"
+            else:
+                title, note = f"Gallium {version}", date
+            out.append(render("release.html", title=title, note=note, items=lines,
+                              kind="next" if version == "next" else "done"))
+        return "".join(out)
+
+    def download(self):
+        """The latest release's .dmg: a link, or a copy into OUT/download/."""
+        latest = self.latest()
+        if not latest:
+            return render("no-download.html", reason="No release has been tagged yet."), ""
+        url = self.site("download_url")
+        dmg = self.repo / "dist" / f"Gallium-{latest}.dmg"
+        sha = ""
+        if url:
+            href = url.replace("{version}", latest)
+        elif dmg.is_file():
+            href = f"download/{dmg.name}"
+            self.copies.append((dmg, href))
+        else:
+            print(f"site: dist/{dmg.name} not found: no download button", file=sys.stderr)
+            return render("no-download.html",
+                          reason=f"The {latest} disk image is not available here yet."), ""
+        if dmg.is_file():
+            sha = hashlib.sha256(dmg.read_bytes()).hexdigest()
+            size = f"{dmg.stat().st_size / 1e6:.0f} MB"
+        else:
+            size = ""
+        return (render("download.html", href=href, version=latest, size=size,
+                       sha=sha,
+                       date=self.releases[0][1]), href)
+
+    def page(self):
+        repo = self.site("repository")
+        download, href = self.download()
+        values = dict(
+            title=self.site("title"),
+            headline=self.site("headline"),
+            tagline=self.site("tagline"),
+            lead=inline(self.site("lead")),
+            url=self.site("url"),
+            repository=repo,
+            license=self.site("license"),
+            version=self.latest() or "",
+            download_href=href or "#install",
+            download_label=f"Download for macOS · {self.latest()}" if href else "Build it yourself",
+            why=self.why(),
+            shots=self.shots(),
+            features=self.features(),
+            hardware=self.hardware(),
+            protections=self.protections(),
+            issues=self.issues(),
+            accepted=self.accepted(),
+            releases=self.releases_html(),
+            platforms=self.platforms(),
+            download=download,
+            clone=f"git clone {repo}.git" if repo else "git clone <repository>",
+            security_link=self.doc_link("SECURITY.md"),
+            architecture_link=self.doc_link("ARCHITECTURE.md"),
+            features_link=self.doc_link("FEATURES.md"),
+            hardware_link=self.doc_link("HARDWARE.md"),
+            hero_app=self.hero("shots/history.png"),
+            hero_signer=self.hero("signer-shots/signer-hold.png"),
+        )
+        return render("index.html", **values)
+
+    def hero(self, file):
+        if not (self.repo / "dist" / file).is_file():
+            self.problems.append(f"hero: dist/{file} is missing (make shots)")
+        name = Path(file).name
+        self.copies.append((self.repo / "dist" / file, f"img/{name}"))
+        return f"img/{name}"
+
+
+def build(repo, out):
+    data = json.loads((repo / "docs/site.json").read_text())
+    docs = {d: (repo / "docs" / d).read_text() for d in DOCS}
+    site = Site(repo, data, docs, release_tags(repo))
+    try:
+        index = site.page()
+    except Problems as p:
+        site.problems += p.args[0]
+    if site.problems:
+        raise Problems(site.problems)
+
+    prepare(out)
+    for src, dest in site.copies + [
+        (SITE / "assets/style.css", "style.css"),
+        (SITE / "assets/site.js", "site.js"),
+        (SITE / "assets/MadeWithSlint-logo-dark.svg", "img/made-with-slint.svg"),
+        (repo / "assets/icon.svg", "icon.svg"),
+    ]:
+        (out / dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, out / dest)
+    (out / "index.html").write_text(index)
+    (out / ".nojekyll").write_text("")  # GitHub Pages: no Jekyll
+    (out / MARK).write_text("Made by `make site` in the Gallium repository; "
+                            "everything here but .git, CNAME and README.md is replaced on each run.\n")
+
+
+def prepare(out):
+    """Empties OUT for a new site, keeping KEEP; refuses a folder it did not make."""
+    if out.resolve() == REPO or REPO in out.resolve().parents:
+        raise Problems([f"{out}: inside the repository; give a folder outside it"])
+    out.mkdir(parents=True, exist_ok=True)
+    others = [p.name for p in out.iterdir() if p.name not in KEEP]
+    if others and not (out / MARK).exists():
+        raise Problems([f"{out} holds files not made by make site ({', '.join(sorted(others)[:5])}…); "
+                        "empty it or pick another folder"])
+    for p in out.iterdir():
+        if p.name in KEEP:
+            continue
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: generate.py OUT", file=sys.stderr)
+        return 2
+    out = Path(argv[1]).expanduser()
+    try:
+        build(REPO, out)
+    except Problems as p:
+        for line in p.args[0]:
+            print(f"site: {line}", file=sys.stderr)
+        print("site: nothing written", file=sys.stderr)
+        return 1
+    print(f"site: written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

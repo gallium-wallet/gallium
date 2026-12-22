@@ -60,6 +60,11 @@ One fact, one place: a file links to another instead of repeating it.
   scenarios, each built only on issues in `SECURITY.md` and citing their
   `S<n>`, with a severity for the average user and a summary matrix.
   Nothing in it that `SECURITY.md` does not support.
+- `site.json`: the website's content (`make site`), its rule in its
+  `rule` field: only short wordings of facts already in the docs above,
+  each item citing its source as `FILE.md#Heading`; device runs, emulator
+  suites, open security issues and the trust model's limits are read from
+  their docs by the generator, never written here.
 - `ANALYSIS-*.md`, `POST-ANALYSIS-*.md`: dated external audits; leave
   them as written.
 
@@ -83,8 +88,9 @@ working on something else goes into `SECURITY.md` (and `THREATS.md` if
 it changes a user's risk) or `CODE.md` right away, checked like any
 other entry, in a commit of its own; it is fixed later, not on the spot.
 
-When a feature is built, describe it in `FEATURES.md` from the code and
-remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
+When a feature is built, describe it in `FEATURES.md` from the code,
+add it to `site.json` with `"since": "next"` (or change the item it
+extends), and remove it from `PLAN.md` / `IDEAS.md` in the same commit. When the author
 reports a device test, add it to `HARDWARE.md`. When code changes add,
 modify or remove tests or change what is covered, update `TESTS.md` in the
 same commit. When code changes make a `FEATURES.md` or `ARCHITECTURE.md`

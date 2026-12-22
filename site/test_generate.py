@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Tests of site/generate.py (make site runs them first)."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate as g  # noqa: E402
+
+
+class Docs(unittest.TestCase):
+    def test_slugs_as_github_makes_them(self):
+        self.assertEqual(g.slug("Hardware wallets"), "hardware-wallets")
+        self.assertEqual(g.slug("8. Trust boundaries"), "8-trust-boundaries")
+        self.assertEqual(g.slug("Foundation Passport (pipe 7)"), "foundation-passport-pipe-7")
+        self.assertEqual(g.slug("3. Hardening (`crates/harden`)"), "3-hardening-cratesharden")
+        self.assertEqual(g.slug("S1 — The app (high)"), "s1--the-app-high")
+        self.assertEqual(g.slug("App–signer protocol"), "appsigner-protocol")
+
+    def test_headings_skip_code_fences(self):
+        self.assertEqual(g.headings("# A\n```\n# not\n```\n## B c\n#nope\n"), ["A", "B c"])
+
+    def test_sections_end_at_their_level(self):
+        md = "## X\na\n### Y\nb\n## Z\nc\n"
+        self.assertEqual(g.section(md, "X"), ["a", "### Y", "b"])
+        self.assertEqual(g.section(md, "Y"), ["b"])
+        self.assertEqual(g.section(md, "Q"), [])
+
+    def test_hardware_table(self):
+        md = ("| Date | Device | What | Result |\n|---|---|---|---|\n"
+              "| 2026-12-19 | Trezor Safe 3 | everything | works |\n")
+        runs = g.hardware_runs(md)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["device"], "Trezor Safe 3")
+        self.assertEqual(runs[0]["result"], "works")
+
+    def test_emulators_from_section_two_only(self):
+        md = ("## 1. Unit\n| **No** | x |\n## 2. Hardware simulators and emulators\n"
+              "| Target | C |\n|---|---|\n| **Trezor** | make |\n## 3. F\n| **Fuzz** | y |\n")
+        self.assertEqual(g.emulator_suites(md), ["Trezor"])
+
+    def test_issues_with_areas(self):
+        md = ("## Storage\n### S9 — Windows: files (low)\ntext\n### Not an issue\n"
+              "## Other\n### S14 — The app (x) can (medium)\n")
+        i = g.security_issues(md)
+        self.assertEqual([x["id"] for x in i], ["S9", "S14"])
+        self.assertEqual(i[0]["area"], "Storage")
+        self.assertEqual(i[1]["title"], "The app (x) can")
+        self.assertEqual(i[1]["severity"], "medium")
+        self.assertEqual(i[1]["heading"], "S14 — The app (x) can (medium)")
+
+    def test_bold_bullets_keep_the_rest(self):
+        md = "### Acc\n\nintro\n\n- **One**: a\n  b\n- **Two** (`x`): c\n### Next\n- **No**: d\n"
+        self.assertEqual(g.bold_bullets(md, "Acc"), [("One", ": a b"), ("Two", " (`x`): c")])
+
+    def test_tags_newest_first(self):
+        tags = g.parse_tags("v1.0.0 2026-12-20\nv1.0.10 2027-01-02\nv1.0.2 2026-12-30\nnope\nv2 x\n")
+        self.assertEqual([v for v, _ in tags], ["1.0.10", "1.0.2", "1.0.0"])
+        self.assertEqual(tags[2][1], "2026-12-20")
+
+
+class Html(unittest.TestCase):
+    def test_inline(self):
+        self.assertEqual(g.inline("a `b<c>` d"), "a <code>b&lt;c&gt;</code> d")
+        self.assertEqual(g.inline("**a `b`**, *c*"), "<strong>a <code>b</code></strong>, <em>c</em>")
+        self.assertEqual(g.inline("2 ** 3 `**`"), "2 ** 3 <code>**</code>")
+        self.assertEqual(g.inline("<script>&"), "&lt;script&gt;&amp;")
+
+    def test_render_escapes_unless_triple(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = g.TEMPLATES
+            g.TEMPLATES, g._cache = Path(d), {}
+            try:
+                (Path(d) / "t.html").write_text("{{a}}|{{{b}}}")
+                self.assertEqual(g.render("t.html", a="<i>", b="<i>"), "&lt;i&gt;|<i>")
+                with self.assertRaises(g.Problems):
+                    g.render("t.html", a="x")
+            finally:
+                g.TEMPLATES, g._cache = old, {}
+
+
+class Site(unittest.TestCase):
+    def site(self, **data):
+        docs = {d: "" for d in g.DOCS}
+        docs["FEATURES.md"] = "# Gallium\n## Wallets\n"
+        return g.Site(Path("/nonexistent"), data, docs, [("1.0.0", "2026-12-20")])
+
+    def test_sources_are_checked(self):
+        s = self.site(site={"repository": "https://example.org/r"})
+        self.assertEqual(s.source({"source": "FEATURES.md#Wallets"}, "x"),
+                         "https://example.org/r/blob/main/docs/FEATURES.md#wallets")
+        s.source({"source": "FEATURES.md#Gone"}, "y")
+        s.source({"source": "IDEAS.md#Wallets"}, "z")
+        s.source({}, "w")
+        self.assertEqual(len(s.problems), 4)
+
+    def test_since_is_next_or_a_release(self):
+        s = self.site()
+        s.since({"since": "next"}, "a")
+        s.since({"since": "1.0.0"}, "b")
+        self.assertEqual(s.problems, [])
+        s.since({"since": "1.0.1"}, "c")
+        self.assertEqual(len(s.problems), 1)
+
+    def test_prepare_refuses_foreign_folders(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            (out / "CNAME").write_text("x")
+            (out / ".git").mkdir()
+            g.prepare(out)  # only kept files: fine
+            (out / "mine.txt").write_text("x")
+            with self.assertRaises(g.Problems):
+                g.prepare(out)
+            (out / g.MARK).write_text("")
+            g.prepare(out)
+            self.assertEqual(sorted(p.name for p in out.iterdir()), [".git", "CNAME"])
+        with self.assertRaises(g.Problems):
+            g.prepare(g.REPO / "dist" / "site")
+
+    def test_the_real_data_file_parses(self):
+        data = json.loads((g.REPO / "docs/site.json").read_text())
+        for key in ("site", "why", "features", "hardware", "screenshots", "protections"):
+            self.assertIn(key, data)
+
+
+if __name__ == "__main__":
+    unittest.main()

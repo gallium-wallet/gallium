@@ -10,8 +10,10 @@
 #                          version. An untagged version (a failed release, or
 #                          one set by hand for a minor or major step) is used
 #                          as it is.
-#   version.sh tag         after the release: commits the version change and
-#                          tags vX.Y.Z (local only; push it yourself)
+#   version.sh tag         after the release: marks docs/site.json's items
+#                          "since": "next" as this version, commits that and
+#                          the version change, and tags vX.Y.Z (local only;
+#                          push it yourself)
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -65,8 +67,13 @@ prepare)
 tag)
   releasing || exit 0
   v=$(current)
-  if [ -n "$(git status --porcelain -- $FILES)" ]; then
-    git commit -q -m "Gallium $v" -- $FILES
+  # The website's items built since the last release are in this one.
+  tmp=$(mktemp)
+  sed 's/"since": "next"/"since": "'"$v"'"/g' docs/site.json >"$tmp"
+  cat "$tmp" >docs/site.json
+  rm -f "$tmp"
+  if [ -n "$(git status --porcelain -- $FILES docs/site.json)" ]; then
+    git commit -q -m "Gallium $v" -- $FILES docs/site.json
   fi
   git tag -a "v$v" -m "Gallium $v"
   echo "== released $v: tagged v$v"

@@ -45,6 +45,11 @@
 #   make fuzz [FUZZ=target] [FUZZ_SECONDS=60]
 #                         run one fuzz target (default: all) for FUZZ_SECONDS
 #                         each; crashes land in fuzz/artifacts/
+#   make site [OUT=../gallium-wallet.github.io]
+#                         the website, from docs/site.json, the docs it cites,
+#                         dist/shots (make shots first) and the release tags,
+#                         written to OUT (outside this tree; python3 on the
+#                         host, standard library only: site/generate.py)
 #   make all              check, macos, linux, windows
 #   make shell            a shell in the build container
 #
@@ -58,13 +63,14 @@ IN_DOCKER := sh $(B)/in-docker.sh
 MODELS ?=
 FUZZ ?= all
 FUZZ_SECONDS ?= 60
+OUT ?= ../gallium-wallet.github.io
 
 APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
 .DEFAULT_GOAL := macos
 .PHONY: macos dmg version demo signer check linux windows shots sim trezor-sim \
-        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
+        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site all shell
 
 macos:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) macos.sh
@@ -120,6 +126,10 @@ ledger-emulator-stop:
 
 fuzz:
 	@sh $(B)/fuzz.sh $(FUZZ) $(FUZZ_SECONDS)
+
+site:
+	@python3 site/test_generate.py
+	@python3 site/generate.py "$(OUT)"
 
 all: check macos linux windows
 

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} — Bitcoin wallet with a separate offline signer</title>
+<meta name="description" content="{{tagline}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{tagline}}">
+<meta property="og:image" content="{{url}}/{{hero_app}}">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <nav>
+    <a class="brand" href="#"><img src="icon.svg" alt="" width="28" height="28"> {{title}}</a>
+    <div class="links">
+      <a href="#why">Why</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#features">Features</a>
+      <a href="#hardware">Hardware</a>
+      <a href="#security">Security</a>
+      <a href="#new">What's new</a>
+      <a class="button small" href="#install">Get it</a>
+    </div>
+  </nav>
+</header>
+
+<section class="hero">
+<div class="hero-inner">
+  <div class="hero-text">
+    <h1>{{headline}}</h1>
+    <p class="tagline">{{tagline}}</p>
+    <p class="lead">{{{lead}}}</p>
+    <div class="actions">
+      <a class="button primary" href="{{download_href}}">{{download_label}}</a>
+      <a class="button ghost" href="#install">Build from source</a>
+    </div>
+    <p class="meta">Free software, {{license}} · macOS, Linux, Windows · <a href="{{repository}}">Source code</a></p>
+  </div>
+  <div class="hero-shots">
+    <img class="hero-app" src="{{hero_app}}" alt="Gallium's History tab: balance chart and 3 000 transactions in compartments">
+    <div class="hero-signer"><img class="device-clip" src="{{hero_signer}}" alt="Gallium Signer asking to hold ✓ to sign"></div>
+  </div>
+</div>
+</section>
+
+<section id="why" class="band">
+<div class="wrap">
+  <h2>Why Gallium</h2>
+  <p class="intro">What the code is built around, in eight points.</p>
+  <div class="grid why-grid">{{{why}}}</div>
+</div>
+</section>
+
+<section id="screenshots" class="band alt">
+<div class="wrap">
+  <h2>Screenshots</h2>
+  <p class="intro">Rendered from the program itself (<code>make shots</code>) with a freshly made demo wallet on a simulated chain: none of these addresses holds real coins.</p>
+  <div class="gallery">{{{shots}}}</div>
+</div>
+</section>
+
+<section id="features" class="band">
+<div class="wrap">
+  <h2>Features</h2>
+  <p class="intro">A summary; every detail is in <a href="{{features_link}}">FEATURES.md</a>, written from the source code. Items marked <span class="badge next">next release</span> are built but not yet in a release.</p>
+  {{{features}}}
+</div>
+</section>
+
+<section id="hardware" class="band alt">
+<div class="wrap">
+  <h2>Hardware wallets</h2>
+  <p class="intro">All devices are driven by the signer, never by the network app. “Run on a real device” is read from <a href="{{hardware_link}}">HARDWARE.md</a>, one line per run reported by the author; emulator suites from <code>TESTS.md</code>.</p>
+  <div class="grid devices">{{{hardware}}}</div>
+</div>
+</section>
+
+<section id="security" class="band">
+<div class="wrap">
+  <h2>Security</h2>
+  <p class="intro">How Gallium protects you, and, read straight from the repository, where it does not yet. The design is in <a href="{{architecture_link}}">ARCHITECTURE.md</a>.</p>
+  <div class="grid protections">{{{protections}}}</div>
+
+  <h3 class="sub">Open security issues</h3>
+  <p class="intro">From <a href="{{security_link}}">SECURITY.md</a>. <strong>High</strong> breaks the app/signer separation or the signer's sandbox, <strong>medium</strong> weakens a protection under a stated condition, <strong>low</strong> needs local file access already or only degrades service.</p>
+  {{{issues}}}
+
+  <h3 class="sub">What the trust model accepts</h3>
+  <ul class="accepted">{{{accepted}}}</ul>
+</div>
+</section>
+
+<section id="new" class="band alt">
+<div class="wrap">
+  <h2>What's new</h2>
+  <div class="releases">{{{releases}}}</div>
+</div>
+</section>
+
+<section id="install" class="band">
+<div class="wrap">
+  <h2>Get Gallium</h2>
+  <div class="grid platforms">{{{platforms}}}</div>
+
+  <h3 class="sub">Download</h3>
+  {{{download}}}
+
+  <h3 class="sub" id="build">Build it from the repository</h3>
+  <p>Everything builds in Docker: the host needs only <strong>Docker</strong>, <strong>make</strong> and <strong>git</strong>. No Rust or other toolchain is installed on your machine.</p>
+  <pre><code>{{clone}}
+cd gallium
+make            # macOS: dist/Gallium.app, signed ad hoc for this Mac
+make linux      # dist/linux-x86_64/ and dist/linux-aarch64/
+make windows    # dist/windows-x86_64/ and dist/windows-aarch64/
+make check      # formatting, clippy and the tests</code></pre>
+  <p>To build exactly a release, check out its tag first, for example <code>git checkout v{{version}}</code>.</p>
+
+  <div class="grid steps">
+    <article>
+      <h4>macOS: sign it yourself</h4>
+      <p><code>make</code> cross-compiles in Docker, then signs <code>dist/Gallium.app</code> on your Mac with the hardened runtime, <strong>ad hoc</strong>: it runs on that Mac only, and needs nothing but <code>codesign</code>, which comes with macOS. Move it to Applications and open it.</p>
+      <p>With an Apple Developer ID of your own it runs on any Mac:</p>
+      <pre><code>make SIGN_IDENTITY="Developer ID Application: …"
+# notarized and stapled too, with a notarytool keychain profile:
+make SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
+      <p>The build ends with the signer's self-check: what macOS enforces on it (no network, no programs, no debugging).</p>
+    </article>
+    <article>
+      <h4>Linux and Windows</h4>
+      <p>Each build folder holds two programs, <code>gallium</code> and <code>gallium-signer</code> (<code>.exe</code> on Windows), and a <code>SHA256SUMS</code>. Keep the two together: the app starts the signer from its own folder.</p>
+      <p>On Linux, card readers need the <code>pcscd</code> service; fontconfig is loaded at run time.</p>
+      <p>Check the signer's sandbox at any time:</p>
+      <pre><code>./gallium-signer --self-check</code></pre>
+    </article>
+  </div>
+</div>
+</section>
+
+<footer>
+  <div class="foot">
+    <div>
+      <p><img src="icon.svg" alt="" width="20" height="20"> <strong>{{title}}</strong> · {{license}} · <a href="{{repository}}">Source code</a></p>
+      <p class="docs">Docs: <a href="{{features_link}}">Features</a> · <a href="{{architecture_link}}">Architecture</a> · <a href="{{security_link}}">Security</a> · <a href="{{hardware_link}}">Hardware runs</a></p>
+      <p class="small">This page uses no cookies, no trackers and no outside fonts or scripts. It is generated from the repository's docs.</p>
+    </div>
+    <a class="slint" href="https://slint.dev" title="Gallium's user interface is made with Slint"><img src="img/made-with-slint.svg" alt="Made with Slint" width="141" height="64"></a>
+  </div>
+</footer>
+
+<dialog id="lightbox"><img alt=""><form method="dialog"><button aria-label="Close">✕</button></form></dialog>
+<script src="site.js"></script>
+</body>
+</html>

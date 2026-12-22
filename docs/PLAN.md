@@ -16,14 +16,3 @@ entry takes only words, so it cannot be typed yet.
 
 Fix `CODE.md` C8–C12, each removed from `CODE.md` in its fixing commit.
 Then run the camera on a Mac and the app on Windows (`HARDWARE.md`).
-
-## Website (asked by the author 2026-12-22)
-
-A generator for a static site on GitHub Pages: `make site
-OUT=../gallium-wallet.github.io`, re-run at will, writing outside the
-tree. Its content comes from the docs through one file easy to parse
-(`docs/site.json`, updated when a feature is built): features, hardware
-support (runs on real devices from `HARDWARE.md`), security, what sets
-Gallium apart, what is new in each version, screenshots from `make
-shots`, why choose it, the download, how to build and install it from
-the repository (self-signed), and the Slint badge.

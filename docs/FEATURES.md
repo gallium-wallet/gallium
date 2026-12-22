@@ -781,3 +781,19 @@ in `Cargo.toml` only (`make version [V=X.Y.Z]`); a release needs a clean
 tree, takes the next patch version if the current one is tagged, and tags
 `v<version>` when done.
 
+**Website** (`make site [OUT=dir]`, default `../gallium-wallet.github.io`;
+`site/generate.py`, Python standard library only, on the host): a static
+page for GitHub Pages from `docs/site.json` (features, devices,
+protections, platforms, screenshots and what is new, each item citing
+the doc heading it comes from), the templates in `site/templates/` and
+styles in `site/assets/`. Read from the docs as they are: runs on real
+devices (`HARDWARE.md`, rows whose result is "works", matched by device
+name), emulator suites (`TESTS.md` §2), open security issues
+(`SECURITY.md`) and what the trust model accepts (`ARCHITECTURE.md` §8).
+Items marked `"since": "next"` show as the next release; `make dmg`
+stamps them with the version it releases. The latest tagged release's
+`dist/Gallium-<version>.dmg` is copied into the site with its SHA-256
+(or linked from `download_url`). Nothing is written if a cited heading,
+screenshot or version is missing; OUT must lie outside the repository
+and is replaced except `.git`, `.github`, `CNAME`, `README.md` and
+`LICENSE`, and only if it is empty or made by `make site` before.

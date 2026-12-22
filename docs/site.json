@@ -1,0 +1,153 @@
+{
+  "rule": "Content of the website (make site OUT=dir, generator in site/). Only short wordings of facts already in FEATURES.md, ARCHITECTURE.md, SECURITY.md, HARDWARE.md or TESTS.md: every item cites its source as \"FILE.md#Heading\" (the generator refuses a heading that is gone) and says nothing its source does not. Runs on real devices, emulator suites, open security issues and the limits of the trust model are read from those files by the generator, not written here. When a feature is built, add it in the same commit with \"since\": \"next\"; a release (make dmg) stamps \"next\" with its version.",
+
+  "site": {
+    "title": "Gallium",
+    "headline": "Keys in an offline signer. No server trusted. Coins kept apart.",
+    "tagline": "A Bitcoin wallet whose keys live in a separate signer that never touches the network.",
+    "lead": "Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A network-facing app shows your history and builds transactions; a separate signer, drawn like a hardware device, holds the keys, checks every transaction itself and signs only when you hold ✓. Coins are kept in compartments that never mix by accident, and the Electrum server is never trusted.",
+    "url": "https://gallium-wallet.github.io",
+    "repository": "https://github.com/gallium-wallet/gallium",
+    "branch": "main",
+    "license": "GPL-3.0-only",
+    "download_url": ""
+  },
+
+  "why": [
+    {
+      "title": "Keys in a signer with no network",
+      "text": "Gallium is two programs. The app talks to servers and holds public data only; keys, passwords, wallet files and hardware wallets are handled by **Gallium Signer**, which has no networking code and, on macOS and Linux, an OS sandbox that denies it internet sockets and other programs.",
+      "source": "ARCHITECTURE.md#0. The design"
+    },
+    {
+      "title": "The signer believes nothing it is told",
+      "text": "Every transaction is reviewed on the signer from the PSBT alone: ownership and change proven by derivation, amounts from full parent transactions, your spending policy applied. It signs only when you hold ✓, and shows only addresses it derived itself.",
+      "source": "ARCHITECTURE.md#0. The design"
+    },
+    {
+      "title": "Coins that never mix by accident",
+      "text": "Every address and coin belongs to a **compartment** (Savings, Exchange, P2P…). Both the transaction builder and the signer refuse to combine coins from two compartments unless you allow it for that one transaction.",
+      "source": "FEATURES.md#Compartments and coin control"
+    },
+    {
+      "title": "The server is never trusted",
+      "text": "Transactions are identified by txids computed locally, amounts come from parents that hash to their txids, and on mainnet a confirmation needs a merkle proof against a header chain checked from a shipped checkpoint. Several servers can be compared, so one cannot hide a transaction.",
+      "source": "FEATURES.md#Server trust model"
+    },
+    {
+      "title": "See where every coin goes",
+      "text": "Every transaction and every review is drawn as a flow: inputs with their compartments on the left, payment, change and fee on the right, with QR codes and the fee in sats, sat/vB and percent.",
+      "source": "FEATURES.md#History and display"
+    },
+    {
+      "title": "One signer for many devices",
+      "text": "Passport by QR, BitBox02, Trezor and Ledger over USB, TAPSIGNER and Tangem cards over NFC, in single-key wallets and multisig vaults. The signer's review comes first, and every signature a device returns is checked against exactly the reviewed transaction.",
+      "source": "FEATURES.md#Hardware wallets"
+    },
+    {
+      "title": "Fast with large wallets",
+      "text": "Per-transaction summaries are computed in memory when a wallet loads, tables lay out only the rows you see, and sync runs on worker threads: the screenshots show a wallet of 3\u00a0000 transactions.",
+      "source": "ARCHITECTURE.md#0. The design"
+    },
+    {
+      "title": "Open about its weak spots",
+      "text": "Free software under the GPL-3.0. The project keeps a public list of its own security issues and of what its trust model accepts; both are on this page, read straight from the repository.",
+      "source": "SECURITY.md#Limits of the design"
+    }
+  ],
+
+  "screenshots": [
+    {"file": "shots/history.png", "title": "History", "caption": "Balance over time, unconfirmed, frozen and watched coins, and 3 000 transactions that scroll without delay.", "kind": "app"},
+    {"file": "shots/review.png", "title": "Review before signing", "caption": "Where every coin goes: from Savings, change back to Savings, payment and fee.", "kind": "app"},
+    {"file": "shots/tx.png", "title": "Transaction flow", "caption": "Inputs, payment, change and fee of any transaction, with QR codes.", "kind": "app"},
+    {"file": "shots/coins.png", "title": "Coin control", "caption": "Coins tinted by compartment; freeze, move and spend exactly the coins you choose.", "kind": "app"},
+    {"file": "signer-shots/signer-hold.png", "title": "Gallium Signer", "caption": "The signer looks like a hardware device: hold ✓ to sign. Offline, no network.", "kind": "signer"},
+    {"file": "signer-shots/signer-multisig.png", "title": "Multisig on the signer", "caption": "Which keys sign here, before and after.", "kind": "signer"},
+    {"file": "signer-shots/skin-1-to.png", "title": "Signer skins", "caption": "Graphite, Titanium, Signal Orange or Paper.", "kind": "signer"},
+    {"file": "shots/send.png", "title": "Send", "caption": "Coin choice, fee rate, change split and RBF.", "kind": "app"},
+    {"file": "shots/compartments.png", "title": "Compartments", "caption": "Each compartment with its own colour and balance.", "kind": "app"},
+    {"file": "shots/certificate.png", "title": "Server certificates", "caption": "A certificate no CA vouches for is never accepted silently.", "kind": "app"},
+    {"file": "shots/new-2-type.png", "title": "New wallet", "caption": "One wizard for seeds, keys, watch-only, multisig and hardware wallets.", "kind": "app"}
+  ],
+
+  "features": [
+    { "area": "Wallets", "title": "BIP39 seeds, typed only on the signer", "text": "Words typed on the signer in random order with decoy words and its own keyboard; new seeds mix your mouse and keystrokes with the OS's randomness. Used accounts of every standard type are found and ticked.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
+    { "area": "Wallets", "title": "SLIP-39 shares", "text": "Restore from Shamir shares, groups included, with the passphrase.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
+    { "area": "Wallets", "title": "Electrum seeds", "text": "Restore and create Electrum standard and segwit seeds, with their extension; the type is found from the words.", "source": "FEATURES.md#Wallets", "since": "next" },
+    { "area": "Wallets", "title": "Old Electrum (1.x) seeds, marked legacy", "text": "Old Electrum seeds restore with a clear LEGACY warning before they are kept.", "source": "FEATURES.md#Wallets", "since": "next" },
+    { "area": "Wallets", "title": "Private keys and sweeps", "text": "WIF keys pasted only on the signer; Wallet → Sweep… moves private keys, a brain wallet or a SATSCARD's coins into an open wallet.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
+    { "area": "Wallets", "title": "Watch-only", "text": "xpub/ypub/zpub, descriptors and single addresses; watch-only wallets build unsigned PSBTs.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
+    { "area": "Wallets", "title": "Mainnet, Testnet4, Signet", "text": "Each wallet's network is fixed when it is made and shown in the title bar; test networks come with public servers.", "source": "FEATURES.md#Status at a glance", "since": "1.0.0" },
+
+    { "area": "Coin control", "title": "Compartments", "text": "Every address and coin in one compartment, each with its own colour; mixing needs a tick and a confirmation, and the signer's policy refuses it too.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
+    { "area": "Coin control", "title": "Coin control by default", "text": "Choose the coins you spend; automatic selection never crosses a compartment, and others' unconfirmed payments are not spent unless you allow it.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
+    { "area": "Coin control", "title": "Change split and dust freezing", "text": "Change can be split into several outputs of uneven random amounts; small incoming coins from others are frozen when first seen.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
+
+    { "area": "Sending", "title": "Fee bumps", "text": "Increase the fee or cancel with RBF, or speed up with a child (CPFP), built from the wallet's own copy of the transaction.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
+    { "area": "Sending", "title": "PSBT everywhere", "text": "Copy and paste PSBTs, sign with another open wallet, load any transaction to preview or cosign; the broadcast txid must match the one computed.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
+    { "area": "Sending", "title": "Fee warnings and BIP21", "text": "Warnings above a fee rate and a fee percentage; bitcoin: links fill in the Send form.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
+
+    { "area": "Servers and privacy", "title": "SPV on mainnet", "text": "Merkle proofs against a header chain checked from a shipped checkpoint; a failing proof raises an alert naming the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
+    { "area": "Servers and privacy", "title": "Several servers: compare or split", "text": "Compare, so no single server can hide a transaction, or split addresses over servers so none sees the whole wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
+    { "area": "Servers and privacy", "title": "Tor and TLS", "text": "TCP, TLS, SOCKS5 and Tor with .onion servers, one Tor circuit per wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
+    { "area": "Servers and privacy", "title": "Certificates you decide on", "text": "A self-signed or unknown certificate is shown in full, as browsers do, and you trust or reject it once or always; Tools → Server certificates lists every decision.", "source": "FEATURES.md#Server trust model", "since": "next" },
+    { "area": "Servers and privacy", "title": "Servers on or off", "text": "Turn a server off without removing it.", "source": "FEATURES.md#Server trust model", "since": "next" },
+
+    { "area": "Signer", "title": "Hold to sign", "text": "Every outgoing transaction is reviewed on the signer, whatever signs it; addresses are derived and shown by the signer, never taken from the app.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
+    { "area": "Signer", "title": "Spending policy and approval log", "text": "Limits per transaction, per 24 hours and on fees, kept in the wallet file and changed only on the signer; every signature is logged before it is released.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
+    { "area": "Signer", "title": "Security phrase", "text": "Passwords are typed only on the signer, always under your per-installation security phrase.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
+    { "area": "Signer", "title": "Self-check", "text": "The signer shows what the OS enforces (network, programs, debugging); `gallium-signer --self-check` prints the same.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
+
+    { "area": "Key storage", "title": "Encrypted wallet files", "text": "One JSON file per wallet, sealed under its password with Argon2id and XChaCha20-Poly1305; no database.", "source": "ARCHITECTURE.md#5. Storage (`crates/store`, `crates/core`)", "since": "1.0.0" },
+    { "area": "Key storage", "title": "Key files on a drive", "text": "A seed can live in a key file of its own with its own password, for example on a USB drive; the signer finds it there.", "source": "FEATURES.md#Key storage", "since": "1.0.0" },
+    { "area": "Key storage", "title": "Backup / use elsewhere", "text": "zpub/Zpub for Electrum, descriptors and a Coldcard-style setup file in the Information window.", "source": "FEATURES.md#Key storage", "since": "1.0.0" },
+
+    { "area": "Multisig", "title": "Multisig vaults", "text": "sortedmulti behind P2WSH or P2SH-P2WSH, 2 to 15 keys from new seeds, seed words, hardware wallets, public keys or key files.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
+    { "area": "Multisig", "title": "Import from other wallets", "text": "Descriptors, Coldcard-style setup files and BSMS 1.0 records, the first address checked.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
+    { "area": "Multisig", "title": "Passport as a multisig key", "text": "The key read with the camera, the setup shown as QR codes for Passport, signing by QR.", "source": "FEATURES.md#Multisig", "since": "next" },
+    { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "next" },
+
+    { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
+    { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
+    { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys; any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "next" },
+    { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "next" },
+
+    { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
+    { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "next" }
+  ],
+
+  "fixes": [
+    { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "next" },
+    { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "next" },
+    { "text": "A merkle proof that keeps failing is reported as a false claim by the server.", "source": "FEATURES.md#Server trust model", "since": "next" }
+  ],
+
+  "hardware": [
+    { "name": "Foundation Passport", "transport": "Animated QR codes both ways, read with the Mac's camera", "match": ["Passport"], "emulator": "", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.0.0" },
+    { "name": "BitBox02", "transport": "USB", "match": ["BitBox02"], "emulator": "BitBox02", "source": "FEATURES.md#BitBox02 (pipe 8)", "since": "1.0.0" },
+    { "name": "Trezor Model One", "transport": "USB", "match": ["Trezor Model One"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
+    { "name": "Trezor Model T", "transport": "USB", "match": ["Trezor Model T"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
+    { "name": "Trezor Safe 3", "transport": "USB", "match": ["Trezor Safe 3"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
+    { "name": "Trezor Safe 5", "transport": "USB", "match": ["Trezor Safe 5"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
+    { "name": "Trezor Safe 7", "transport": "USB (THP)", "match": ["Trezor Safe 7"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
+    { "name": "Ledger Nano S Plus, X, Stax, Flex", "transport": "USB, Bitcoin app 2.x", "match": ["Ledger"], "emulator": "Ledger", "source": "FEATURES.md#Ledger", "since": "1.0.0" },
+    { "name": "TAPSIGNER, SATSCHIP", "transport": "NFC on a USB PC/SC reader", "match": ["TAPSIGNER", "SATSCHIP"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
+    { "name": "SATSCARD (sweep)", "transport": "NFC on a USB PC/SC reader", "match": ["SATSCARD"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
+    { "name": "Tangem cards and rings (firmware 4.39 to before 8.59)", "transport": "NFC on a USB PC/SC reader", "match": ["Tangem"], "emulator": "", "source": "FEATURES.md#Tangem", "since": "next" }
+  ],
+
+  "platforms": [
+    { "name": "macOS", "text": "Apple Silicon. A .dmg signed with a Developer ID and notarized, or built from source and signed ad hoc for your own Mac. The signer runs in a Seatbelt sandbox.", "source": "FEATURES.md#Build and release" },
+    { "name": "Linux", "text": "x86-64 and aarch64, built from source. The signer runs under seccomp. NFC readers need pcscd.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)" },
+    { "name": "Windows", "text": "x86-64 and aarch64, built from source. The signer's network and program sandbox is not enforced on Windows yet.", "source": "SECURITY.md#S3 — Windows: the signer's sandbox is not enforced (high)" }
+  ],
+
+  "protections": [
+    { "title": "Signer sandbox", "text": "On macOS (Seatbelt) and Linux (seccomp) the signer cannot open internet sockets or start programs; no debugging and no core dumps. Windows does not enforce it yet (see the open issues below).", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)" },
+    { "title": "Every server claim checked", "text": "txids computed locally, amounts from verified parents, unconfirmed spends of your coins must be validly signed by your key, amounts above 21 M BTC refused.", "source": "FEATURES.md#Server trust model" },
+    { "title": "Every device signature checked", "text": "Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.", "source": "FEATURES.md#Hardware wallets" },
+    { "title": "Hostile input parsed as hostile", "text": "Server answers, PSBTs, frames between the two processes, camera codes and NFC cards' replies are treated as hostile; the parsers are fuzzed.", "source": "ARCHITECTURE.md#8. Trust boundaries" },
+    { "title": "A strict pipe between app and signer", "text": "Length-prefixed JSON frames of one expected type, unknown fields refused; any rule break ends the session.", "source": "ARCHITECTURE.md#4. App–signer protocol (`crates/pipe`)" },
+    { "title": "Secrets kept short-lived", "text": "An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).", "source": "ARCHITECTURE.md#Secrets in memory (`crates/core/src/secrets.rs`)" }
+  ]
+}

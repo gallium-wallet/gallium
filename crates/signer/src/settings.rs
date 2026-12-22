@@ -63,7 +63,18 @@ pub fn open() {
         if let Some(w) = c.as_ref() {
             fill(w);
             let _ = w.show();
-            // Asked by the app: come forward, over the app's windows.
+            // Asked by the app: come forward, over the app's windows (the
+            // app yields the focus to us first).
+            #[cfg(target_os = "macos")]
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+                if objc2::available!(macos = 14.0) {
+                    app.activate();
+                } else {
+                    #[allow(deprecated)]
+                    app.activateIgnoringOtherApps(true);
+                }
+            }
             w.window().set_minimized(false);
             use slint::winit_030::WinitWindowAccessor;
             w.window().with_winit_window(|w| w.focus_window());

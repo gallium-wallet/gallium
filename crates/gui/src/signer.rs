@@ -297,12 +297,31 @@ impl SignerLink {
     /// not running.
     pub fn show_settings(&mut self) {
         match &self.state {
-            State::Ready => self.call(Request::ShowSettings, Purpose::Ignore),
+            State::Ready => {
+                self.yield_focus();
+                self.call(Request::ShowSettings, Purpose::Ignore);
+            }
             State::Starting => self.settings_when_ready = true,
             State::Off(_) | State::Closed(_) => {
                 self.start();
                 self.settings_when_ready = true;
             }
+        }
+    }
+
+    /// Lets the signer take the focus from this app when it next asks:
+    /// macOS 14 and later bring a program forward only when the active one
+    /// yields to it.
+    fn yield_focus(&self) {
+        #[cfg(target_os = "macos")]
+        if let (Some(p), Some(mtm)) = (&self.process, objc2::MainThreadMarker::new())
+            && objc2::available!(macos = 14.0)
+            && let Ok(pid) = i32::try_from(p.pid())
+            && let Some(signer) =
+                objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        {
+            objc2_app_kit::NSApplication::sharedApplication(mtm)
+                .yieldActivationToApplication(&signer);
         }
     }
 
@@ -381,6 +400,7 @@ impl SignerLink {
                     self.call(Request::Show, Purpose::Ignore);
                 }
                 if std::mem::take(&mut self.settings_when_ready) {
+                    self.yield_focus();
                     self.call(Request::ShowSettings, Purpose::Ignore);
                 }
             }

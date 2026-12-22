@@ -898,6 +898,7 @@ impl SignerProcess {
         Ok(SignerProcess { client, child })
     }
 
+    /// The signer's process id.
     pub fn pid(&self) -> u32 {
         self.child.id()
     }

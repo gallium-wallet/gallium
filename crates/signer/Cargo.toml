@@ -61,5 +61,10 @@ unsafe_code = "deny"
 
 # Load fontconfig at run time: the Linux build has no target pkg-config or
 # sysroot to link it from.
+# Coming forward when the app asks (macOS 14's cooperative activation).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

@@ -2121,8 +2121,10 @@ dependencies = [
 name = "gallium-hw-tangem"
 version = "1.0.0"
 dependencies = [
+ "aes",
  "bitcoin",
  "gallium-nfc",
+ "getrandom 0.4.4",
  "thiserror 2.0.21",
  "zeroize",
 ]

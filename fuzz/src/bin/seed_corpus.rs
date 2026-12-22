@@ -490,24 +490,67 @@ fn main() {
     put("cktap", "tapsigner-derive", &card_script(3, &[&status_ts, &derive, &xpub, &status_ts]));
     put("cktap", "tapsigner-sign", &card_script(4, &[&status_ts, &read, &status_ts]));
 
-    // Tangem: a READ reply (status word, then TLV) as a card with
-    // firmware 6.33 gives it.
-    let mut read = vec![0x00, 0x00];
-    for (tag, value) in [
-        (0x01u8, &[0xAC, 0x01, 0x00, 0x00, 0x12, 0x34, 0x56, 0x78][..]),
+    // Tangem: a card's replies (each a length, TLV, a status word byte:
+    // 0 is 9000), as a card with firmware 6.33 and two wallets would
+    // give them: SELECT, READ, then the command `pick` chooses.
+    let tlv = |items: &[(u8, &[u8])]| {
+        let mut b = Vec::new();
+        for (tag, value) in items {
+            b.push(*tag);
+            b.push(value.len() as u8);
+            b.extend_from_slice(value);
+        }
+        b
+    };
+    let card_id = [0xCB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01];
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let key = |b: u8| {
+        bitcoin::secp256k1::PublicKey::from_secret_key(
+            &secp,
+            &bitcoin::secp256k1::SecretKey::from_slice(&[b; 32]).expect("key"),
+        )
+    };
+    let read = tlv(&[
+        (0x01, &card_id),
         (0x20, b"TANGEM"),
         (0x02, &[2]),
         (0x80, b"6.33r\0"),
-        (0x83, b"TANGEM AG"),
-        (0x66, &[1]),
-        (0x03, &[2; 65]),
-    ] {
-        read.push(tag);
-        read.push(value.len() as u8);
-        read.extend_from_slice(value);
-    }
+        (0x03, &key(9).serialize_uncompressed()),
+        (0x0A, &[0x00, 0x20, 0x7E, 0x31]),
+        (0x83, b"TANGEM AG\0"),
+        (0x66, &[2]),
+    ]);
+    let wallet = |i: u8| {
+        tlv(&[
+            (0x02, &[2]),
+            (0x05, b"secp256k1\0"),
+            (0x60, &key(i + 1).serialize()),
+            (0x6B, &[i; 32]),
+            (0x65, &[i]),
+        ])
+    };
+    let list = [tlv(&[(0x01, &card_id), (0x68, &wallet(0)), (0x68, &wallet(1))])].concat();
+    let one = tlv(&[(0x01, &card_id), (0x68, &wallet(0))]);
+    let sign = tlv(&[(0x01, &card_id), (0x61, &[0x11; 64])]);
+    let attest = tlv(&[(0x01, &card_id), (0x17, &[5; 16]), (0x04, &[0x22; 64])]);
+    let pause = tlv(&[(0x1C, &[0, 100])]);
+    let empty = Vec::new();
+    let script = |pick: u8, replies: &[(&Vec<u8>, u8)]| {
+        let mut out = vec![pick];
+        for (r, sw) in replies {
+            out.push(r.len() as u8);
+            out.extend_from_slice(r);
+            out.push(*sw);
+        }
+        out
+    };
     put("tangem", "read", &read);
-    put("tangem", "access-code", &[0x6A, 0xF1]);
+    put("tangem", "wallets", &script(0, &[(&empty, 0), (&read, 0), (&list, 0)]));
+    put("tangem", "derive", &script(1, &[(&empty, 0), (&read, 0), (&one, 0)]));
+    put("tangem", "sign-paused", &script(2, &[(&empty, 0), (&read, 0), (&pause, 1), (&sign, 0)]));
+    put("tangem", "attest", &script(3, &[(&empty, 0), (&read, 0), (&attest, 0)]));
+    put("tangem", "access-code", &script(0, &[(&empty, 0), (&empty, 3)]));
+    put("tangem", "encryption", &script(0, &[(&empty, 0), (&empty, 2), (&tlv(&[(0x1B, &[0x22; 16]), (0x0B, &[0x11; 16])]), 0), (&[0u8; 32].to_vec(), 0)]));
 
     let _ = ScriptType::ALL;
     println!("corpus written");

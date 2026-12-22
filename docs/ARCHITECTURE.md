@@ -69,7 +69,7 @@ crates/
 ├── hw-ledger/  # Ledger through ledger_bitcoin_client (USB HID, or Speculos TCP)
 ├── hw-qr/      # UR codes (crypto-psbt, crypto-account, bytes), ColdCard-style JSON, Envoy and multisig key exports
 ├── hw-cktap/   # Coinkite's NFC cards (TAPSIGNER, SATSCHIP, SATSCARD): own Tap protocol code over nfc
-├── hw-tangem/  # Tangem cards: TLV and reading what a card is (diagnostics), own code over nfc
+├── hw-tangem/  # Tangem cards (firmware before COS 8): card protocol and session encryption, own code over nfc; no driver yet
 ├── usb/        # USB HID (system HID library) and raw USB (nusb); the only crate that talks to USB
 ├── nfc/        # PC/SC (PCSC framework, WinSCard, pcsc-lite loaded at run time); the only crate that talks to card readers
 ├── camera/     # macOS camera capture and Apple Vision QR detection

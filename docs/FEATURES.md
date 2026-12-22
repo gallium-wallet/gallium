@@ -568,10 +568,23 @@ carrying a CBOR map each way), over `crates/nfc`.
   --nfc` lists the readers, the ATR of each card, and names Coinkite
   cards (product, ident, firmware, slot or path; for a card whose ATR
   says Coinkite but which cannot be read, why) and Tangem cards
-  (`crates/hw-tangem`: card id, firmware, issuer and wallet count read
-  with the default access code, or that an access code is set; any other
-  card is "not a card Gallium knows"; nothing
-  else of Tangem is used yet).
+  (`crates/hw-tangem`: card id, firmware, issuer, wallet count and
+  whether an access code is set, from `READ`, which from firmware 4.33
+  answers with any code and says whether the default one is still in
+  place; any other
+  card is "not a card Gallium knows"). `gallium-signer --tangem` reads
+  each Tangem card on a reader more closely, changing nothing: card id,
+  firmware, settings mask, whether it derives keys (HD wallets) and
+  whether an access code and a passcode are set. If an access code is
+  set, it asks for it on the terminal (not shown while typed; Return
+  alone stops there) and sends it only in a Strong session (ECDH, so
+  neither the code nor its hash crosses the air in the clear). Then:
+  whether the card's key signs a fresh challenge
+  (`AttestCardKey`), each wallet (curve, imported, backed up, the master
+  fingerprint of one that derives) and, on a card that derives, the
+  m/84'/0'/0' key each secp256k1 wallet gives. Firmware 8.59 and later
+  (Tangem's newer protocol) and before 4.0 are named as not supported.
+  Tangem cards are not yet a hardware wallet in Gallium.
 - **Checks** on every card: its status (protocol 1; versions and
   addresses shown printable and cut), its certificate chain from its own
   key to Coinkite's factory root (`card::FACTORY_ROOT`, after it signs

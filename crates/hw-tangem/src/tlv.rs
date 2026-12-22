@@ -1,6 +1,7 @@
 //! Tangem's TLV: a one-byte tag, a length (one byte, or `FF` and two
 //! bytes big-endian), the value. Read whole and strictly: every item must
-//! fit, a tag may come once only, and the reply is bounded.
+//! fit and the reply is bounded. A tag may repeat (one `CardWallet` per
+//! wallet): [`Items::get`] takes its first item, [`Items::all`] each.
 
 use zeroize::Zeroize;
 
@@ -65,9 +66,6 @@ impl Items {
             if after.len() < n {
                 return Err(Malformed("a cut value"));
             }
-            if items.iter().any(|(t, _)| t == tag) {
-                return Err(Malformed("a tag twice"));
-            }
             if items.len() == MAX_ITEMS {
                 return Err(Malformed("too many items"));
             }
@@ -84,6 +82,14 @@ impl Items {
         self.0
             .iter()
             .find(|(t, _)| *t == tag)
+            .map(|(_, v)| v.as_slice())
+    }
+
+    /// Every item with `tag`, in order.
+    pub fn all(&self, tag: u8) -> impl Iterator<Item = &[u8]> {
+        self.0
+            .iter()
+            .filter(move |(t, _)| *t == tag)
             .map(|(_, v)| v.as_slice())
     }
 
@@ -138,7 +144,10 @@ mod tests {
     fn strict() {
         assert!(Items::read(&[0x01, 3, 1, 2]).is_err());
         assert!(Items::read(&[0x01, 0xFF, 0x00]).is_err());
-        assert!(Items::read(&[0x01, 1, 1, 0x01, 1, 2]).is_err());
+        // A tag twice: both kept, the first is `get`'s.
+        let twice = Items::read(&[0x68, 1, 1, 0x68, 1, 2]).unwrap();
+        assert_eq!(twice.get(0x68).unwrap(), [1]);
+        assert_eq!(twice.all(0x68).collect::<Vec<_>>(), [[1], [2]]);
         assert!(Items::read(&[0x01]).is_err());
         assert!(Items::read(&[]).unwrap().get(1).is_none());
         let i = Items::read(&[0x80, 5, b'6', b'.', b'3', b'3', 0, 0x02, 1, 2]).unwrap();

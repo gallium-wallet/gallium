@@ -38,9 +38,32 @@ USAGE:
     gallium-signer --pipe         run as Gallium's signer (started by Gallium)
     gallium-signer --self-check   lock down as in --pipe, then print what the OS enforces
     gallium-signer --nfc          list NFC readers and the cards on them
+    gallium-signer --tangem       read the Tangem cards on the readers closely, asking
+                                  the access code if one is set (changes nothing)
     gallium-signer --cameras      list the cameras that can read QR codes
     gallium-signer --devices      USB hardware wallets: plugged in or not
 ";
+
+/// The card's access code from the terminal (`--tangem`), not shown
+/// while typed. None when nothing is typed.
+fn ask_card_code() -> Option<zeroize::Zeroizing<String>> {
+    use std::io::Write;
+    let stty = |arg: &str| {
+        let _ = std::process::Command::new("stty")
+            .arg(arg)
+            .stdin(std::process::Stdio::inherit())
+            .status();
+    };
+    eprint!("The card has an access code. Type it (not shown), or just Return to skip: ");
+    let _ = std::io::stderr().flush();
+    stty("-echo");
+    let mut line = zeroize::Zeroizing::new(String::new());
+    let read = std::io::stdin().read_line(&mut line);
+    stty("echo");
+    eprintln!();
+    let code = zeroize::Zeroizing::new(line.trim_end_matches(['\r', '\n']).to_string());
+    (read.is_ok() && !code.is_empty()).then_some(code)
+}
 
 /// Moves the frameless window with the mouse (the OS does the dragging).
 /// The OS keeps the button release, so Slint would still think the button
@@ -901,6 +924,22 @@ fn main() {
                 });
             }
         },
+        Some("--tangem") => {
+            let r = gallium_nfc::each_card(&mut |mut c| {
+                let reader = c.reader().to_string();
+                match gallium_hw_tangem::card::inspect(&mut c, &mut ask_card_code) {
+                    Some(lines) => {
+                        for l in lines {
+                            println!("{reader}: {l}");
+                        }
+                    }
+                    None => println!("{reader}: not a Tangem card"),
+                }
+            });
+            if let Err(e) = r {
+                println!("NFC: {e}");
+            }
+        }
         Some("--preview") => {
             let p = Preview::new(true).expect("window");
             p.ui.show().expect("show");

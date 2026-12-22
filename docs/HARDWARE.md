@@ -19,6 +19,9 @@ messages.
 | by 2026-12-20 | Foundation Passport | everything (accounts from Envoy and Sparrow exports read with the Mac's camera, Verify Address, signing, messages) | works |
 | by 2026-12-20 | Trezor and BitBox02 | multisig: New wallet → Multisig vault with device keys, signing | works |
 | 2026-12-22 | Foundation Passport | multisig: key read in the Multisig vault wizard, setup imported on Passport, address verified on Passport, addresses match (signing not tried yet) | works |
+| 2026-12-22 | ACS ACR1252U reader, Tangem card B of a backup set (firmware 6.33r, an access code set, no passcode) | `--tangem`: no code typed, stops after `READ`; a wrong code refused; the right code: card key proven, the same wallets and the same m/84'/0'/0' key as card A: the two cards are one backup set | works |
+| 2026-12-22 | ACS ACR1252U reader, Tangem cards A and B of a backup set (firmware 6.33r, an access code set, no passcode) | `--nfc`: B named, "an access code set". `--tangem`: B with a wrong code refused ("the access code is wrong"); A with the right code in a Strong session: card key proven (`AttestCardKey`), wallets list (0 secp256k1; 1 ed25519, 2 bls12381_G2_AUG, 3 bip0340, 4 ed25519_slip0010; all backed up), m/84'/0'/0' key derived on the card | works |
+| 2026-12-22 | ACS ACR1252U reader, Tangem card B of a backup set (firmware 6.33r) | `gallium-signer --tangem`, default access code: `READ` answered (HD wallets on); `AttestCardKey` and the wallets list answered 6AF1 (wrong access code) | card read; nothing past `READ` |
 | 2026-12-22 | ACS ACR1252U reader, Tangem card (firmware 6.33r, 20 wallets, no access code) | `gallium-signer --nfc`: reader found, Tangem card named; a YubiKey on USB listed as a reader of its own | works |
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 

@@ -5,7 +5,7 @@ import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletTab } from "types.slint";
 import { WalletChooser, WalletFileRow } from "dialogs.slint";
-import { WalletUi } from "bridge.slint";
+import { AppMenus, WalletUi } from "bridge.slint";
 import { Badge, LockIcon, Muted } from "widgets.slint";
 import { HistoryTab } from "history.slint";
 import { SendTab } from "send.slint";
@@ -14,7 +14,7 @@ import { AddressesTab } from "addresses.slint";
 import { CoinsTab } from "coins.slint";
 import { CompartmentsTab } from "compartments.slint";
 
-export { WalletUi }
+export { AppMenus, MenuEntry, WalletUi }
 export { SettingsDialog, ServerRow, SwitchRow } from "settings.slint";
 export { CosignDialog, AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, AlertsDialog, AlertRow, CertDialog, CertsDialog, CertRow, CertViewDialog, CertDetail, NewWalletDialog, WalletFileRow } from "dialogs.slint";
 export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
@@ -184,26 +184,10 @@ export component MainWindow inherits Window {
     MenuBar {
         Menu {
             title: "File";
-            MenuItem {
-                title: "New wallet…";
-                activated => { root.menu("new-wallet"); }
-            }
-            MenuItem {
-                title: "Import wallet…";
-                activated => { root.menu("import-wallet"); }
-            }
-            MenuSeparator { }
-            if root.demo-mode: MenuItem {
-                title: "New demo wallet…";
-                activated => { root.menu("new-demo"); }
-            }
-            MenuItem {
-                title: "Open wallet…";
-                activated => { root.menu("open"); }
-            }
-            MenuItem {
-                title: "Close wallet";
-                activated => { root.menu("close"); }
+            for e in AppMenus.files: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
             }
             MenuSeparator { }
             MenuItem {
@@ -219,60 +203,26 @@ export component MainWindow inherits Window {
         }
         Menu {
             title: "Wallet";
-            MenuItem {
-                title: "Information…";
-                activated => { root.menu("info"); }
-            }
-            MenuItem {
-                title: "Password…";
-                activated => { root.menu("password"); }
-            }
-            for f[i] in WalletUi.key-files: MenuItem {
-                title: "Password of " + f + "…";
-                activated => { root.menu("keyfile-password:" + i); }
-            }
-            if WalletUi.can-import-keys: MenuItem {
-                title: "Import private keys…";
-                activated => { root.menu("import"); }
-            }
-            MenuItem {
-                title: "Watch xpubs or addresses…";
-                activated => { root.menu("watch"); }
+            for e in AppMenus.wallet: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
             }
         }
         Menu {
             title: "View";
-            MenuItem {
-                title: "Amounts in BTC";
-                activated => { root.menu("unit-btc"); }
-            }
-            MenuItem {
-                title: "Amounts in sat";
-                activated => { root.menu("unit-sat"); }
-            }
-            MenuSeparator { }
-            MenuItem {
-                title: "Signer";
-                activated => { root.menu("signer"); }
+            for e in AppMenus.view: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
             }
         }
         Menu {
             title: "Tools";
-            MenuItem {
-                title: "Load transaction (PSBT or hex)…";
-                activated => { root.menu("cosign"); }
-            }
-            MenuItem {
-                title: "Sign / verify message…";
-                activated => { root.menu("message"); }
-            }
-            MenuItem {
-                title: "Security alerts…";
-                activated => { root.menu("alerts"); }
-            }
-            MenuItem {
-                title: "Server certificates…";
-                activated => { root.menu("certs"); }
+            for e in AppMenus.tools: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
             }
         }
         Menu {
@@ -325,85 +275,37 @@ export component MainWindow inherits Window {
                 // The app menu.
                 app-menu := ContextMenuArea {
                     width: 30px;
+                    // The same lists as the menu bar (`AppMenus`); the
+                    // menu bar's File menu is part of Wallet here.
                     Menu {
                         Menu {
                             title: "Wallet";
-                            MenuItem {
-                                title: "New wallet…";
-                                activated => { root.menu("new-wallet"); }
+                            for e in AppMenus.files: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
                             }
-                            MenuItem {
-                                title: "Open wallet…";
-                                activated => { root.menu("open"); }
-                            }
-                            MenuItem {
-                                title: "Import wallet…";
-                                activated => { root.menu("import-wallet"); }
-                            }
-                            if root.demo-mode: MenuItem {
-                                title: "New demo wallet…";
-                                activated => { root.menu("new-demo"); }
-                            }
-                            if root.wallets.length > 0: MenuSeparator { }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Information…";
-                                activated => { root.menu("info"); }
-                            }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Password…";
-                                activated => { root.menu("password"); }
-                            }
-                            if root.wallets.length > 0 && WalletUi.can-import-keys: MenuItem {
-                                title: "Import private keys…";
-                                activated => { root.menu("import"); }
-                            }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Sweep…";
-                                activated => { root.menu("sweep"); }
-                            }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Watch xpubs or addresses…";
-                                activated => { root.menu("watch"); }
-                            }
-                            if root.wallets.length > 0: MenuSeparator { }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Close wallet";
-                                activated => { root.menu("close"); }
-                            }
-                        }
-                        Menu {
-                            title: "Tools";
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Load transaction (PSBT or hex)…";
-                                activated => { root.menu("cosign"); }
-                            }
-                            MenuItem {
-                                title: "Sign / verify message…";
-                                activated => { root.menu("message"); }
-                            }
-                            MenuItem {
-                                title: "Security alerts…";
-                                activated => { root.menu("alerts"); }
-                            }
-                            MenuItem {
-                                title: "Server certificates…";
-                                activated => { root.menu("certs"); }
+                            MenuSeparator { }
+                            for e in AppMenus.wallet: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
                             }
                         }
                         Menu {
                             title: "View";
-                            MenuItem {
-                                title: "Amounts in BTC";
-                                activated => { root.menu("unit-btc"); }
+                            for e in AppMenus.view: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
                             }
-                            MenuItem {
-                                title: "Amounts in sat";
-                                activated => { root.menu("unit-sat"); }
-                            }
-                            MenuSeparator { }
-                            MenuItem {
-                                title: "Signer";
-                                activated => { root.menu("signer"); }
+                        }
+                        Menu {
+                            title: "Tools";
+                            for e in AppMenus.tools: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
                             }
                         }
                         MenuSeparator { }
@@ -411,11 +313,6 @@ export component MainWindow inherits Window {
                             title: "Settings…";
                             activated => { root.menu("settings"); }
                         }
-                        if root.wallets.length > 0: MenuItem {
-                            title: "Lock wallet";
-                            activated => { root.menu("close"); }
-                        }
-                        MenuSeparator { }
                         MenuItem {
                             title: "About Gallium";
                             activated => { root.menu("about"); }

@@ -25,12 +25,12 @@ use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
 use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
-    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow, CosignDialog,
-    Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MessageDialog, MsKey,
-    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, SignStep, SwitchRow,
-    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
-    lookup, qr,
+    AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
+    BumpDialog, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow,
+    CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
+    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
+    SignStep, SwitchRow, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
+    WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, WalletFile, WalletId};
@@ -838,6 +838,7 @@ pub fn start(
     let weak = Rc::downgrade(&app);
     wire(&ui, &weak);
     ui.set_demo_mode(demo);
+    app.borrow().refresh_menus();
     {
         let mut a = app.borrow_mut();
         if shot {
@@ -1075,6 +1076,72 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
 impl App {
     fn session(&self) -> Option<&Session> {
         self.sessions.get(self.active)
+    }
+
+    /// The menus (menu bar and ☰ alike): one list each, made here from
+    /// what is open now.
+    fn refresh_menus(&self) {
+        let open = self.session().is_some();
+        let item = |title: &str, action: &str, enabled: bool| MenuEntry {
+            title: title.into(),
+            action: action.into(),
+            enabled,
+        };
+        let mut files = vec![
+            item("New wallet…", "new-wallet", true),
+            item("Import wallet…", "import-wallet", true),
+            item("Open wallet…", "open", true),
+        ];
+        if self.ui.get_demo_mode() {
+            files.push(item("New demo wallet…", "new-demo", true));
+        }
+        files.push(item("Close wallet", "close", open));
+        let mut wallet = vec![
+            item("Information…", "info", open),
+            item("Password…", "password", open),
+        ];
+        if let Some(s) = self.session() {
+            let w = s.wallet.borrow();
+            for (i, fp) in wallet_key_files(&w).iter().enumerate() {
+                wallet.push(item(
+                    &format!("Password of key file [{fp}]…"),
+                    &format!("keyfile-password:{i}"),
+                    true,
+                ));
+            }
+            if w.is_key_wallet() {
+                wallet.push(item("Import private keys…", "import", true));
+            }
+        }
+        wallet.push(item("Sweep…", "sweep", open));
+        wallet.push(item("Watch xpubs or addresses…", "watch", open));
+        let view = vec![
+            item("Amounts in BTC", "unit-btc", true),
+            item("Amounts in sat", "unit-sat", true),
+            item("Signer", "signer", true),
+        ];
+        let tools = vec![
+            item("Load transaction (PSBT or hex)…", "cosign", open),
+            item("Sign / verify message…", "message", true),
+            item("Security alerts…", "alerts", true),
+            item("Server certificates…", "certs", true),
+        ];
+        // Set only what changed: this runs on every address refresh, and a
+        // new model would rebuild a menu the user may have open.
+        let same = |m: ModelRc<MenuEntry>, v: &[MenuEntry]| m.iter().eq(v.iter().cloned());
+        let g = self.ui.global::<AppMenus>();
+        if !same(g.get_files(), &files) {
+            g.set_files(vm(files));
+        }
+        if !same(g.get_wallet(), &wallet) {
+            g.set_wallet(vm(wallet));
+        }
+        if !same(g.get_view(), &view) {
+            g.set_view(vm(view));
+        }
+        if !same(g.get_tools(), &tools) {
+            g.set_tools(vm(tools));
+        }
     }
 
     fn copy(&mut self, text: &str) {
@@ -2255,6 +2322,7 @@ impl App {
             .collect();
         self.ui.set_wallets(vm(tabs));
         self.ui.set_active(self.active as i32);
+        self.refresh_menus();
         let Some(s) = self.session() else {
             self.refresh_status();
             return;
@@ -2531,6 +2599,7 @@ impl App {
                 .into(),
         );
         g.set_can_import_keys(s.wallet.borrow().is_key_wallet());
+        self.refresh_menus();
         g.set_key_files(vm(wallet_key_files(&s.wallet.borrow())
             .into_iter()
             .map(|fp| SharedString::from(format!("key file [{fp}]")))

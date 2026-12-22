@@ -171,9 +171,13 @@ without it).
 - **Information window** (Wallet): keychains as copyable keys, backups
   (see "Key storage").
 - **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰ app
-  menu (Wallet, Tools, View submenus, Settings, Lock wallet, About, Quit);
-  wallet-only items are hidden while no wallet is open; Lock wallet closes
-  it. Amounts in BTC or sat. About carries a text credit for Slint.
+  menu (Wallet, View, Tools submenus, Settings, About, Quit) show the
+  same items, from one list each made in `App::refresh_menus` (the
+  `AppMenus` global): in ☰ the File items (new, import, open, close
+  wallet) head the Wallet submenu; Settings, About and Quit sit in File
+  and Help on the menubar. Items for an open wallet are shown but cannot
+  be chosen while none is open. Amounts in BTC or sat. About carries a
+  text credit for Slint.
 - **Settings** (`gui/ui/settings.slint`): a sidebar of five sections, each
   a page of cards whose rows give a title, a short description and the
   control (switch, list, number or text field). General: amounts in BTC

@@ -2,6 +2,25 @@
 // it can request. Rust fills the properties and handles the callbacks.
 import { Choice, CompRow, HistoryRow, CoinRow, AddrRow, RecvRow, AddrLine, ChartTick, ChartPoint } from "types.slint";
 
+// One menu item: what it says, the action it sends (`menu`), whether it
+// can be chosen now.
+export struct MenuEntry {
+    title: string,
+    action: string,
+    enabled: bool,
+}
+
+// The app's menus, made in one place (`App::refresh_menus`): the menu bar
+// and the ☰ menu both show these lists.
+export global AppMenus {
+    // New, import, open and close wallets.
+    in property <[MenuEntry]> files;
+    // The open wallet's items (shown, not enabled, when none is open).
+    in property <[MenuEntry]> wallet;
+    in property <[MenuEntry]> view;
+    in property <[MenuEntry]> tools;
+}
+
 export global WalletUi {
     in property <string> unit: "BTC";
     in-out property <int> tab: 0;

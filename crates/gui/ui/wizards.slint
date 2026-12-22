@@ -309,22 +309,26 @@ global Starts {
         { mark: "!", title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
     ];
     out property <[int]> import-sources: [1, 6, 2, 3, 4, 7, 8, 5];
+    // Wallet → Sweep…: what can be swept into the open wallet.
+    out property <[WizOption]> sweep-cards: [import-cards[5], import-cards[6], import-cards[7]];
+    out property <[int]> sweep-sources: [7, 8, 5];
     out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet", "Multisig vault", "Sweep private keys", "SATSCARD"];
 }
 
 export component WalletWizard inherits Window {
-    title: root.sweep-only ? (root.source == 8 ? "Sweep a SATSCARD" : "Sweep private keys") : root.importing ? "Import wallet" : "New wallet";
+    title: root.sweep-only ? "Sweep" : root.importing ? "Import wallet" : "New wallet";
     preferred-width: 720px;
     preferred-height: 620px;
 
     in property <bool> importing;
-    // Opened as Sweep private keys (from the menu): no start page.
+    // Opened as Wallet → Sweep…: the start page offers only what can be
+    // swept.
     in property <bool> sweep-only;
     // The card picked on the first page.
     in-out property <int> choice: 0;
     // Sources: 0 new seed, 1 seed words, 2 hardware, 3 private keys,
     // 4 watch-only, 5 brain wallet, 6 multisig vault, 7 sweep private keys.
-    out property <int> source: root.importing ? Starts.import-sources[root.choice] : Starts.new-sources[root.choice];
+    out property <int> source: root.sweep-only ? Starts.sweep-sources[root.choice] : root.importing ? Starts.import-sources[root.choice] : Starts.new-sources[root.choice];
     // Hardware: picked on the first page (New) or on Details (Import).
     in-out property <int> hw-device: 1;
     out property <int> device: root.importing ? root.hw-device : Starts.new-devices[root.choice];
@@ -448,8 +452,7 @@ export component WalletWizard inherits Window {
     out property <bool> multisig: root.source == 6;
     // Brain wallet or private keys: their coins moved to an open wallet.
     out property <bool> sweeping: root.source == 5 || root.source == 7 || root.source == 8;
-    property <[int]> sequence: root.sweep-only ? [2, 4, 6]
-        : root.source == 0 ? [0, 1, 4, 6]
+    property <[int]> sequence: root.source == 0 ? [0, 1, 4, 6]
         : root.source == 1 ? [0, 2, 4, 5, 6]
         : root.source == 2 ? [0, 2, 4, 5, 6]
         : root.source == 6 ? [0, 3, 6]
@@ -457,8 +460,7 @@ export component WalletWizard inherits Window {
         : root.source == 3 ? (root.seed-ok ? [0, 2, 4, 5, 6] : [0, 2, 4, 6])
         : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
-    property <[string]> steps: root.sweep-only ? ["Destination", root.source == 8 ? "Card" : "Keys", "Sweep"]
-        : root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
+    property <[string]> steps: root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
         : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
         : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]
         : root.source == 6 ? ["Start", "Keys", "Finish"]
@@ -512,9 +514,10 @@ export component WalletWizard inherits Window {
                 // ---- start
                 if root.page == 0: VerticalLayout {
                     spacing: Theme.s2;
-                    SectionTitle { text: root.importing ? "What do you have?" : "Where will the keys be?"; }
+                    SectionTitle { text: root.sweep-only ? "What do you sweep?" : root.importing ? "What do you have?" : "Where will the keys be?"; }
                     if !root.importing: Muted { text: "Gallium itself never holds keys: they are on Gallium Signer or on a hardware device, and every transaction is confirmed there."; }
-                    for c[i] in (root.importing ? Starts.import-cards : Starts.new-cards): OptionCard {
+                    if root.sweep-only: Muted { text: "Every coin moves in one transaction to a new receive address of one of your open wallets. Nothing of what is swept is kept."; }
+                    for c[i] in (root.sweep-only ? Starts.sweep-cards : root.importing ? Starts.import-cards : Starts.new-cards): OptionCard {
                         option: c;
                         selected: root.choice == i;
                         picked => {

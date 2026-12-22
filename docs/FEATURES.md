@@ -66,15 +66,16 @@ SegWit.
   empty (`CreateEmptyKeys`); keys are imported into it later (Wallet →
   Import private keys…, only into such wallets), and Receive offers
   "New key…" (a fresh key the signer shows for backing up).
-- **Sweep private key** (Wallet menu, its own window): finds the key's
-  coins and sweeps them into an open wallet. **Brain wallet** (pipe 6,
+- **Wallet → Sweep…**: the wizard offering only what can be swept
+  (private keys, a SATSCARD, a brain wallet; the same as their cards
+  under Import), to the open wallet. **Sweep private keys**: finds the
+  keys' coins and sweeps them into an open wallet. **Brain wallet** (pipe 6,
   `EnterBrain`, sweep only): SHA-256 of the phrase, compressed and
   uncompressed. The app finds the coins (`electrum::unspent`: each parent
   must hash to its txid and pay the script), builds one sweep
   (`core::sweep`) to a fresh address of an open wallet, the signer reviews
   and signs (`SignHeld`), the app broadcasts. Nothing is saved.
-- **Sweep a SATSCARD** (Import → Sweep a SATSCARD, or Wallet → Sweep
-  SATSCARD… to the open wallet; pipe 18): Destination, Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
+- **Sweep a SATSCARD** (Import or Wallet → Sweep…; pipe 18): Destination, Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
   the card on an NFC reader without its code and answers each slot's
   state and address (`Satscard`); a card for another network than the
   destination wallet's is refused. The app shows the slots and looks up

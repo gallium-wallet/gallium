@@ -1125,8 +1125,7 @@ impl App {
                     self.open_import()
                 }
             }
-            "sweep" => self.open_sweep(7),
-            "sweep-satscard" => self.open_sweep(8),
+            "sweep" => self.open_sweep(),
             "new-watch" => self.open_watch(true),
             "new-wallet" => self.open_wizard(false),
             "import-wallet" => self.open_wizard(true),
@@ -4748,24 +4747,18 @@ impl App {
             .call(Request::ForgetSeed { seed }, Purpose::Ignore);
     }
 
-    /// A sweep (`source` 7: private keys, 8: a SATSCARD): the import
-    /// wizard at its sweep's first step, to the active wallet.
-    fn open_sweep(&mut self, source: i32) {
+    /// Wallet → Sweep…: the import wizard offering only what can be
+    /// swept (private keys, a SATSCARD, a brain wallet), to the active
+    /// wallet.
+    fn open_sweep(&mut self) {
         if self.session().is_none() {
             return;
         }
         self.open_wizard(true);
         if let Some(d) = &self.wizard {
-            // The card whose source it is.
-            if let Some(i) = (0..16).find(|&i| {
-                d.set_choice(i);
-                d.get_source() == source
-            }) {
-                d.set_choice(i);
-                d.set_sweep_only(true);
-            } else {
-                d.set_choice(0);
-            }
+            d.set_sweep_only(true);
+            d.set_choice(0);
+            d.set_position(0);
         }
     }
 
@@ -7066,7 +7059,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 26] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 27] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -7081,7 +7074,8 @@ impl App {
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 7, 1),
         ("new-keys-empty", false, 8, 3),
-        ("import-sweep-keys", true, 5, 0),
+        ("sweep-1-start", true, 0, 0),
+        ("import-sweep-keys", true, 5, 1),
         ("import-sweep-keys-ready", true, 5, 2),
         ("new-ms-keys", false, 1, 1),
         ("new-ms-finish", false, 1, 2),
@@ -7138,7 +7132,12 @@ impl App {
         d.set_choice(choice);
         d.set_position(position);
         // Opened from the menu's Sweep private key….
-        d.set_sweep_only(name.starts_with("import-sweep-keys"));
+        // Opened from Wallet → Sweep…: the cards are only what can be
+        // swept (private keys first).
+        if name.starts_with("sweep-") {
+            d.set_sweep_only(true);
+            d.set_choice(0);
+        }
         match name {
             "new-2-type" => {
                 d.set_advanced(true);

@@ -358,12 +358,8 @@ export component MainWindow inherits Window {
                                 activated => { root.menu("import"); }
                             }
                             if root.wallets.length > 0: MenuItem {
-                                title: "Sweep private key…";
+                                title: "Sweep…";
                                 activated => { root.menu("sweep"); }
-                            }
-                            if root.wallets.length > 0: MenuItem {
-                                title: "Sweep SATSCARD…";
-                                activated => { root.menu("sweep-satscard"); }
                             }
                             if root.wallets.length > 0: MenuItem {
                                 title: "Watch xpubs or addresses…";

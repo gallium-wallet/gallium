@@ -286,7 +286,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 ## Key storage
 
 - **Wallet file** (`<name>.gallium`, format in `ARCHITECTURE.md` §5):
-  with or without a password; a `.bak` of the previous save.
+  with or without a password; a `.bak` of the previous save, removed
+  when the password is set, changed or removed.
 - **Vault** (`core::persist::SealedVault`, `store::vault`): the secrets
   under a random vault key that any of its slots opens; each `Slot` needs
   all its `factors`. Only the `password` factor exists. Vaults from before

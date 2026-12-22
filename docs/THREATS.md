@@ -6,14 +6,7 @@
 
 ## 1. Threat scenarios
 
-### Threat 1 — Wallet Password Rotation Leaves Old Credentials on Disk
-- **Underlying Issue**: `SECURITY.md` S7 (`crates/store/src/lib.rs`, `crates/signer/src/device.rs`).
-- **Severity for Average User**: **High**
-- **Scenario**: A user suspects their wallet password was compromised, seen by someone, or too weak, and changes it on the signer.
-- **Reality**: Gallium unconditionally creates or overwrites `<wallet>.gallium.bak` on save. When a password is changed, the existing file is copied to `.bak` before writing the newly encrypted file. The `.bak` file remains on disk encrypted with the **old, compromised password**. If a password is added to an unencrypted wallet, the `.bak` file remains on disk containing the keys in **plain JSON**.
-- **Impact**: Anyone with file read access (local malware, backup services like iCloud/Dropbox/Time Machine, or someone accessing an old disk) can decrypt the wallet using the old credentials, rendering password rotation ineffective.
-
-### Threat 2 — Public Network / MITM on Electrum Connections
+### Threat 1 — Public Network / MITM on Electrum Connections
 - **Underlying Issue**: `SECURITY.md` S10, S11 (`crates/chain/src/net.rs`, `crates/gui/src/app.rs`, `crates/chain/src/electrum.rs`).
 - **Severity for Average User**: **Medium** (self-signed servers), **Low** (CA-signed)
 - **Scenario**: A user connects Gallium to a custom or public Electrum server while on an untrusted network (e.g. airport/hotel Wi-Fi, malicious ISP).
@@ -22,7 +15,7 @@
   2. *Unproven Transactions Demoted to Mempool*: When an Electrum server reports a confirmed transaction but fails the SPV Merkle block header proof, the transaction is not rejected or flagged as fraudulent; it is instead demoted to `TxStatus::Mempool`.
 - **Impact**: Only servers with self-signed certificates are affected; CA-signed ones are checked normally. An active network attacker on the user's first connection to such a server is pinned in its place for good, and so gains the powers of a malicious server, no more: on mainnet, confirmations still need a merkle proof against checked headers, so fake *confirmed* payments are not possible. Any server, honest-looking or not, can show fake *unconfirmed* payments; they are marked unconfirmed and not spent by automatic coin selection. Severity: Medium for self-signed servers, Low otherwise.
 
-### Threat 3 — Host Compromise & The "Air-Gap" Illusion
+### Threat 2 — Host Compromise & The "Air-Gap" Illusion
 - **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
 - **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
@@ -34,7 +27,7 @@
   5. *Incomplete Platform Sandboxes*: on every platform, including macOS, the signer may write files the system later runs outside its sandbox (S2). Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and the signer inherits stray descriptors from the parent.
 - **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on macOS as much as on Linux and Windows.
 
-### Threat 4 — A Crafted Wallet or Key File Freezes Gallium
+### Threat 3 — A Crafted Wallet or Key File Freezes Gallium
 - **Underlying Issue**: `SECURITY.md` S8, S12 (`crates/store/src/lib.rs`, `crates/store/src/vault.rs`, `crates/core/src/persist.rs`).
 - **Severity for Average User**: **Low**
 - **Scenario**: A user opens a wallet or key file that someone else made or changed, for example one handed over on a drive, or one rewritten by a program running as the user.
@@ -47,7 +40,6 @@
 
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
-| **Password rotation on an active wallet** | `SECURITY.md` S7 | Local file access, cloud backup, stolen laptop | Old password still decrypts `.bak`; unencrypted wallet leaves plain JSON backup | **High** |
 | **Connecting over public Wi-Fi** | `SECURITY.md` S10, S11 | Man-in-the-middle on initial network connection | Silent pinning of a self-signed server's certificate; the attacker then acts as a malicious server | **Medium** (self-signed), **Low** (CA-signed) |
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |

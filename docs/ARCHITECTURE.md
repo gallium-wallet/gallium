@@ -140,7 +140,7 @@ The seccomp filter kills the process on any other architecture and returns `ENOS
 └────────────────────────────────────────────────────────┘
 ```
 
-Files are written to a temporary file, synced and renamed; the previous version is kept as `<file>.bak`; on Unix they are owner-only. Key files (`.gallium-key`) hold a clear header and a vault.
+Files are written to a temporary file, synced and renamed; the previous version is kept as `<file>.bak`, except after a wallet's password is set, changed or removed (`store::save_replacing`) and for key files, which remove it; on Unix they are owner-only. Key files (`.gallium-key`) hold a clear header and a vault.
 
 ### Secrets in memory (`crates/core/src/secrets.rs`)
 An open wallet holds only public data. `Secrets` exist while an operation needs them and are wiped on drop (`Xpriv`s by `non_secure_erase` and a zeroed chain code; `SecretsData` strings zeroed); keys derived from the password are `Zeroizing`. The module says wiping is best effort: copies made by the allocator, the OS or the GUI toolkit are out of its control.

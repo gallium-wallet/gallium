@@ -463,7 +463,13 @@ fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
         .name("wallet-writer".into())
         .spawn(move || {
             for j in rx {
-                let res = match gallium_store::save(&j.path, &j.data, j.key.as_ref()) {
+                // A password change leaves no `.bak` under the old one.
+                let save = if matches!(j.ok, Response::PasswordChanged { .. }) {
+                    gallium_store::save_replacing
+                } else {
+                    gallium_store::save
+                };
+                let res = match save(&j.path, &j.data, j.key.as_ref()) {
                     Ok(()) => j.ok,
                     Err(e) => failed(format!("writing {}: {e}", j.path.display())),
                 };

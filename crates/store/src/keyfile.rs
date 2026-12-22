@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use gallium_core::persist::SealedVault;
 use serde::{Deserialize, Serialize};
 
-use crate::{StoreError, random, slug, write};
+use crate::{StoreError, random, remove_backup, slug, write};
 
 pub const KEY_FORMAT: &str = "gallium-key";
 pub const KEY_EXTENSION: &str = "gallium-key";
@@ -89,8 +89,7 @@ pub fn read_key_file(path: &Path) -> Result<KeyFile, StoreError> {
 pub fn write_key_file(path: &Path, f: &KeyFile) -> Result<(), StoreError> {
     let bytes = serde_json::to_vec_pretty(f).map_err(|e| StoreError::Data(e.to_string()))?;
     write(path, &bytes)?;
-    let _ = fs::remove_file(path.with_extension(format!("{KEY_EXTENSION}.bak")));
-    Ok(())
+    remove_backup(path)
 }
 
 /// `Gallium Keys` folders at the top of mounted drives (that exist).

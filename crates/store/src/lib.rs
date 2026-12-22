@@ -9,8 +9,9 @@
 //! without the password, so wallets can be listed.
 //!
 //! Files are written to a temporary file, synced and renamed over the old
-//! one; the previous version is kept as `<file>.bak`. On Unix the files are
-//! readable by the owner only.
+//! one; the previous version is kept as `<file>.bak`, except after a
+//! password change (`save_replacing`). On Unix the files are readable by
+//! the owner only.
 
 use std::fs;
 use std::io::Write;
@@ -326,6 +327,26 @@ pub fn save(path: &Path, d: &WalletData, key: Option<&Key32>) -> Result<(), Stor
     write(path, &seal(d, key)?)
 }
 
+/// `save`, then removes the `.bak`: after a password change (or adding or
+/// removing one) the previous file still opens with the old password, or
+/// with none, and would undo the change.
+pub fn save_replacing(path: &Path, d: &WalletData, key: Option<&Key32>) -> Result<(), StoreError> {
+    save(path, d, key)?;
+    remove_backup(path)
+}
+
+/// Removes `<file>.bak`; an error only if it is there and stays.
+pub fn remove_backup(path: &Path) -> Result<(), StoreError> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or(EXTENSION);
+    match fs::remove_file(path.with_extension(format!("{ext}.bak"))) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 static CONFIG_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Fixes the folder `config_dir` is in, instead of taking it from the
@@ -512,5 +533,29 @@ mod tests {
             open(forged.as_bytes(), Some("correct horse battery staple")),
             Err(StoreError::Decrypt)
         ));
+    }
+
+    /// A save keeps the previous file as `.bak`; a password change does not
+    /// leave one that opens with the old password, or with none.
+    #[test]
+    fn password_change_leaves_no_backup() {
+        let dir = std::env::temp_dir().join(format!("gallium-store-bak-{}", std::process::id()));
+        let path = dir.join("w.gallium");
+        let bak = dir.join("w.gallium.bak");
+        let d = data();
+        save(&path, &d, None).unwrap();
+        save(&path, &d, None).unwrap();
+        assert!(load(&bak, None).is_ok(), "a plain save keeps the old file");
+        let key = Key32::new("new", KdfParams::TEST).unwrap();
+        save_replacing(&path, &d, Some(&key)).unwrap();
+        assert!(!bak.exists(), "no plain copy after adding a password");
+        assert!(load(&path, Some("new")).is_ok());
+        save(&path, &d, Some(&key)).unwrap();
+        assert!(bak.exists());
+        let key2 = Key32::new("newer", KdfParams::TEST).unwrap();
+        save_replacing(&path, &d, Some(&key2)).unwrap();
+        assert!(!bak.exists(), "no copy under the old password");
+        remove_backup(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

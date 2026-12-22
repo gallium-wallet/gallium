@@ -8,7 +8,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **168**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **169**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
@@ -18,7 +18,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 | `crates/hw-trezor` | 19 | 0 | Transaction inputs/outputs/paths, OP_RETURN, txid byte order, SLIP-132 keys, device failures, THP pairing (CPace, 6-digit code, Elligator2 vectors, low-order keys refused), protobuf packing, v1 wire framing and length limits, device properties. |
 | `crates/pipe` | 15 | 0 | Hello first, version and app-name checks, second hello and old call ids refused, frame round trip and stable wire format, truncated and oversized frames, malformed bodies, rule-breaking calls and garbage ending the session, clean close, end of stream when the signer's pipe closes. |
 | `crates/gui` | 14 | 2 | Balance chart steps and axes, bounded rendering of many transactions, script/account lookup, list selection, formatting, old settings getting the test servers, pasted transactions. *Ignored:* `lookup::tests::real_server` (needs `GALLIUM_SERVER`), `settings::tests::default_servers_answer` (connects to every default server). |
-| `crates/store` | 6 | 0 | File names, plain and encrypted round trips and failures, key files, reading v1, vault slots. |
+| `crates/store` | 7 | 0 | File names, plain and encrypted round trips and failures, a password change leaving no `.bak`, key files, reading v1, vault slots. |
 | `crates/hw-qr` | 5 | 0 | `crypto-account` export, PSBT round trip through UR parts, hostile codes, ColdCard-style JSON, Envoy export. |
 | `crates/hw-ledger` | 4 | 0 | APDU frame round trip, status word split, out-of-order reports refused, standard accounts. |
 | `crates/hw` | 3 | 0 | Standard paths, review as one key, multisig signatures checked. |

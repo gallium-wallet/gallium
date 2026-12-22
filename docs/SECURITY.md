@@ -94,18 +94,6 @@ sandbox; **medium** weakens a protection under a stated condition;
 
 ## Storage
 
-### S7 — `.bak` keeps the old password, or no password, after a change (medium)
-
-- **Source**: `crates/store/src/lib.rs` (`write`: copies the old file to
-  `<file>.bak` on every save); compare `crates/store/src/keyfile.rs`
-  (`write_key_file` removes its `.bak`: "a copy that still opens with an
-  old password would undo changing it").
-- **Issue**: changing a wallet's password keeps the previous file as
-  `<wallet>.gallium.bak`.
-- **Impact**: after a password change the `.bak` still opens with the
-  old password; after adding a password to an unencrypted wallet the
-  `.bak` holds the keys in plain JSON.
-
 ### S8 — Argon2id parameters and slot count come from the file unchecked (low)
 
 - **Source**: `crates/store/src/lib.rs` (`Key32::derive` from

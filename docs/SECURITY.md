@@ -2,9 +2,13 @@
 
 **Rule for this file: any and all security issues, each taken directly
 from the source code or its architecture (cite the file, function or
-design it comes from). No hypotheticals without a basis in the code. An
-issue stays until the code fixes it; then remove it in the fixing
-commit.**
+design it comes from). No hypotheticals without a basis in the code, no
+remediation (fixes are the author's ideas, in `IDEAS.md`). Numbered
+`S<n>` (numbers are never reused), grouped by area; each gives Source,
+Issue and Impact. An issue stays until the code fixes it; then remove it
+in the fixing commit.** User scenarios built on these are in
+`THREATS.md`; code quality issues that are not security issues are in
+`CODE.md`.
 
 Severity: **high** breaks the app/signer separation or the signer's
 sandbox; **medium** weakens a protection under a stated condition;
@@ -166,21 +170,7 @@ sandbox; **medium** weakens a protection under a stated condition;
 
 ## Limits of the design
 
-From the server trust model and the code that implements it; they hold
-until the design changes.
-
-- **One server can hide transactions** (`chain::multi`): with one server,
-  or in *Split* mode (each address asked of one server), that server can
-  leave out its addresses' transactions. Only *Compare* with two or more
-  servers prevents it.
-- **Servers learn addresses**: every address is subscribed in the clear
-  to some server; decoys are off (`crates/gui/src/app.rs`,
-  `decoys_per_address: 0`). Tor hides the IP address, not the wallet.
-- **Test networks have no SPV**: `spv::checkpoint` returns `None` off
-  mainnet, so Testnet4/Signet confirmations are the server's word (the
-  status line says so).
-- **Unconfirmed payments are the server's word**: shown as unconfirmed,
-  not spent by automatic selection unless Settings allows it.
-- **Protection is at rest only**: an unlocked wallet's secrets are in the
-  signer's memory (session-encrypted, `crates/signer/src/vault.rs`);
-  hardware wallets are the only keys never on this computer.
+What the trust model accepts (one server can hide transactions, servers
+learn addresses, no SPV on test networks, unconfirmed payments are the
+server's word, protection at rest only) is listed with its sources in
+`ARCHITECTURE.md` §8, "What the trust model accepts".

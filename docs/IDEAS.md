@@ -47,6 +47,13 @@ and removed here; a dropped one is deleted.
 - **Multisig**: unsorted `multi`, Taproot / miniscript, Electrum import
   (keys without origins), BSMS export, adding a device key to an existing
   multisig.
+- **Multisig set up on a hardware wallet** (2026-12-21): many devices
+  have their own multisig setup. Is it compatible with ours: does a
+  multisig made in Gallium give the same wallet as one made on the
+  device? Passport supports multisig and expects to scan something: what
+  exactly (a PSBT?), and can Gallium make it at that point?
+- **Seed randomness** (2026-12-21): show which randomness sources were
+  used when generating a seed. Can it be proven?
 - **Regtest** `bitcoind` + `electrs` (skipped: does not fit on the
   laptop) and CI building and testing the three platforms (no CI yet).
 - **Supply chain**: `cargo-deny` / `cargo-vet`, reproducible builds
@@ -59,13 +66,10 @@ and removed here; a dropped one is deleted.
 
 ## Hardware wallets
 
-- **Real-device runs**: Ledger (multisig included) and Trezor Safe 7
-  (the author's has its USB port turned off on purpose); see `HARDWARE.md`.
 - **Passport**: multisig key (BIP48 entries are skipped now; needs the
   multisig imported by QR first), microSD files for signed PSBTs, cameras
-  on Linux (V4L2) and Windows (Media Foundation). Open: a Continuity
-  Camera iPhone works only locked, landscape and still; one gave black
-  frames (2026-12-19, not diagnosed). Options: a friendlier scan page,
+  on Linux (V4L2) and Windows (Media Foundation). For the Continuity
+  Camera trouble (`HARDWARE.md`, 2026-12-19): a friendlier scan page,
   microSD, a USB webcam.
 - **Other QR devices**: Keystone, SeedSigner and Jade as a `Profile` each
   in `hw-qr` and an entry in `core::types::DEVICES`.
@@ -150,8 +154,6 @@ notification, Face ID".
 
 ## Other signer options
 
-- Bind the vault key to the Secure Enclave / TPM (stops offline cracking
-  of a stolen file; Touch ID); see Key storage backends.
 - 2-of-2 / 2-of-3 multisig with the virtual signer as one cosigner,
   recommended for large amounts.
 
@@ -175,12 +177,4 @@ with "can send / can receive"; costs shown before the QR appears;
 "channel" only under Advanced; bad news stated plainly with block height
 and days ("412 000 sat back on-chain at block 981 240, ≈ 13 days, nothing
 to do"); visible backup status.
-
-
-## Show randomness sources used when generating seeds. Can it be proven?
-
-## Many hardware wallets have their own setups for multisig. Is it compatible with ours? 
-If we create one in software using multisig option, is this going to create the same wallet as 
-using the option inside hardware wallet?
-Foundation supports multisig and expects to scan something - what exactly? PBST? Can we generate it at this point?
 

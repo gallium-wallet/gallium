@@ -1,9 +1,9 @@
 # Gallium — Tested on real hardware
 
-What has been tried on real hardware, as reported by the project's
-author. Emulator suites and automated tests are in `TESTS.md` and
-`FEATURES.md` (they are in the code); this file holds what the code
-cannot show. Add a dated line per run.
+**Rule for this file: only runs on real hardware wallets (and the
+cameras that read them), as reported by the project's author, one dated
+line per run.** Emulator suites and automated tests are in `TESTS.md`;
+what each device supports is in `FEATURES.md`.
 
 "Everything" means: reading accounts (new wallet from the device),
 signing transactions, showing addresses on the device and signing

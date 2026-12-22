@@ -2,27 +2,31 @@
 
 ## Docs (`docs/`) — keep them pristine
 
-Each file holds one kind of content and states its rule at the top:
+Each file holds one kind of content and states its rule at the top.
+One fact, one place: a file links to another instead of repeating it.
 
-- `FEATURES.md`: only facts found in the source code (code, `.slint`
-  files, Cargo manifests, the Makefile, build scripts). No test results
-  reported by people, no decisions or their dates, no intentions. Check
-  every claim against the code before writing it.
+- `FEATURES.md`: what Gallium supports, as the user meets it; only facts
+  found in the source code (code, `.slint` files, Cargo manifests, the
+  Makefile, build scripts). No test results reported by people, no
+  decisions or their dates, no intentions. Check every claim against
+  the code before writing it.
 - `IDEAS.md`: only ideas the author created or agreed to. Never add
   your own suggestions, priorities or orderings.
 - `PLAN.md`: direct, concise plans for work the author has agreed is
   coming next, taken from `IDEAS.md` or `CODE.md`. Only the author
   promotes an item.
-- `HARDWARE.md`: real-device runs as reported by the author, one dated
-  line per run.
+- `HARDWARE.md`: runs on real hardware wallets (and the cameras that
+  read them) as reported by the author, one dated line per run.
 - `TESTS.md`: automated test suites, emulators, fuzz targets, tested
   invariants, and untested gaps, checked against the code, manifests,
   and build scripts. Facts only: no test results reported by people, no
   plans. When tests are added, modified, or removed, update this file in
   the same commit.
-- `ARCHITECTURE.md`: only facts found in the source code: the system
-  architecture, process boundaries, IPC protocol, crate hierarchy,
-  security barriers, trust assumptions and data flow. No aspirations, no
+- `ARCHITECTURE.md`: the grand design and what sets Gallium apart, the
+  system architecture, process boundaries, IPC protocol, crate
+  hierarchy and stack, storage format, security barriers, the trust
+  model and what it accepts, and data flow; only facts found in the
+  source code. No comparisons with named wallets, no aspirations, no
   test results, no intentions. Check every claim against the code before
   writing it. When architecture or boundaries change, update this file in
   the same commit.
@@ -34,12 +38,14 @@ Each file holds one kind of content and states its rule at the top:
   signer's sandbox, **medium** weakens a protection under a stated
   condition, **low** needs local file access already or only degrades
   service. Each gives Source, Issue and Impact; no remediation (fixes are
-  ideas: the author's, in `IDEAS.md`). "Limits of the design" lists what
-  the trust model accepts. An issue stays until the code fixes it; then
-  remove it in the fixing commit.
+  ideas: the author's, in `IDEAS.md`). "Limits of the design" points to
+  what the trust model accepts, listed in `ARCHITECTURE.md`. An issue
+  stays until the code fixes it; then remove it in the fixing commit.
 - `CODE.md`: unsafe or fragile code found by external tools, AI agents
-  or Claude while working here, to be reviewed and fixed where needed and possible, though not
-  an imminent threat; lower in the queue than `SECURITY.md`. Each entry
+  or Claude while working here, to be reviewed and fixed where needed
+  and possible, though not an imminent threat (it could become one if
+  the code or an API it relies on changes); lower in the queue than
+  `SECURITY.md`. Each entry
   is checked against the code first and worded as what is true (cite the
   file and function, and who found it). No security vulnerabilities or
   broken sandbox boundaries (those belong in `SECURITY.md`). Issues are
@@ -61,12 +67,13 @@ claim against the code before it goes into any of these files. Commit
 it as received first when it arrives as a file, then correct it in a
 separate commit that says what was wrong.
 
-`SECURITY.md`, `THREATS.md` and `CODE.md` may be edited in place by
-external tools, including other AI models; that is expected. When any has changes
-not made in this session (check `git diff` / `git log` for them), treat
-every new or changed claim as unverified: commit the edit as received,
-check it against the code, correct it in a separate commit. Only checked
-issues are worked on. Fixing one is a code change: the same commit
+Any of these files may be edited in place by external tools, including
+other AI models; that is expected. When one has changes not made in this
+session (check `git diff` / `git log` for them), treat every new or
+changed claim as unverified: commit the edit as received, check it
+against the code, correct it in a separate commit. In `IDEAS.md` and
+`PLAN.md` "checked" means the author agreed to it: ask, and remove what
+they did not create or agree to. Only checked issues are worked on. Fixing one is a code change: the same commit
 removes the issue from `SECURITY.md` and updates `THREATS.md` (for a
 `CODE.md` issue, removes it from `CODE.md`).
 

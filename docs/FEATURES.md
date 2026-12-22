@@ -8,30 +8,14 @@ GPL-3.0-only.
 
 **Rule for this file: it states only facts found in the source code**
 (code, `.slint` files, Cargo manifests, the Makefile and build scripts).
-No test results reported by people, no decisions or their dates, no
-intentions. Anything else goes elsewhere: ideas to `IDEAS.md`, what is
-coming next to `PLAN.md`, results on real devices to `HARDWARE.md`,
-test suites, emulators, fuzzing and coverage gaps to `TESTS.md`,
-architecture and process boundaries to `ARCHITECTURE.md`. When
-something from `PLAN.md` is built, it is described here from the code
-and removed there.
-
-## Principles
-
-1. **Clarity over cleverness.** Every transaction, past or about to be
-   signed, is shown as a flow: which coins (and compartments) go in, where
-   every satoshi goes out, what is change, what is fee.
-2. **Coins never mix by accident.** Compartments are enforced by the
-   transaction builder and the signer's policy, not just labelled in the UI.
-3. **Trust the chain, not the server.** Amounts come from parsing raw
-   transactions and their parents; confirmations are checked against merkle
-   proofs and a validated header chain.
-4. **Keys live in one place.** Only the signer process sees keys,
-   passwords and wallet files; the main app has the network and nothing
-   secret.
-5. **Fast at any size.** 50k–200k transactions must scroll smoothly.
-6. **One GUI, many backends.** The GUI does not know whether it talks to
-   the demo chain or a real network (apart from the banner).
+It describes what Gallium supports, as the user meets it. No test
+results reported by people, no decisions or their dates, no intentions.
+Anything else goes elsewhere: the design, crates, stack, protocol,
+storage format and trust model to `ARCHITECTURE.md`; test suites,
+emulators and fuzzing to `TESTS.md`; runs on real devices to
+`HARDWARE.md`; security issues to `SECURITY.md`; ideas to `IDEAS.md`;
+what is coming next to `PLAN.md`. When something from `PLAN.md` is
+built, it is described here from the code and removed there.
 
 ## Status at a glance
 
@@ -41,62 +25,8 @@ and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex); emulator suites for BitBox02, Trezor and Ledger |
+| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex) |
 
-
-## Stack
-
-| Area | Choice |
-|---|---|
-| Language | Rust 2024 edition (toolchain pinned in `rust-toolchain.toml`) |
-| Bitcoin | `bitcoin` (rust-bitcoin 0.32); descriptors parsed by our own code (`core::watch`, `core::multisig`), no `miniscript` |
-| Seeds | `bip39`; SLIP-39 own implementation (`signer/slip39.rs`) |
-| Storage | one JSON file per wallet (`crates/store`): clear header, body plain or sealed with Argon2id + XChaCha20-Poly1305; no database |
-| Backend | Electrum protocol 1.4, pipelined JSON-RPC (`crates/chain`) |
-| GUI | Slint: declarative `.slint` UI, real OS windows, native menubar on macOS, platform style (Cupertino on macOS, Fluent elsewhere), lazy list models |
-| Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK); no host toolchain |
-
-## Architecture
-
-```
-crates/
-  core/       domain model: keychains, addresses, compartments, wallet
-              state, tx summaries, coin selection, builder (PSBT), fee
-              bumps, sweep, signing, policy, multisig, BIP21, message
-              signing, backup export, server-claim verification
-  chain/      ChainSource trait; DemoChain; Electrum client (electrum.rs),
-              network transports (net.rs: TCP, TLS, SOCKS5), several
-              servers (multi.rs), SPV (spv.rs, shipped checkpoint)
-  pipe/       app ↔ signer protocol: framing, messages, session rules,
-              both endpoints; no networking crates
-  store/      wallet files, vault with slots, key files, wallets folder
-  gui/        main app (binary `gallium`): ui/*.slint + Rust controller;
-              no keys, no wallet files. `--screenshot DIR` renders every
-              window headlessly (`make shots`)
-  signer/     Gallium Signer (binary `gallium-signer`): `--pipe` is the
-              trusted side (wallets.rs: files and key checks; device.rs:
-              screens and flows; vault.rs; keyfiles.rs; hw.rs drivers),
-              `--preview` the look
-  harden/     process lock-down (Seatbelt, seccomp, Windows mitigations),
-              self-check, signer spawning
-  camera/     macOS AVFoundation capture for QR devices
-  usb/        HID and raw USB (`gallium-usb`), the only crate touching USB
-  hw/         `Driver` interface for USB hardware wallets, shared checks
-  hw-qr/      BC-UR and QR device profiles
-  hw-bitbox/  hw-trezor/  hw-ledger/    one crate per device
-vendor/       third-party code kept as is (`trezor-thp`), see VENDORED.md
-fuzz/         cargo-fuzz targets
-```
-
-`harden` and `camera` are the only crates with `unsafe`.
-
-Rules:
-- Everything spends through a PSBT, even single-sig software signing.
-- Keys are derived only at signing time, only in the signer.
-- The GUI never blocks: sync and generation run on workers and report events.
-- Every keychain is a descriptor internally: `wpkh(xprv/84'/0'/0'/<0;1>/*)`;
-  WIF → `pkh(K)`, `sh(wpkh(K))`, `wpkh(K)`, `tr(K)`; multisig →
-  `wsh(sortedmulti(…))` or `sh(wsh(sortedmulti(…)))`.
 
 ## Wallets
 
@@ -284,17 +214,17 @@ another branch is named in the status line.
   session asks the same server, so none collects the whole wallet over
   time; adding or removing a server moves only its share.
 
-What a malicious server can still do: hide transactions (unless several
-servers compare) and learn addresses (own server, Tor, split).
+What a malicious server can still do (hide transactions unless several
+servers compare, learn addresses) is in `ARCHITECTURE.md` §8.
 
 ## Signer (trusted side)
 
-Gallium runs as two processes with no overlap:
+Gallium runs as two processes (`ARCHITECTURE.md` §1):
 
 | | Main app | Gallium Signer |
 |---|---|---|
-| Network | yes | **never** (no networking crates; OS sandbox denies sockets) |
-| Wallet files | not read or written (no file sandbox yet) | reads and writes them |
+| Network | yes | **never** (no networking crates; on macOS and Linux the OS sandbox denies internet sockets) |
+| Wallet files | not read or written (though it could: `SECURITY.md` S1) | reads and writes them |
 | Passwords, keys | never | only here |
 | Hardware wallets (USB, camera) | never | yes |
 | Shows | history, balances, Send form | every password prompt, transaction review, receive address, seed words, private key |
@@ -343,40 +273,24 @@ Gallium runs as two processes with no overlap:
   then brought to the front. ≡ menu: theme, Settings… (what the OS
   enforces, each open wallet's policy, camera), Approvals…. Packaged as
   `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon).
-- **Lock-down** (`crates/harden`, first thing in `main`). Signer on macOS:
-  Seatbelt (`deny network*`, `process-exec*`, `process-fork`),
-  `PT_DENY_ATTACH`; Linux: seccomp (only `AF_UNIX` sockets, no `execve`,
-  no `io_uring`); Windows: no extension-point, remote or low-label DLLs.
-  Both processes: no core dumps, not dumpable on Linux, hardened runtime
-  on macOS (no entitlements but the camera: no debugging, no injected
-  libraries, no `DYLD_*`). The signer finds its folder from the OS account
-  (`getpwuid_r`, Roaming AppData), not `$HOME`/`$XDG_CONFIG_HOME`. It is
-  started with responsibility disclaimed (`harden::spawn`, posix_spawn).
-  `gallium-signer --self-check` prints what the OS enforces (exit 1 if
-  something is off); the signer's Settings show the same.
-- **Pipe** (`crates/pipe`): stdin/stdout of the child (`gallium-signer
-  --pipe`), length-prefixed JSON (4-byte big-endian, at most 64 MiB,
-  unknown fields rejected), identical on all platforms, no rendezvous
-  point. The first call is `Hello` with `pipe::VERSION` (now 14; app and
-  signer must match); call ids strictly increase; any rule break ends the
-  session and the app starts a new signer. The signer quits when stdin
-  closes; the app kills it after 3 s otherwise. The status bar shows its
-  state (click: show or restart).
-- **Protocol versions**: 5 seed entry; 6 shares, keys, brain, multisig;
-  7 `ScanAccounts`; 8 `DeviceAccounts`; 9 `ShowAddress { on_device }`,
-  `OpenWallet { quiet }`; 10 rename, delete; 11 hardware multisig
-  (`DeviceKey`, `key` on sign and show address); 12 slots and key files;
-  13 `KeyFilePassword`; 14 `ExportKeys` / `KeysExported`.
+- **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
+  sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging
+  and no core dumps; `gallium-signer --self-check` prints what the OS
+  enforces (exit 1 if something is off); the signer's Settings show the
+  same.
+- **Pipe** (`crates/pipe`, `ARCHITECTURE.md` §4): any rule break ends the
+  session and the app starts a new signer. The status bar shows the
+  signer's state (click: show or restart). "pipe N" in this file is the
+  protocol version that added a call (`ARCHITECTURE.md` §4).
 
 ## Key storage
 
-- **Wallet file** (`<name>.gallium`): clear header, body plain JSON or
-  sealed (Argon2id + XChaCha20-Poly1305); a `.bak` of the previous save.
+- **Wallet file** (`<name>.gallium`, format in `ARCHITECTURE.md` §5):
+  with or without a password; a `.bak` of the previous save.
 - **Vault** (`core::persist::SealedVault`, `store::vault`): the secrets
-  sealed (XChaCha20-Poly1305, AAD `gallium-vault-v2` + a context) under a
-  random vault key; each `Slot` wraps that key with its `factors` (all
-  needed); any slot opens it. Only the `password` factor exists (Argon2id,
-  own salt). Vaults from before slots are re-sealed on open.
+  under a random vault key that any of its slots opens; each `Slot` needs
+  all its `factors`. Only the `password` factor exists. Vaults from before
+  slots are re-sealed on open.
 - **Key files** (`store::keyfile`, `signer/keyfiles.rs`, pipe 12):
   `<label>-<id8>.gallium-key`, JSON `{header, vault}`; header (clear, so
   files list without unlocking): format, version, random id, network,
@@ -428,8 +342,7 @@ Gallium runs as two processes with no overlap:
   (name ≤ 16 ASCII), HMAC kept by policy id in
   `<config>/Gallium/signer/ledger.json`. The wallet file's `key_devices`
   (fingerprint → device) is set only by the signer. "Sign on Trezor [fp]"
-  and "Show on Trezor [fp]" per device key. Each emulator suite makes and
-  spends a 2-of-3.
+  and "Show on Trezor [fp]" per device key.
 
 ## Hardware wallets
 
@@ -440,13 +353,15 @@ review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`gallium_hw::check_signatures`)
 for exactly the reviewed transaction before it is kept.
 
-| Device | Transport | Library | Test suite |
-|---|---|---|---|
-| Foundation Passport | animated QR (BC-UR) both ways, macOS camera | `gallium-hw-qr`, `crates/camera`, Vision / `rqrr` | none |
-| BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` | `make sim` |
-| Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver | `make trezor-sim` |
-| Trezor Safe 7 | USB, THP (Noise XX) | own driver, vendored `trezor-thp` | `make trezor-sim` |
-| Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x | `make ledger-sim` |
+| Device | Transport | Library |
+|---|---|---|
+| Foundation Passport | animated QR (BC-UR) both ways, macOS camera | `gallium-hw-qr`, `crates/camera`, Vision / `rqrr` |
+| BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` |
+| Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
+| Trezor Safe 7 | USB, THP (Noise XX) | own driver, vendored `trezor-thp` |
+| Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
+
+Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
   sign, show_address, key, multisig calls; `Prompt`s; `Ui::cancelled` lets
@@ -475,7 +390,7 @@ for exactly the reviewed transaction before it is kept.
   Sparrow, 46 codes; Passport → Envoy, 11 codes, suggested). Keys checked
   for network, depth and origin; multisig entries skipped. PSBTs both
   ways as `crypto-psbt`: 60-byte fragments, low error correction, 250 ms
-  per code. Fuzz target `ur`.
+  per code.
 - **Wizard**: Hardware → Passport → "Open camera on the signer"
   (`DeviceAccounts`) → lookup and ticks → each account's first address,
   then the same address as a QR code for Passport's Verify Address →
@@ -492,11 +407,8 @@ for exactly the reviewed transaction before it is kept.
   single-sig on the BitBox02).
 - Signing: the PSBT needs previous transactions of non-taproot inputs
   (the builder adds them). Show address on the device too.
-- Pairing kept in `<config>/Gallium/signer/bitbox02.json` (owner-only, no
-  wallet keys).
-- `make sim`: the firmware simulator (x86-64 in Docker, checksum pinned)
-  and `crates/hw-bitbox/examples/simulator.rs` (pairing, accounts, address,
-  signed PSBT, 2-of-3).
+- Pairing kept in `<config>/Gallium/signer/bitbox02.json` (owner-only on
+  Unix, no wallet keys).
 
 ### Trezor
 
@@ -520,11 +432,6 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   it), xpub/tpub forced. **Signing** via `SignTx` (inputs by path, change
   by path, previous transactions from `non_witness_utxo`). Show address
   and message signing (legacy, nested, segwit).
-- `make trezor-sim [MODELS="…"]`: release emulators (core 2.13.2, legacy
-  1.15.0, pinned) in Docker, the Safe 7 with Tropic Square's `tvl` model;
-  `examples/emulator.rs` checks accounts, address, message, a four-input
-  PSBT, PIN grid, pairing and credential reuse, passphrase once, for all
-  five models.
 
 ### Ledger
 
@@ -536,9 +443,6 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   registered). Signs once per account the inputs come from; mixing
   accounts makes the app warn about "external inputs". Show address and
   message signing (legacy, nested, segwit).
-- `make ledger-sim`: builds Bitcoin app 2.4.2 from a pinned commit, runs
-  it in Speculos and `examples/speculos.rs` (accounts, addresses, message,
-  one transaction per type, 2-of-3).
 - **Demo mode with the emulator**: `make ledger-emulator`, then `gallium
   --demo --ledger-emulator 9999`; the signer's sandbox allows TCP to
   127.0.0.1:9999 only (macOS); wallets from it are demo wallets and get
@@ -557,21 +461,10 @@ the software signer, Passport, BitBox02, Trezor and Ledger (no taproot without B
 only the chain is simulated (mainnet-format addresses, red DEMO banner,
 nothing broadcast). File → New demo wallet…. `demo::generate_history`
 fills large histories for screenshots and benchmarks. The screenshot
-tool (`make shots`) drives the simulated chain directly; there is no demo
-controls window.
-
-## Testing and fuzzing
-
-- Unit and integration tests across the workspace (`make check`).
-- Emulator suites per device (`make sim`, `make trezor-sim`, `make
-  ledger-sim`), see "Hardware wallets".
-- **Fuzzing** (`fuzz/`, cargo-fuzz on a pinned nightly; `make fuzz
-  [FUZZ=target] [FUZZ_SECONDS=n]`, crashes in `fuzz/artifacts/`):
-  `pipe_signer`, `pipe_app`, `psbt` (review, sign, finalize, combine;
-  single key and 2-of-3), `wallet_data`, `watch_text`, `chain_events`,
-  `spv`, `slip39`, `ur`, `electrum` (a whole session against a scripted,
-  sometimes lying server), `electrum_oneshot`. `seed_corpus` writes a
-  corpus of real inputs first.
+tool (`make shots`: `gallium --screenshot DIR` and `gallium-signer
+--screenshot DIR` render every window headlessly) drives the simulated
+chain directly; there is no demo controls window. `gallium-signer
+--preview` shows the signer's look.
 
 ## Build and release
 

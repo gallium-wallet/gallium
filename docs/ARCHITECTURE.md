@@ -1,6 +1,20 @@
 # Gallium — System Architecture
 
-**Rule for this file: it states only facts found in the source code, Cargo manifests, the Makefile, and build scripts.** No aspirations, no test results, no intentions. Check every claim against the code before writing it. When architecture, process boundaries, or IPC protocols change, update this file in the same commit.
+**Rule for this file: the grand design and what sets Gallium apart, the system architecture, process boundaries, IPC protocol, crate hierarchy, security barriers, trust model and data flow, stated only as facts found in the source code, Cargo manifests, the Makefile, and build scripts.** No comparisons with named wallets, no aspirations, no test results, no intentions. Check every claim against the code before writing it. When architecture, process boundaries, or IPC protocols change, update this file in the same commit. What the user can do is in `FEATURES.md`, the tests in `TESTS.md`, the security issues in `SECURITY.md`.
+
+---
+
+## 0. The design
+
+What the code is built around:
+
+1. **Two processes, keys in one.** The network-facing app (`gallium`) holds public wallet data only; keys, passwords, wallet files and hardware wallets are handled by a separate signer (`gallium-signer`) with no networking crates and, on macOS and Linux, an OS sandbox denying internet sockets and programs (§1, §3). The app is never sent a secret, but it can reach the signer's files (`SECURITY.md` S1).
+2. **The signer trusts nothing the app says about a transaction.** It reviews every PSBT from its own wallet data (ownership and change by derivation, amounts from full parents), applies the wallet's policy, and signs only after hold-to-sign on its own window or the device's screen; it derives every address it shows (`core::device`, `core::policy`).
+3. **Coins never mix by accident.** Every address and coin belongs to a compartment; the transaction builder and the signer's policy (`no_mixing`, on by default) both refuse inputs from more than one compartment unless allowed for that transaction.
+4. **The server is never trusted.** Transactions are identified by txids computed locally, amounts come from parents that hash to their txids, unconfirmed spends of our coins must carry valid signatures, and on mainnet confirmations need a merkle proof against a header chain checked from a shipped checkpoint (§6). Amounts above 21 M BTC are refused.
+5. **Everything spends through a PSBT**, single-key software signing included. Every keychain is a descriptor internally (`wpkh(xprv/84'/0'/0'/<0;1>/*)`; WIF → `pkh`, `sh(wpkh)`, `wpkh`, `tr`; multisig → `wsh(sortedmulti(…))` or `sh(wsh(sortedmulti(…)))`), parsed by our own code (`core::watch`, `core::multisig`), without `miniscript`.
+6. **Large wallets stay responsive.** Per-transaction summaries are computed in memory when a wallet loads; tables are lazy list models that lay out only visible rows; sync runs on worker threads that report events, so the GUI does not block.
+7. **One GUI, many backends.** The app talks to a `ChainSource` (`crates/chain`): the Electrum client or the simulated `DemoChain`; only the demo banner tells them apart.
 
 ---
 
@@ -58,7 +72,21 @@ crates/
 ├── camera/     # macOS camera capture and Apple Vision QR detection
 ├── gui/        # Binary `gallium`
 └── signer/     # Binary `gallium-signer`
+vendor/         # Third-party code kept as is (`trezor-thp`), see `vendor/trezor-thp/VENDORED.md`
+fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 ```
+
+### Stack
+
+| Area | Choice |
+|---|---|
+| Language | Rust 2024 edition (toolchain pinned in `rust-toolchain.toml`) |
+| Bitcoin | `bitcoin` (rust-bitcoin 0.32); descriptors by our own code (§0), no `miniscript` |
+| Seeds | `bip39`; SLIP-39 own implementation (`signer/slip39.rs`) |
+| Storage | one JSON file per wallet (`crates/store`, §5); no database |
+| Backend | Electrum protocol 1.4, pipelined JSON-RPC (`crates/chain`) |
+| GUI | Slint: declarative `.slint` UI, real OS windows, native menubar on macOS, platform style (Cupertino on macOS, Fluent elsewhere), lazy list models |
+| Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK); no host toolchain |
 
 ### Who depends on what (Cargo manifests)
 - `gallium-signer` does not depend on `gallium-chain`; `rustls` and `webpki-roots` are dependencies of `gallium-chain` only.
@@ -87,6 +115,7 @@ The seccomp filter kills the process on any other architecture and returns `ENOS
 - **Frames**: a 4-byte big-endian length, then that many bytes of JSON. Above `MAX_FRAME` (64 MiB: a wallet's save or opening answer with its history cache, some 200k transactions) the frame is rejected. Memory grows only as bytes arrive. A frame must be one complete JSON value of the expected type, unknown fields refused. After any error the stream is abandoned, with no resynchronisation.
 - **Gate** (signer side): the first call must be `Hello` with `version == VERSION` (14) and an app name (non-empty, at most `MAX_NAME`, no control characters); call ids must strictly increase; a second `Hello` is refused. A refused call ends the session.
 - **Calls**: `Request` (e.g. `ListWallets`, `OpenWallet` with a file name from the list, never a path; `SignPsbt`, which the signer reviews from its own data and signs after hold-to-sign; `ShowAddress`, derived by the signer and refused if not the wallet's). Calls marked *device* wait for the user; the signer takes one at a time and answers others with `ErrorCode::Busy`.
+- **Versions** (what each added): 5 seed entry; 6 shares, keys, brain, multisig; 7 `ScanAccounts`; 8 `DeviceAccounts`; 9 `ShowAddress { on_device }`, `OpenWallet { quiet }`; 10 rename, delete; 11 hardware multisig (`DeviceKey`, `key` on sign and show address); 12 slots and key files; 13 `KeyFilePassword`; 14 `ExportKeys` / `KeysExported`. App and signer must match.
 
 ---
 
@@ -140,4 +169,14 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 
 1. **App vs. signer**: the signer reviews a PSBT from its own data and signs only after hold-to-sign on its own window (or the hardware wallet's screen). It derives addresses itself, opens wallets by name, never by path, and admits calls only through the `Gate`.
 2. **Untrusted inputs**: server answers (headers, transactions, merkle branches), PSBTs, frames from the other process and camera codes are parsed as hostile (see §4, §6 and the fuzz targets in `TESTS.md`).
-3. **Same user, no app sandbox**: both processes run as the same OS user and the app has no file sandbox, so a compromised app can reach the signer's files (`SECURITY.md` S1); the signer's sandbox does not limit its file access (S2), and Windows does not enforce it (S3). `SECURITY.md` "Limits of the design" lists what the trust model accepts.
+3. **Same user, no app sandbox**: both processes run as the same OS user and the app has no file sandbox, so a compromised app can reach the signer's files (`SECURITY.md` S1); the signer's sandbox does not limit its file access (S2), and Windows does not enforce it (S3).
+
+### What the trust model accepts
+
+These hold until the design changes:
+
+- **One server can hide transactions** (`chain::multi`): with one server, or in *Split* mode (each address asked of one server), that server can leave out its addresses' transactions. Only *Compare* with two or more servers prevents it.
+- **Servers learn addresses**: every address is subscribed in the clear to some server; decoys are off (`crates/gui/src/app.rs`, `decoys_per_address: 0`). Tor hides the IP address, not the wallet.
+- **Test networks have no SPV**: `spv::checkpoint` returns `None` off mainnet, so Testnet4/Signet confirmations are the server's word (the status line says so).
+- **Unconfirmed payments are the server's word**: shown as unconfirmed, not spent by automatic selection unless Settings allows it.
+- **Protection is at rest only**: an unlocked wallet's secrets are in the signer's memory (session-encrypted, `crates/signer/src/vault.rs`); hardware wallets are the only keys never on this computer.

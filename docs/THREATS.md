@@ -1,27 +1,15 @@
 # Gallium — Threat Model & Practical Risk Analysis
 
-**Rule for this file: realistic threat assessment for the current build, evaluated against common user scenarios and grounded directly in the security architecture and issues documented in `SECURITY.md`.**
+**Rule for this file: practical risk for users of the current build, as user scenarios, each built only on issues in `SECURITY.md` and citing their `S<n>`, with a severity for the average user and a summary matrix. Nothing in it that `SECURITY.md` does not support.** How the design protects users is in `ARCHITECTURE.md`.
 
 ---
 
-## 1. Security Posture Overview
-
-For typical single-signature and hardware wallet usage under normal operating conditions, Gallium's core security baseline is solid:
-- Private keys and seeds are held in memory using `Zeroizing` wrappers and cleared when dropped.
-- Wallet storage at rest uses state-of-the-art authenticated encryption (Argon2id at 256 MiB / 3 iterations and XChaCha20-Poly1305).
-- The signer independently inspects PSBT inputs and outputs before signing rather than trusting the GUI app, enforcing an explicit user confirmation (hold-to-sign).
-- The signer exposes no listening network ports and communicates with the GUI solely over stdin/stdout pipes.
-
-However, several specific user actions, host environments, and network conditions introduce genuine risks where an average user's security expectations are not met by the current code.
-
----
-
-## 2. Realistic Threat Scenarios
+## 1. Threat scenarios
 
 ### Threat 1 — Wallet Password Rotation Leaves Old Credentials on Disk
 - **Underlying Issue**: `SECURITY.md` S7 (`crates/store/src/lib.rs`, `crates/signer/src/device.rs`).
 - **Severity for Average User**: **High**
-- **Scenario**: A user suspects their wallet password was compromised, seen by someone, or too weak, and changes it via the app.
+- **Scenario**: A user suspects their wallet password was compromised, seen by someone, or too weak, and changes it on the signer.
 - **Reality**: Gallium unconditionally creates or overwrites `<wallet>.gallium.bak` on save. When a password is changed, the existing file is copied to `.bak` before writing the newly encrypted file. The `.bak` file remains on disk encrypted with the **old, compromised password**. If a password is added to an unencrypted wallet, the `.bak` file remains on disk containing the keys in **plain JSON**.
 - **Impact**: Anyone with file read access (local malware, backup services like iCloud/Dropbox/Time Machine, or someone accessing an old disk) can decrypt the wallet using the old credentials, rendering password rotation ineffective.
 
@@ -55,14 +43,12 @@ However, several specific user actions, host environments, and network condition
 
 ---
 
-## 3. Threat Summary Matrix
+## 2. Threat summary matrix
 
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
 | **Password rotation on an active wallet** | `SECURITY.md` S7 | Local file access, cloud backup, stolen laptop | Old password still decrypts `.bak`; unencrypted wallet leaves plain JSON backup | **High** |
 | **Connecting over public Wi-Fi** | `SECURITY.md` S10, S11 | Man-in-the-middle on initial network connection | Silent pinning of a self-signed server's certificate; the attacker then acts as a malicious server | **Medium** (self-signed), **Low** (CA-signed) |
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
-| **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; can read the clipboard (where exported private keys and copied PSBTs go); on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
+| **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Opening a crafted wallet or key file** | `SECURITY.md` S8, S12 | Whoever made the file, or a program that can write it | Signer (and app) hang or run out of memory on open; no keys exposed | **Low** |
-| **Standard day-to-day transaction signing** | Core architecture | Remote network attacker | Core signing, PSBT parsing, and private key isolation are secure | **Low** |
-| **Hardware wallet signing** | `gallium-hw` | Host compromise / malware | Keys never touch the host; verified on hardware screen | **Low** |

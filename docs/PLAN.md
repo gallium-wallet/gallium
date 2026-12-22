@@ -6,21 +6,6 @@ concise plans. No new ideas here (they go to `IDEAS.md`). When an item
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Docs policy cleanup (agreed 2026-12-21: first thing next)
-
-- Rename `bionic-report.md`, `gemini-report.md` to
-  `ANALYSIS-2026-12-21-muse.md`, `ANALYSIS-2026-12-21-gemini.md`.
-- Trust model: boundaries in `ARCHITECTURE.md`; `SECURITY.md` "Limits of
-  the design" points to it instead of repeating it.
-- One fact, one place: `FEATURES.md` links to `ARCHITECTURE.md` /
-  `TESTS.md` for protocol, storage and test detail; fix `HARDWARE.md`'s
-  pointer.
-- File headers match CLAUDE.md (`THREATS.md`; `FEATURES.md` and
-  `HARDWARE.md` get a "Rule for this file" line).
-- Author to decide: remediation in `CODE.md` but not `SECURITY.md`; the
-  external-edit rule covering every doc.
-- Rewrap CLAUDE.md line 41.
-
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 
 Every seed type Electrum has, restored and (where Electrum can) created.

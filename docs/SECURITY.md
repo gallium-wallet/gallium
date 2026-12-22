@@ -105,6 +105,21 @@ sandbox; **medium** weakens a protection under a stated condition;
   from working until the user turns them on again; nothing is signed or
   revealed by it.
 
+## Requests from the app
+
+### S15 — A save from the app can crash the signer (low)
+
+- **Source**: `crates/signer/src/wallets.rs` (`OpenWallet::update`: a key
+  the signer does not know is named in the refusal by
+  `&xpub[..xpub.len().min(12)]` and `&pubkey[..pubkey.len().min(12)]`,
+  byte slices of strings from the app's `WalletData`).
+- **Issue**: a slice ending inside a multi-byte character panics; an
+  account's `xpub` or an imported key's `pubkey` with one across byte 12
+  makes `update` panic instead of refusing the save.
+- **Impact**: a compromised app can end the signer process at will; it
+  is started again for the next call. Nothing is signed or revealed by
+  it.
+
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

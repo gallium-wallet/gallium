@@ -74,7 +74,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 ## 4. Not covered by automated tests
 
 1. **`crates/usb`**: no tests; device discovery and transport run only against real devices or the simulators in §2.
-2. **PC/SC (`crates/nfc`)**: only APDU encoding and name handling are tested; reader discovery, waiting for a card, transactions and `transmit` (`sys.rs` bindings on each system, pcsc-lite loaded at run time) run only with a real reader. The emulator runs in §2 skip PC/SC.
+2. **PC/SC (`crates/nfc`)**: only APDU encoding and name handling are tested; reader discovery, waiting for a card, transactions and `transmit` (`sys.rs` bindings on each system, pcsc-lite loaded at run time) run only with a real reader. The emulator runs in §2 skip PC/SC. Two examples are run by hand on a Mac (built for `aarch64-apple-darwin`, signed with or without the entitlement, run under `sandbox-exec`): `wait [SECONDS]` waits for a card as the signer does, `probe [ROUNDS] [MS]` lists the readers in a loop.
 3. **Sandboxes outside Linux**: no test checks that the macOS Seatbelt profile (`SIGNER_PROFILE`) refuses sockets or `exec`, or that the Windows mitigation policies are set. (At run time the signer's self-check, `gallium_harden::self_check`, tests what holds; that is not an automated test.)
 4. **Camera capture (`crates/camera`)**: `luma` (the luma plane copied out of a `CVPixelBuffer`, row stride removed) and the capture session have no tests; the one test starts from a `Frame` already in memory.
 5. **Signer process (`crates/pipe`)**: the tests use in-memory pipes; none starts a real signer process (`SignerProcess`) or kills one during a call.

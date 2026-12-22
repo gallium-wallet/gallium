@@ -191,10 +191,101 @@ mod linked {
     };
 }
 
-/// The calls, or why there are none (pcsc-lite not installed).
-#[cfg(any(target_os = "macos", windows))]
+/// The calls, or why there are none (pcsc-lite not installed; on macOS,
+/// a sandboxed process without the smart card entitlement).
+#[cfg(windows)]
 pub fn api() -> Result<&'static Api, String> {
     Ok(&linked::API)
+}
+
+#[cfg(target_os = "macos")]
+pub fn api() -> Result<&'static Api, String> {
+    use std::sync::OnceLock;
+    static ALLOWED: OnceLock<bool> = OnceLock::new();
+    if !*ALLOWED.get_or_init(|| !macos::sandboxed() || macos::smartcard_entitlement()) {
+        return Err(NO_ENTITLEMENT.into());
+    }
+    Ok(&linked::API)
+}
+
+/// Why a sandboxed macOS process does not touch PC/SC without the
+/// entitlement: the smart card service turns it away (it sees no
+/// readers), and Apple's PCSC framework then crashes the process after a
+/// few dozen calls, in its own XPC callback.
+#[cfg(target_os = "macos")]
+pub const NO_ENTITLEMENT: &str = "this Gallium Signer lacks macOS's smart card entitlement, so the system hides the card readers from it";
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::{c_char, c_int, c_void};
+
+    type CFTypeRef = *const c_void;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: CFTypeRef;
+        fn CFStringCreateWithCString(
+            alloc: CFTypeRef,
+            s: *const c_char,
+            encoding: u32,
+        ) -> CFTypeRef;
+        fn CFRelease(cf: CFTypeRef);
+    }
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecTaskCreateFromSelf(alloc: CFTypeRef) -> CFTypeRef;
+        fn SecTaskCopyValueForEntitlement(
+            task: CFTypeRef,
+            entitlement: CFTypeRef,
+            error: *mut CFTypeRef,
+        ) -> CFTypeRef;
+    }
+
+    unsafe extern "C" {
+        // libsystem_sandbox: nonzero when the process is sandboxed.
+        fn sandbox_check(pid: c_int, operation: *const c_char, filter: c_int, ...) -> c_int;
+        fn getpid() -> c_int;
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+    const SANDBOX_FILTER_NONE: c_int = 0;
+
+    pub fn sandboxed() -> bool {
+        // SAFETY: no operation and no filter: asks only whether this
+        // process has a sandbox.
+        unsafe { sandbox_check(getpid(), std::ptr::null(), SANDBOX_FILTER_NONE) != 0 }
+    }
+
+    /// Whether this process's code signature grants
+    /// `com.apple.security.smartcard` (a boolean true).
+    pub fn smartcard_entitlement() -> bool {
+        // SAFETY: CoreFoundation and Security calls with valid arguments;
+        // every object we create or copy is released once; the value is
+        // only compared by pointer with the `kCFBooleanTrue` singleton.
+        unsafe {
+            let task = SecTaskCreateFromSelf(std::ptr::null());
+            if task.is_null() {
+                return false;
+            }
+            let name = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"com.apple.security.smartcard".as_ptr(),
+                UTF8,
+            );
+            let mut ok = false;
+            if !name.is_null() {
+                let v = SecTaskCopyValueForEntitlement(task, name, std::ptr::null_mut());
+                if !v.is_null() {
+                    ok = v == kCFBooleanTrue;
+                    CFRelease(v);
+                }
+                CFRelease(name);
+            }
+            CFRelease(task);
+            ok
+        }
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

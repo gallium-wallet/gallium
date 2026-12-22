@@ -12,8 +12,8 @@
 //! (here: the PC/SC calls, in `sys` and [`Context`] / [`Card`]).
 
 use std::ffi::{CStr, CString, c_char};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 mod sys;
 
@@ -243,6 +243,80 @@ impl Drop for Context {
     }
 }
 
+/// The process's one PC/SC context, and when making one last failed.
+///
+/// One context for the whole run, not one per call: macOS's PCSC
+/// framework crashes the process (in its own XPC callback) once a process
+/// the smart card service turns away (sandboxed, without the
+/// `com.apple.security.smartcard` entitlement) has made and released a
+/// few contexts. A context is dropped only when the service is gone, and
+/// a new one tried at most every [`RETRY`].
+struct Shared {
+    ctx: Option<Arc<Context>>,
+    failed: Option<Instant>,
+}
+
+static SHARED: Mutex<Shared> = Mutex::new(Shared {
+    ctx: None,
+    failed: None,
+});
+
+/// Least time between attempts to reach the smart card service.
+const RETRY: Duration = Duration::from_secs(2);
+
+fn shared() -> MutexGuard<'static, Shared> {
+    SHARED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The shared context, made if there is none (unless the last attempt was
+/// less than [`RETRY`] ago).
+fn context() -> Result<Arc<Context>, Error> {
+    let mut g = shared();
+    if let Some(c) = &g.ctx {
+        return Ok(c.clone());
+    }
+    if g.failed.is_some_and(|t| t.elapsed() < RETRY) {
+        return Err(Error::NoService("no smart card service".into()));
+    }
+    match Context::new() {
+        Ok(c) => {
+            let c = Arc::new(c);
+            g.ctx = Some(c.clone());
+            g.failed = None;
+            Ok(c)
+        }
+        Err(e) => {
+            g.failed = Some(Instant::now());
+            Err(e)
+        }
+    }
+}
+
+/// The service lost `c` (stopped, or its last reader unplugged): the next
+/// call makes a new one, after [`RETRY`]. It is released once nothing
+/// uses it any more.
+fn lost(c: &Arc<Context>) {
+    let mut g = shared();
+    if g.ctx.as_ref().is_some_and(|s| Arc::ptr_eq(s, c)) {
+        g.ctx = None;
+        g.failed = Some(Instant::now());
+    }
+}
+
+/// Lists the readers and their states on the shared context; a failure
+/// that means the service is gone drops the context.
+fn current() -> Result<(Arc<Context>, Vec<State>), Error> {
+    let c = context()?;
+    match c.readers().and_then(|r| c.states(&r)) {
+        Ok(s) => Ok((c, s)),
+        Err(e @ (Error::NoService(_) | Error::Reader(_))) => {
+            lost(&c);
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// The names in a PC/SC multi-string (each NUL-terminated, an empty one
 /// last).
 fn split_multi(buf: &[u8]) -> Vec<CString> {
@@ -401,15 +475,16 @@ pub struct Reader {
 
 /// The readers plugged in.
 pub fn readers() -> Result<Vec<Reader>, Error> {
-    let ctx = match Context::new() {
-        Err(Error::NoService(_)) if cfg!(any(target_os = "macos", windows)) => {
+    let states = match current() {
+        // macOS and Windows run the service only while a reader is in.
+        Err(Error::NoService(_))
+            if cfg!(any(target_os = "macos", windows)) && sys::api().is_ok() =>
+        {
             return Ok(Vec::new());
         }
-        c => c?,
+        r => r?.1,
     };
-    let names = ctx.readers()?;
-    Ok(ctx
-        .states(&names)?
+    Ok(states
         .into_iter()
         .map(|s| Reader {
             name: shown(&s.reader),
@@ -421,9 +496,8 @@ pub fn readers() -> Result<Vec<Reader>, Error> {
 /// Connects to each card on a reader now, once, and hands it to `f`
 /// (diagnostics: what is on the readers). No waiting.
 pub fn each_card(f: &mut dyn FnMut(Card)) -> Result<(), Error> {
-    let ctx = Arc::new(Context::new()?);
-    let names = ctx.readers()?;
-    for s in ctx.states(&names)?.into_iter().filter(|s| s.card) {
+    let (ctx, states) = current()?;
+    for s in states.into_iter().filter(|s| s.card) {
         if let Ok(card) = Card::connect(&ctx, &s.reader, s.atr) {
             f(card);
         }
@@ -444,7 +518,6 @@ pub fn find<T>(
     waiting: &mut dyn FnMut(Waiting),
     pick: &mut dyn FnMut(Card) -> Result<Option<T>, Error>,
 ) -> Result<T, Error> {
-    let mut ctx: Option<Arc<Context>> = None;
     let mut last: Option<Waiting> = None;
     // Cards already handed to `pick` and passed over: (reader, ATR).
     let mut passed: Vec<(CString, Vec<u8>)> = Vec::new();
@@ -458,31 +531,19 @@ pub fn find<T>(
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        if ctx.is_none() {
-            match Context::new() {
-                Ok(c) => ctx = Some(Arc::new(c)),
-                // pcsc-lite itself missing: nothing to wait for.
-                Err(e @ Error::NoService(_)) if sys::api().is_err() => return Err(e),
-                Err(Error::NoService(_)) => {
-                    let w = if cfg!(any(target_os = "macos", windows)) {
-                        Waiting::NoReader
-                    } else {
-                        Waiting::NoService
-                    };
-                    tell(w, &mut last);
-                    std::thread::sleep(POLL);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        let Some(c) = ctx.clone() else { continue };
-        let states = match c.readers().and_then(|r| c.states(&r)) {
-            Ok(s) => s,
-            // The service went away (the last reader unplugged): start over.
+        let (c, states) = match current() {
+            Ok(r) => r,
+            // pcsc-lite itself missing: nothing to wait for.
+            Err(e @ Error::NoService(_)) if sys::api().is_err() => return Err(e),
+            // No service (macOS and Windows: no reader yet), or it went
+            // away: wait; `context` tries again every `RETRY`.
             Err(Error::NoService(_) | Error::Reader(_)) => {
-                ctx = None;
-                tell(Waiting::NoReader, &mut last);
+                let w = if cfg!(any(target_os = "macos", windows)) {
+                    Waiting::NoReader
+                } else {
+                    Waiting::NoService
+                };
+                tell(w, &mut last);
                 std::thread::sleep(POLL);
                 continue;
             }

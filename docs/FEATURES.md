@@ -544,7 +544,9 @@ carrying a CBOR map each way), over `crates/nfc`.
   without it and NFC reports it missing. On macOS the signer carries
   the `com.apple.security.smartcard` entitlement
   (`packaging/macos/signer.entitlements`): its sandbox would otherwise
-  hide every reader from it. The signer waits for a card
+  hide every reader from it. A sandboxed signer without it does not use
+  PC/SC at all and says why ("this Gallium Signer lacks macOS's smart
+  card entitlement…"). The signer waits for a card
   ("Plug in a reader", "No card service" when pcscd is not running on
   Linux, "Hold
   … on the reader"), polling the readers every 200 ms: each new card is

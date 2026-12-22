@@ -18,7 +18,9 @@ SATSCARD" and "Tangem"); still to do:
   sends the card's id and public key to Tangem's server and gets back
   Tangem's signatures, so Tangem learns that this card is used here and
   when), and only if the user agrees does the app fetch them and the
-  signer check them against Tangem's manufacturer key.
+  signer check them against Tangem's manufacturer key. (2026-12-22, as
+  asked by the author:) an optional step in the Tangem wallet wizard
+  before the accounts are read, with a checkbox to fetch over Tor.
 
 ## Passport multisig (agreed 2026-12-22: next)
 

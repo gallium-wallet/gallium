@@ -5453,7 +5453,7 @@ private keys.",
             Ask::CardCode { again } => password(
                 "CODE",
                 &format!("{name}'s code (CVC):\nthe digits on its back."),
-                again.then_some("wrong code: the card allows a few tries"),
+                again.then_some("wrong code, try again"),
             ),
         };
         self.ui.set_password(SharedString::new());

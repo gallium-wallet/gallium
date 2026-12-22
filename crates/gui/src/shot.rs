@@ -130,7 +130,13 @@ pub fn run(dir: &str) {
     let before = windows.borrow().len();
     app.borrow_mut().shot_settings();
     if let Some(w) = windows.borrow().get(before) {
-        save(w, (680, 1000), &dir.join("settings.png"));
+        for (page, name) in ["general", "transactions", "servers", "privacy"]
+            .into_iter()
+            .enumerate()
+        {
+            app.borrow_mut().shot_settings_page(page as i32);
+            save(w, (860, 620), &dir.join(format!("settings-{name}.png")));
+        }
     }
 
     for (f, name, size) in [

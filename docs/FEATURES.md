@@ -108,8 +108,9 @@ without it).
 - Coin control is the default send flow; automatic selection never
   crosses a compartment. Unconfirmed payments from others are not spent
   unless Settings allows it (own unconfirmed change is).
-- Freeze coins and addresses; incoming coins below a threshold (Settings,
-  "Auto-freeze incoming below") are frozen once when first seen.
+- Freeze coins and addresses; incoming coins from others below a
+  threshold (Settings, "Freeze small incoming coins"; 0 turns it off) are
+  frozen once when first seen.
 - Each compartment has a colour (presets or any `#rrggbb`); address and
   coin rows are tinted with it; change shows as "segwit change" etc. in a
   Type cell striped in that colour.
@@ -159,6 +160,16 @@ without it).
   menu (Wallet, Tools, View submenus, Settings, Lock wallet, About, Quit);
   wallet-only items are hidden while no wallet is open; Lock wallet closes
   it. Amounts in BTC or sat. About carries a text credit for Slint.
+- **Settings** (`gui/ui/settings.slint`): a sidebar of four sections, each
+  a page of cards whose rows give a title, a short description and the
+  control (switch, list, number or text field). General: amounts in BTC
+  or satoshis. Transactions: default fee (Slow, Normal, Fast), RBF, change
+  outputs, spending others' unconfirmed payments, the two fee warnings,
+  freezing small incoming coins. Servers: the server list (see "Server
+  trust model"; "Add…" opens a form for host, port, network and TLS) and
+  several servers at once. Privacy and security: the SOCKS5 proxy, a row
+  that opens Server certificates, what the signer does. Changes take
+  effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
 - **Server certificates** (Tools): see "Server trust model".
 - **Performance**: per-transaction summaries (net per compartment, fee,
@@ -195,7 +206,8 @@ wallet; those within 6 blocks of the tip are rechecked on each connection.
 servers, one Tor circuit per wallet. Resync starts from the transactions
 in the wallet file; only new ones are fetched. Reconnects by itself.
 Servers have a network; a wallet uses the first servers of its own that
-are on. Each server in Settings has an On checkbox: one turned off stays
+are on. Each server in Settings has an on/off switch and a remove
+button: one turned off stays
 in the list (and in `settings.json`, `enabled: false`) and is never
 connected to; turning one on or off reconnects the wallets.
 Test networks come with public TLS servers (Testnet4:
@@ -230,10 +242,10 @@ as bytes), the signature, and SHA-256 and SHA-1 fingerprints; Copy PEM.
 Lasting decisions keep the certificate (hex, in `settings.json`) to show
 later; pins from earlier versions have only the fingerprint. Subject and issuer are shown
 with control characters replaced and cut at 256 characters. Settings
-shows "TLS · trusted" / "rejected" per server.
+shows "TLS, certificate trusted" / "rejected" per server.
 
-**Several servers** (`chain::multi`): Settings → "Use at once N servers
-per wallet". Each server has its own connection, checked header chain and
+**Several servers** (`chain::multi`): Settings → Servers → "Servers
+per wallet" (and "How they are used": Compare or Split). Each server has its own connection, checked header chain and
 Tor circuit; reports are merged (new once any server lists a
 transaction, confirmed once any proves it, dropped once none lists it;
 highest checked tip; median fee estimates); a server behind or on

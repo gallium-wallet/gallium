@@ -1,0 +1,553 @@
+// The Settings window: sections in a sidebar, each section a page of
+// cards; a row is a title and a short description with its control
+// beside it.
+import { Button, ComboBox, LineEdit, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Muted } from "widgets.slint";
+
+export struct ServerRow {
+    host: string,
+    port: int,
+    tls: bool,
+    /// The network it serves ("Mainnet", "Testnet4", "Signet", "Regtest").
+    network: string,
+    /// Off: kept, never connected to.
+    on: bool,
+    /// What is decided about its certificate ("" none): "trusted",
+    /// "rejected".
+    cert: string,
+}
+
+// A line icon on a 24-unit grid.
+component Icon inherits Path {
+    in property <color> tint: Theme.muted;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: 1.8px;
+    fill: transparent;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    border-radius: 18px;
+    background: root.active
+        ? Palette.accent-background.transparentize(0.82)
+        : ta.has-hover ? Theme.header : transparent;
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: root.icon;
+                tint: root.active ? Palette.accent-background : Theme.muted;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Palette.accent-background : Theme.text;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component PageTitle inherits Text {
+    font-size: Theme.font-title;
+    font-weight: 600;
+}
+
+// The small heading above a card.
+component CardTitle inherits Text {
+    font-weight: 600;
+    color: Theme.muted;
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    VerticalLayout {
+        @children
+    }
+}
+
+// One setting: title and description on the left, its control on the
+// right. Every row but the first has a line above it.
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> first;
+    in property <bool> dim;
+    // Clickable: the whole row opens something (shown with a chevron).
+    in property <bool> link;
+    callback clicked();
+    background: root.link && ta.has-hover ? Theme.stripe : transparent;
+    ta := TouchArea {
+        enabled: root.link;
+        clicked => { root.clicked(); }
+    }
+    if !root.first: Rectangle {
+        x: Theme.s4;
+        y: 0;
+        width: parent.width - 2 * Theme.s4;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        min-height: 56px;
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        padding-top: Theme.s3;
+        padding-bottom: Theme.s3;
+        spacing: Theme.s6;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: root.dim ? Theme.muted : Theme.text;
+                wrap: word-wrap;
+            }
+            if root.description != "": Muted {
+                text: root.description;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+            if root.link: VerticalLayout {
+                alignment: center;
+                Icon { commands: "M9 6 L15 12 L9 18"; }
+            }
+        }
+    }
+}
+
+// A round button holding an icon.
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.muted;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: ta.has-hover ? Theme.header : transparent;
+    Icon {
+        commands: root.icon;
+        tint: root.tint;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsDialog inherits Window {
+    title: "Settings";
+    preferred-width: 860px;
+    preferred-height: 620px;
+    min-width: 720px;
+    min-height: 440px;
+    in-out property <int> page: 0;
+    in-out property <int> unit: 0;
+    in-out property <bool> rbf: true;
+    in-out property <int> change-outputs: 1;
+    in-out property <int> fee-preset: 1;
+    in-out property <bool> spend-unconfirmed;
+    in-out property <int> warn-fee-rate: 200;
+    in-out property <int> warn-fee-percent: 10;
+    in-out property <int> dust: 1000;
+    in property <[ServerRow]> servers;
+    in-out property <bool> adding;
+    in-out property <string> new-host;
+    in-out property <string> new-port: "50001";
+    in-out property <bool> new-tls;
+    in-out property <int> new-network: 0;
+    in-out property <string> tor-proxy;
+    in-out property <int> servers-at-once: 1;
+    in-out property <bool> split-addresses;
+    in property <string> message;
+    in property <bool> ok: true;
+    callback add-server();
+    callback remove-server(int);
+    callback server-on(int, bool);
+    callback certificates();
+    callback save();
+    callback cancel();
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // Sidebar.
+            VerticalLayout {
+                width: 220px;
+                padding: Theme.s3;
+                padding-top: Theme.s4;
+                spacing: 2px;
+                alignment: start;
+                HorizontalLayout {
+                    padding-left: Theme.s4;
+                    Text {
+                        text: "Settings";
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        height: 40px;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { height: Theme.s2; }
+                NavItem {
+                    text: "General";
+                    // Sliders.
+                    icon: "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20";
+                    active: root.page == 0;
+                    clicked => { root.page = 0; }
+                }
+                NavItem {
+                    text: "Transactions";
+                    // Arrows both ways.
+                    icon: "M4 8 L18 8 M14 4 L18 8 L14 12 M20 16 L6 16 M10 12 L6 16 L10 20";
+                    active: root.page == 1;
+                    clicked => { root.page = 1; }
+                }
+                NavItem {
+                    text: "Servers";
+                    // A stack of servers.
+                    icon: "M4 5 L20 5 L20 11 L4 11 Z M4 13 L20 13 L20 19 L4 19 Z M7 8 L8 8 M7 16 L8 16";
+                    active: root.page == 2;
+                    clicked => { root.page = 2; }
+                }
+                NavItem {
+                    text: "Privacy and security";
+                    // A shield.
+                    icon: "M12 3 L19 6 L19 11 C19 16 16 19 12 21 C8 19 5 16 5 11 L5 6 Z";
+                    active: root.page == 3;
+                    clicked => { root.page = 3; }
+                }
+            }
+            Rectangle {
+                width: 1px;
+                background: Theme.line;
+            }
+
+            // The section's page.
+            ScrollView {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: Theme.s6;
+                    padding-top: Theme.s4;
+                    spacing: Theme.s2;
+                    alignment: start;
+
+                    if root.page == 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        PageTitle { text: "General"; height: 40px; vertical-alignment: center; }
+                        CardTitle { text: "Display"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Show amounts in";
+                                description: "Everywhere in Gallium.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["BTC", "satoshis"];
+                                    current-index <=> root.unit;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.page == 1: VerticalLayout {
+                        spacing: Theme.s2;
+                        PageTitle { text: "Transactions"; height: 40px; vertical-alignment: center; }
+                        CardTitle { text: "Sending"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Default fee";
+                                description: "The fee rate new transactions start with.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Slow", "Normal", "Fast"];
+                                    current-index <=> root.fee-preset;
+                                }
+                            }
+                            SettingRow {
+                                title: "Replaceable (RBF)";
+                                description: "New transactions can later have their fee raised or be cancelled.";
+                                Switch {
+                                    checked <=> root.rbf;
+                                }
+                            }
+                            SettingRow {
+                                title: "Change outputs";
+                                description: "Split the change over this many fresh addresses, in uneven amounts, so it is not one obvious output. Each costs a little fee. Send can change it.";
+                                SpinBox {
+                                    width: 100px;
+                                    minimum: 1;
+                                    maximum: 8;
+                                    value <=> root.change-outputs;
+                                }
+                            }
+                            SettingRow {
+                                title: "Spend unconfirmed payments from others";
+                                description: "Until confirmed, such coins exist only on the server's word. Your own unconfirmed change is always spendable.";
+                                Switch {
+                                    checked <=> root.spend-unconfirmed;
+                                }
+                            }
+                        }
+                        Rectangle { height: Theme.s3; }
+                        CardTitle { text: "Warnings"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Fee rate above";
+                                description: "In sat/vB.";
+                                SpinBox {
+                                    width: 130px;
+                                    minimum: 1;
+                                    maximum: 10000;
+                                    value <=> root.warn-fee-rate;
+                                }
+                            }
+                            SettingRow {
+                                title: "Fee above";
+                                description: "As a percentage of the amount sent.";
+                                SpinBox {
+                                    width: 130px;
+                                    minimum: 1;
+                                    maximum: 100;
+                                    value <=> root.warn-fee-percent;
+                                }
+                            }
+                        }
+                        Rectangle { height: Theme.s3; }
+                        CardTitle { text: "Receiving"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Freeze small incoming coins";
+                                description: "Coins from others below this many satoshis are frozen once, when first seen; you can unfreeze them. 0: never.";
+                                SpinBox {
+                                    width: 130px;
+                                    minimum: 0;
+                                    maximum: 1000000;
+                                    value <=> root.dust;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.page == 2: VerticalLayout {
+                        spacing: Theme.s2;
+                        PageTitle { text: "Servers"; height: 40px; vertical-alignment: center; }
+                        Muted {
+                            text: "Each wallet connects to the first servers of its own network in this list that are on. A server turned off stays in the list. The demo chain ignores these settings.";
+                        }
+                        Rectangle { height: Theme.s2; }
+                        CardTitle { text: "Electrum servers"; }
+                        Card {
+                            for srv[i] in root.servers: SettingRow {
+                                first: i == 0;
+                                dim: !srv.on;
+                                title: srv.host;
+                                description: srv.network + " · port " + srv.port + " · "
+                                    + (!srv.tls ? "plain TCP" : srv.cert != "" ? "TLS, certificate " + srv.cert : "TLS");
+                                HorizontalLayout {
+                                    spacing: Theme.s2;
+                                    Switch {
+                                        checked: srv.on;
+                                        toggled => { root.server-on(i, self.checked); }
+                                    }
+                                    IconButton {
+                                        // A cross.
+                                        icon: "M6 6 L18 18 M18 6 L6 18";
+                                        clicked => { root.remove-server(i); }
+                                    }
+                                }
+                            }
+                            if !root.adding: SettingRow {
+                                first: root.servers.length == 0;
+                                title: root.servers.length == 0 ? "No servers yet" : "Add a server";
+                                description: "Your own Electrs or Fulcrum is best.";
+                                Button {
+                                    text: "Add…";
+                                    clicked => { root.adding = true; }
+                                }
+                            }
+                            if root.adding: Rectangle {
+                                Rectangle {
+                                    x: Theme.s4;
+                                    y: 0;
+                                    width: parent.width - 2 * Theme.s4;
+                                    height: 1px;
+                                    background: Theme.line;
+                                }
+                                VerticalLayout {
+                                    padding: Theme.s4;
+                                    spacing: Theme.s3;
+                                    Text { text: "Add a server"; font-weight: 600; }
+                                    HorizontalLayout {
+                                        spacing: Theme.s2;
+                                        LineEdit {
+                                            placeholder-text: "host name or address";
+                                            text <=> root.new-host;
+                                            font-family: Theme.mono;
+                                        }
+                                        LineEdit {
+                                            width: 80px;
+                                            placeholder-text: "port";
+                                            text <=> root.new-port;
+                                            horizontal-alignment: right;
+                                        }
+                                        ComboBox {
+                                            width: 120px;
+                                            model: ["Mainnet", "Testnet4", "Signet", "Regtest"];
+                                            current-index <=> root.new-network;
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: Theme.s2;
+                                        Switch {
+                                            text: "TLS";
+                                            checked <=> root.new-tls;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Button {
+                                            text: "Cancel";
+                                            clicked => {
+                                                root.adding = false;
+                                                root.new-host = "";
+                                            }
+                                        }
+                                        Button {
+                                            text: "Add";
+                                            primary: true;
+                                            clicked => { root.add-server(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Muted {
+                            text: "Test networks come with public servers; remove them if you run your own.";
+                        }
+                        Rectangle { height: Theme.s3; }
+                        CardTitle { text: "Several servers"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Servers per wallet";
+                                description: "How many of the list a wallet uses at once.";
+                                SpinBox {
+                                    width: 100px;
+                                    minimum: 1;
+                                    maximum: 5;
+                                    value <=> root.servers-at-once;
+                                }
+                            }
+                            SettingRow {
+                                title: "How they are used";
+                                dim: root.servers-at-once <= 1;
+                                description: root.split-addresses
+                                    ? "Split: no server learns all of the wallet's addresses; the same server is asked about the same address every time."
+                                    : "Compare: one server can no longer hide a transaction, and blocks are checked against each other.";
+                                ComboBox {
+                                    width: 160px;
+                                    enabled: root.servers-at-once > 1;
+                                    model: ["Compare", "Split"];
+                                    current-index: root.split-addresses ? 1 : 0;
+                                    selected => { root.split-addresses = self.current-index == 1; }
+                                }
+                            }
+                        }
+                        Rectangle { height: Theme.s2; }
+                        Muted {
+                            text: "Whatever a server says is verified: transactions by their txid, input amounts by their parent transactions, spends of your coins by their signatures, confirmations by merkle proofs against proof-of-work headers.";
+                        }
+                    }
+
+                    if root.page == 3: VerticalLayout {
+                        spacing: Theme.s2;
+                        PageTitle { text: "Privacy and security"; height: 40px; vertical-alignment: center; }
+                        CardTitle { text: "Connection"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "SOCKS5 proxy (Tor)";
+                                description: "Empty: connect directly. Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser), a circuit per wallet. Others: host:port or user:password@host:port. The proxy resolves host names; .onion servers need it.";
+                                LineEdit {
+                                    width: 220px;
+                                    placeholder-text: "127.0.0.1:9050";
+                                    text <=> root.tor-proxy;
+                                    font-family: Theme.mono;
+                                }
+                            }
+                            SettingRow {
+                                link: true;
+                                title: "Server certificates";
+                                description: "A certificate no authority vouches for (most Electrum servers make their own), or an expired one, is shown to you to trust or reject. See and change those decisions.";
+                                clicked => { root.certificates(); }
+                            }
+                        }
+                        Rectangle { height: Theme.s3; }
+                        CardTitle { text: "Keys and signing"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Gallium Signer";
+                                description: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Footer.
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        HorizontalLayout {
+            padding: Theme.s3;
+            padding-left: Theme.s4;
+            spacing: Theme.s2;
+            Text {
+                text: root.message;
+                color: root.ok ? Theme.muted : Theme.negative;
+                font-size: root.ok ? Theme.font-small : Theme.font;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Save";
+                primary: true;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}

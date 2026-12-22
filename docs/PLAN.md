@@ -6,13 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Settings redesign (asked 2026-12-22: now)
-
-The Settings window is one long, confusing form. Make it fresh and modern,
-with Chrome's settings as the model: sections in a sidebar, settings in
-cards, each row a short title and description with its control beside
-it. Same settings, cleaned-up wording.
-
 ## Passport multisig (agreed 2026-12-22: next)
 
 Passport imports a multisig as a setup (script type, threshold, every

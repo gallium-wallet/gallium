@@ -6053,6 +6053,7 @@ impl App {
                         cert: Default::default(),
                     });
                     d.set_new_host("".into());
+                    d.set_adding(false);
                     d.set_ok(true);
                     d.set_message("".into());
                 }
@@ -6082,6 +6083,7 @@ impl App {
                 let _ = d.hide();
             }
         });
+        d.on_certificates(with_app!(self.me, |a| a.open_certs()));
         d.on_save(with_app!(self.me, |a| a.save_settings()));
         let _ = d.show();
         self.settings_dialog = Some(d);
@@ -6723,6 +6725,12 @@ impl App {
             der: String::new(),
         }];
         self.open_settings();
+    }
+
+    pub fn shot_settings_page(&mut self, page: i32) {
+        if let Some(d) = &self.settings_dialog {
+            d.set_page(page);
+        }
     }
 
     pub fn shot_new_wallet(&mut self) {

@@ -13,8 +13,8 @@ One fact, one place: a file links to another instead of repeating it.
 - `IDEAS.md`: only ideas the author created or agreed to. Never add
   your own suggestions, priorities or orderings.
 - `PLAN.md`: direct, concise plans for work the author has agreed is
-  coming next, taken from `IDEAS.md` or `CODE.md`. Only the author
-  promotes an item.
+  coming next, taken from `IDEAS.md`, `SECURITY.md` or `CODE.md`. Only
+  the author promotes an item.
 - `HARDWARE.md`: runs on real hardware wallets (and the cameras that
   read them) as reported by the author, one dated line per run.
 - `TESTS.md`: automated test suites, emulators, fuzz targets, tested

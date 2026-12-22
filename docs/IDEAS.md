@@ -50,8 +50,7 @@ and removed here; a dropped one is deleted.
 - **Multisig set up on a hardware wallet** (2026-12-21): many devices
   have their own multisig setup. Is it compatible with ours: does a
   multisig made in Gallium give the same wallet as one made on the
-  device? Passport supports multisig and expects to scan something: what
-  exactly (a PSBT?), and can Gallium make it at that point?
+  device? (Passport: see `PLAN.md`.)
 - **Seed randomness** (2026-12-21): show which randomness sources were
   used when generating a seed. Can it be proven?
 - **Regtest** `bitcoind` + `electrs` (skipped: does not fit on the
@@ -66,8 +65,7 @@ and removed here; a dropped one is deleted.
 
 ## Hardware wallets
 
-- **Passport**: multisig key (BIP48 entries are skipped now; needs the
-  multisig imported by QR first), microSD files for signed PSBTs, cameras
+- **Passport**: microSD files for signed PSBTs, cameras
   on Linux (V4L2) and Windows (Media Foundation). For the Continuity
   Camera trouble (`HARDWARE.md`, 2026-12-19): a friendlier scan page,
   microSD, a USB webcam.

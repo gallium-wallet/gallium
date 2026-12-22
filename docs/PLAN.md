@@ -1,10 +1,31 @@
 # Gallium — Plan
 
 **Rule for this file: only work the project's author has agreed is
-coming next**, taken from `IDEAS.md` or `CODE.md`, written as direct,
-concise plans. No new ideas here (they go to `IDEAS.md`). When an item
+coming next**, taken from `IDEAS.md`, `SECURITY.md` or `CODE.md`,
+written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). When an item
 is built, it is described in `FEATURES.md` from the code and removed
 here.
+
+## Security fixes (agreed 2026-12-22: first)
+
+Fix the issues in `SECURITY.md`, each in its own commit that removes it
+there and updates `THREATS.md`. Issues whose fix is a design choice
+(S1–S5: the app's file sandbox, the signer's file access, Windows,
+D-Bus, inherited descriptors; S10: how a certificate is confirmed) are
+agreed with the author before they are built.
+
+## Passport multisig (agreed 2026-12-22: next after the security fixes)
+
+Passport imports a multisig as a setup (script type, threshold, every
+cosigner's key) from an animated QR code or microSD, then signs its
+PSBTs; Gallium makes that setup file (`core::backup`, Coldcard-style)
+but shows it only as text, and skips Passport's BIP48 entries.
+
+- Passport's BIP48 key as a multisig key in the wizard.
+- The setup shown on the signer as animated QR for Passport's
+  Import from QR (checked against Passport's own format), and saved for
+  microSD.
+- Signing multisig PSBTs on Passport.
 
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 

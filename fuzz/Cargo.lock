@@ -253,6 +253,7 @@ dependencies = [
  "gallium-core",
  "gallium-hw-cktap",
  "gallium-hw-qr",
+ "gallium-hw-tangem",
  "gallium-nfc",
  "gallium-pipe",
  "libfuzzer-sys",
@@ -306,6 +307,16 @@ dependencies = [
  "serde_json",
  "thiserror",
  "ur",
+]
+
+[[package]]
+name = "gallium-hw-tangem"
+version = "1.0.0"
+dependencies = [
+ "bitcoin",
+ "gallium-nfc",
+ "thiserror",
+ "zeroize",
 ]
 
 [[package]]

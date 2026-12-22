@@ -8,7 +8,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **191**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **195**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
@@ -24,6 +24,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 | `crates/hw` | 3 | 0 | Standard paths, review as one key, multisig signatures checked. |
 | `crates/hw-bitbox` | 2 | 0 | Supported script types, pairing file round trip. |
 | `crates/hw-cktap` | 6 | 0 | Card replies read strictly (not a map, data after it, a key twice, indefinite lengths, too deep, a number as key, too many items) and requests written; the card ident against Coinkite's `card_pubkey_to_ident` for one key, base32; our nonces never one byte repeated; the wrong-code message; paths split as the card takes them (hardened part, at most two normal steps). |
+| `crates/hw-tangem` | 4 | 0 | TLV written and read back (one-byte and three-byte lengths, empty values), read strictly (cut lengths and values, a tag twice), text shown without its NUL; APDUs with extended lengths as Tangem's SDK sends them, the default access code's hash, firmware versions read from their names. |
 | `crates/nfc` | 3 | 0 | Short and extended APDUs (Le too), reader name lists (PC/SC multi-strings) and names shown without control characters, replies printed without their data. |
 | `crates/harden` | 4 | 0 | Config folder from the OS account, self-check reports Off without `lock_down`; Linux only: the seccomp program's jumps stay inside it, and in a child process the filter allows `AF_UNIX` sockets but refuses internet sockets and `exec`. |
 | `crates/camera` | 1 | 0 | macOS only: Apple Vision reads a UR QR code drawn into a synthetic 1280×720 gray frame. |
@@ -65,6 +66,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 | `chain_events` | Transactions from a server applied to a wallet, as unconfirmed and confirmed, with parents. |
 | `wallet_data` | Wallet data as the signer receives it in a save and as both sides read it from a file: parsed, rebuilt, saved again. |
 | `watch_text` | Pasted watch items, descriptors (multisig too) and multisig keys. |
+| `tangem` | A Tangem card's replies, made up: TLV read strictly, a `READ` reply and the card named from it without a panic, everything shown printable and short. |
 | `cktap` | A Coinkite card's replies, made up (each a length, CBOR, a status word): selecting it and the SATSCARD and TAPSIGNER commands (read, derivation check, certificates, unseal, dump with and without the code, derive, xpub, sign, wait) run without a panic; the version, addresses and errors shown are printable and short, the ident 23 characters. |
 
 ---

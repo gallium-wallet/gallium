@@ -1,0 +1,16 @@
+[package]
+name = "gallium-hw-tangem"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Tangem cards for Gallium Signer: reading what a card is (our own code from Tangem's open-source SDK, over gallium-nfc)."
+
+[dependencies]
+gallium-nfc.workspace = true
+bitcoin.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

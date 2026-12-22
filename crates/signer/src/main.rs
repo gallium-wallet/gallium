@@ -877,9 +877,13 @@ fn main() {
                         None => println!("{}: no card", reader.name),
                     }
                 }
-                #[cfg(feature = "cktap")]
-                let _ = gallium_nfc::each_card(&mut |c| {
+                let _ = gallium_nfc::each_card(&mut |mut c| {
                     let reader = c.reader().to_string();
+                    if let Some(what) = gallium_hw_tangem::card::identify(&mut c) {
+                        println!("{reader}: {what}");
+                        return;
+                    }
+                    #[cfg(feature = "cktap")]
                     if let Some(what) = gallium_hw_cktap::identify(c) {
                         println!("{reader}: {what}");
                     }

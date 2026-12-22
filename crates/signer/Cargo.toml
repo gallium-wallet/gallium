@@ -24,6 +24,7 @@ gallium-hw-bitbox = { workspace = true, optional = true }
 gallium-hw-trezor = { workspace = true, optional = true }
 gallium-hw-ledger = { workspace = true, optional = true }
 gallium-hw-cktap = { workspace = true, optional = true }
+gallium-hw-tangem.workspace = true
 gallium-nfc.workspace = true
 rqrr.workspace = true
 bitcoin.workspace = true

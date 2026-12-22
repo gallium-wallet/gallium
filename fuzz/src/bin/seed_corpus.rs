@@ -484,6 +484,25 @@ fn main() {
     put("cktap", "tapsigner-derive", &card_script(3, &[&status_ts, &derive, &xpub, &status_ts]));
     put("cktap", "tapsigner-sign", &card_script(4, &[&status_ts, &read, &status_ts]));
 
+    // Tangem: a READ reply (status word, then TLV) as a card with
+    // firmware 6.33 gives it.
+    let mut read = vec![0x00, 0x00];
+    for (tag, value) in [
+        (0x01u8, &[0xAC, 0x01, 0x00, 0x00, 0x12, 0x34, 0x56, 0x78][..]),
+        (0x20, b"TANGEM"),
+        (0x02, &[2]),
+        (0x80, b"6.33r\0"),
+        (0x83, b"TANGEM AG"),
+        (0x66, &[1]),
+        (0x03, &[2; 65]),
+    ] {
+        read.push(tag);
+        read.push(value.len() as u8);
+        read.extend_from_slice(value);
+    }
+    put("tangem", "read", &read);
+    put("tangem", "access-code", &[0x6A, 0xF1]);
+
     let _ = ScriptType::ALL;
     println!("corpus written");
 }

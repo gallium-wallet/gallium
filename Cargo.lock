@@ -2118,6 +2118,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw-tangem"
+version = "1.0.0"
+dependencies = [
+ "bitcoin",
+ "gallium-nfc",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "gallium-hw-trezor"
 version = "1.0.0"
 dependencies = [
@@ -2175,6 +2185,7 @@ dependencies = [
  "gallium-hw-cktap",
  "gallium-hw-ledger",
  "gallium-hw-qr",
+ "gallium-hw-tangem",
  "gallium-hw-trezor",
  "gallium-nfc",
  "gallium-pipe",

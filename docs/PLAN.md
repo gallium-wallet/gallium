@@ -29,7 +29,9 @@ Checked against Electrum's own test vectors.
   that is also valid BIP39 asks which one is meant. Lookup and ticks as
   for BIP39.
 - **Old seeds**: a new keychain kind, since they are not BIP32 and have
-  no descriptor; the signer derives and signs them itself.
+  no descriptor; the signer derives and signs them itself. Clearly
+  marked as legacy wherever the wallet or seed is shown (asked by the
+  author 2026-12-22).
 - **Store**: the words in the vault (Show seed shows them again), the
   type with them; key files work the same way.
 - **Tests**: Electrum's vectors for every type, with and without

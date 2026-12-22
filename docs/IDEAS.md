@@ -42,6 +42,13 @@ and removed here; a dropped one is deleted.
   Linux `.desktop` MIME type.
 - **Seeds**: BIP38 paper wallets; discovery scan of more paths
   (Electrum seeds: see `PLAN.md`).
+- **Electrum 2FA seeds** (agreed 2026-12-20, postponed 2026-12-22: the
+  author has none at hand and does not trust TrustedCoin, to be read up
+  on first): prefixes `101` (2-of-3 P2SH) and `102` (P2WSH), two keys
+  from the seed (`m/0'`, `m/1'`), the third TrustedCoin's, derived from
+  its public key as Electrum does; restored as a 2-of-3 multisig holding
+  both of the seed's keys, so it spends without TrustedCoin (Electrum's
+  "disable 2FA" restore), TrustedCoin's key watch-only.
 - **BIP-329** label export/import.
 - **BIP-322** message signing (taproot included).
 - **Multisig**: unsorted `multi`, Taproot / miniscript, Electrum import

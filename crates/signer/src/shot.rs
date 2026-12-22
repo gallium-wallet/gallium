@@ -211,8 +211,9 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
             ("Trezor", false),
             ("Ledger", true),
             ("TAPSIGNER (NFC card, no screen)", true),
+            ("Tangem (NFC card, no screen)", true),
             ("Camera (reads QR codes, e.g. Passport's)", true),
-            ("NFC (card readers: TAPSIGNER, SATSCARD)", false),
+            ("NFC (card readers: TAPSIGNER, SATSCARD, Tangem)", false),
         ]
         .map(|(name, on)| crate::DeviceRow {
             name: name.into(),

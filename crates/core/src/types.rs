@@ -241,18 +241,19 @@ pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
 
 /// Hardware wallets a wallet can sign with: (id kept in the wallet file,
 /// name shown).
-pub const DEVICES: [(&str, &str); 5] = [
+pub const DEVICES: [(&str, &str); 6] = [
     ("passport", "Passport"),
     ("bitbox02", "BitBox02"),
     ("trezor", "Trezor"),
     ("ledger", "Ledger"),
     ("tapsigner", "TAPSIGNER"),
+    ("tangem", "Tangem"),
 ];
 
 /// Whether device `id` has a screen to show addresses on (a TAPSIGNER
-/// has none).
+/// and a Tangem card have none).
 pub fn has_screen(id: &str) -> bool {
-    is_hardware(id) && id != "tapsigner"
+    is_hardware(id) && id != "tapsigner" && id != "tangem"
 }
 
 /// A seed in a key file of its own is recorded like a device:

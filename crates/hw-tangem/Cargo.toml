@@ -4,9 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Tangem cards for Gallium Signer: its card protocol and session encryption (our own code from Tangem's open-source SDK, over gallium-nfc)."
+description = "Tangem cards for Gallium Signer: Tangem Wallet cards as a hardware wallet: card protocol, session encryption, driver (our own code from Tangem's open-source SDK, over gallium-nfc)."
 
 [dependencies]
+gallium-core.workspace = true
+gallium-hw.workspace = true
 gallium-nfc.workspace = true
 bitcoin.workspace = true
 aes.workspace = true

@@ -5455,6 +5455,16 @@ private keys.",
                 &format!("{name}'s code (CVC):\nthe digits on its back."),
                 again.then_some("wrong code, try again"),
             ),
+            Ask::AccessCode { again } => password(
+                "ACCESS CODE",
+                &format!("{name}'s access code:\nthe one set in its app."),
+                again.then_some("wrong code, try again"),
+            ),
+            Ask::Passcode { again } => password(
+                "PASSCODE",
+                &format!("{name}'s passcode\nfor signing."),
+                again.then_some("wrong code, try again"),
+            ),
         };
         self.ui.set_password(SharedString::new());
         self.show(LED_ALERT, vec![page]);

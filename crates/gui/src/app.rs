@@ -101,7 +101,14 @@ struct MsRow {
 
 /// The hardware wallets a multisig key row can read (`MsKey.device`; the
 /// same order as the device lists of the keys page in wizards.slint).
-const MS_DEVICES: [&str; 5] = ["bitbox02", "trezor", "ledger", "passport", "tapsigner"];
+const MS_DEVICES: [&str; 6] = [
+    "bitbox02",
+    "trezor",
+    "ledger",
+    "passport",
+    "tapsigner",
+    "tangem",
+];
 
 /// A SATSCARD as read for a sweep.
 struct SatscardRead {
@@ -195,6 +202,7 @@ fn wizard_device(card: i32) -> Option<&'static str> {
         3 => Some("ledger"),
         4 => Some("passport"),
         5 => Some("tapsigner"),
+        6 => Some("tangem"),
         _ => None,
     }
 }
@@ -5399,7 +5407,7 @@ impl App {
     }
 
     /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
-    /// the signer, 2..=6 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 7 a
+    /// the signer, 2..=7 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 8 a
     /// key file here. Its seed or device is then checked to give the
     /// imported key.
     fn ms_place(&mut self, i: i32, v: i32) {
@@ -5430,7 +5438,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            7 => MsRow {
+            8 => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -5441,7 +5449,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=6 => MsRow {
+            2..=7 => MsRow {
                 source: 3,
                 device: v - 2,
                 status: format!("Read the key: the device must be [{fp}]"),
@@ -5848,7 +5856,7 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
-                    4 => 7,
+                    4 => 8,
                     _ => 0,
                 },
                 own_file: r.own_file,
@@ -6425,8 +6433,9 @@ impl App {
                     "passport" => "Air-gapped: QR codes, read with the camera",
                     "bitbox02" | "trezor" | "ledger" => "Over USB",
                     "tapsigner" => "NFC card (also SATSCHIP); no screen",
+                    "tangem" => "NFC card or ring; no screen",
                     "camera" => "Reads QR codes, e.g. Passport's",
-                    "nfc" => "Card readers: TAPSIGNER, SATSCARD",
+                    "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem",
                     _ => "",
                 }
                 .into(),
@@ -7111,6 +7120,7 @@ impl App {
             switch("trezor", "Trezor", false),
             switch("ledger", "Ledger", false),
             switch("tapsigner", "TAPSIGNER", true),
+            switch("tangem", "Tangem", true),
             switch("camera", "Camera", true),
             switch("nfc", "NFC", false),
         ]);

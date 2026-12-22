@@ -1,5 +1,5 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02, Trezor, Ledger over USB; TAPSIGNER over NFC). Each device's
+//! (BitBox02, Trezor, Ledger over USB; TAPSIGNER and Tangem over NFC). Each device's
 //! driver is a crate of its own (`gallium-hw-bitbox`, …) holding its
 //! vendor library or protocol; the signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.
@@ -102,6 +102,12 @@ pub enum Ask {
     /// An NFC card's code (a SATSCARD's or TAPSIGNER's CVC); `again`
     /// after a wrong one.
     CardCode { again: bool },
+    /// A Tangem card's access code (any text its owner chose); `again`
+    /// after a wrong one.
+    AccessCode { again: bool },
+    /// A Tangem card's passcode for signing, if its owner set one;
+    /// `again` after a wrong one.
+    Passcode { again: bool },
 }
 
 /// The signer's side of a driver call.

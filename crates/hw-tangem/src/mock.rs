@@ -274,11 +274,11 @@ mod tests {
 
     const ACCOUNT: [u32; 3] = [0x8000_0054, 0x8000_0000, 0x8000_0000];
 
-    fn session(m: Mock) -> Session<Mock> {
+    fn session(m: Mock) -> Session<'static, Mock> {
         Session::open(m).unwrap().unwrap()
     }
 
-    fn whole(m: Mock) -> (Session<Mock>, Xpriv) {
+    fn whole(m: Mock) -> (Session<'static, Mock>, Xpriv) {
         let master = m.master(3);
         let card = m.card_key();
         let mut s = session(m);

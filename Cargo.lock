@@ -2123,6 +2123,8 @@ version = "1.0.0"
 dependencies = [
  "aes",
  "bitcoin",
+ "gallium-core",
+ "gallium-hw",
  "gallium-nfc",
  "getrandom 0.4.4",
  "thiserror 2.0.21",

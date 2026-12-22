@@ -37,14 +37,17 @@ serde.workspace = true
 png = { version = "0.18", optional = true }
 
 [features]
-default = ["bitbox", "trezor", "ledger", "cktap"]
+default = ["bitbox", "trezor", "ledger", "cktap", "tangem"]
 # Hardware wallets, one feature each (the driver crate and its vendor
 # library or protocol come with it): USB ones, and Coinkite's NFC cards
-# (TAPSIGNER, SATSCARD).
+# (TAPSIGNER, SATSCARD) and Tangem cards (the Tangem crate is always
+# linked: `--nfc` and `--tangem` name its cards; the feature adds the
+# driver).
 bitbox = ["dep:gallium-hw-bitbox"]
 trezor = ["dep:gallium-hw-trezor"]
 ledger = ["dep:gallium-hw-ledger"]
 cktap = ["dep:gallium-hw-cktap"]
+tangem = []
 # `--ledger-emulator PORT` (demo mode with Speculos) and the sandbox's
 # loopback exception for it. Never in release builds (`make demo`,
 # `make macos DEMO=1`).

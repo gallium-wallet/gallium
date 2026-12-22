@@ -262,7 +262,7 @@ global Devices {
         { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
         { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
         { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
-        { mark: "TG", title: "Tangem", detail: "Card or ring. Needs an NFC reader.", badge: "NFC · later", enabled: false },
+        { mark: "TG", title: "Tangem", detail: "Tangem Wallet card or ring, tapped on an NFC reader with its access code. No screen: check on the signer.", badge: "NFC", enabled: true },
     ];
     out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6]];
     out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "TAPSIGNER", "Tangem"];
@@ -301,7 +301,7 @@ global Starts {
     out property <[WizOption]> import-cards: [
         { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
-        { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger, Passport or TAPSIGNER: its accounts are found and watched; it signs.", badge: "", enabled: true },
+        { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger, Passport, TAPSIGNER or Tangem: its accounts are found and watched; it signs.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "→", title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
@@ -792,7 +792,7 @@ export component WalletWizard inherits Window {
                         }
                         if k.pasted: ComboBox {
                             width: 230px;
-                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Key file here"];
+                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Key file here"];
                             current-index: k.place;
                             enabled: !k.busy;
                             selected => { root.ms-place(i, self.current-index); }
@@ -824,7 +824,7 @@ export component WalletWizard inherits Window {
                         }
                         if !k.pasted && k.source == 3: ComboBox {
                             width: 230px;
-                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)"];
+                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
                             current-index: k.device;
                             enabled: !k.busy;
                             selected => { root.ms-device(i, self.current-index); }
@@ -1243,6 +1243,25 @@ export component WalletWizard inherits Window {
                         howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card on it, then type its code (the CVC on its back, or the one you set) on Gallium Signer. A SATSCHIP works the same way. A new card is set up first in another app (it makes its key and backup there).";
                         status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the TAPSIGNER's accounts.";
                         extra: "The signer checks that the card is a genuine Coinkite card and reads only public keys (native and nested segwit; it cannot do taproot). The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy;
+                            clicked => { root.scan-device(); }
+                        }
+                    }
+                }
+
+                if root.page == 4 && root.source == 2 && root.device == 6: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "Tangem";
+                        howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card or ring on it, then type its access code (the one set in Tangem's app) on Gallium Signer. Any card of a backup set will do. A new card is set up first in Tangem's app (it makes its wallet there).";
+                        status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Tangem card's accounts.";
+                        extra: "The access code goes to the card only in an encrypted session. The signer reads only public keys of the card's Bitcoin wallet (native and nested segwit; not taproot), derived on the card. The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
                     }
                     HorizontalLayout {
                         alignment: start;

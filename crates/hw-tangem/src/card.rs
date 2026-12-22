@@ -274,7 +274,7 @@ impl Wallet {
 }
 
 /// A Tangem card on a reader, its applet selected.
-pub struct Session<L: Link> {
+pub struct Session<'p, L: Link> {
     link: L,
     code: Zeroizing<[u8; 32]>,
     passcode: Zeroizing<[u8; 32]>,
@@ -283,10 +283,10 @@ pub struct Session<L: Link> {
     key: Option<Zeroizing<[u8; 32]>>,
     card: Option<CardInfo>,
     /// Told the security delay left (centiseconds); false stops.
-    pause: Box<dyn FnMut(u32) -> bool + Send>,
+    pause: Box<dyn FnMut(u32) -> bool + Send + 'p>,
 }
 
-impl<L: Link> std::fmt::Debug for Session<L> {
+impl<L: Link> std::fmt::Debug for Session<'_, L> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Session")
             .field("mode", &self.mode)
@@ -295,9 +295,9 @@ impl<L: Link> std::fmt::Debug for Session<L> {
     }
 }
 
-impl<L: Link> Session<L> {
+impl<'p, L: Link> Session<'p, L> {
     /// Selects the Tangem applet: `None` if this is not a Tangem card.
-    pub fn open(mut link: L) -> Result<Option<Session<L>>, Error> {
+    pub fn open(mut link: L) -> Result<Option<Session<'p, L>>, Error> {
         let mut a = vec![0x00, 0xA4, 0x04, 0x00, AID.len() as u8];
         a.extend_from_slice(&AID);
         if !link.transmit(&a)?.ok() {
@@ -316,7 +316,7 @@ impl<L: Link> Session<L> {
 
     /// Called with the security delay left (centiseconds) while the card
     /// makes the user wait; returning false gives up.
-    pub fn on_pause(&mut self, f: impl FnMut(u32) -> bool + Send + 'static) {
+    pub fn on_pause(&mut self, f: impl FnMut(u32) -> bool + Send + 'p) {
         self.pause = Box::new(f);
     }
 

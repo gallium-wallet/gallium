@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC) |
+| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings before COS 8 (NFC) |
 
 
 ## Wallets
@@ -426,8 +426,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 
 All devices are driven by the signer (USB, camera, NFC reader); the main
 app knows device ids and names only (`core::types::DEVICES`: passport,
-bitbox02, trezor, ledger, tapsigner). The device screen is the trust
-anchor; a TAPSIGNER has none (`core::types::has_screen`), so its wallets
+bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
+anchor; a TAPSIGNER and a Tangem card have none (`core::types::has_screen`), so their wallets
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`gallium_hw::check_signatures`)
@@ -442,6 +442,7 @@ for exactly the reviewed transaction before it is kept.
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
+| Tangem Wallet cards and rings, firmware 4.39 to before 8.59 | NFC card on a USB PC/SC reader (APDU, TLV) | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
 
 Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
 `TESTS.md` §2.
@@ -451,7 +452,7 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
   `hidapi`, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
   on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device: only
-  `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`.
+  `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
   signer's Settings → Devices): each device this build supports (Passport
@@ -467,7 +468,7 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   (Devices)"). The camera off is never opened or listed (the camera
   picker shows "Camera off", `--cameras` and `--camera-test` say so), so
   no QR code is read. NFC off turns off every card on a reader: the
-  TAPSIGNER gets no driver and SATSCARD reads are refused ("NFC is turned
+  TAPSIGNER and Tangem get no driver and SATSCARD reads are refused ("NFC is turned
   off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
@@ -584,7 +585,7 @@ carrying a CBOR map each way), over `crates/nfc`.
   fingerprint of one that derives) and, on a card that derives, the
   m/84'/0'/0' key each secp256k1 wallet gives. Firmware 8.59 and later
   (Tangem's newer protocol) and before 4.0 are named as not supported.
-  Tangem cards are not yet a hardware wallet in Gallium.
+  Tangem as a hardware wallet: see "Tangem" below.
 - **Checks** on every card: its status (protocol 1; versions and
   addresses shown printable and cut), its certificate chain from its own
   key to Coinkite's factory root (`card::FACTORY_ROOT`, after it signs
@@ -614,6 +615,42 @@ carrying a CBOR map each way), over `crates/nfc`.
   unsealed slot (`dump` with the code). See "Wallets" → "Sweep a
   SATSCARD".
 
+### Tangem
+
+`crates/hw-tangem` (id `tangem`): Tangem's card protocol before COS 8
+written from Tangem's open-source SDK (applet `A0 00 00 08 12 01 02 08`,
+TLV in extended-length APDUs), over `crates/nfc`. New / Import →
+Hardware wallet → Tangem, multisig key "Tangem (NFC)".
+
+- **Opening the card**: the signer waits for a card on a reader as for a
+  TAPSIGNER and reads it (`READ`); other cards are named and passed over
+  ("not a Tangem card", "a Tangem card Gallium cannot use (…)": firmware
+  8.59 and later, before 4.0). If the owner set an access code (the card
+  says so from firmware 4.33; earlier ones are tried with the default
+  code first) it is typed on the signer ("ACCESS CODE", `Ask::AccessCode`,
+  any text; a wrong one is asked again) and sent only in a Strong session
+  (ECDH on secp256k1, AES-256-CBC). The card's security delays after
+  wrong codes are sat out ("WAIT n s"; ✕ stops). A card that does not
+  derive keys (firmware before 4.39 or HD wallets off) is refused, and so
+  is one without a secp256k1 wallet with a chain code ("create one in
+  Tangem's app first"). The first such wallet is the one used; its
+  master fingerprint is that of its key, so any card of a backup set
+  opens the same wallet.
+- **Accounts**: native and nested segwit and legacy (taproot is left
+  out: the card's ECDSA wallet is used), each account key and its parent
+  derived on the card. A multisig key: any hardened path.
+- **Signing**: for each input with a `bip32_derivation` of the wallet's
+  fingerprint, the sighash its script needs; inputs are grouped by key,
+  the card derives the key at the input's path, which must be the key
+  the PSBT names, then signs up to ten digests a command (`Sign`); each
+  signature is made low-S and checked against that key, and all are
+  checked against the PSBT. If the owner set a passcode for signing, it
+  is typed on the signer ("PASSCODE", `Ask::Passcode`) and sent in a
+  Strong session. Messages are signed the same way (the recovery id
+  found from the card's key). Multisig signing as single-key. No screen:
+  showing an address on it is refused. The card's own key is not checked
+  against Tangem (`AttestCardKey` is only in `--tangem`).
+
 ### Ledger
 
 `crates/hw-ledger` (id `ledger`), Ledger's `ledger_bitcoin_client`
@@ -637,7 +674,7 @@ carrying a CBOR map each way), over `crates/nfc`.
 Sign / verify message (Tools), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
-the software signer, Passport, BitBox02, Trezor and Ledger (no taproot without BIP-322).
+the software signer, Passport, BitBox02, Trezor, Ledger, TAPSIGNER and Tangem (no taproot without BIP-322).
 
 ## Demo mode
 

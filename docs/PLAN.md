@@ -12,13 +12,8 @@ The reader code and Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) are
 built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and SATSCARD");
 still to do:
 
-- **Tangem (`crates/hw-tangem`)**: Tangem Wallet cards and rings, from
-  Tangem's open-source SDK (TLV over APDU, its session encryption):
-  read the card, its secp256k1 wallet's account keys (derived on the
-  card), sign sighashes (blind), each signature checked. The access code
-  is typed on the signer. The author's card has firmware 6.33r (the
-  protocol before COS 8: TLV, optional Fast/Strong AES session).
-  No emulator: tried on the author's card.
+- **Tangem**: signing tried on the author's card (built: see `FEATURES.md`,
+  "Hardware wallets" → "Tangem"; no emulator).
 - **Is it genuine?** (agreed 2026-12-22) Without the network the card
   only proves it holds its key (`AttestCardKey`). The full check is
   offered, not run unasked: the signer explains what it does (the app

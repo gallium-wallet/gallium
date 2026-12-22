@@ -170,8 +170,9 @@ fn fill_devices(w: &SignerSettings, note: &str) {
         .map(|(id, name)| DeviceRow {
             name: match id {
                 "camera" => "Camera (reads QR codes, e.g. Passport's)".into(),
-                "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD)".into(),
+                "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD, Tangem)".into(),
                 "tapsigner" => "TAPSIGNER (NFC card, no screen)".into(),
+                "tangem" => "Tangem (NFC card, no screen)".into(),
                 _ => name.into(),
             },
             on: !crate::hw::is_off(id),

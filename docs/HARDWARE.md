@@ -18,6 +18,7 @@ messages.
 | by 2026-12-20 | BitBox02 | everything | works |
 | by 2026-12-20 | Foundation Passport | everything (accounts from Envoy and Sparrow exports read with the Mac's camera, Verify Address, signing, messages) | works |
 | by 2026-12-20 | Trezor and BitBox02 | multisig: New wallet → Multisig vault with device keys, signing | works |
+| 2026-12-22 | Foundation Passport | multisig setup: taken right after the key export (Connect Wallet → Sparrow, the key read with the Mac's camera, then Passport offered to scan Gallium's setup code) | works |
 | 2026-12-22 | Foundation Passport | multisig: key read in the Multisig vault wizard, setup imported on Passport, address verified on Passport, addresses match (signing not tried yet) | works |
 | 2026-12-22 | ACS ACR1252U reader, Tangem card of a backup set (firmware 6.33r, an access code set) | Gallium (ece8fb6): wizard → Tangem → Is it genuine? → Check it on the signer: card read, key proven, Tangem's server answered, the signer's check passed (genuine) | works |
 | 2026-12-22 | ACS ACR1252U reader, Tangem card of a backup set (firmware 6.33r, an access code set) | Gallium (6ae3d13): New → Hardware wallet → Tangem, accounts read, wallet created and its history found; a message signed and verified; a transaction signed; access code right, wrong and empty; the card taken off and another card laid on | works |

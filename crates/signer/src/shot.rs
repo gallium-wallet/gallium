@@ -3,7 +3,8 @@
 
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
@@ -13,15 +14,19 @@ use crate::Preview;
 
 struct ShotPlatform {
     window: Rc<MinimalSoftwareWindow>,
-    start: Instant,
 }
+
+/// The shots' own clock (milliseconds): it moves only when a shot is taken,
+/// a second at a time, so every animation (the keyboard drawer fading, the
+/// device's height) has ended before the picture is drawn.
+static CLOCK_MS: AtomicU64 = AtomicU64::new(0);
 
 impl Platform for ShotPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.window.clone())
     }
     fn duration_since_start(&self) -> Duration {
-        self.start.elapsed()
+        Duration::from_millis(CLOCK_MS.load(Ordering::Relaxed))
     }
 }
 
@@ -37,6 +42,7 @@ fn save_sized(win: &MinimalSoftwareWindow, path: &Path, width: f32, height: f32)
         scale_factor: SCALE,
     });
     win.set_size(PhysicalSize::new(w, h));
+    CLOCK_MS.fetch_add(1000, Ordering::Relaxed);
     let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
     for _ in 0..3 {
         slint::platform::update_timers_and_animations();
@@ -63,7 +69,6 @@ pub fn run(dir: &str) {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(ShotPlatform {
         window: window.clone(),
-        start: Instant::now(),
     }))
     .expect("platform");
     let p = Preview::new(false).expect("window");

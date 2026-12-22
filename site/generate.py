@@ -366,7 +366,11 @@ class Site:
                               severity=i["severity"],
                               href=self.doc_link("SECURITY.md", i["heading"]))
                        for i in issues)
-        return render("issues.html", rows=rows, count=len(issues))
+        note = self.data.get("issues_note") or {}
+        link = self.source(note, "issues_note")
+        return render("issues.html", rows=rows, count=len(issues),
+                      note=inline(self.need(note, "text", "issues_note")),
+                      source=self.source_link(link))
 
     def accepted(self):
         items = bold_bullets(self.docs["ARCHITECTURE.md"], "What the trust model accepts")

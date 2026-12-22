@@ -142,6 +142,11 @@
     { "name": "Windows", "text": "x86-64 and aarch64, built from source. The signer's network and program sandbox is not enforced on Windows yet.", "source": "SECURITY.md#S3 — Windows: the signer's sandbox is not enforced (high)" }
   ],
 
+  "issues_note": {
+    "text": "**What these issues cost at worst:** each takes away part of what Gallium adds on top of a wallet that runs as one program, where network code, wallet files, password prompts and signing share one process with no sandbox. None leaves Gallium below such a wallet: a compromised app gains what that wallet's own process has anyway, encrypted wallets stay sealed under their passwords, and the sandbox gaps are in a sandbox a one-program wallet does not have.",
+    "source": "SECURITY.md#What the issues cost at worst"
+  },
+
   "protections": [
     { "title": "Signer sandbox", "text": "On macOS (Seatbelt) and Linux (seccomp) the signer cannot open internet sockets or start programs; no debugging and no core dumps. Windows does not enforce it yet (see the open issues below).", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)" },
     { "title": "Every server claim checked", "text": "txids computed locally, amounts from verified parents, unconfirmed spends of your coins must be validly signed by your key, amounts above 21 M BTC refused.", "source": "FEATURES.md#Server trust model" },

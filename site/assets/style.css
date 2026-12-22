@@ -111,6 +111,8 @@ article h4 { font-size: 1.02rem; }
 
 /* Security */
 .protection { border-left: 3px solid var(--green); }
+.worst { background: #eef7f1; border-left: 3px solid var(--green); padding: 14px 18px; border-radius: 10px; max-width: 900px; color: #2d3a32; }
+.worst .src { margin: 0 0 0 6px; }
 table.issues { width: 100%; border-collapse: collapse; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 0.94rem; }
 .issues th, .issues td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .issues th { background: var(--alt); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }

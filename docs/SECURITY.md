@@ -14,6 +14,29 @@ Severity: **high** breaks the app/signer separation or the signer's
 sandbox; **medium** weakens a protection under a stated condition;
 **low** needs local file access already, or only degrades service.
 
+## What the issues cost at worst
+
+Every issue below takes away part of a protection Gallium adds on top of
+a wallet that runs as one program, where the network code, the wallet
+files, the password prompts and the signing share one process and no
+sandbox. None of them leaves Gallium below that:
+
+- **S1** gives a compromised app what such a wallet's own process has
+  anyway: the wallet files (encrypted ones still sealed under their
+  password, `crates/store`), the keys of wallets kept without a password,
+  and the means to ask for a password with a screen of its own. The
+  policy and approval log it can rewrite or roll back are protections a
+  one-process wallet does not have.
+- **S2–S5** are gaps in the signer's sandbox (`crates/harden`); a
+  one-process wallet runs its keys with no sandbox at all.
+- **S9**: on Windows, Gallium's files get the permissions any file
+  written in that folder gets.
+- **S14** and **S15** let a compromised app stop the devices or the
+  signer; nothing is signed or revealed by them.
+
+The severities measure how much of the separation an issue takes away,
+not a risk beyond that of a one-process wallet.
+
 ## Process isolation
 
 ### S1 — The main app can read and write everything the signer keeps (high)

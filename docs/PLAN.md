@@ -11,9 +11,11 @@ here.
 Built (see `FEATURES.md`, "Multisig" → "On Passport"); still to do:
 
 - The setup file saved for microSD (it is shown as QR codes and as text
-  in Information only).
-- Whether Passport takes the setup straight after its export or later
-  from its own multisig menu: tried on the author's Passport.
+  in Information only): "Save to microSD…" in Information → Backup /
+  use elsewhere lists the mounted drives and writes `<wallet name>.txt`
+  to the chosen drive's top folder; the drive listing the signer uses
+  for key files moves to a crate both can use (2026-12-22, the author's
+  choice).
 
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 

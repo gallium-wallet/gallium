@@ -13,7 +13,7 @@ use bitcoin::{Network, PrivateKey};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::electrum::SeedType;
+use crate::electrum::{OldKeys, SeedType};
 
 /// A saved Electrum seed type; an unknown one is refused.
 fn seed_type(s: Option<&str>) -> Result<Option<SeedType>, String> {
@@ -26,6 +26,9 @@ pub struct Secrets {
     /// The words are an Electrum seed of this type (else BIP39).
     pub electrum: Option<SeedType>,
     pub master: Option<Xpriv>,
+    /// An old Electrum seed's keys (legacy, not BIP32): then the words
+    /// are that seed and there is no `master`.
+    pub old: Option<OldKeys>,
     /// Imported keys; matched to keychains by public key.
     pub imported: Vec<PrivateKey>,
     /// More seeds, for multisig wallets holding several of their keys
@@ -70,6 +73,9 @@ pub struct SecretsData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrum: Option<String>,
     pub master: Option<String>,
+    /// An old Electrum seed's stretched key, as an uncompressed WIF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<String>,
     pub imported: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<MoreSeedData>,
@@ -94,6 +100,7 @@ impl Drop for SecretsData {
     fn drop(&mut self) {
         self.mnemonic.zeroize();
         self.master.zeroize();
+        self.old.zeroize();
         for s in &mut self.imported {
             s.zeroize();
         }
@@ -118,9 +125,26 @@ impl Secrets {
             mnemonic: None,
             electrum: None,
             master: None,
+            old: None,
             imported: Vec::new(),
             more: Vec::new(),
         }
+    }
+
+    /// Whether these hold a seed: a BIP32 master, or an old Electrum
+    /// seed's keys.
+    pub fn has_seed(&self) -> bool {
+        self.master.is_some() || self.old.is_some()
+    }
+
+    /// The first seed's fingerprint: its master's, or for an old
+    /// Electrum seed Electrum's (of its master public key).
+    pub fn fingerprint(&self) -> Option<bitcoin::bip32::Fingerprint> {
+        let secp = bitcoin::secp256k1::Secp256k1::signing_only();
+        self.master
+            .as_ref()
+            .map(|m| m.fingerprint(&secp))
+            .or_else(|| self.old.as_ref().map(|o| o.mpk.fingerprint()))
     }
 
     /// Every master key: the first seed's and the further ones'.
@@ -132,9 +156,18 @@ impl Secrets {
 
     /// Adds `other`'s seed(s) and keys to these (a multisig wallet made
     /// from several seeds).
+    /// An old Electrum seed is only ever the first seed (it is no
+    /// multisig key): taken when these hold none yet.
     pub fn absorb(&mut self, mut other: Secrets) {
+        if !self.has_seed()
+            && let Some(old) = other.old.take()
+        {
+            self.old = Some(old);
+            self.mnemonic = other.mnemonic.take();
+            self.electrum = other.electrum.take();
+        }
         if let Some(master) = other.master.take() {
-            if self.master.is_none() {
+            if !self.has_seed() {
                 self.master = Some(master);
                 self.mnemonic = other.mnemonic.take();
                 self.electrum = other.electrum.take();
@@ -155,6 +188,7 @@ impl Secrets {
             mnemonic: self.mnemonic.as_ref().map(|m| m.to_string()),
             electrum: self.electrum.map(|t| t.name().to_string()),
             master: self.master.map(|m| m.to_string()),
+            old: self.old.as_ref().map(|o| o.to_wif().to_string()),
             imported: self
                 .imported
                 .iter()
@@ -178,9 +212,24 @@ impl Secrets {
 
     pub fn from_data(d: &SecretsData) -> Result<Self, String> {
         use std::str::FromStr;
+        let electrum = seed_type(d.electrum.as_deref())?;
+        let old = d
+            .old
+            .as_deref()
+            .map(|w| {
+                OldKeys::from_wif(&bitcoin::secp256k1::Secp256k1::signing_only(), w)
+                    .map_err(|e| format!("old Electrum seed key: {e}"))
+            })
+            .transpose()?;
+        if old.is_some() != (electrum == Some(SeedType::Old))
+            || (old.is_some() && d.master.is_some())
+        {
+            return Err("an old Electrum seed needs its key and no master key".into());
+        }
         Ok(Secrets {
             mnemonic: d.mnemonic.clone().map(Zeroizing::new),
-            electrum: seed_type(d.electrum.as_deref())?,
+            electrum,
+            old,
             master: d
                 .master
                 .as_deref()

@@ -19,6 +19,31 @@ pub fn single_wallet() -> (Wallet, Secrets) {
         .expect("test seed")
 }
 
+/// Electrum's old (1.x, legacy) test seed.
+pub const OLD_SEED: &str =
+    "early given garden bond decay curtain companion random storm chair learn lust";
+
+/// A wallet of an old Electrum seed (legacy, not BIP32), and its secrets.
+pub fn electrum_old_wallet() -> (Wallet, Secrets) {
+    use gallium_core::electrum::{self, Keys, SeedType};
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let Ok(Keys::Old(old)) = electrum::keys(&secp, OLD_SEED, "", bitcoin::Network::Bitcoin)
+    else {
+        panic!("an old seed")
+    };
+    let mut w = Wallet::seeded("old", Chain::Mainnet);
+    w.add_electrum_old(old.mpk);
+    let s = Secrets {
+        mnemonic: Some(zeroize::Zeroizing::new(OLD_SEED.into())),
+        electrum: Some(SeedType::Old),
+        master: None,
+        old: Some(old),
+        imported: Vec::new(),
+        more: Vec::new(),
+    };
+    (w, s)
+}
+
 /// A 2-of-3 policy over the test seeds, and secrets holding two of them.
 pub fn multisig() -> (Policy, Secrets) {
     let secp = bitcoin::secp256k1::Secp256k1::new();

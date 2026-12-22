@@ -4,7 +4,8 @@
 //!
 //! The main app only ever sees a wallet's public data. When it saves, the
 //! signer checks that the data names the same keys (accounts by xpub,
-//! imported keys by public key) as the file, plus keys the signer itself
+//! imported keys by public key, an old Electrum seed by its master public
+//! key) as the file, plus keys the signer itself
 //! added in this session. So a compromised main app cannot slip its own
 //! xpub into a wallet; the vault is always the signer's own.
 
@@ -61,6 +62,10 @@ pub enum KeyId {
         threshold: u32,
         keys: Vec<String>,
     },
+    /// An old Electrum seed (legacy): its master public key.
+    ElectrumOld {
+        mpk: String,
+    },
 }
 
 fn key_id(k: &KeychainData) -> Result<KeyId, String> {
@@ -88,6 +93,7 @@ fn key_id(k: &KeychainData) -> Result<KeyId, String> {
                 .ok_or_else(|| format!("keychain {}: incomplete", k.name))?,
             keys: k.keys.clone(),
         }),
+        "electrum_old" => Ok(KeyId::ElectrumOld { mpk: s(&k.pubkey)? }),
         other => Err(format!("unknown keychain kind {other}")),
     }
 }
@@ -196,6 +202,10 @@ impl OpenWallet {
                 KeyId::Imported { pubkey } => format!("key {}…", &pubkey[..pubkey.len().min(12)]),
                 KeyId::Address { address } => format!("address {address}"),
                 KeyId::Multisig { .. } => "multisig".to_string(),
+                KeyId::ElectrumOld { mpk } => format!(
+                    "old Electrum seed {}…",
+                    mpk.chars().take(12).collect::<String>()
+                ),
             };
             return Err(format!("the signer does not know {what}: not saved"));
         }
@@ -479,6 +489,7 @@ impl HeldSeed {
                 mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
                 electrum: None,
                 master: Some(master),
+                old: None,
                 imported: Vec::new(),
                 more: Vec::new(),
             },
@@ -494,23 +505,27 @@ impl HeldSeed {
     pub fn electrum(phrase: &str, passphrase: &str, chain: Chain) -> Result<HeldSeed, String> {
         use gallium_core::electrum::{self, Keys};
         let t = electrum::seed_type(phrase).ok_or("not an Electrum seed")?;
-        if electrum::account(t).is_none() {
-            return Err(format!("{}: not supported yet", t.label()));
-        }
         let secp = bitcoin::secp256k1::Secp256k1::new();
-        let master =
+        let (master, old) =
             match electrum::keys(&secp, phrase, passphrase, chain.network()).map_err(err)? {
-                Keys::Standard(k) | Keys::Segwit(k) => k.master,
-                _ => return Err(format!("{}: not supported yet", t.label())),
+                Keys::Standard(k) | Keys::Segwit(k) => (Some(k.master), None),
+                Keys::Old(k) => (None, Some(k)),
+                Keys::TwoFa(_) => return Err(format!("{}: not supported yet", t.label())),
             };
+        let fingerprint = match (&master, &old) {
+            (Some(m), _) => m.fingerprint(&secp),
+            (_, Some(o)) => o.mpk.fingerprint(),
+            _ => unreachable!("one of the two"),
+        };
         Ok(HeldSeed {
-            fingerprint: master.fingerprint(&secp).to_string(),
+            fingerprint: fingerprint.to_string(),
             secrets: Secrets {
                 mnemonic: Some(zeroize::Zeroizing::new(
                     electrum::normalize(phrase).to_string(),
                 )),
                 electrum: Some(t),
-                master: Some(master),
+                master,
+                old,
                 imported: Vec::new(),
                 more: Vec::new(),
             },
@@ -536,6 +551,7 @@ impl HeldSeed {
                 mnemonic: None,
                 electrum: None,
                 master: Some(master),
+                old: None,
                 imported: Vec::new(),
                 more: Vec::new(),
             },
@@ -555,7 +571,7 @@ impl HeldSeed {
         if !header.network.eq_ignore_ascii_case(chain.name()) {
             return Err(format!("that key file is for {}", header.network));
         }
-        if secrets.master.is_none() {
+        if !secrets.has_seed() {
             return Err("that key file holds no seed".into());
         }
         Ok(HeldSeed {
@@ -576,6 +592,7 @@ impl HeldSeed {
                 mnemonic: None,
                 electrum: None,
                 master: None,
+                old: None,
                 imported: keys,
                 more: Vec::new(),
             },
@@ -624,6 +641,7 @@ impl HeldSeed {
                 path: a.key.path.to_string(),
                 xpub: a.key.xpub.to_string(),
                 fingerprint: a.key.fingerprint.to_string(),
+                old_mpk: None,
             })
             .collect()
     }
@@ -680,6 +698,12 @@ impl HeldSeed {
 
     /// `[fingerprint/path]xpub` at `path` (a multisig key).
     pub fn key_at(&self, path: &str) -> Result<String, String> {
+        if self.secrets.old.is_some() {
+            return Err(format!(
+                "an {} is not BIP32: it cannot be a multisig key",
+                gallium_core::electrum::SeedType::Old.label()
+            ));
+        }
         let master = self.secrets.master.as_ref().ok_or("no seed")?;
         let (_, dp) = parse_path(path)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
@@ -717,8 +741,19 @@ impl HeldSeed {
         Secrets::from_data(&self.secrets.to_data(self.chain.network()))
     }
 
-    /// An Electrum seed's one account, for the main app to look up.
+    /// An Electrum seed's one account, for the main app to look up: an
+    /// old seed's by its master public key.
     pub fn electrum_account_keys(&self) -> Result<Vec<gallium_pipe::AccountKey>, String> {
+        if let Some(old) = &self.secrets.old {
+            return Ok(vec![gallium_pipe::AccountKey {
+                script_type: ScriptType::P2pkh.short().into(),
+                account: 0,
+                path: String::new(),
+                xpub: String::new(),
+                fingerprint: self.fingerprint.clone(),
+                old_mpk: Some(old.mpk.to_hex()),
+            }]);
+        }
         let (path, t) = self
             .secrets
             .electrum
@@ -735,6 +770,7 @@ impl HeldSeed {
             path: path.to_string(),
             xpub: xpub.to_string(),
             fingerprint: self.fingerprint.clone(),
+            old_mpk: None,
         }])
     }
 
@@ -762,6 +798,7 @@ impl HeldSeed {
                     path: path.to_string(),
                     xpub: xpub.to_string(),
                     fingerprint: self.fingerprint.clone(),
+                    old_mpk: None,
                 });
             }
         }
@@ -804,6 +841,23 @@ pub fn seed_wallet(
         ));
     }
     let mut w = Wallet::seeded(name, chain);
+    if let Some(old) = &secrets.old {
+        // An old Electrum seed (legacy): its one keychain, legacy P2PKH.
+        let asked = accounts.iter().all(|a| {
+            ScriptType::parse_single(&a.script_type) == Some(ScriptType::P2pkh)
+                && a.path.as_deref().is_none_or(|p| p.trim().is_empty())
+        });
+        if !asked {
+            return Err(format!(
+                "an {} has one keychain: {}, not BIP32",
+                gallium_core::electrum::SeedType::Old.label(),
+                ScriptType::P2pkh.label()
+            ));
+        }
+        w.add_electrum_old(old.mpk);
+        w.recompute();
+        return Ok(w);
+    }
     if let Some(t) = secrets.electrum {
         // An Electrum seed's wallet has the one account Electrum gives it.
         let (path, st) = gallium_core::electrum::account(t)
@@ -1303,6 +1357,78 @@ mod tests {
         }
         // Not an Electrum seed (BIP39's test words).
         assert!(HeldSeed::electrum("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", "", Chain::Mainnet).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An old Electrum seed (Electrum's test phrase): its one legacy
+    /// keychain from the master public key, its first addresses, other
+    /// accounts and multisig refused, the seed kept through the wallet
+    /// file.
+    #[test]
+    fn electrum_old_seed_wallet() {
+        let dir = tmp();
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let words = "early given garden bond decay curtain companion random storm chair learn lust";
+        assert!(HeldSeed::electrum(words, "x", Chain::Mainnet).is_err());
+        let held = HeldSeed::electrum(words, "", Chain::Mainnet).unwrap();
+        assert!(held.secrets.master.is_none() && held.secrets.old.is_some());
+        let keys = held.electrum_account_keys().unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            (
+                keys[0].script_type.as_str(),
+                keys[0].path.as_str(),
+                keys[0].xpub.as_str()
+            ),
+            ("legacy", "", "")
+        );
+        let mpk = keys[0].old_mpk.clone().unwrap();
+        assert!(mpk.starts_with("8ecdca16d021e997"));
+        assert_eq!(keys[0].fingerprint, held.fingerprint);
+        assert!(held.key_at("48'/0'/0'/2'").unwrap_err().contains("legacy"));
+        let spec = |script: &str, path: Option<&str>| gallium_pipe::AccountSpec {
+            script_type: script.into(),
+            account: 0,
+            path: path.map(String::from),
+        };
+        for wrong in [spec("segwit", None), spec("legacy", Some("44'/0'/0'"))] {
+            assert!(seed_wallet("O", Chain::Mainnet, &held.secrets, &[wrong]).is_err());
+        }
+        let w = seed_wallet(
+            "O",
+            Chain::Mainnet,
+            &held.secrets,
+            &[spec("legacy", Some(""))],
+        )
+        .unwrap();
+        assert_eq!(w.keychains().len(), 1);
+        let kc = &w.keychains()[0];
+        assert!(kc.is_electrum_old() && kc.name.contains("legacy"));
+        let addr = |c| {
+            kc.derive_address(&secp, c, 0, bitcoin::Network::Bitcoin)
+                .unwrap()
+                .0
+                .to_string()
+        };
+        assert_eq!(
+            (addr(false), addr(true)),
+            (
+                "1BjZwfcsFcS6NKiLTWZrSCb7AQTiNDtzgK".to_string(),
+                "14dEHoXTPk67jws7FtsVHfnhVpeonDdXRc".to_string()
+            )
+        );
+
+        let ow =
+            write_with_key_files(&dir, ws.kdf(), w, &held.secrets, &[], 546, Some("pw")).unwrap();
+        let (path, file) = (ow.path.clone(), ow.file.clone());
+        drop(ow);
+        let back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
+        assert!(back.wallet().unwrap().keychains()[0].is_electrum_old());
+        let s = back.secrets().unwrap().unwrap();
+        assert_eq!(s.mnemonic.as_deref().map(|w| w.as_str()), Some(words));
+        assert_eq!(s.electrum, Some(gallium_core::electrum::SeedType::Old));
+        assert_eq!(s.old.as_ref().map(|o| o.mpk.to_hex()), Some(mpk));
         let _ = std::fs::remove_dir_all(dir);
     }
 

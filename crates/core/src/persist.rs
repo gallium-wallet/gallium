@@ -138,7 +138,9 @@ impl SealedVault {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KeychainData {
     pub name: String,
-    /// "account", "imported", "address" (watched, no key) or "multisig".
+    /// "account", "imported", "address" (watched, no key), "multisig" or
+    /// "electrum_old" (an old Electrum seed, legacy: `pubkey` is its
+    /// master public key, 128 hex digits).
     pub kind: String,
     pub path: Option<String>,
     pub script_type: Option<String>,
@@ -374,6 +376,18 @@ impl Wallet {
                 self.keychains[id as usize].name = k.name.clone();
                 Ok(id)
             }
+            "electrum_old" => {
+                let mpk = k
+                    .pubkey
+                    .as_deref()
+                    .and_then(crate::electrum::OldMpk::from_hex)
+                    .ok_or_else(|| corrupt("old Electrum seed without its master public key"))?;
+                let id = self.add_electrum_old(mpk);
+                self.keychains[id as usize].name = k.name.clone();
+                self.derive_to(id, false, k.derived[0]);
+                self.derive_to(id, true, k.derived[1]);
+                Ok(id)
+            }
             "address" => {
                 let a = Address::from_str(k.address.as_deref().unwrap_or(""))
                     .map_err(corrupt)?
@@ -451,6 +465,21 @@ impl Wallet {
                     address: None,
                     wif: None,
                     script_types: script_types.iter().map(|t| t.short().into()).collect(),
+                    derived: k.derived,
+                    threshold: None,
+                    keys: Vec::new(),
+                },
+                KeychainKind::ElectrumOld { mpk } => KeychainData {
+                    name: k.name.clone(),
+                    kind: "electrum_old".into(),
+                    path: None,
+                    script_type: Some(ScriptType::P2pkh.short().into()),
+                    xpub: None,
+                    fingerprint: Some(mpk.fingerprint().to_string()),
+                    pubkey: Some(mpk.to_hex()),
+                    address: None,
+                    wif: None,
+                    script_types: Vec::new(),
                     derived: k.derived,
                     threshold: None,
                     keys: Vec::new(),
@@ -695,6 +724,7 @@ pub fn legacy_secrets(d: &WalletData) -> Option<SecretsData> {
         mnemonic: d.mnemonic.clone(),
         electrum: None,
         master: d.master.clone(),
+        old: None,
         imported: d.keychains.iter().filter_map(|k| k.wif.clone()).collect(),
         more: Vec::new(),
     })

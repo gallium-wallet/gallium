@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -79,8 +79,13 @@ pub struct AccountKey {
     pub account: u32,
     /// `84'/0'/0'` (no `m/`).
     pub path: String,
+    /// Empty for an old Electrum seed (see `old_mpk`).
     pub xpub: String,
     pub fingerprint: String,
+    /// An old Electrum seed's master public key (128 hex digits): not
+    /// BIP32, so no `xpub` or `path`; its script type is `legacy`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_mpk: Option<String>,
 }
 
 /// A private key the signer keeps: its public key (hex), for looking it

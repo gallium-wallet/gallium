@@ -124,11 +124,7 @@ pub fn change_password(
 pub fn unlock(f: &KeyFile, password: &str) -> Result<Secrets, String> {
     let (secrets, _) =
         gallium_store::open_vault(&f.vault, password, &f.header.context()).map_err(err)?;
-    let secp = bitcoin::secp256k1::Secp256k1::new();
-    let fp = secrets
-        .master
-        .as_ref()
-        .map(|m| m.fingerprint(&secp).to_string());
+    let fp = secrets.fingerprint().map(|f| f.to_string());
     if fp.as_deref() != Some(f.header.fingerprint.as_str()) {
         return Err("the key file holds another seed than it says".into());
     }

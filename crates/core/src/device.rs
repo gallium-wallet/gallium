@@ -20,7 +20,7 @@
 //! output is ours only if one of the wallet's own multisig policies (given
 //! by the caller, never taken from the PSBT) derives exactly its script.
 
-use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::hashes::Hash;
 use bitcoin::key::TapTweak;
 use bitcoin::psbt::{Input, Psbt};
@@ -126,6 +126,10 @@ trait Owner {
     ) -> Option<PublicKey>;
     /// Single imported keys (public side).
     fn imported(&self, secp: &Secp256k1<All>) -> Vec<PublicKey>;
+    /// An old Electrum seed's fingerprint, if we hold one.
+    fn old(&self) -> Option<Fingerprint> {
+        None
+    }
 }
 
 impl Owner for Secrets {
@@ -143,6 +147,10 @@ impl Owner for Secrets {
 
     fn imported(&self, secp: &Secp256k1<All>) -> Vec<PublicKey> {
         self.imported.iter().map(|k| k.public_key(secp)).collect()
+    }
+
+    fn old(&self) -> Option<Fingerprint> {
+        self.old.as_ref().map(|o| o.mpk.fingerprint())
     }
 }
 
@@ -205,12 +213,41 @@ impl Owner for Accounts<'_> {
 }
 
 /// The key at `path` of our master with fingerprint `fp`, if we have it.
+/// `change/index` of an origin under an old Electrum seed whose
+/// fingerprint is `old` (Electrum's form: no master, no hardened steps).
+fn old_step(
+    old: Option<Fingerprint>,
+    fp: Fingerprint,
+    path: &DerivationPath,
+) -> Option<(bool, u32)> {
+    match path.as_ref() {
+        [
+            ChildNumber::Normal { index: c },
+            ChildNumber::Normal { index },
+        ] if old == Some(fp) && *c <= 1 => Some((*c == 1, *index)),
+        _ => None,
+    }
+}
+
+/// An origin as shown: `m/…`, or an old Electrum seed's (not BIP32).
+fn origin_text(old: Option<Fingerprint>, fp: Fingerprint, path: &DerivationPath) -> String {
+    match old_step(old, fp, path) {
+        Some((change, index)) => format!("legacy Electrum {}/{index}", change as u8),
+        None => format!("m/{path}"),
+    }
+}
+
 fn derive(
     secp: &Secp256k1<All>,
     s: &Secrets,
     fp: Fingerprint,
     path: &DerivationPath,
 ) -> Option<PrivateKey> {
+    if let Some((change, index)) = old_step(Owner::old(s), fp, path) {
+        // An old Electrum seed's key: its origin is Electrum's, the
+        // master public key's fingerprint and `change/index`.
+        return s.old.as_ref()?.private_key(change, index);
+    }
     let master = s.masters().find(|m| m.fingerprint(secp) == fp)?;
     let mut x = master.derive_priv(secp, path).ok()?;
     let k = x.to_priv();
@@ -247,7 +284,7 @@ fn key_for(
         }
         for st in ScriptType::ALL {
             if script_of(secp, st, &k.public_key(secp), net).as_ref() == Some(spk) {
-                return Some((k, st, format!("m/{path}")));
+                return Some((k, st, origin_text(Owner::old(s), *f, path)));
             }
         }
         k.inner.non_secure_erase();
@@ -263,14 +300,25 @@ fn key_for(
     None
 }
 
-/// Which of our keys a script is (public side): (type, origin).
+/// One of our keys, as a script is found to be (public side).
+struct Owned {
+    script_type: ScriptType,
+    /// As shown (see [`origin_text`]).
+    origin: String,
+    /// A derived key on the internal chain (`…/1/n`); imported keys
+    /// never are.
+    change: bool,
+    compressed: bool,
+}
+
+/// Which of our keys a script is (public side).
 fn owned_for(
     secp: &Secp256k1<All>,
     o: &dyn Owner,
     paths: &[(PublicKey, Fingerprint, DerivationPath)],
     spk: &ScriptBuf,
     net: Network,
-) -> Option<(ScriptType, String)> {
+) -> Option<Owned> {
     for (pk, f, path) in paths {
         let Some(k) = o.pubkey(secp, *f, path) else {
             continue;
@@ -280,14 +328,26 @@ fn owned_for(
         }
         for st in ScriptType::ALL {
             if script_of(secp, st, &k, net).as_ref() == Some(spk) {
-                return Some((st, format!("m/{path}")));
+                let steps = path.as_ref();
+                return Some(Owned {
+                    script_type: st,
+                    origin: origin_text(o.old(), *f, path),
+                    change: steps.len() >= 2
+                        && steps[steps.len() - 2] == ChildNumber::Normal { index: 1 },
+                    compressed: k.compressed,
+                });
             }
         }
     }
     for pk in o.imported(secp) {
         for st in ScriptType::ALL {
             if script_of(secp, st, &pk, net).as_ref() == Some(spk) {
-                return Some((st, "imported key".into()));
+                return Some(Owned {
+                    script_type: st,
+                    origin: "imported key".into(),
+                    change: false,
+                    compressed: pk.compressed,
+                });
             }
         }
     }
@@ -307,7 +367,7 @@ fn owned_multi_keys(
         .filter_map(|(pk, (fp, path))| {
             let pk = PublicKey::new(*pk);
             (keys.contains(&pk) && o.pubkey(secp, *fp, path) == Some(pk))
-                .then(|| (pk, format!("m/{path}")))
+                .then(|| (pk, origin_text(o.old(), *fp, path)))
         })
         .collect()
 }
@@ -401,7 +461,7 @@ fn our_multi_keys(
         }
         if let Some(mut k) = derive(secp, s, *fp, path) {
             if k.public_key(secp) == pk {
-                out.push((k, format!("m/{path}")));
+                out.push((k, origin_text(Owner::old(s), *fp, path)));
             } else {
                 k.inner.non_secure_erase();
             }
@@ -528,9 +588,10 @@ fn review_by(
             &prev.script_pubkey,
             net,
         )
-        .map(|(st, origin)| {
-            vsize += st.input_vbytes();
-            origin
+        .map(|o| {
+            // An uncompressed key is 32 bytes longer.
+            vsize += o.script_type.input_vbytes() + if o.compressed { 0.0 } else { 32.0 };
+            o.origin
         });
         if ours.is_none() {
             vsize += 68.0;
@@ -556,18 +617,16 @@ fn review_by(
         .map(|(o, meta)| {
             let out_paths = paths(&meta.bip32_derivation, &meta.tap_key_origins);
             let multi = multi_output_ours(&secp, policies, &out_paths, &o.script_pubkey);
-            let ours = owned_for(&secp, s, &out_paths, &o.script_pubkey, net)
-                .map(|(_, origin)| origin)
-                .or_else(|| multi.as_ref().map(|(p, _)| p.clone()));
+            let single = owned_for(&secp, s, &out_paths, &o.script_pubkey, net);
             // Change: a derived key on the internal chain (…/1/n). Imported
             // keys are ours but never change.
             let change = match &multi {
                 Some((_, change)) => *change,
-                None => ours.as_deref().is_some_and(|p| {
-                    let parts: Vec<&str> = p.split('/').collect();
-                    p.starts_with("m/") && parts.len() >= 2 && parts[parts.len() - 2] == "1"
-                }),
+                None => single.as_ref().is_some_and(|o| o.change),
             };
+            let ours = single
+                .map(|o| o.origin)
+                .or_else(|| multi.as_ref().map(|(p, _)| p.clone()));
             ReviewOutput {
                 address: Address::from_script(&o.script_pubkey, net)
                     .map(|a| a.to_string())

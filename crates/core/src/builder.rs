@@ -886,11 +886,15 @@ impl Wallet {
         })
     }
 
-    /// Estimated size of spending a coin of address `addr`, signed.
+    /// Estimated size of spending a coin of address `addr`, signed. An
+    /// uncompressed key (legacy only: an old Electrum seed's, or an
+    /// imported one) is 32 bytes longer than the compressed key the
+    /// script type's estimate counts.
     pub fn input_vbytes(&self, addr: AddrId) -> f64 {
         let a = &self.addrs[addr];
         match self.keychains[a.keychain as usize].policy() {
             Some(p) => p.input_vbytes(),
+            None if a.pubkey.is_some_and(|k| !k.compressed) => a.script_type.input_vbytes() + 32.0,
             None => a.script_type.input_vbytes(),
         }
     }

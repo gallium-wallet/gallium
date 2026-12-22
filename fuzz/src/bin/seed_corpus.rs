@@ -178,17 +178,26 @@ fn main() {
     .expect("secrets");
     gallium_core::device::sign(&mut p2s, &one, net).expect("sign");
     let _ = &m_secrets;
+    // An old Electrum seed's wallet (legacy origins: no master).
+    let (mut old, o_secrets) = gallium_fuzz::electrum_old_wallet();
+    let (ocoins, otxs) = fund(&mut old);
+    txs.extend(otxs);
+    let p3 = draft(&old, ocoins);
+    let mut p3s = p3.clone();
+    gallium_core::device::sign(&mut p3s, &o_secrets, net).expect("sign");
     for (name, p) in [
         ("single", &p1),
         ("single-signed", &p1s),
         ("multi", &p2),
         ("multi-partial", &p2s),
+        ("electrum-old", &p3),
+        ("electrum-old-signed", &p3s),
     ] {
         put("psbt", name, &p.serialize());
     }
 
     // Saved wallets.
-    for (name, w) in [("single", &single), ("multi", &multi)] {
+    for (name, w) in [("single", &single), ("multi", &multi), ("electrum-old", &old)] {
         put(
             "wallet_data",
             name,

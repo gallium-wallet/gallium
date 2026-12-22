@@ -325,6 +325,7 @@ impl Wallet {
             mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
             electrum: None,
             master: Some(master),
+            old: None,
             imported: Vec::new(),
             more: Vec::new(),
         };
@@ -461,6 +462,22 @@ impl Wallet {
                 master_fingerprint,
                 script_type,
             },
+            derived: [0, 0],
+        });
+        self.derive_to(id, false, self.gap_limit);
+        self.derive_to(id, true, self.gap_limit);
+        id
+    }
+
+    /// Adds an old Electrum seed's keychain (legacy) from its master
+    /// public key: receive and change chains of uncompressed P2PKH
+    /// keys, as Electrum 1.x made them.
+    pub fn add_electrum_old(&mut self, mpk: crate::electrum::OldMpk) -> KeychainId {
+        let id = self.keychains.len() as KeychainId;
+        self.keychains.push(Keychain {
+            id,
+            name: crate::keys::ELECTRUM_OLD_NAME.into(),
+            kind: KeychainKind::ElectrumOld { mpk },
             derived: [0, 0],
         });
         self.derive_to(id, false, self.gap_limit);

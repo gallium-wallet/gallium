@@ -63,12 +63,36 @@ SegWit.
   or "bip39", clicked or typed); BIP39-only words go on as a BIP39 seed.
   Standard (P2PKH at `m/0/*`, change `m/1/*`) and segwit (P2WPKH at
   `m/0'/0/*`, change `m/0'/1/*`) seeds are restored, with the extension
-  (Electrum's passphrase) if ticked; 2FA and old (1.x) seeds are refused
-  as not supported yet. `SeedReady` names the type and has its one
-  account, which is looked up and is the wallet's only one; the signer
-  refuses other accounts for it, on creation and with Add account. The
-  type is kept with the words (wallet file or key file); Show seed names
-  it before the words. *New* (pipe 21, `NewSeed` with `electrum`): the
+  (Electrum's passphrase) if ticked; 2FA seeds are refused as not
+  supported. `SeedReady` names the type and has its one account, which
+  is looked up and is the wallet's only one; the signer refuses other
+  accounts for it, on creation and with Add account. The type is kept
+  with the words (wallet file or key file); Show seed names it before
+  the words.
+- **Old Electrum seed (1.x), legacy** (pipe 22): the same entry, 12 or 24
+  words of Electrum's old list (a hex seed cannot be typed there); no
+  extension (one ticked is refused). Marked as legacy throughout: its
+  type is "Electrum old seed (1.x, legacy)"; before it is kept the signer
+  shows a LEGACY SEED warning page (not BIP32, legacy addresses of
+  uncompressed keys, higher fees, only Electrum and Gallium read it,
+  think of moving the coins to a new seed). The wallet has one keychain,
+  "Electrum old seed (legacy)": uncompressed P2PKH keys in Electrum's
+  old sequence from the seed's master public key, receive and change
+  chains as for an account, looked up on the server by that key before
+  the wallet is made (the wizard row: "Legacy (P2PKH), uncompressed keys,
+  not BIP32"). Its origin reads "legacy: Electrum old seed [fingerprint]"
+  (Electrum's fingerprint of the master public key), an address's path
+  `0/n` or `1/n` after it, not `m/…` (app: Receive and address details;
+  signer: the wallet's LEGACY SEED page, reviews "legacy Electrum 1/n");
+  Information shows its master public key and "legacy: an old Electrum
+  seed (1.x), uncompressed keys, not BIP32". Sending,
+  review, hold-to-sign, message signing and Export private keys
+  (`p2pkh:` uncompressed WIF, as Electrum exports) work as for other
+  single-key wallets; fees count each input's 65-byte key. Backup text
+  gives the master public key for Electrum's "Use a master key" (watch
+  only) and says there is no descriptor. It can go in a key file; it is
+  no multisig key (refused), and Add account is refused. Show seed
+  heads its words with an ELECTRUM · LEGACY warning page. *New* (pipe 21, `NewSeed` with `electrum`): the
   seed page's Format "Electrum seed", for Native SegWit (a segwit seed)
   or Legacy (a standard seed) at account 0 without another path (else
   the page refuses to make it). The randomness is collected and mixed as

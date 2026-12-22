@@ -8,34 +8,9 @@ here.
 
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 
-Every seed type Electrum has except 2FA (postponed, in `IDEAS.md`),
-restored and (where Electrum can) created.
-Checked against Electrum's own test vectors.
-
-| Type | How it is recognised | Keys and addresses |
-|---|---|---|
-| Standard (2.x) | prefix `01` | BIP32 from the seed; P2PKH at `m/0/*`, change `m/1/*` |
-| Segwit (2.x) | prefix `100` | P2WPKH at `m/0'/0/*`, change `m/0'/1/*` |
-| Old (1.x) | 12 words from Electrum's 1626-word list, or 32 hex | not BIP32: a master public key stretched from the seed, uncompressed P2PKH keys in Electrum's old sequence |
-
-- **Prefix**: HMAC-SHA512(key "Seed version", the normalized words: NFKD,
-  lowercase, accents and extra spaces removed); its hex must start with
-  the prefix.
-- **Seed** (2.x): PBKDF2-HMAC-SHA512(words, "electrum" + passphrase,
-  2048 rounds). The passphrase is Electrum's "seed extension"; old seeds
-  have none.
-- **Enter**: on the signer like BIP39 words (same keyboard, decoys,
-  random order). The type is found from the words, not chosen; a phrase
-  that is also valid BIP39 asks which one is meant. Lookup and ticks as
-  for BIP39.
-- **Old seeds**: a new keychain kind, since they are not BIP32 and have
-  no descriptor; the signer derives and signs them itself. Clearly
-  marked as legacy wherever the wallet or seed is shown (asked by the
-  author 2026-12-22).
-- **Store**: the words in the vault (Show seed shows them again), the
-  type with them; key files work the same way.
-- **Tests**: Electrum's vectors for every type, with and without
-  passphrase; a fuzz target for phrase recognition.
+Built but for one form: an old (1.x) seed written as 32 (or 64) hex
+digits instead of words. `core::electrum` reads it; the signer's seed
+entry takes only words, so it cannot be typed yet.
 
 ## Code hardening (agreed 2026-12-21)
 

@@ -74,7 +74,7 @@ impl SeedType {
             SeedType::Segwit => "Electrum segwit seed",
             SeedType::TwoFa => "Electrum 2FA seed",
             SeedType::TwoFaSegwit => "Electrum 2FA segwit seed",
-            SeedType::Old => "Electrum old seed (1.x)",
+            SeedType::Old => "Electrum old seed (1.x, legacy)",
         }
     }
 
@@ -378,10 +378,12 @@ fn hex_bytes(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// An old seed's secret: the stretched key and its master public key.
+/// An old seed's secret: the stretched key and its master public key,
+/// on a network (for its keys' WIF).
 pub struct OldKeys {
     secret: SecretKey,
     pub mpk: OldMpk,
+    network: NetworkKind,
 }
 
 impl Drop for OldKeys {
@@ -392,19 +394,56 @@ impl Drop for OldKeys {
 
 impl OldKeys {
     /// `Old_KeyStore.stretch_key`: 100000 rounds of SHA256(x ‖ hex).
-    fn from_hex<C: Signing>(secp: &Secp256k1<C>, hex: &str) -> Result<OldKeys, Error> {
+    fn from_hex<C: Signing>(
+        secp: &Secp256k1<C>,
+        hex: &str,
+        network: Network,
+    ) -> Result<OldKeys, Error> {
         let mut x = Zeroizing::new(sha256_pair(hex.as_bytes(), hex.as_bytes()));
         for _ in 1..100_000 {
             *x = sha256_pair(x.as_ref(), hex.as_bytes());
         }
         let secret = SecretKey::from_slice(x.as_ref()).map_err(|_| Error::Derivation)?;
+        Ok(OldKeys::from_secret(secp, secret, network.into()))
+    }
+
+    fn from_secret<C: Signing>(
+        secp: &Secp256k1<C>,
+        secret: SecretKey,
+        network: NetworkKind,
+    ) -> OldKeys {
         let full = PublicKey::from_secret_key(secp, &secret).serialize_uncompressed();
         let mut mpk = [0u8; 64];
         mpk.copy_from_slice(&full[1..]);
-        Ok(OldKeys {
+        OldKeys {
             secret,
             mpk: OldMpk(mpk),
-        })
+            network,
+        }
+    }
+
+    /// The stretched key as saved: an uncompressed WIF.
+    pub fn to_wif(&self) -> Zeroizing<String> {
+        let mut k = bitcoin::PrivateKey {
+            compressed: false,
+            network: self.network,
+            inner: self.secret,
+        };
+        let wif = Zeroizing::new(k.to_wif());
+        k.inner.non_secure_erase();
+        wif
+    }
+
+    /// The keys again from the stretched key saved by [`Self::to_wif`].
+    pub fn from_wif<C: Signing>(secp: &Secp256k1<C>, wif: &str) -> Result<OldKeys, Error> {
+        let mut k = bitcoin::PrivateKey::from_wif(wif).map_err(|_| Error::Derivation)?;
+        if k.compressed {
+            k.inner.non_secure_erase();
+            return Err(Error::Derivation);
+        }
+        let keys = OldKeys::from_secret(secp, k.inner, k.network);
+        k.inner.non_secure_erase();
+        Ok(keys)
     }
 
     /// The private key at `change`/`index` (signs with the uncompressed
@@ -416,7 +455,7 @@ impl OldKeys {
             .ok()?;
         Some(bitcoin::PrivateKey {
             compressed: false,
-            network: NetworkKind::Main,
+            network: self.network,
             inner: k,
         })
     }
@@ -566,7 +605,11 @@ pub fn keys<C: Signing + Verification>(
         return Err(Error::NoPassphrase);
     }
     match t {
-        SeedType::Old => Ok(Keys::Old(OldKeys::from_hex(secp, &old_hex(phrase)?)?)),
+        SeedType::Old => Ok(Keys::Old(OldKeys::from_hex(
+            secp,
+            &old_hex(phrase)?,
+            network,
+        )?)),
         SeedType::Standard => {
             let seed = bip32_seed(phrase, passphrase);
             Ok(Keys::Standard(HdKey::new(seed.as_ref(), &[], network)?))
@@ -1139,6 +1182,15 @@ mod tests {
             k.mpk.public_key(&secp, false, 0).unwrap()
         );
         assert_eq!(OldMpk::from_hex(&k.mpk.to_hex()), Some(k.mpk));
+        // Saved and read back: the same keys.
+        let back = OldKeys::from_wif(&secp, &k.to_wif()).unwrap();
+        assert_eq!(back.mpk, k.mpk);
+        assert_eq!(
+            back.private_key(true, 7).unwrap(),
+            k.private_key(true, 7).unwrap()
+        );
+        let compressed = bitcoin::PrivateKey::new(back.secret, Network::Bitcoin).to_wif();
+        assert!(OldKeys::from_wif(&secp, &compressed).is_err());
     }
 
     /// test_electrum_seed_2fa_legacy_pre27_25words, _pre27_24words,

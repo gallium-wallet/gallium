@@ -5,6 +5,7 @@ use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::secp256k1::{All, Secp256k1};
 use bitcoin::{Address, PrivateKey, PublicKey};
 
+use crate::electrum::OldMpk;
 use crate::secrets::Secrets;
 use crate::types::ScriptType;
 
@@ -30,7 +31,16 @@ pub enum KeychainKind {
     /// A multisig account: receive and change chains like an HD account,
     /// each address from all of its keys.
     Multisig(crate::multisig::Policy),
+    /// An old Electrum seed's wallet (1.x, legacy): not BIP32. Receive
+    /// and change chains of uncompressed P2PKH keys in Electrum's old
+    /// sequence from its master public key. In a PSBT a key's origin is
+    /// written as Electrum writes it: the master public key's
+    /// fingerprint, then `change/index`.
+    ElectrumOld { mpk: OldMpk },
 }
+
+/// How an old Electrum seed's keychain is named and shown: legacy.
+pub const ELECTRUM_OLD_NAME: &str = "Electrum old seed (legacy)";
 
 #[derive(Clone, Debug)]
 pub struct Keychain {
@@ -62,7 +72,9 @@ impl Keychain {
     pub fn is_account(&self) -> bool {
         matches!(
             self.kind,
-            KeychainKind::Account { .. } | KeychainKind::Multisig(_)
+            KeychainKind::Account { .. }
+                | KeychainKind::Multisig(_)
+                | KeychainKind::ElectrumOld { .. }
         )
     }
 
@@ -81,6 +93,7 @@ impl Keychain {
         match &self.kind {
             KeychainKind::Account { script_type, .. } => Some(*script_type),
             KeychainKind::Multisig(p) => Some(p.script_type),
+            KeychainKind::ElectrumOld { .. } => Some(ScriptType::P2pkh),
             KeychainKind::Imported { .. } | KeychainKind::Watched { .. } => None,
         }
     }
@@ -95,9 +108,9 @@ impl Keychain {
         network: bitcoin::Network,
     ) -> Option<(Address, Option<PublicKey>)> {
         match &self.kind {
-            KeychainKind::Account { script_type, .. } => {
+            KeychainKind::Account { .. } | KeychainKind::ElectrumOld { .. } => {
                 let pk = self.public_key(secp, AddrPath::Derived { change, index })?;
-                Some((script_type.address(secp, &pk, network)?, Some(pk)))
+                Some((self.script_type()?.address(secp, &pk, network)?, Some(pk)))
             }
             KeychainKind::Multisig(p) => Some((p.address(secp, change, index, network)?, None)),
             _ => None,
@@ -124,7 +137,15 @@ impl Keychain {
                 let fps: Vec<String> = p.keys.iter().map(|k| k.fingerprint.to_string()).collect();
                 format!("multisig {} [{}]", p.size(), fps.join(", "))
             }
+            KeychainKind::ElectrumOld { mpk } => {
+                format!("legacy: Electrum old seed [{}]", mpk.fingerprint())
+            }
         }
+    }
+
+    /// An old Electrum seed's keychain (legacy).
+    pub fn is_electrum_old(&self) -> bool {
+        matches!(self.kind, KeychainKind::ElectrumOld { .. })
     }
 
     /// Full derivation path of an address from the master key, if HD.
@@ -138,7 +159,26 @@ impl Keychain {
                 },
                 AddrPath::Derived { change, index },
             ) => Some((*master_fingerprint, acct.extend(rel(change, index)?))),
+            (KeychainKind::ElectrumOld { mpk }, AddrPath::Derived { change, index }) => Some((
+                mpk.fingerprint(),
+                DerivationPath::from(rel(change, index)?.to_vec()),
+            )),
             _ => None,
+        }
+    }
+
+    /// Where an address comes from, as shown: `[fingerprint] m/…`, an old
+    /// Electrum seed's origin and `change/index` (not BIP32: no `m/`),
+    /// or the keychain's origin.
+    pub fn path_text(&self, path: AddrPath) -> String {
+        match (&self.kind, path) {
+            (KeychainKind::ElectrumOld { .. }, AddrPath::Derived { change, index }) => {
+                format!("{} {}/{index}", self.origin(), change as u8)
+            }
+            _ => self
+                .full_path(path)
+                .map(|(fp, p)| format!("[{fp}] m/{p}"))
+                .unwrap_or_else(|| self.origin()),
         }
     }
 
@@ -150,6 +190,12 @@ impl Keychain {
                 Some(PublicKey::new(x.public_key))
             }
             (KeychainKind::Imported { pubkey, .. }, AddrPath::Imported) => Some(*pubkey),
+            (KeychainKind::ElectrumOld { mpk }, AddrPath::Derived { change, index }) => {
+                // Electrum's old sequence takes indexes up to 2^32; ours
+                // stay below 2^31 like BIP32's.
+                rel(change, index)?;
+                mpk.public_key(secp, change, index)
+            }
             _ => None,
         }
     }
@@ -175,6 +221,11 @@ impl Keychain {
                 .iter()
                 .find(|k| k.public_key(secp) == *pubkey)
                 .copied(),
+            (KeychainKind::ElectrumOld { mpk }, AddrPath::Derived { change, index }) => {
+                let old = secrets.old.as_ref().filter(|o| o.mpk == *mpk)?;
+                rel(change, index)?;
+                old.private_key(change, index)
+            }
             _ => None,
         }
     }

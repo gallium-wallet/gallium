@@ -643,7 +643,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.seed-format == 3: Note {
                         title: "Electrum seeds";
-                        text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard or segwit; 2FA and old 1.x seeds are not supported yet), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
+                        text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard, segwit, or an old 1.x seed: legacy, uncompressed keys, not BIP32; 2FA seeds are not supported), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
                     }
                     if root.seed-format == 1: HorizontalLayout {
                         spacing: Theme.s3;

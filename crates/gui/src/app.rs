@@ -2765,10 +2765,7 @@ impl App {
                     .compartment(a.compartment)
                     .map(|c| c.name.as_str())
                     .unwrap_or("?");
-                let path = w.keychains()[a.keychain as usize]
-                    .full_path(a.path)
-                    .map(|(fp, p)| format!("[{fp}] m/{p}"))
-                    .unwrap_or_else(|| "imported key".into());
+                let path = w.keychains()[a.keychain as usize].path_text(a.path);
                 g.set_recv_info(
                     format!("{} · {path} · compartment {comp}", a.script_type.label()).into(),
                 );
@@ -4735,9 +4732,15 @@ impl App {
                             K::Imported { pubkey, .. } => pubkey.to_string(),
                             K::Watched { address } => address.to_string(),
                             K::Multisig(_) => k.origin(),
+                            K::ElectrumOld { mpk } => {
+                                format!("legacy Electrum 1.x master public key {}", mpk.to_hex())
+                            }
                         };
                         let detail = match &k.kind {
                             K::Imported { .. } => "public key".to_string(),
+                            K::ElectrumOld { .. } => format!(
+                                "{derived} · legacy: an old Electrum seed (1.x), uncompressed keys, not BIP32"
+                            ),
                             K::Watched { .. } => "watched address: no key".to_string(),
                             _ => derived,
                         };
@@ -7526,6 +7529,7 @@ impl App {
                             path: format!("{}'/0'/{n}'", t.purpose()),
                             xpub: String::new(),
                             fingerprint: "73c5da0a".into(),
+                            old_mpk: None,
                         })
                     })
                     .collect();
@@ -7654,6 +7658,7 @@ impl App {
                     path: "0'".into(),
                     xpub: k.xpub(&secp).map(|x| x.to_string()).unwrap_or_default(),
                     fingerprint,
+                    old_mpk: None,
                 }]);
                 lookup::skip_all(&mut self.found);
                 d.set_scan_status("Not looked up (screenshot).".into());

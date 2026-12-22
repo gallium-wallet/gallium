@@ -166,6 +166,12 @@ pub fn backup_text(w: &Wallet) -> String {
                         .join("\n")
                 ));
             }
+            KeychainKind::ElectrumOld { mpk } => out.push(format!(
+                "{} (legacy: uncompressed P2PKH keys, Electrum 1.x)\n  Seed fingerprint {}\n  Electrum (Standard wallet → Use a master key): {}\n  No descriptor: not BIP32, only Electrum reads this key",
+                k.name,
+                mpk.fingerprint(),
+                mpk.to_hex()
+            )),
             KeychainKind::Imported { .. } | KeychainKind::Watched { .. } => {}
         }
     }

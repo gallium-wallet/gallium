@@ -75,6 +75,9 @@ impl Found {
     }
 
     fn name(&self) -> String {
+        if self.key.old_mpk.is_some() {
+            return gallium_core::keys::ELECTRUM_OLD_NAME.into();
+        }
         let n = self.script.label().split(" (").next().unwrap_or_default();
         if let Some((i, _)) = self.single {
             return format!("Key {} {n}", i + 1);
@@ -127,6 +130,7 @@ pub fn found_keys(keys: &[HeldKey]) -> Vec<Found> {
                     path: String::new(),
                     xpub: String::new(),
                     fingerprint: String::new(),
+                    old_mpk: None,
                 },
                 script: t,
                 look: Look::Pending,
@@ -213,8 +217,17 @@ fn entry_scripts(f: &Found, chain: Chain) -> Result<Vec<ScriptBuf>, String> {
     }
 }
 
-/// The scripts of an account's first 20 receive and 20 change addresses.
+/// The scripts of an account's first 20 receive and 20 change addresses
+/// (an old Electrum seed's, from its master public key).
 fn scripts(k: &AccountKey, chain: Chain) -> Result<Vec<ScriptBuf>, String> {
+    if let Some(mpk) = &k.old_mpk {
+        // An old Electrum seed (legacy): not BIP32.
+        let mpk = gallium_core::electrum::OldMpk::from_hex(mpk)
+            .ok_or("not an old Electrum seed's master public key")?;
+        let mut w = Wallet::watch_only("lookup", chain);
+        w.add_electrum_old(mpk);
+        return Ok(w.watched_scripts());
+    }
     let t = ScriptType::parse(&k.script_type).ok_or("unknown script type")?;
     let xpub = Xpub::from_str(&k.xpub).map_err(|e| e.to_string())?;
     let path = DerivationPath::from_str(&format!("m/{}", k.path)).map_err(|e| e.to_string())?;
@@ -410,6 +423,11 @@ pub fn rows(found: &[Found], chain: Chain, unit: Unit) -> (Vec<FoundAccount>, Ve
                     .map(|a| a.to_string())
                     .unwrap_or_default()
             ),
+            None if f.key.old_mpk.is_some() => format!(
+                "{} · {}, uncompressed keys, not BIP32",
+                f.name(),
+                f.script.label()
+            ),
             None => format!("{} · m/{}", f.name(), f.key.path),
         };
         rows.push(FoundAccount {
@@ -471,6 +489,7 @@ mod tests {
             path: format!("84'/0'/{account}'"),
             xpub: gallium_core::watch::parse_xpub(ZPUB).unwrap().0.to_string(),
             fingerprint: "73c5da0a".into(),
+            old_mpk: None,
         }
     }
 

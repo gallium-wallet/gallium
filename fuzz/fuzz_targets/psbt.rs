@@ -1,6 +1,7 @@
 //! A PSBT from the main app, reviewed and signed the way the signer does
-//! it (single-key wallet and a 2-of-3 multisig holding two keys), then
-//! finalized the way the app does after combining.
+//! it (single-key wallet, a 2-of-3 multisig holding two keys, and an old
+//! Electrum seed's wallet), then finalized the way the app does after
+//! combining.
 #![no_main]
 use std::sync::OnceLock;
 
@@ -13,6 +14,7 @@ use libfuzzer_sys::fuzz_target;
 struct Keys {
     single: Secrets,
     multi: Secrets,
+    old: Secrets,
     policy: Policy,
 }
 
@@ -21,9 +23,11 @@ fn keys() -> &'static Keys {
     K.get_or_init(|| {
         let (_, single) = gallium_fuzz::single_wallet();
         let (policy, multi) = gallium_fuzz::multisig();
+        let (_, old) = gallium_fuzz::electrum_old_wallet();
         Keys {
             single,
             multi,
+            old,
             policy,
         }
     })
@@ -35,7 +39,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let k = keys();
     let net = bitcoin::Network::Bitcoin;
-    for s in [&k.single, &k.multi] {
+    for s in [&k.single, &k.multi, &k.old] {
         let policies = std::slice::from_ref(&k.policy);
         if device::review_with(&psbt, s, net, policies).is_ok() {
             let mut p = psbt.clone();

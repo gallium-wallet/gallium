@@ -85,10 +85,7 @@ const LED_READING: i32 = 3;
 /// An address's full derivation path (`[fingerprint] m/…`), or its origin
 /// for imported keys.
 fn path_of(w: &gallium_core::wallet::Wallet, info: &gallium_core::wallet::AddressInfo) -> String {
-    let kc = &w.keychains()[info.keychain as usize];
-    kc.full_path(info.path)
-        .map(|(fp, p)| format!("[{fp}] m/{p}"))
-        .unwrap_or_else(|| kc.origin())
+    w.keychains()[info.keychain as usize].path_text(info.path)
 }
 
 fn text(title: &str, big: &str, body: &str) -> Page {
@@ -101,6 +98,15 @@ fn text(title: &str, big: &str, body: &str) -> Page {
 
 fn warn(p: Page) -> Page {
     Page { tone: 2, ..p }
+}
+
+/// Before an old Electrum seed (1.x) is kept: what legacy means.
+fn legacy_page() -> Page {
+    warn(text(
+        "LEGACY SEED",
+        "Electrum 1.x",
+        "An old Electrum seed: not\nBIP32, legacy addresses of\nuncompressed keys. Spends\ncost more in fees; only\nElectrum and Gallium read\nit. Think of moving the\ncoins to a new seed.",
+    ))
 }
 
 /// Before setting the passwords of `n` new key files.
@@ -322,6 +328,22 @@ fn keychain_pages(
                         p.size(),
                         p.script_type.label(),
                         fps.join(" ")
+                    ),
+                    false,
+                ));
+            }
+            KeychainKind::ElectrumOld { mpk } => {
+                let first = w
+                    .peek_fresh(k.id, false)
+                    .map(|a| w.addr(a).address.to_string())
+                    .unwrap_or_default();
+                pages.push(address(
+                    "LEGACY SEED",
+                    &n,
+                    &first,
+                    &format!(
+                        "Electrum old seed (1.x)\nlegacy, uncompressed keys\n[{}]\nfirst receive address",
+                        mpk.fingerprint()
                     ),
                     false,
                 ));
@@ -1444,7 +1466,7 @@ impl Device {
         passphrase: bool,
         chain: Chain,
     ) {
-        if electrum::account(t).is_none() {
+        if electrum::account(t).is_none() && t != electrum::SeedType::Old {
             return self.finish(
                 call,
                 failed(format!("{}: not supported yet", t.label())),
@@ -1460,6 +1482,11 @@ impl Device {
                 )),
                 None,
             );
+        }
+        if t == electrum::SeedType::Old {
+            return self.pages(call, vec![legacy_page()], move |d, call| {
+                d.after_words(call, Words::Electrum(phrase), passphrase, chain, true)
+            });
         }
         self.after_words(call, Words::Electrum(phrase), passphrase, chain, true);
     }
@@ -3065,7 +3092,7 @@ private keys.",
         dust: u64,
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
-        if held.secrets.master.is_none() {
+        if !held.secrets.has_seed() {
             return Err("only a seed can go in a key file".into());
         }
         let mut preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
@@ -3344,7 +3371,7 @@ private keys.",
             move |d, call, pw1| {
                 let watch = matches!(kind, NewKind::Watch { .. })
                     || matches!(&kind, NewKind::Built { secrets, .. }
-                        if secrets.masters().next().is_none() && secrets.imported.is_empty());
+                        if !secrets.has_seed() && secrets.more.is_empty() && secrets.imported.is_empty());
                 let body = format!("Repeat the password for\n{name}");
                 d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
                 if pw1 != pw2 {
@@ -4066,18 +4093,19 @@ private keys.",
                 let seeds = match d.secrets(wallet).and_then(|s| {
                     let secp = bitcoin::secp256k1::Secp256k1::new();
                     let mut v = Vec::new();
-                    if let Some(m) = &s.master {
+                    // A BIP32 master, or an old Electrum seed's keys.
+                    if let Some(fp) = s.fingerprint() {
                         v.push((
-                            m.fingerprint(&secp).to_string(),
+                            fp.to_string(),
                             s.mnemonic.as_ref().map(|w| w.to_string()),
-                            s.electrum.map(|t| t.label().to_string()),
+                            s.electrum.map(|t| t.name().to_string()),
                         ));
                     }
                     for m in &s.more {
                         v.push((
                             m.master.fingerprint(&secp).to_string(),
                             m.mnemonic.as_ref().map(|w| w.to_string()),
-                            m.electrum.map(|t| t.label().to_string()),
+                            m.electrum.map(|t| t.name().to_string()),
                         ));
                     }
                     if v.is_empty() {
@@ -4109,12 +4137,14 @@ private keys.",
                         ));
                         continue;
                     };
-                    if let Some(label) = kind {
-                        pages.push(text(
-                            &format!("{which}ELECTRUM"),
-                            label,
+                    if let Some(t) = kind.as_deref().and_then(electrum::SeedType::parse) {
+                        let legacy = t == electrum::SeedType::Old;
+                        let p = text(
+                            &format!("{which}ELECTRUM{}", if legacy { " · LEGACY" } else { "" }),
+                            t.label(),
                             "Restore it in Electrum, or in\nGallium as an Electrum seed:\nas BIP39 the same words\ngive other keys.",
-                        ));
+                        );
+                        pages.push(if legacy { warn(p) } else { p });
                     }
                     let words: Zeroizing<Vec<String>> =
                         Zeroizing::new(words.split_whitespace().map(String::from).collect());

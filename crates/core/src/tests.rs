@@ -1761,3 +1761,153 @@ fn private_keys_export_and_watched_balance() {
     assert_eq!(b.total(), 100_000);
     assert_eq!(b.watched, 7_000);
 }
+
+/// An old Electrum seed (Electrum's `test_electrum_seed_old` phrase):
+/// its wallet's first addresses, a spend signed from the PSBT alone and
+/// checked by the script interpreter, its review naming the legacy
+/// origins, the wallet saved and reopened, its secrets saved and read.
+#[test]
+fn electrum_old_seed_wallet() {
+    use crate::electrum::{Keys, SeedType};
+    use crate::secrets::Secrets;
+    let words = "early given garden bond decay curtain companion random storm chair learn lust";
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let Ok(Keys::Old(old)) = crate::electrum::keys(&secp, words, "", bitcoin::Network::Bitcoin)
+    else {
+        panic!("an old seed")
+    };
+    let mpk = old.mpk;
+    let secrets = Secrets {
+        mnemonic: Some(zeroize::Zeroizing::new(words.into())),
+        electrum: Some(SeedType::Old),
+        master: None,
+        old: Some(old),
+        imported: Vec::new(),
+        more: Vec::new(),
+    };
+    let mut w = Wallet::seeded("old", Chain::Mainnet);
+    let kc = w.add_electrum_old(mpk);
+    let k = &w.keychains()[kc as usize];
+    assert!(k.is_electrum_old() && k.is_account());
+    assert!(k.name.contains("legacy") && k.origin().starts_with("legacy"));
+    let addr = |change| {
+        k.derive_address(&secp, change, 0, bitcoin::Network::Bitcoin)
+            .unwrap()
+            .0
+            .to_string()
+    };
+    assert_eq!(addr(false), "1BjZwfcsFcS6NKiLTWZrSCb7AQTiNDtzgK");
+    assert_eq!(addr(true), "14dEHoXTPk67jws7FtsVHfnhVpeonDdXRc");
+    assert!(
+        k.path_text(crate::keys::AddrPath::Derived {
+            change: true,
+            index: 3
+        })
+        .ends_with(" 1/3")
+    );
+
+    // Spend: two coins, change back to the old keychain.
+    let a0 = w.peek_fresh(kc, false).unwrap();
+    let spk0 = w.addr(a0).spk.clone();
+    let spk1 = w.addr(a0 + 1).spk.clone();
+    let c0 = fund(&mut w, &spk0, 80_000, 1);
+    let c1 = fund(&mut w, &spk1, 40_000, 2);
+    let draft = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(vec![c0, c1]),
+            recipients: vec![Recipient {
+                address: dest(),
+                amount: Some(Amount::from_sat(100_000)),
+            }],
+            fee_rate: 3.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(draft.change.len(), 1);
+    assert!(w.addr(draft.change[0].1).keychain == kc);
+    let r = crate::device::review(&draft.psbt, &secrets, w.network()).unwrap();
+    assert!(r.inputs.iter().all(|i| {
+        i.ours
+            .as_deref()
+            .is_some_and(|o| o.starts_with("legacy Electrum 0/"))
+    }));
+    let change: Vec<_> = r.outputs.iter().filter(|o| o.change).collect();
+    assert_eq!(change.len(), 1);
+    assert_eq!(change[0].ours.as_deref(), Some("legacy Electrum 1/0"));
+    // Another seed owns none of it.
+    let (_, other) = Wallet::demo(Chain::Mainnet);
+    let r2 = crate::device::review(&draft.psbt, &other, w.network()).unwrap();
+    assert!(r2.inputs.iter().all(|i| i.ours.is_none()));
+    let tx = w
+        .sign_draft(&draft, &SoftwareSigner { secrets: &secrets })
+        .unwrap();
+    let spent = |op: &OutPoint| {
+        let i = draft
+            .psbt
+            .unsigned_tx
+            .input
+            .iter()
+            .position(|i| &i.previous_output == op)?;
+        Some(draft.prevouts[i].clone())
+    };
+    tx.verify(spent).expect("signatures valid");
+    assert!(
+        (tx.vsize() as f64 - draft.vsize).abs() < 4.0,
+        "uncompressed keys estimated: {} vs {}",
+        tx.vsize(),
+        draft.vsize
+    );
+
+    // A message signed with an old key verifies against its address.
+    let sig = w.sign_message(a0, "legacy", &secrets).unwrap();
+    assert!(verify_message(&w.addr(a0).address, &sig, "legacy", w.network()).unwrap());
+
+    // The private key of an address, as Electrum exports it.
+    let wif = w.export_key(a0, &secrets).unwrap();
+    assert_eq!(
+        wif.as_str(),
+        "p2pkh:5KT6sPpomFjbRtkgTH3p58trKTJ7NJ79mdmWzNoyWswkapLiiLH"
+    );
+
+    // Saved and reopened: the same addresses, the master public key kept.
+    let json = serde_json::to_string(&w.snapshot("t")).unwrap();
+    assert!(json.contains("electrum_old") && json.contains(&mpk.to_hex()));
+    let d: crate::persist::WalletData = serde_json::from_str(&json).unwrap();
+    let (back, _) = Wallet::restore(&d, "t").unwrap();
+    assert_eq!(back.keychains().len(), 1);
+    assert!(back.keychains()[0].is_electrum_old());
+    let set = |w: &Wallet| {
+        let mut v: Vec<String> = w
+            .addresses()
+            .iter()
+            .map(|a| a.address.to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(set(&back), set(&w));
+    // A master public key that is no point is refused.
+    let mut bad = d.clone();
+    bad.keychains[0].pubkey = Some("00".repeat(64));
+    assert!(Wallet::restore(&bad, "t").is_err());
+
+    // Secrets: saved and read back with the same keys; an old seed's
+    // type without its key (or with a master key too) is refused.
+    let sd = secrets.to_data(w.network());
+    let again = Secrets::from_data(&sd).unwrap();
+    assert_eq!(again.old.as_ref().map(|o| o.mpk), Some(mpk));
+    assert_eq!(again.fingerprint(), Some(mpk.fingerprint()));
+    assert!(again.has_seed() && again.master.is_none());
+    let mut no_key = sd.clone();
+    no_key.old = None;
+    assert!(Secrets::from_data(&no_key).is_err());
+    let mut both = sd.clone();
+    both.master = sec().to_data(w.network()).master.clone();
+    assert!(Secrets::from_data(&both).is_err());
+    let mut not_old = sd.clone();
+    not_old.electrum = Some("standard".into());
+    assert!(Secrets::from_data(&not_old).is_err());
+}

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The hardened runtime with one exception: the camera, to read QR codes
-     from air-gapped hardware wallets (Passport). No debugging, no JIT, no
+<!-- The hardened runtime with two exceptions: the camera, to read QR
+     codes from air-gapped hardware wallets (Passport); and smart cards,
+     for NFC cards on a USB reader (TAPSIGNER, SATSCARD): the signer runs
+     in a Seatbelt sandbox, and macOS's smart card service shows a
+     sandboxed process no readers without this. No debugging, no JIT, no
      unsigned libraries, no DYLD_* variables. -->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.device.camera</key><true/>
+  <key>com.apple.security.smartcard</key><true/>
 </dict>
 </plist>

@@ -541,7 +541,10 @@ carrying a CBOR map each way), over `crates/nfc`.
 - **Reader**: `crates/nfc` binds PC/SC itself (`nfc/src/sys.rs`): the
   PCSC framework on macOS and WinSCard on Windows are linked;
   `libpcsclite.so.1` on Linux is loaded at run time, so the signer starts
-  without it and NFC reports it missing. The signer waits for a card
+  without it and NFC reports it missing. On macOS the signer carries
+  the `com.apple.security.smartcard` entitlement
+  (`packaging/macos/signer.entitlements`): its sandbox would otherwise
+  hide every reader from it. The signer waits for a card
   ("Plug in a reader", "No card service" when pcscd is not running on
   Linux, "Hold
   … on the reader"), polling the readers every 200 ms: each new card is

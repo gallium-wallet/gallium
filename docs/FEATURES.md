@@ -416,9 +416,9 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
 - **Devices on or off** (signer's Settings → Devices): each device this
   build supports (Passport and each USB driver compiled in) can be turned
   off. Its driver is then never made (a running one is dropped, session
-  and all); for Passport the camera is not opened for it. Choosing it in
-  the wizard, signing, showing an address or adding it to a multisig is
-  refused ("… is turned off in the signer's Settings (Devices)"). Kept in
+  and all). Choosing it in the wizard, signing with a USB device, showing
+  an address or adding it to a multisig is refused (a Passport wallet
+  still signs by QR: `SECURITY.md` S13) ("… is turned off in the signer's Settings (Devices)"). Kept in
   `<config>/Gallium/signer/devices-off`, one id per line (unknown ids
   ignored, files over 4 KiB not read). The code stays in the program,
   unused.

@@ -92,6 +92,24 @@ sandbox; **medium** weakens a protection under a stated condition;
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
 
+## Hardware wallets
+
+### S13 — A Passport turned off still signs by QR, with the camera (medium)
+
+- **Source**: `crates/signer/src/device.rs` (`sign_on_device`: a QR
+  device gets no driver and skips `hw::wallet_driver`, the only call
+  that runs `hw::check_on` on that path; `sign_message_on_device` hands a
+  QR device to `sign_message_by_qr` before `wallet_driver`);
+  `crates/signer/src/hw.rs` (`check_on`, `is_off`).
+- **Issue**: turning Passport off in the signer's Settings (Devices)
+  stops its wizard step and address display, but a wallet whose keys are
+  on a Passport still signs transactions and messages: the signer shows
+  the QR codes and opens the camera to read the signed reply.
+- **Impact**: with Passport off, the camera and the BC-UR/PSBT reading
+  of what it sees (`crates/camera`, `crates/hw-qr`) stay reachable for
+  every Passport wallet, though the Settings page says the device's
+  driver and camera do not run and its wallets cannot sign.
+
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

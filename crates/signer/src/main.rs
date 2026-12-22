@@ -340,6 +340,15 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 ..page(10, "BITBOX02")
             }],
         ),
+        (
+            "NFC card",
+            3,
+            vec![device::hw_page(
+                "TAPSIGNER",
+                &gallium_hw::Prompt::Tap,
+                "",
+            )],
+        ),
         ("Watch", 1, watch),
         ("New key", 1, new_key),
         ("Multisig", 0, multisig_review()),

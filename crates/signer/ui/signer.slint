@@ -64,6 +64,10 @@ component Screen inherits Rectangle {
     in property <Page> page;
     // Nothing to answer (Ready): no button hints.
     in property <bool> idle;
+    // A card on the NFC reader is being looked for or read: a green
+    // light blinks on the title line, about twice a second.
+    in property <bool> reading;
+    property <bool> blink-off;
     in property <int> index;
     in property <int> count;
     in property <float> hold;
@@ -109,6 +113,25 @@ component Screen inherits Rectangle {
                 font-family: Mono.family;
                 font-size: 11px;
             }
+            if root.reading: Rectangle {
+                width: 14px;
+                Rectangle {
+                    x: parent.width - self.width;
+                    y: (parent.height - self.height) / 2;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: #3dd68c;
+                    opacity: root.blink-off ? 0.1 : 1;
+                    drop-shadow-blur: 5px;
+                    drop-shadow-color: #3dd68c;
+                }
+            }
+        }
+        Timer {
+            interval: 250ms;
+            running: root.reading;
+            triggered => { root.blink-off = !root.blink-off; }
         }
         Rectangle {
             height: 1px;
@@ -955,8 +978,7 @@ component Device inherits Rectangle {
     in property <Skin> skin;
     in property <[Page]> pages;
     in-out property <int> page: 0;
-    in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error, 3 reading a card (blinks)
-    property <bool> blink-off;
+    in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error, 3 reading a card (green; the screen's light blinks)
     in-out property <string> password;
     in property <string> phrase;
     in property <string> wallet;
@@ -1118,18 +1140,10 @@ component Device inherits Rectangle {
         height: 9px;
         border-radius: 4.5px;
         background: root.led == 2 ? #e5484d : root.led == 1 ? #f5a524 : #3dd68c;
-        opacity: root.led == 3 && root.blink-off ? 0.15 : 1;
-        animate opacity { duration: 120ms; }
         drop-shadow-blur: 6px;
         drop-shadow-color: self.background;
     }
-    // Reading a card: the light blinks.
-    Timer {
-        interval: 450ms;
-        running: root.led == 3;
-        triggered => { root.blink-off = !root.blink-off; }
-    }
-    changed led => { root.blink-off = false; }
+
     Text {
         x: 44px;
         y: 20px;
@@ -1297,6 +1311,7 @@ component Device inherits Rectangle {
             skin: root.skin;
             page: root.current;
             idle: root.idle;
+            reading: root.led == 3;
             index: root.page;
             count: root.pages.length;
             hold: root.hold;

@@ -555,7 +555,9 @@ carrying a CBOR map each way), over `crates/nfc`.
   alone until it leaves); the signer names it ("The card on the reader
   is a SATSCARD" / "not a Coinkite card" / "a card that does not answer
   as Coinkite's do") and asks for the right one. While it looks for the
-  card and while it reads it, the signer's status light blinks green. A
+  card and while it reads it (also right after a code is typed), a
+  green light blinks about twice a second at the right of the signer's
+  page title. A
   card taken off too soon ends the call ("hold
   it there until the signer is done, and try again"). `gallium-signer
   --nfc` lists the readers, the ATR of each card, and names Coinkite

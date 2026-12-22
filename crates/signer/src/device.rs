@@ -724,11 +724,13 @@ impl Device {
                     let _ = tx.send(pw);
                 }
                 let page = hw_page(h.name, &gallium_hw::Prompt::Working, &h.confirm);
+                // A card on the reader is read again right away.
+                let led = if h.nfc { LED_READING } else { LED_WAITING };
                 self.flow = Some(Flow {
                     call,
                     step: Step::Hardware(h),
                 });
-                self.show(LED_WAITING, vec![page]);
+                self.show(led, vec![page]);
             }
             other => self.flow = other,
         }

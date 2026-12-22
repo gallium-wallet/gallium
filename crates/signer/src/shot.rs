@@ -123,6 +123,11 @@ pub fn run(dir: &str) {
         p.set_scenario(i);
         save(&window, &dir.join("signer-on-device.png"));
     }
+    // Looking for a card on the NFC reader: the light on the title line.
+    if let Some(i) = p.scenario_index("NFC card") {
+        p.set_scenario(i);
+        save(&window, &dir.join("signer-nfc.png"));
+    }
     // Watch-only: an account's first address and a watched address.
     if let Some(i) = p.scenario_index("Watch") {
         p.set_scenario(i);

@@ -305,7 +305,8 @@ mod tests {
         assert!(m.array::<3>("nonce").is_err());
     }
 
-    /// A real SATSCARD's status (firmware 1.0.3): an indefinite map.
+    /// A SATSCARD's status as firmware 1.0.3 sends it (an indefinite map),
+    /// with made-up values.
     #[test]
     fn satscard_status() {
         let hex = "bf6570726f746f016376657265312e302e336562697274681a000c350065736c6f747382010a646164647278236263317177353038643671655f5f5f7a6172766172793063357877376b763866337434667075626b657958210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817986a636172645f6e6f6e63655042000102030405060708090a0b0c0d0eff";
@@ -317,7 +318,10 @@ mod tests {
         assert_eq!(m.uint("proto").unwrap(), 1);
         assert_eq!(m.text("ver").unwrap(), "1.0.3");
         assert_eq!(m.numbers("slots").unwrap(), [1, 10]);
-        assert_eq!(m.text("addr").unwrap(), "bc1qw508d6qe___zarvary0c5xw7kv8f3t4");
+        assert_eq!(
+            m.text("addr").unwrap(),
+            "bc1qw508d6qe___zarvary0c5xw7kv8f3t4"
+        );
         assert_eq!(m.array::<16>("card_nonce").unwrap()[0], 0x42);
     }
 

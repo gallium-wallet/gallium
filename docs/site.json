@@ -73,8 +73,8 @@
   "features": [
     { "area": "Wallets", "title": "BIP39 seeds, typed only on the signer", "text": "Words typed on the signer in random order with decoy words and its own keyboard; new seeds mix your mouse and keystrokes with the OS's randomness. Used accounts of every standard type are found and ticked.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "SLIP-39 shares", "text": "Restore from Shamir shares, groups included, with the passphrase.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
-    { "area": "Wallets", "title": "Electrum seeds", "text": "Restore and create Electrum standard and segwit seeds, with their extension; the type is found from the words.", "source": "FEATURES.md#Wallets", "since": "next" },
-    { "area": "Wallets", "title": "Old Electrum (1.x) seeds, marked legacy", "text": "Old Electrum seeds restore with a clear LEGACY warning before they are kept.", "source": "FEATURES.md#Wallets", "since": "next" },
+    { "area": "Wallets", "title": "Electrum seeds", "text": "Restore and create Electrum standard and segwit seeds, with their extension; the type is found from the words.", "source": "FEATURES.md#Wallets", "since": "1.0.1" },
+    { "area": "Wallets", "title": "Old Electrum (1.x) seeds, marked legacy", "text": "Old Electrum seeds restore with a clear LEGACY warning before they are kept.", "source": "FEATURES.md#Wallets", "since": "1.0.1" },
     { "area": "Wallets", "title": "Private keys and sweeps", "text": "WIF keys pasted only on the signer; Wallet → Sweep… moves private keys, a brain wallet or a SATSCARD's coins into an open wallet.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Watch-only", "text": "xpub/ypub/zpub, descriptors and single addresses; watch-only wallets build unsigned PSBTs.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Mainnet, Testnet4, Signet", "text": "Each wallet's network is fixed when it is made and shown in the title bar; test networks come with public servers.", "source": "FEATURES.md#Status at a glance", "since": "1.0.0" },
@@ -90,8 +90,8 @@
     { "area": "Servers and privacy", "title": "SPV on mainnet", "text": "Merkle proofs against a header chain checked from a shipped checkpoint; a failing proof raises an alert naming the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Several servers: compare or split", "text": "Compare, so no single server can hide a transaction, or split addresses over servers so none sees the whole wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Tor and TLS", "text": "TCP, TLS, SOCKS5 and Tor with .onion servers, one Tor circuit per wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
-    { "area": "Servers and privacy", "title": "Certificates you decide on", "text": "A self-signed or unknown certificate is shown in full, as browsers do, and you trust or reject it once or always; Tools → Server certificates lists every decision.", "source": "FEATURES.md#Server trust model", "since": "next" },
-    { "area": "Servers and privacy", "title": "Servers on or off", "text": "Turn a server off without removing it.", "source": "FEATURES.md#Server trust model", "since": "next" },
+    { "area": "Servers and privacy", "title": "Certificates you decide on", "text": "A self-signed or unknown certificate is shown in full, as browsers do, and you trust or reject it once or always; Tools → Server certificates lists every decision.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" },
+    { "area": "Servers and privacy", "title": "Servers on or off", "text": "Turn a server off without removing it.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" },
 
     { "area": "Signer", "title": "Hold to sign", "text": "Every outgoing transaction is reviewed on the signer, whatever signs it; addresses are derived and shown by the signer, never taken from the app.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
     { "area": "Signer", "title": "Spending policy and approval log", "text": "Limits per transaction, per 24 hours and on fees, kept in the wallet file and changed only on the signer; every signature is logged before it is released.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
@@ -104,22 +104,22 @@
 
     { "area": "Multisig", "title": "Multisig vaults", "text": "sortedmulti behind P2WSH or P2SH-P2WSH, 2 to 15 keys from new seeds, seed words, hardware wallets, public keys or key files.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
     { "area": "Multisig", "title": "Import from other wallets", "text": "Descriptors, Coldcard-style setup files and BSMS 1.0 records, the first address checked.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
-    { "area": "Multisig", "title": "Passport as a multisig key", "text": "The key read with the camera, the setup shown as QR codes for Passport, signing by QR.", "source": "FEATURES.md#Multisig", "since": "next" },
-    { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "next" },
+    { "area": "Multisig", "title": "Passport as a multisig key", "text": "The key read with the camera, the setup shown as QR codes for Passport, signing by QR.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
+    { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
 
-    { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
-    { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
-    { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys; any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "next" },
-    { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "next" },
+    { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
+    { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
+    { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys; any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "1.0.1" },
+    { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
 
     { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
-    { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "next" }
+    { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" }
   ],
 
   "fixes": [
-    { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "next" },
-    { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "next" },
-    { "text": "A merkle proof that keeps failing is reported as a false claim by the server.", "source": "FEATURES.md#Server trust model", "since": "next" }
+    { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "1.0.1" },
+    { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "1.0.1" },
+    { "text": "A merkle proof that keeps failing is reported as a false claim by the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" }
   ],
 
   "hardware": [
@@ -131,9 +131,9 @@
     { "name": "Trezor Safe 5", "transport": "USB", "match": ["Trezor Safe 5"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
     { "name": "Trezor Safe 7", "transport": "USB (THP)", "match": ["Trezor Safe 7"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
     { "name": "Ledger Nano S Plus, X, Stax, Flex", "transport": "USB, Bitcoin app 2.x", "match": ["Ledger"], "emulator": "Ledger", "source": "FEATURES.md#Ledger", "since": "1.0.0" },
-    { "name": "TAPSIGNER, SATSCHIP", "transport": "NFC on a USB PC/SC reader", "match": ["TAPSIGNER", "SATSCHIP"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
-    { "name": "SATSCARD (sweep)", "transport": "NFC on a USB PC/SC reader", "match": ["SATSCARD"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
-    { "name": "Tangem cards and rings (firmware 4.39 to before 8.59)", "transport": "NFC on a USB PC/SC reader", "match": ["Tangem"], "emulator": "", "source": "FEATURES.md#Tangem", "since": "next" }
+    { "name": "TAPSIGNER, SATSCHIP", "transport": "NFC on a USB PC/SC reader", "match": ["TAPSIGNER", "SATSCHIP"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
+    { "name": "SATSCARD (sweep)", "transport": "NFC on a USB PC/SC reader", "match": ["SATSCARD"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
+    { "name": "Tangem cards and rings (firmware 4.39 to before 8.59)", "transport": "NFC on a USB PC/SC reader", "match": ["Tangem"], "emulator": "", "source": "FEATURES.md#Tangem", "since": "1.0.1" }
   ],
 
   "platforms": [

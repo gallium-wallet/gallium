@@ -144,7 +144,7 @@
   ],
 
   "issues_note": {
-    "text": "**What these issues cost at worst:** each takes away part of what Gallium adds on top of a wallet that runs as one program, where network code, wallet files, password prompts and signing share one process with no sandbox. None leaves Gallium below such a wallet: a compromised app gains what that wallet's own process has anyway, encrypted wallets stay sealed under their passwords, and the sandbox gaps are in a sandbox a one-program wallet does not have.",
+    "text": "**What these issues cost at worst:** each takes away part of what Gallium adds on top of the typical wallet you know, one program that talks to the network, keeps the files, asks for the password and signs. None leaves Gallium below such a wallet: a compromised app gains what a typical wallet has anyway, encrypted wallets stay sealed under their passwords, and the sandbox gaps are in a sandbox a typical wallet does not have at all.",
     "source": "SECURITY.md#What the issues cost at worst"
   },
 

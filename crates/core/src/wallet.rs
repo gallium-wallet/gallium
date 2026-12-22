@@ -87,6 +87,14 @@ impl AddressInfo {
     }
 }
 
+/// The highest gap limit a wallet file may hold (Gallium uses 20).
+pub const MAX_GAP_LIMIT: u32 = 1_000;
+/// The most addresses derived on one chain (receive or change) of an
+/// account or multisig. Both limits are checked when wallet data is
+/// restored: the counts come from the file, and every address is derived
+/// on open, by the app and by the signer.
+pub const MAX_DERIVED: u32 = 1_000_000;
+
 #[derive(Clone, Debug)]
 pub struct WalletTx {
     pub txid: Txid,
@@ -791,8 +799,10 @@ impl Wallet {
         id
     }
 
-    /// Derives addresses on one chain of an account until `count` exist.
+    /// Derives addresses on one chain of an account until `count` exist,
+    /// at most `MAX_DERIVED`, so a wallet never saves more than it opens.
     pub(crate) fn derive_to(&mut self, kc: KeychainId, change: bool, count: u32) -> bool {
+        let count = count.min(MAX_DERIVED);
         let k = &self.keychains[kc as usize];
         let Some(script_type) = k.script_type() else {
             return false;
@@ -835,7 +845,7 @@ impl Wallet {
                     .rposition(|&id| self.addrs[id].revealed || self.addrs[id].tx_count > 0)
                     .map(|i| i as u32 + 1)
                     .unwrap_or(0);
-                grew |= self.derive_to(kc, change, last_used + self.gap_limit);
+                grew |= self.derive_to(kc, change, last_used.saturating_add(self.gap_limit));
             }
         }
         grew

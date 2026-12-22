@@ -538,6 +538,27 @@ fn reveal_order_is_recorded() {
     assert!(w.addr(b).revealed_seq > w.addr(a).revealed_seq);
 }
 
+/// Counts in wallet data above the limits are refused before anything is
+/// derived (S12: a crafted file made opening it hang).
+#[test]
+fn restore_refuses_huge_counts() {
+    use crate::wallet::{MAX_DERIVED, MAX_GAP_LIMIT};
+    let (w, _) = Wallet::demo(Chain::Mainnet);
+    let d = w.snapshot("demo");
+    let mut big = d.clone();
+    big.gap_limit = MAX_GAP_LIMIT + 1;
+    assert!(Wallet::restore(&big, "demo").is_err());
+    let mut big = d.clone();
+    big.keychains[0].derived[1] = MAX_DERIVED + 1;
+    assert!(Wallet::restore(&big, "demo").is_err());
+    let mut big = d.clone();
+    big.keychains[0].derived[0] = u32::MAX;
+    assert!(Wallet::restore(&big, "demo").is_err());
+    let mut ok = d;
+    ok.gap_limit = MAX_GAP_LIMIT;
+    assert!(Wallet::restore(&ok, "demo").is_ok());
+}
+
 #[test]
 fn snapshot_roundtrip() {
     let (mut w, secrets) = Wallet::demo(Chain::Mainnet);

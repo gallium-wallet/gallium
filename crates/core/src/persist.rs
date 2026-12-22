@@ -322,6 +322,9 @@ impl Wallet {
         k: &KeychainData,
         legacy: Option<&Secrets>,
     ) -> Result<KeychainId, RestoreError> {
+        if k.derived.iter().any(|&n| n > crate::wallet::MAX_DERIVED) {
+            return Err(corrupt(format!("{:?} addresses derived", k.derived)));
+        }
         let st = |s: &str| {
             ScriptType::parse_single(s).ok_or_else(|| corrupt(format!("script type {s}")))
         };
@@ -586,6 +589,9 @@ impl Wallet {
         w.has_seed = d.has_seed || d.mnemonic.is_some();
         w.device = d.device.clone();
         w.key_devices = d.key_devices.clone();
+        if d.gap_limit > crate::wallet::MAX_GAP_LIMIT {
+            return Err(corrupt(format!("gap limit {}", d.gap_limit)));
+        }
         w.gap_limit = d.gap_limit.max(1);
         w.dust_threshold = Amount::from_sat(d.dust_threshold);
         w.compartments = d

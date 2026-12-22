@@ -8,11 +8,11 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **169**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **170**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
-| `crates/core` | 47 | 0 | Spending and fee policy limits, the 24-hour limit, mixing prevention, sweep of compressed/uncompressed keys, setup files and BSMS, address freezing, cosigner PSBT read back as the draft, forged spends of our coins refused, private keys refused without echo, descriptors, compartments, hardware review from public keys and signatures, own transactions surviving a server drop, message signing, cancel, RBF and CPFP, watched addresses, SLIP-132 prefixes, multisig partial signatures, snapshot round trip. |
+| `crates/core` | 48 | 0 | Spending and fee policy limits, the 24-hour limit, mixing prevention, sweep of compressed/uncompressed keys, huge gap limits and address counts refused on restore, setup files and BSMS, address freezing, cosigner PSBT read back as the draft, forged spends of our coins refused, private keys refused without echo, descriptors, compartments, hardware review from public keys and signatures, own transactions surviving a server drop, message signing, cancel, RBF and CPFP, watched addresses, SLIP-132 prefixes, multisig partial signatures, snapshot round trip. |
 | `crates/signer` | 27 | 0 | Settings amounts and dates, own receive addresses named in a review (not taken as change), entropy pool mixed with the system's, SLIP-39 word list and reference vectors, seed entry with decoys and completion, PSBT QR parts, the security phrase made once then kept, encrypted / watch-only / multisig / keys wallet files, updates that cannot change keys, vault v1 migration and resealing, key files. |
 | `crates/chain` | 21 | 0 | Electrum script hashes, lookups and unspent checks; decoy generation (fetched, never reported) and split routing; SPV checkpoint, header rules, block 170 merkle branch; SOCKS5 parsing and TLS through it; self-signed certificates pinned on first use; forged headers refused, unproven confirmations reported unconfirmed; demo chain histories and two wallets sharing it. |
 | `crates/hw-trezor` | 19 | 0 | Transaction inputs/outputs/paths, OP_RETURN, txid byte order, SLIP-132 keys, device failures, THP pairing (CPace, 6-digit code, Elligator2 vectors, low-order keys refused), protobuf packing, v1 wire framing and length limits, device properties. |

@@ -27,13 +27,6 @@
   5. *Incomplete Platform Sandboxes*: on every platform, including macOS, the signer may write files the system later runs outside its sandbox (S2). Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and the signer inherits stray descriptors from the parent.
 - **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on macOS as much as on Linux and Windows.
 
-### Threat 3 — A Crafted Wallet File Freezes Gallium
-- **Underlying Issue**: `SECURITY.md` S12 (`crates/core/src/persist.rs`).
-- **Severity for Average User**: **Low**
-- **Scenario**: A user opens a wallet file that someone else made or changed, for example one handed over on a drive, or one rewritten by a program running as the user.
-- **Reality**: The gap limit and address counts are read from the wallet data without a limit (S12); for an encrypted wallet that part is authenticated, so changing it takes the password.
-- **Impact**: Opening the file makes the signer and the app hang or run out of memory. Nothing is read or signed: service is lost until the file is removed.
-
 ---
 
 ## 2. Threat summary matrix
@@ -43,4 +36,3 @@
 | **Connecting over public Wi-Fi** | `SECURITY.md` S10, S11 | Man-in-the-middle on initial network connection | Silent pinning of a self-signed server's certificate; the attacker then acts as a malicious server | **Medium** (self-signed), **Low** (CA-signed) |
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
-| **Opening a crafted wallet file** | `SECURITY.md` S12 | Whoever made the file, or a program that can write it | Signer and app hang or run out of memory on open; no keys exposed | **Low** |

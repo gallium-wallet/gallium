@@ -830,6 +830,8 @@ impl Device {
                 | Request::EnterShares { .. }
                 | Request::EnterKeys { .. }
                 | Request::EnterBrain { .. }
+                | Request::ReadSatscard { .. }
+                | Request::SatscardKeys { .. }
                 | Request::CreateFromKeys { .. }
                 | Request::CreateEmptyKeys { .. }
                 | Request::CreateMultisig { .. }
@@ -995,6 +997,12 @@ impl Device {
                 self.device_accounts(id, &device, &network)
             }
             Request::EnterBrain { network } => self.enter_brain(id, &network),
+            Request::ReadSatscard { network } => self.read_satscard(id, &network),
+            Request::SatscardKeys {
+                network,
+                card,
+                unseal,
+            } => self.satscard_keys(id, &network, card, unseal),
             Request::CreateFromKeys {
                 seed,
                 name,
@@ -1864,6 +1872,167 @@ impl Device {
                 )),
             );
         });
+    }
+
+    #[cfg(not(feature = "cktap"))]
+    fn read_satscard(&mut self, _: u64, _: &str) -> Result<(), String> {
+        Err("this build has no SATSCARD support".into())
+    }
+
+    #[cfg(not(feature = "cktap"))]
+    fn satscard_keys(&mut self, _: u64, _: &str, _: String, _: bool) -> Result<(), String> {
+        Err("this build has no SATSCARD support".into())
+    }
+
+    /// A SATSCARD on the reader, read without its code: every slot's
+    /// state and address, for the app to look up.
+    #[cfg(feature = "cktap")]
+    fn read_satscard(&mut self, call: u64, network: &str) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        let card = crate::hw::satscard()?;
+        self.bring_to_front();
+        self.on_worker(
+            call,
+            "SATSCARD",
+            String::new(),
+            move |ui| card.read(ui),
+            move |d, call, r| match r {
+                Ok(info)
+                    if (info.network == bitcoin::Network::Bitcoin) != (chain == Chain::Mainnet) =>
+                {
+                    d.finish(
+                        call,
+                        failed(format!(
+                            "this SATSCARD is for {}, the wallet for {}",
+                            if info.network == bitcoin::Network::Bitcoin {
+                                "mainnet"
+                            } else {
+                                "testnet"
+                            },
+                            chain.name()
+                        )),
+                        None,
+                    )
+                }
+                Ok(info) => {
+                    use gallium_hw_cktap::SlotView;
+                    let sealed = info
+                        .slots
+                        .get(info.active as usize)
+                        .is_some_and(|s| matches!(s, SlotView::Sealed { checked: true, .. }));
+                    let unsealed = info
+                        .slots
+                        .iter()
+                        .filter(|s| matches!(s, SlotView::Unsealed { .. }))
+                        .count();
+                    let body = format!(
+                        "SATSCARD {}\n{}{} unsealed slot{}.\n\nGallium looks up\nits coins now.",
+                        info.ident,
+                        if sealed {
+                            format!("Slot {} sealed,\n", info.active)
+                        } else {
+                            String::new()
+                        },
+                        unsealed,
+                        if unsealed == 1 { "" } else { "s" }
+                    );
+                    let slots = info
+                        .slots
+                        .iter()
+                        .map(|s| match s {
+                            SlotView::Unused => gallium_pipe::SatscardSlot {
+                                state: "unused".into(),
+                                address: String::new(),
+                            },
+                            SlotView::Sealed { addr, .. } => gallium_pipe::SatscardSlot {
+                                state: "sealed".into(),
+                                address: addr.clone(),
+                            },
+                            SlotView::Unsealed { addr } => gallium_pipe::SatscardSlot {
+                                state: "unsealed".into(),
+                                address: addr.clone(),
+                            },
+                        })
+                        .collect();
+                    d.finish(
+                        call,
+                        Response::Satscard {
+                            card: info.ident,
+                            version: info.version,
+                            active: info.active,
+                            slots,
+                        },
+                        Some(result(true, &body)),
+                    )
+                }
+                Err(e) => d.finish(call, hw_failed("SATSCARD", e), None),
+            },
+        );
+        Ok(())
+    }
+
+    /// A SATSCARD's keys for one sweep: with `unseal`, its active slot is
+    /// unsealed first (the user agrees here: it cannot be undone).
+    #[cfg(feature = "cktap")]
+    fn satscard_keys(
+        &mut self,
+        call: u64,
+        network: &str,
+        card: String,
+        unseal: bool,
+    ) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
+        self.room_to_hold()?;
+        let sc = crate::hw::satscard()?;
+        let run = move |d: &mut Device, call: u64| {
+            d.on_worker(
+                call,
+                "SATSCARD",
+                String::new(),
+                move |ui| sc.keys(ui, &card, unseal),
+                move |d, call, r| match r {
+                    Ok(keys) if keys.is_empty() => {
+                        d.finish(call, failed("the card has no unsealed slot"), None)
+                    }
+                    Ok(keys) => {
+                        let net = chain.network();
+                        let n = keys.len();
+                        let held = HeldSeed::from_keys(
+                            keys.iter()
+                                .map(|(_, k)| bitcoin::PrivateKey::new(k.key(), net))
+                                .collect(),
+                            chain,
+                        );
+                        let list = held.held_keys();
+                        let seed = d.hold(held);
+                        d.finish(
+                            call,
+                            Response::KeysReady { seed, keys: list },
+                            Some(result(
+                                true,
+                                &format!(
+                                    "{n} slot key{} taken.\n\nGallium looks for\nthe coins now.",
+                                    if n == 1 { "" } else { "s" }
+                                ),
+                            )),
+                        )
+                    }
+                    Err(e) => d.finish(call, hw_failed("SATSCARD", e), None),
+                },
+            )
+        };
+        self.bring_to_front();
+        if unseal {
+            let p = warn(text(
+                "UNSEAL",
+                "Cannot be undone",
+                "The card's active slot is\nunsealed: its key comes out\nand its coins are swept to\nyour wallet. ✓ unseals.",
+            ));
+            self.pages(call, vec![p], run);
+        } else {
+            run(self, call);
+        }
+        Ok(())
     }
 
     /// A wallet of kept keys: each key's addresses, then the password.
@@ -5188,6 +5357,19 @@ private keys.",
         done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
     ) {
         let name = driver.name();
+        self.on_worker(call, name, confirm, move |ui| job(&*driver, ui), done);
+    }
+
+    /// Runs `job` (a device's work, e.g. a SATSCARD's) on a worker thread
+    /// as [`Device::on_device`] does, the screen naming it `name`.
+    fn on_worker<T: Send + 'static>(
+        &mut self,
+        call: u64,
+        name: &'static str,
+        confirm: String,
+        job: impl FnOnce(&dyn gallium_hw::Ui) -> Result<T, gallium_hw::Error> + Send + 'static,
+        done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
+    ) {
         let cancel = Arc::new(AtomicBool::new(false));
         self.show(
             LED_WAITING,
@@ -5211,7 +5393,7 @@ private keys.",
         self.bring_to_front();
         std::thread::spawn(move || {
             let ui = crate::hw::Relay { call, cancel };
-            let r: Box<dyn Any + Send> = Box::new(job(&*driver, &ui));
+            let r: Box<dyn Any + Send> = Box::new(job(&ui));
             let _ = slint::invoke_from_event_loop(move || {
                 with_device(|d| match d.flow.take() {
                     Some(Flow {
@@ -5260,6 +5442,11 @@ private keys.",
                 "PAIRING",
                 &format!("Type the 6 digits\n{name} shows."),
                 None,
+            ),
+            Ask::CardCode { again } => password(
+                "CODE",
+                &format!("{name}'s code (CVC):\nthe digits on its back."),
+                again.then_some("wrong code: the card allows a few tries"),
             ),
         };
         self.ui.set_password(SharedString::new());
@@ -5497,6 +5684,26 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
         ),
         Prompt::Working => text("DEVICE", "…", &format!("Talking to {name}…")),
         Prompt::Confirm => text("CONFIRM", &format!("On {name}"), confirm),
+        Prompt::NoReader => text(
+            "NFC",
+            "Plug in a reader",
+            "An NFC card reader on USB\n(e.g. ACS ACR1252U).\n\n✕ stops.",
+        ),
+        Prompt::NoReaderService => text(
+            "NFC",
+            "No card service",
+            "Start the system's smart\ncard service (pcscd).\n\n✕ stops.",
+        ),
+        Prompt::Tap => text(
+            "NFC",
+            &format!("Hold {name}"),
+            "on the reader, and keep\nit there until done.\n\n✕ stops.",
+        ),
+        Prompt::Delay(n) => text(
+            "WAIT",
+            &format!("{n} s"),
+            &format!("Too many wrong codes:\n{name} makes us wait.\nKeep it on the reader."),
+        ),
     }
 }
 

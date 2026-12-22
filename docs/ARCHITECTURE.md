@@ -54,7 +54,7 @@ Gallium is two programs, run as the same OS user, talking only over the signer's
 
 ## 2. Crates
 
-The workspace sets `unsafe_code = "forbid"`. `crates/harden` and `crates/camera` contain `unsafe` (OS calls; AVFoundation / CoreVideo / Vision); `crates/gui` and `crates/signer` set the lint to `deny` so Slint's generated code compiles, and contain no hand-written `unsafe`.
+The workspace sets `unsafe_code = "forbid"`. `crates/harden`, `crates/camera` and `crates/nfc` contain `unsafe` (OS calls; AVFoundation / CoreVideo / Vision; PC/SC); `crates/gui` and `crates/signer` set the lint to `deny` so Slint's generated code compiles, and contain no hand-written `unsafe`.
 
 ```
 crates/
@@ -68,7 +68,9 @@ crates/
 ├── hw-bitbox/  # BitBox02 through bitbox-api
 ├── hw-ledger/  # Ledger through ledger_bitcoin_client (USB HID, or Speculos TCP)
 ├── hw-qr/      # UR codes (crypto-psbt, crypto-account, bytes), ColdCard-style JSON, Envoy and multisig key exports
+├── hw-cktap/   # Coinkite's NFC cards (TAPSIGNER, SATSCHIP, SATSCARD): own Tap protocol code over nfc
 ├── usb/        # USB HID (system HID library) and raw USB (nusb); the only crate that talks to USB
+├── nfc/        # PC/SC (PCSC framework, WinSCard, pcsc-lite loaded at run time); the only crate that talks to card readers
 ├── camera/     # macOS camera capture and Apple Vision QR detection
 ├── gui/        # Binary `gallium`
 └── signer/     # Binary `gallium-signer`
@@ -90,7 +92,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 
 ### Who depends on what (Cargo manifests)
 - `gallium-signer` does not depend on `gallium-chain`; `rustls`, `webpki-roots` and `x509-cert` are dependencies of `gallium-chain` only.
-- `gallium-gui` does not depend on `gallium-store`, `gallium-camera` or any `gallium-hw*` crate: wallet files, keys, hardware wallets and the camera are handled in the signer. (The app can still read the files: it runs unsandboxed as the same user, `SECURITY.md` S1.)
+- `gallium-gui` does not depend on `gallium-store`, `gallium-camera`, `gallium-nfc` or any `gallium-hw*` crate: wallet files, keys, hardware wallets, the camera and card readers are handled in the signer. (The app can still read the files: it runs unsandboxed as the same user, `SECURITY.md` S1.)
 - `gallium-core` depends on `bitcoin`, `bip39`, `base64`, `thiserror`, `serde` and `zeroize`.
 
 ---
@@ -115,9 +117,9 @@ The seccomp filter kills the process on any other architecture and returns `ENOS
 ## 4. App–signer protocol (`crates/pipe`)
 
 - **Frames**: a 4-byte big-endian length, then that many bytes of JSON. Above `MAX_FRAME` (64 MiB: a wallet's save or opening answer with its history cache, some 200k transactions) the frame is rejected. Memory grows only as bytes arrive. A frame must be one complete JSON value of the expected type, unknown fields refused. After any error the stream is abandoned, with no resynchronisation.
-- **Gate** (signer side): the first call must be `Hello` with `version == VERSION` (17) and an app name (non-empty, at most `MAX_NAME`, no control characters); call ids must strictly increase; a second `Hello` is refused. A refused call ends the session.
+- **Gate** (signer side): the first call must be `Hello` with `version == VERSION` (18) and an app name (non-empty, at most `MAX_NAME`, no control characters); call ids must strictly increase; a second `Hello` is refused. A refused call ends the session.
 - **Calls**: `Request` (e.g. `ListWallets`, `OpenWallet` with a file name from the list, never a path; `SignPsbt`, which the signer reviews from its own data and signs after hold-to-sign; `ShowAddress`, derived by the signer and refused if not the wallet's). Calls marked *device* wait for the user; the signer takes one at a time and answers others with `ErrorCode::Busy`.
-- **Versions** (what each added): 5 seed entry; 6 shares, keys, brain, multisig; 7 `ScanAccounts`; 8 `DeviceAccounts`; 9 `ShowAddress { on_device }`, `OpenWallet { quiet }`; 10 rename, delete; 11 hardware multisig (`DeviceKey`, `key` on sign and show address); 12 slots and key files; 13 `KeyFilePassword`; 14 `ExportKeys` / `KeysExported`. App and signer must match.
+- **Versions** (what each added): 5 seed entry; 6 shares, keys, brain, multisig; 7 `ScanAccounts`; 8 `DeviceAccounts`; 9 `ShowAddress { on_device }`, `OpenWallet { quiet }`; 10 rename, delete; 11 hardware multisig (`DeviceKey`, `key` on sign and show address); 12 slots and key files; 13 `KeyFilePassword`; 14 `ExportKeys` / `KeysExported`; 15 `ShowSettings`; 16 `Switches`, `SetSwitch`; 17 `Event::SwitchesChanged`; 18 `ReadSatscard` / `Satscard`, `SatscardKeys`. App and signer must match.
 
 ---
 
@@ -165,7 +167,8 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 - **Trezor (`crates/hw-trezor`)**: Model One, Model T, Safe 3 and Safe 5 over protocol v1; the Safe 7 over THP only: Noise XX (X25519, AES-GCM, SHA-256) via `trezor-thp`, paired once with a 6-digit code typed on the signer and checked with CPace. The Model One's PIN goes through the signer's blank grid and its passphrase is typed on the signer; the others take both on the device. Pairing in `<config>/Gallium/signer/trezor.json`.
 - **BitBox02 (`crates/hw-bitbox`)**: through `bitbox-api` over `gallium-usb`, Noise channel; pairing (channel key, paired devices) in `<config>/Gallium/signer/bitbox02.json`.
 - **Ledger (`crates/hw-ledger`)**: Nano S Plus, Nano X, Stax, Flex, Bitcoin app 2.x, through `ledger_bitcoin_client`; single-key accounts use the app's default wallet policies (not registered); a PSBT is signed account by account and every signature is checked against it.
-- **Devices off** (`signer/src/hw.rs`: `is_off`, `check_on`, `set_on`): a device turned off in the signer's Settings gets no driver (`driver` returns none; `wallet_driver`, the wizard's and multisig's device steps and the transaction and message signing paths, QR ones included, refuse it); a USB driver's code is linked in but never called. The camera has a switch of its own (`hw::FEATURES`): `scan::Live::start`, the only place the signer opens it, refuses when it is off, and Settings does not list cameras then. NFC's switch is kept but nothing reads it yet. The app reads the switches (`Request::Switches`) and sets them (`Request::SetSwitch`, ids checked against `hw::switches`): off applies at once; on is a *device* call, done only after the user's ✓ on the signer (`Device::set_switch`). A switch changed in the signer's own Settings sends `Event::SwitchesChanged`, and the app asks `Request::Switches` again. `Request::ShowSettings` opens the signer's Settings window.
+- **TAPSIGNER and SATSCARD (`crates/hw-cktap`, `crates/nfc`)**: the Tap protocol from Coinkite's `protocol.md`, no vendor library. `crates/nfc` declares the PC/SC calls itself (`sys.rs`: 32-bit `DWORD`s and packed structs on macOS, `unsigned long` on pcsc-lite); a call polls the readers, connects each new card in a PC/SC transaction and keeps the first its driver selects. Card replies are read with limits (`cbor::Map`: one definite-length map, at most 4 KiB, three levels, 64 items, no duplicate keys) and checked before use: certificates to `FACTORY_ROOT`, signatures over our nonces, keys on the curve, a revealed private key against the slot's key. The code goes masked under a per-command ECDH session key and is held `Zeroizing`; revealed keys are `SecretKeyBytes` (zeroized). A TAPSIGNER is a `Driver`; a SATSCARD is read and unsealed through `Request::ReadSatscard` and `Request::SatscardKeys`, its keys held like typed private keys for one sweep.
+- **Devices off** (`signer/src/hw.rs`: `is_off`, `check_on`, `set_on`): a device turned off in the signer's Settings gets no driver (`driver` returns none; `wallet_driver`, the wizard's and multisig's device steps and the transaction and message signing paths, QR ones included, refuse it); a driver's code is linked in but never called. The camera has a switch of its own (`hw::FEATURES`): `scan::Live::start`, the only place the signer opens it, refuses when it is off, and Settings does not list cameras then. NFC's switch turns off every NFC device (`hw::is_nfc`: the TAPSIGNER) and SATSCARD reads (`hw::satscard`). The app reads the switches (`Request::Switches`) and sets them (`Request::SetSwitch`, ids checked against `hw::switches`): off applies at once; on is a *device* call, done only after the user's ✓ on the signer (`Device::set_switch`). A switch changed in the signer's own Settings sends `Event::SwitchesChanged`, and the app asks `Request::Switches` again. `Request::ShowSettings` opens the signer's Settings window.
 - **QR (`crates/hw-qr`, `crates/camera`)**: on macOS the signer reads animated UR codes from the camera with Apple Vision; QR codes are drawn with the `qrcode` crate.
 
 ---
@@ -173,7 +176,7 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 ## 8. Trust boundaries
 
 1. **App vs. signer**: the signer reviews a PSBT from its own data and signs only after hold-to-sign on its own window (or the hardware wallet's screen). It derives addresses itself, opens wallets by name, never by path, and admits calls only through the `Gate`.
-2. **Untrusted inputs**: server answers (headers, transactions, merkle branches), PSBTs, frames from the other process and camera codes are parsed as hostile (see §4, §6 and the fuzz targets in `TESTS.md`).
+2. **Untrusted inputs**: server answers (headers, transactions, merkle branches), PSBTs, frames from the other process, camera codes and NFC cards' replies are parsed as hostile (see §4, §6 and the fuzz targets in `TESTS.md`).
 3. **Same user, no app sandbox**: both processes run as the same OS user and the app has no file sandbox, so a compromised app can reach the signer's files (`SECURITY.md` S1); the signer's sandbox does not limit its file access (S2), and Windows does not enforce it (S3).
 
 ### What the trust model accepts
@@ -185,3 +188,5 @@ These hold until the design changes:
 - **Test networks have no SPV**: `spv::checkpoint` returns `None` off mainnet, so Testnet4/Signet confirmations are the server's word (the status line says so).
 - **Unconfirmed payments are the server's word**: shown as unconfirmed, not spent by automatic selection unless Settings allows it.
 - **Protection is at rest only**: an unlocked wallet's secrets are in the signer's memory (session-encrypted, `crates/signer/src/vault.rs`); hardware wallets are the only keys never on this computer.
+- **A TAPSIGNER signs blind**: it has no screen and signs any digest it is given with the right code, so the signer's own review is the only check of what it signs, and its addresses cannot be compared on a device (`gallium_hw_cktap`, `core::types::has_screen`).
+- **A SATSCARD's unsealed keys pass through this computer**: unsealing hands the slot's private key to the signer, which holds it for the sweep like a typed private key.

@@ -1,0 +1,29 @@
+[package]
+name = "gallium-hw-cktap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Coinkite's NFC cards for Gallium Signer: TAPSIGNER and SATSCHIP as a hardware wallet, SATSCARD slots to sweep (our own Tap protocol code over gallium-nfc)."
+
+[dependencies]
+gallium-core.workspace = true
+gallium-hw.workspace = true
+gallium-nfc.workspace = true
+bitcoin.workspace = true
+minicbor.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+
+[features]
+# Talks to Coinkite's card emulator over a Unix socket instead of NFC:
+# tests only, never in the signer.
+emulator = []
+
+[[example]]
+name = "emulator"
+required-features = ["emulator"]
+
+[lints]
+workspace = true

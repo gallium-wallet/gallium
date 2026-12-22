@@ -241,12 +241,19 @@ pub const COMPARTMENT_COLORS: [[u8; 3]; 8] = [
 
 /// Hardware wallets a wallet can sign with: (id kept in the wallet file,
 /// name shown).
-pub const DEVICES: [(&str, &str); 4] = [
+pub const DEVICES: [(&str, &str); 5] = [
     ("passport", "Passport"),
     ("bitbox02", "BitBox02"),
     ("trezor", "Trezor"),
     ("ledger", "Ledger"),
+    ("tapsigner", "TAPSIGNER"),
 ];
+
+/// Whether device `id` has a screen to show addresses on (a TAPSIGNER
+/// has none).
+pub fn has_screen(id: &str) -> bool {
+    is_hardware(id) && id != "tapsigner"
+}
 
 /// A seed in a key file of its own is recorded like a device:
 /// `"keyfile:<id>"` (see `gallium_store::keyfile`).

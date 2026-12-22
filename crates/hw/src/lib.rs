@@ -1,7 +1,7 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02, Trezor, Ledger). Each device's driver is a crate
-//! of its own (`gallium-hw-bitbox`, …) holding its vendor library; the
-//! signer only sees this. Air-gapped QR devices are not drivers: see
+//! (BitBox02, Trezor, Ledger over USB; TAPSIGNER over NFC). Each device's
+//! driver is a crate of its own (`gallium-hw-bitbox`, …) holding its
+//! vendor library or protocol; the signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.
 //!
 //! A driver call is one whole session, run on a worker thread: find the
@@ -71,6 +71,15 @@ pub enum Prompt {
     Allow,
     /// The device's app of this name must be opened on it (Ledger).
     OpenApp(String),
+    /// NFC: no reader is plugged in.
+    NoReader,
+    /// NFC: the system's smart card service is not running (Linux:
+    /// pcscd).
+    NoReaderService,
+    /// NFC: the card goes on the reader (and stays there until done).
+    Tap,
+    /// NFC: after wrong codes the card makes us wait this many seconds.
+    Delay(u32),
 }
 
 /// What a driver needs typed on the signer (see [`Ui::ask`]).
@@ -87,6 +96,9 @@ pub enum Ask {
     /// First connection to this computer: the 6-digit code the device
     /// shows.
     PairingCode,
+    /// An NFC card's code (a SATSCARD's or TAPSIGNER's CVC); `again`
+    /// after a wrong one.
+    CardCode { again: bool },
 }
 
 /// The signer's side of a driver call.
@@ -113,7 +125,7 @@ pub enum Error {
     Device(String),
 }
 
-/// A kind of USB hardware wallet.
+/// A kind of hardware wallet (USB or NFC).
 pub trait Driver: Send + Sync {
     /// Kept in the wallet file (see `gallium_core::types::DEVICES`).
     fn id(&self) -> &'static str;

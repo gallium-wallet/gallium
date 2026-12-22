@@ -1,5 +1,6 @@
-//! USB hardware wallets: which driver a device id has, and the go-between
-//! that carries a driver's prompts (on its worker thread) to the screen.
+//! Hardware wallets (USB and NFC): which driver a device id has, and the
+//! go-between that carries a driver's prompts (on its worker thread) to
+//! the screen.
 //!
 //! Drivers are crates of their own (`gallium-hw-bitbox`, …), each behind a
 //! feature of this crate, so a build can leave a device out.
@@ -25,11 +26,11 @@ fn off_path() -> Option<std::path::PathBuf> {
 }
 
 /// What can be turned off besides the devices: the camera (every QR
-/// read) and NFC (nothing uses it yet).
+/// read) and NFC (every card on a reader: TAPSIGNER, SATSCARD).
 pub const FEATURES: [(&str, &str); 2] = [("camera", "Camera"), ("nfc", "NFC")];
 
 /// What can be turned off: the devices this build supports (Passport and
-/// each USB driver compiled in), then the camera and NFC.
+/// each driver compiled in), then the camera and NFC.
 pub fn switches() -> Vec<(&'static str, &'static str)> {
     gallium_core::types::DEVICES
         .into_iter()
@@ -76,13 +77,30 @@ fn off() -> std::sync::MutexGuard<'static, Vec<String>> {
 }
 
 /// Whether device or feature `id` is turned off in Settings: a device's
-/// driver is never made, the camera never opened.
+/// driver is never made, the camera never opened. An NFC device is off
+/// with NFC.
 pub fn is_off(id: &str) -> bool {
-    off().iter().any(|d| d == id)
+    let o = off();
+    o.iter().any(|d| d == id || (d == "nfc" && is_nfc(id)))
+}
+
+/// Whether device `id` is a card on an NFC reader.
+pub fn is_nfc(id: &str) -> bool {
+    id == "tapsigner"
+}
+
+/// The SATSCARD reader, unless NFC is off or not built in.
+#[cfg(feature = "cktap")]
+pub fn satscard() -> Result<gallium_hw_cktap::Satscard, String> {
+    check_on("nfc")?;
+    Ok(gallium_hw_cktap::Satscard::new())
 }
 
 /// An error naming device or feature `id` if it is turned off.
 pub fn check_on(id: &str) -> Result<(), String> {
+    if is_nfc(id) && is_off("nfc") {
+        return Err("NFC is turned off in the signer's Settings (Devices)".into());
+    }
     if is_off(id) {
         return Err(format!(
             "{} is turned off in the signer's Settings (Devices)",
@@ -93,7 +111,7 @@ pub fn check_on(id: &str) -> Result<(), String> {
 }
 
 /// Turns device `id` on or off, and saves it. Turning it off drops its
-/// driver (and any session it held).
+/// driver (and any session it held); NFC off drops the NFC devices'.
 pub fn set_on(id: &str, on: bool) -> Result<(), String> {
     let text = {
         let mut o = off();
@@ -104,18 +122,21 @@ pub fn set_on(id: &str, on: bool) -> Result<(), String> {
         o.join("\n")
     };
     if !on && let Some(all) = DRIVERS.get() {
-        all.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
+        all.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|d, _| d != id && !(id == "nfc" && is_nfc(d)));
     }
     let p = off_path().ok_or("no config folder")?;
     gallium_store::write(&p, text.as_bytes()).map_err(|e| e.to_string())
 }
 
-/// Whether this build has a USB driver for device `id` (a cargo feature
+/// Whether this build has a driver for device `id` (a cargo feature
 /// each).
 pub fn built_in(id: &str) -> bool {
     (id == "bitbox02" && cfg!(feature = "bitbox"))
         || (id == "trezor" && cfg!(feature = "trezor"))
         || (id == "ledger" && cfg!(feature = "ledger"))
+        || (id == "tapsigner" && cfg!(feature = "cktap"))
 }
 
 /// The driver for device `id`, if this build has one and it is on: one
@@ -153,6 +174,8 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
         "trezor" => Some(Arc::new(gallium_hw_trezor::Trezor::new(pairing_file(
             "trezor.json",
         )?))),
+        #[cfg(feature = "cktap")]
+        "tapsigner" => Some(Arc::new(gallium_hw_cktap::Tapsigner::new())),
         _ => None,
     }
 }
@@ -253,5 +276,6 @@ mod tests {
         assert_eq!(name("camera"), "Camera");
         assert_eq!(name("passport"), "Passport");
         assert!(read_off("").is_empty());
+        assert!(is_nfc("tapsigner") && !is_nfc("trezor"));
     }
 }

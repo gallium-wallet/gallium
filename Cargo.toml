@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/hw-cktap", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger"]
 # Third-party code kept here as is (see each VENDORED.md): not linted or
 # tested as ours.
 exclude = ["vendor"]
@@ -31,6 +31,8 @@ gallium-camera = { path = "crates/camera" }
 gallium-hw = { path = "crates/hw" }
 gallium-hw-qr = { path = "crates/hw-qr" }
 gallium-usb = { path = "crates/usb" }
+gallium-nfc = { path = "crates/nfc" }
+gallium-hw-cktap = { path = "crates/hw-cktap" }
 gallium-hw-bitbox = { path = "crates/hw-bitbox" }
 gallium-hw-trezor = { path = "crates/hw-trezor" }
 gallium-hw-ledger = { path = "crates/hw-ledger" }

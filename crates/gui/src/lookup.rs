@@ -276,6 +276,36 @@ pub fn start_coins(
     rx
 }
 
+/// The amount on each of `addresses` (unspent coins, each checked
+/// against its transaction), on a thread: a SATSCARD's slots before one
+/// is unsealed.
+pub fn start_balances(
+    target: Target,
+    addresses: Vec<bitcoin::Address>,
+) -> Receiver<Result<Vec<u64>, String>> {
+    let (tx, rx) = channel();
+    std::thread::Builder::new()
+        .name("balance-lookup".into())
+        .spawn(move || {
+            let scripts: Vec<ScriptBuf> = addresses.iter().map(|a| a.script_pubkey()).collect();
+            let r = gallium_chain::electrum::unspent(&target, &scripts, LIMIT).map(|coins| {
+                let mut total = vec![0u64; scripts.len()];
+                for c in coins {
+                    if let (Some(t), Some(o)) = (
+                        total.get_mut(c.script),
+                        c.parent.output.get(c.outpoint.vout as usize),
+                    ) {
+                        *t = t.saturating_add(o.value.to_sat());
+                    }
+                }
+                total
+            });
+            let _ = tx.send(r);
+        })
+        .expect("spawn lookup");
+    rx
+}
+
 fn run(target: &Target, chain: Chain, found: &[Found]) -> Result<Vec<Result1>, String> {
     let keys: Vec<&AccountKey> = found.iter().map(|f| &f.key).collect();
     let mut out = Vec::new();

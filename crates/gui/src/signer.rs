@@ -101,6 +101,10 @@ pub enum Purpose {
         sweep: bool,
         chain: gallium_core::types::Chain,
     },
+    /// A SATSCARD read for the wizard's sweep.
+    Satscard {
+        chain: gallium_core::types::Chain,
+    },
     /// A seed for key `row` of a multisig in the wizard.
     MsSeed {
         row: usize,

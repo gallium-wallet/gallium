@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -84,6 +84,17 @@ pub struct AccountKey {
 pub struct HeldKey {
     pub pubkey: String,
     pub compressed: bool,
+}
+
+/// A SATSCARD's slot as read without its code.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SatscardSlot {
+    /// `"unused"`, `"sealed"` (its key still secret) or `"unsealed"`.
+    pub state: String,
+    /// Its native segwit address; for a sealed slot other than the active
+    /// one only its ends (`bc1q…___…`), as the card gives no more.
+    pub address: String,
 }
 
 /// A kept key to put in a new wallet, watched as these script types.
@@ -224,6 +235,24 @@ pub enum Request {
         name: String,
         network: String,
         dust: u64,
+    },
+    /// *Device*: reads the SATSCARD held on an NFC reader without its
+    /// code: every slot's state and address (the active slot's checked
+    /// against the card's signature, and the card against Coinkite's
+    /// factory). Answered with [`Response::Satscard`].
+    ReadSatscard {
+        network: String,
+    },
+    /// *Device*: the private keys of SATSCARD `card` (its ident, from
+    /// [`Response::Satscard`]) to sweep: with `unseal`, the active slot is
+    /// unsealed first, after the user agrees on the signer; then every
+    /// unsealed slot's key. The card's code is typed on the signer. Kept
+    /// like [`Request::EnterKeys`] for one sweep; answered with
+    /// [`Response::KeysReady`].
+    SatscardKeys {
+        network: String,
+        card: String,
+        unseal: bool,
     },
     /// *Device*: reads a hardware wallet's accounts (`device`, an id of
     /// `gallium_core::types::DEVICES`): a QR device's export with the
@@ -540,6 +569,15 @@ pub enum Response {
     KeysReady {
         seed: SeedId,
         keys: Vec<HeldKey>,
+    },
+    /// A SATSCARD as read ([`Request::ReadSatscard`]).
+    Satscard {
+        /// The card's ident (`ABCDE-FGHIJ-KLMNO-PQRST`).
+        card: String,
+        version: String,
+        /// The slot to unseal next.
+        active: u32,
+        slots: Vec<SatscardSlot>,
     },
     /// A kept seed's key for a multisig: `[fingerprint/path]xpub`.
     SeedKey {

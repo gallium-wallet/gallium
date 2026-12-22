@@ -23,6 +23,8 @@ gallium-hw-qr.workspace = true
 gallium-hw-bitbox = { workspace = true, optional = true }
 gallium-hw-trezor = { workspace = true, optional = true }
 gallium-hw-ledger = { workspace = true, optional = true }
+gallium-hw-cktap = { workspace = true, optional = true }
+gallium-nfc.workspace = true
 rqrr.workspace = true
 bitcoin.workspace = true
 bip39.workspace = true
@@ -34,12 +36,14 @@ serde.workspace = true
 png = { version = "0.18", optional = true }
 
 [features]
-default = ["bitbox", "trezor", "ledger"]
-# USB hardware wallets, one feature each (the driver crate and its vendor
-# library come with it).
+default = ["bitbox", "trezor", "ledger", "cktap"]
+# Hardware wallets, one feature each (the driver crate and its vendor
+# library or protocol come with it): USB ones, and Coinkite's NFC cards
+# (TAPSIGNER, SATSCARD).
 bitbox = ["dep:gallium-hw-bitbox"]
 trezor = ["dep:gallium-hw-trezor"]
 ledger = ["dep:gallium-hw-ledger"]
+cktap = ["dep:gallium-hw-cktap"]
 # `--ledger-emulator PORT` (demo mode with Speculos) and the sandbox's
 # loopback exception for it. Never in release builds (`make demo`,
 # `make macos DEMO=1`).

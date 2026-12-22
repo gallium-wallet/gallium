@@ -17,6 +17,8 @@ gallium-core = { path = "../crates/core" }
 gallium-hw-qr = { path = "../crates/hw-qr" }
 gallium-chain = { path = "../crates/chain", features = ["fuzz"] }
 gallium-pipe = { path = "../crates/pipe" }
+gallium-nfc = { path = "../crates/nfc" }
+gallium-hw-cktap = { path = "../crates/hw-cktap" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
 serde = "1"
@@ -117,6 +119,13 @@ doc = false
 [[bin]]
 name = "ur"
 path = "fuzz_targets/ur.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cktap"
+path = "fuzz_targets/cktap.rs"
 test = false
 doc = false
 bench = false

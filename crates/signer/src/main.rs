@@ -37,6 +37,7 @@ USAGE:
     gallium-signer --preview      show the device with sample screens and skins
     gallium-signer --pipe         run as Gallium's signer (started by Gallium)
     gallium-signer --self-check   lock down as in --pipe, then print what the OS enforces
+    gallium-signer --nfc          list NFC readers and the cards on them
     gallium-signer --cameras      list the cameras that can read QR codes
     gallium-signer --devices      USB hardware wallets: plugged in or not
 ";
@@ -862,6 +863,29 @@ fn main() {
                 }
             }
         }
+        Some("--nfc") => match gallium_nfc::readers() {
+            Err(e) => println!("NFC: {e}"),
+            Ok(r) if r.is_empty() => println!("no NFC reader plugged in"),
+            Ok(r) => {
+                for reader in r {
+                    match &reader.card {
+                        Some(atr) => println!(
+                            "{}: a card, ATR {}",
+                            reader.name,
+                            atr.iter().map(|b| format!("{b:02x}")).collect::<String>()
+                        ),
+                        None => println!("{}: no card", reader.name),
+                    }
+                }
+                #[cfg(feature = "cktap")]
+                let _ = gallium_nfc::each_card(&mut |c| {
+                    let reader = c.reader().to_string();
+                    if let Some(what) = gallium_hw_cktap::identify(c) {
+                        println!("{reader}: {what}");
+                    }
+                });
+            }
+        },
         Some("--preview") => {
             let p = Preview::new(true).expect("window");
             p.ui.show().expect("show");

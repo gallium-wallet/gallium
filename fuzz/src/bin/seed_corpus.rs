@@ -100,6 +100,58 @@ fn frames<T: serde::Serialize>(msgs: &[T]) -> Vec<u8> {
     v
 }
 
+/// A value in a card's reply.
+enum Cv<'a> {
+    U(u64),
+    T(&'a str),
+    B(&'a [u8]),
+    Bool(bool),
+    A(&'a [u32]),
+    L(&'a [&'a [u8]]),
+}
+
+fn card_map(entries: &[(&str, Cv)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = minicbor::Encoder::new(&mut out);
+    e.map(entries.len() as u64).expect("cbor");
+    for (k, v) in entries {
+        e.str(k).expect("cbor");
+        match v {
+            Cv::U(n) => e.u64(*n),
+            Cv::T(t) => e.str(t),
+            Cv::B(b) => e.bytes(b),
+            Cv::Bool(b) => e.bool(*b),
+            Cv::A(a) => {
+                e.array(a.len() as u64).expect("cbor");
+                for n in *a {
+                    e.u32(*n).expect("cbor");
+                }
+                Ok(&mut e)
+            }
+            Cv::L(l) => {
+                e.array(l.len() as u64).expect("cbor");
+                for b in *l {
+                    e.bytes(b).expect("cbor");
+                }
+                Ok(&mut e)
+            }
+        }
+        .expect("cbor");
+    }
+    out
+}
+
+/// The `cktap` target's input: what to try, then each reply.
+fn card_script(pick: u8, replies: &[&Vec<u8>]) -> Vec<u8> {
+    let mut out = vec![pick];
+    for r in replies {
+        out.push(r.len().min(255) as u8);
+        out.extend_from_slice(&r[..r.len().min(255)]);
+        out.push(0);
+    }
+    out
+}
+
 fn main() {
     let net = bitcoin::Network::Bitcoin;
 
@@ -380,6 +432,57 @@ fn main() {
         .signed_by(&key, &ca_cert, &ca_key)
         .expect("leaf");
     put("cert", "issued", &[[1u8].as_slice(), leaf.der()].concat());
+
+    // Coinkite cards: a conversation of replies (length, CBOR, status 0 =
+    // 9000), as a SATSCARD and a TAPSIGNER would start it.
+    let card_key = bitcoin::secp256k1::PublicKey::from_secret_key(
+        &bitcoin::secp256k1::Secp256k1::new(),
+        &bitcoin::secp256k1::SecretKey::from_slice(&[3; 32]).expect("key"),
+    )
+    .serialize();
+    let status_sc = card_map(&[
+        ("proto", Cv::U(1)),
+        ("ver", Cv::T("1.0.3")),
+        ("birth", Cv::U(700_001)),
+        ("slots", Cv::A(&[0, 10])),
+        ("addr", Cv::T("bc1qdu05evh9kw___28z8fr")),
+        ("pubkey", Cv::B(&card_key)),
+        ("card_nonce", Cv::B(&[9; 16])),
+    ]);
+    let read = card_map(&[
+        ("sig", Cv::B(&[1; 64])),
+        ("pubkey", Cv::B(&card_key)),
+        ("card_nonce", Cv::B(&[8; 16])),
+    ]);
+    let certs = card_map(&[("cert_chain", Cv::L(&[&[31; 65], &[40; 65]]))]);
+    let error = card_map(&[("error", Cv::T("bad auth")), ("code", Cv::U(401))]);
+    for (pick, name, replies) in [
+        (0u8, "satscard-read", vec![&status_sc, &read, &read, &certs, &read]),
+        (1, "satscard-dump", vec![&status_sc, &read, &error, &read]),
+        (2, "certs", vec![&status_sc, &certs, &read]),
+    ] {
+        put("cktap", name, &card_script(pick, &replies));
+    }
+    let status_ts = card_map(&[
+        ("proto", Cv::U(1)),
+        ("ver", Cv::T("1.0.3")),
+        ("birth", Cv::U(700_001)),
+        ("tapsigner", Cv::Bool(true)),
+        ("path", Cv::A(&[0x8000_0054, 0x8000_0000, 0x8000_0000])),
+        ("num_backups", Cv::U(1)),
+        ("pubkey", Cv::B(&card_key)),
+        ("card_nonce", Cv::B(&[9; 16])),
+    ]);
+    let derive = card_map(&[
+        ("sig", Cv::B(&[1; 64])),
+        ("chain_code", Cv::B(&[2; 32])),
+        ("master_pubkey", Cv::B(&card_key)),
+        ("pubkey", Cv::B(&card_key)),
+        ("card_nonce", Cv::B(&[8; 16])),
+    ]);
+    let xpub = card_map(&[("xpub", Cv::B(&[4; 78])), ("card_nonce", Cv::B(&[7; 16]))]);
+    put("cktap", "tapsigner-derive", &card_script(3, &[&status_ts, &derive, &xpub, &status_ts]));
+    put("cktap", "tapsigner-sign", &card_script(4, &[&status_ts, &read, &status_ts]));
 
     let _ = ScriptType::ALL;
     println!("corpus written");

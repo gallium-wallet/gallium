@@ -205,8 +205,9 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
             ("BitBox02", true),
             ("Trezor", false),
             ("Ledger", true),
+            ("TAPSIGNER (NFC card, no screen)", true),
             ("Camera (reads QR codes, e.g. Passport's)", true),
-            ("NFC (not used yet)", false),
+            ("NFC (card readers: TAPSIGNER, SATSCARD)", false),
         ]
         .map(|(name, on)| crate::DeviceRow {
             name: name.into(),

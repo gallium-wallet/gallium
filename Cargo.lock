@@ -2079,6 +2079,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw-cktap"
+version = "1.0.0"
+dependencies = [
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-nfc",
+ "getrandom 0.4.4",
+ "minicbor",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "gallium-hw-ledger"
 version = "1.0.0"
 dependencies = [
@@ -2126,6 +2140,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-nfc"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "gallium-pipe"
 version = "1.0.0"
 dependencies = [
@@ -2150,9 +2172,11 @@ dependencies = [
  "gallium-harden",
  "gallium-hw",
  "gallium-hw-bitbox",
+ "gallium-hw-cktap",
  "gallium-hw-ledger",
  "gallium-hw-qr",
  "gallium-hw-trezor",
+ "gallium-nfc",
  "gallium-pipe",
  "gallium-store",
  "getrandom 0.4.4",

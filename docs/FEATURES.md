@@ -21,11 +21,11 @@ built, it is described here from the code and removed there.
 
 | Area | State |
 |---|---|
-| Wallets | BIP39 and SLIP-39 seeds, private keys, brain-wallet sweep, watch-only, multisig, hardware wallets |
+| Wallets | BIP39 and SLIP-39 seeds, private keys, brain-wallet and SATSCARD sweeps, watch-only, multisig, hardware wallets |
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex) |
+| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC) |
 
 
 ## Wallets
@@ -73,6 +73,19 @@ SegWit.
   must hash to its txid and pay the script), builds one sweep
   (`core::sweep`) to a fresh address of an open wallet, the signer reviews
   and signs (`SignHeld`), the app broadcasts. Nothing is saved.
+- **Sweep a SATSCARD** (Import → Sweep a SATSCARD, pipe 18): Destination,
+  Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
+  the card on an NFC reader without its code and answers each slot's
+  state and address (`Satscard`); a card for another network than the
+  destination wallet's is refused. The app shows the slots and looks up
+  the coins on the active sealed slot and the unsealed ones
+  (`lookup::start_balances`). "Unseal and sweep…" (`SatscardKeys`,
+  `unseal`): the signer warns that unsealing cannot be undone (✓
+  unseals), asks the card's code, unseals the active slot and takes the
+  keys of every unsealed slot; "Sweep unsealed slots" takes those keys
+  without unsealing. The keys are kept like private keys for one sweep
+  (`KeysReady`), then swept as above. Details in "Hardware wallets" →
+  "TAPSIGNER and SATSCARD".
 - **Watch-only**: xpub/ypub/zpub (and tpub/upub/vpub) with an optional
   origin `[fingerprint/path]`; descriptors `pkh`/`sh(wpkh)`/`wpkh`/`tr`
   with `/<0;1>/*` (checksum checked) and `wsh(sortedmulti(…))`; single
@@ -406,9 +419,11 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 
 ## Hardware wallets
 
-All devices are driven by the signer (USB, camera); the main app knows
-device ids and names only (`core::types::DEVICES`: passport, bitbox02,
-trezor, ledger). The device screen is the trust anchor. The signer's
+All devices are driven by the signer (USB, camera, NFC reader); the main
+app knows device ids and names only (`core::types::DEVICES`: passport,
+bitbox02, trezor, ledger, tapsigner). The device screen is the trust
+anchor; a TAPSIGNER has none (`core::types::has_screen`), so its wallets
+offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`gallium_hw::check_signatures`)
 for exactly the reviewed transaction before it is kept.
@@ -420,18 +435,22 @@ for exactly the reviewed transaction before it is kept.
 | Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
 | Trezor Safe 7 | USB, THP (Noise XX) | own driver, vendored `trezor-thp` |
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
+| TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
+| SATSCARD (sweep only) | the same | the same |
 
-Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
+Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
+`TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
   sign, show_address, key, multisig calls; `Prompt`s; `Ui::cancelled` lets
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
-  `hidapi`, raw USB via `nusb`, no libusb); `hw-qr` (BC-UR, one `Profile`
-  per QR device: only `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`.
+  `hidapi`, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
+  on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device: only
+  `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
   signer's Settings → Devices): each device this build supports (Passport
-  and each USB driver compiled in), the camera and NFC can be turned off.
+  and each driver compiled in), the camera and NFC can be turned off.
   The app shows them as the signer has them, and a change made on the
   signer shows there at once (pipe 17); turning one off there
   applies at once, turning one on waits for ✓ on the signer ("TURN ON?
@@ -442,7 +461,9 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
   it to a multisig is refused ("… is turned off in the signer's Settings
   (Devices)"). The camera off is never opened or listed (the camera
   picker shows "Camera off", `--cameras` and `--camera-test` say so), so
-  no QR code is read. NFC is only a switch: nothing uses NFC yet. The
+  no QR code is read. NFC off turns off every card on a reader: the
+  TAPSIGNER gets no driver and SATSCARD reads are refused ("NFC is turned
+  off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
@@ -510,6 +531,54 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   it), xpub/tpub forced. **Signing** via `SignTx` (inputs by path, change
   by path, previous transactions from `non_witness_utxo`). Show address
   and message signing (legacy, nested, segwit).
+
+### TAPSIGNER and SATSCARD
+
+`crates/hw-cktap` (id `tapsigner`): Coinkite's Tap protocol written from
+Coinkite's `protocol.md` (applet `f0 "CoinkiteCARDv1"`, one APDU `00 CB`
+carrying a CBOR map each way), over `crates/nfc`.
+
+- **Reader**: `crates/nfc` binds PC/SC itself (`nfc/src/sys.rs`): the
+  PCSC framework on macOS and WinSCard on Windows are linked;
+  `libpcsclite.so.1` on Linux is loaded at run time, so the signer starts
+  without it and NFC reports it missing. The signer waits for a card
+  ("Plug in a reader", "No card service" when pcscd is not running on
+  Linux, "Hold
+  … on the reader"), polling the readers every 200 ms: each new card is
+  connected in a PC/SC transaction and passed over if it is not the
+  kind asked for (another card or a YubiKey on another reader is left
+  alone until it leaves). A card taken off too soon ends the call ("hold
+  it there until the signer is done, and try again"). `gallium-signer
+  --nfc` lists the readers, the ATR of each card, and names Coinkite
+  cards (product, ident, firmware, slot or path).
+- **Checks** on every card: its status (protocol 1; versions and
+  addresses shown printable and cut), its certificate chain from its own
+  key to Coinkite's factory root (`card::FACTORY_ROOT`, after it signs
+  our nonce; a SATSCARD's sealed slot key included), each signature over
+  our nonces, keys on the curve. The code (CVC, 6 to 32 digits) is typed
+  on the signer (`Ask::CardCode`) and sent masked (ECDH with the card's
+  key; a fresh ephemeral key each command); a wrong one is asked again,
+  and the card's waits after too many are sat out with `wait` ("WAIT n
+  s").
+- **TAPSIGNER and SATSCHIP** as a hardware wallet (New / Import →
+  Hardware wallet, multisig key "TAPSIGNER (NFC)"): accounts of native
+  and nested segwit (taproot is left out: the card signs ECDSA only),
+  each account key and its parent derived on the card, which proves it
+  holds them; the master fingerprint from the card's master key. A card
+  without a key yet is refused ("set it up first (and keep its
+  backup)"). **Signing**: for each input with a `bip32_derivation` of the
+  card's fingerprint, the sighash its script needs, signed under the
+  key's path (hardened part derived once per account, at most two normal
+  steps after); a signature by another key than the PSBT names is
+  refused, and all are checked against the PSBT. Messages are signed the
+  same way (the recovery id found from the card's key). Multisig
+  signing as single-key. No screen: showing an address on it is refused.
+- **SATSCARD** (`Satscard`): read without the code (every slot; the
+  active slot's address checked against the card's signature and against
+  its chain code by `derive`), then for a sweep: unseal the active slot
+  (its key must give the slot's key read before) and the keys of every
+  unsealed slot (`dump` with the code). See "Wallets" → "Sweep a
+  SATSCARD".
 
 ### Ledger
 

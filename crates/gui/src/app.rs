@@ -101,7 +101,76 @@ struct MsRow {
 
 /// The hardware wallets a multisig key row can read (`MsKey.device`; the
 /// same order as the device lists of the keys page in wizards.slint).
-const MS_DEVICES: [&str; 4] = ["bitbox02", "trezor", "ledger", "passport"];
+const MS_DEVICES: [&str; 5] = ["bitbox02", "trezor", "ledger", "passport", "tapsigner"];
+
+/// A SATSCARD as read for a sweep.
+struct SatscardRead {
+    card: String,
+    chain: Chain,
+    active: u32,
+    slots: Vec<gallium_pipe::SatscardSlot>,
+}
+
+impl SatscardRead {
+    /// The slots whose coins are looked up (full addresses only): sealed
+    /// active, and unsealed.
+    fn looked_up(&self) -> Vec<(usize, bitcoin::Address)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.state != "unused")
+            .filter_map(|(i, s)| {
+                let a = bitcoin::Address::from_str(&s.address).ok()?;
+                Some((i, a.require_network(self.chain.network()).ok()?))
+            })
+            .collect()
+    }
+
+    /// The card's slots for the wizard, with the amounts found (if any).
+    fn status(&self, amounts: Option<&[u64]>, unit: Unit) -> String {
+        let looked = self.looked_up();
+        let amount = |i: usize| -> String {
+            match amounts.and_then(|a| {
+                looked
+                    .iter()
+                    .position(|(j, _)| *j == i)
+                    .and_then(|k| a.get(k))
+            }) {
+                Some(v) => format!(" · {} {}", fmt::plain(*v, unit), fmt::unit_name(unit)),
+                None => String::new(),
+            }
+        };
+        let mut lines = vec![format!(
+            "SATSCARD {} · {} slots, slot {} next",
+            self.card,
+            self.slots.len(),
+            self.active
+        )];
+        for (i, s) in self.slots.iter().enumerate() {
+            match s.state.as_str() {
+                "sealed" if i as u32 == self.active => {
+                    lines.push(format!("Slot {i}: sealed, {}{}", s.address, amount(i)))
+                }
+                "unsealed" => lines.push(format!("Slot {i}: unsealed, {}{}", s.address, amount(i))),
+                _ => {}
+            }
+        }
+        if !self.slots.iter().any(|s| s.state != "unused") {
+            lines.push("No slot holds a key yet.".into());
+        }
+        lines.join("\n")
+    }
+
+    fn can_unseal(&self) -> bool {
+        self.slots
+            .get(self.active as usize)
+            .is_some_and(|s| s.state == "sealed")
+    }
+
+    fn any_unsealed(&self) -> bool {
+        self.slots.iter().any(|s| s.state == "unsealed")
+    }
+}
 
 /// Shown when a wizard path that is not wired up yet is finished.
 const PROTOTYPE: &str =
@@ -125,6 +194,7 @@ fn wizard_device(card: i32) -> Option<&'static str> {
         2 => Some("trezor"),
         3 => Some("ledger"),
         4 => Some("passport"),
+        5 => Some("tapsigner"),
         _ => None,
     }
 }
@@ -454,6 +524,13 @@ fn key_devices(w: &Wallet) -> Vec<(String, String)> {
 /// Like [`key_devices`], hardware wallets only (they have a screen).
 fn hw_key_devices(w: &Wallet) -> Vec<(String, String)> {
     key_holders(w, true)
+        .into_iter()
+        .filter(|(fp, _)| {
+            w.key_devices
+                .get(fp)
+                .is_some_and(|d| gallium_core::types::has_screen(d))
+        })
+        .collect()
 }
 
 fn key_holders(w: &Wallet, hardware_only: bool) -> Vec<(String, String)> {
@@ -609,6 +686,10 @@ pub struct App {
     ms_threshold_auto: bool,
     /// A brain wallet's coins being looked up, and the ones found.
     sweep_rx: Option<Receiver<Result<Vec<gallium_core::sweep::SweepCoin>, String>>>,
+    /// A SATSCARD read in the wizard: its ident, network and slots, and
+    /// the lookup of their coins.
+    satscard: Option<SatscardRead>,
+    satscard_rx: Option<Receiver<Result<Vec<u64>, String>>>,
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
     /// A sweep signed on the signer: its draft and destination session.
     sweep: Option<(bitcoin::Psbt, usize)>,
@@ -730,6 +811,8 @@ pub fn start(
             sweep_rx: None,
             sweep_coins: Vec::new(),
             sweep: None,
+            satscard: None,
+            satscard_rx: None,
             about: None,
             certs: certs::store(&settings),
             cert_dialog: None,
@@ -1746,6 +1829,20 @@ impl App {
             }
             (Purpose::SweepSign, Response::PsbtSigned { psbt }) => self.sweep_signed(&psbt),
             (
+                Purpose::Satscard { chain },
+                Response::Satscard {
+                    card,
+                    version: _,
+                    active,
+                    slots,
+                },
+            ) => self.satscard_read(SatscardRead {
+                card,
+                chain,
+                active,
+                slots,
+            }),
+            (
                 Purpose::WizardSeed { typed, chain },
                 Response::SeedReady {
                     seed,
@@ -1830,11 +1927,15 @@ impl App {
                             d.set_ok(false);
                         }
                     }
-                    Purpose::WizardKeys { .. } => {
+                    Purpose::WizardKeys { .. } | Purpose::Satscard { .. } => {
                         if let Some(d) = &self.wizard {
                             d.set_seed_busy(false);
                             d.set_seed_ok(false);
-                            d.set_seed_status(e.into());
+                            if d.get_source() == 8 {
+                                d.set_sweep_status(e.into());
+                            } else {
+                                d.set_seed_status(e.into());
+                            }
                         }
                     }
                     Purpose::MsSeed { row, .. }
@@ -2076,6 +2177,19 @@ impl App {
                 Err(TryRecvError::Disconnected) => {
                     self.lookup_rx = None;
                     self.lookup_done(Err("the lookup stopped".into()));
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.satscard_rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.satscard_rx = None;
+                    self.satscard_found(r);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.satscard_rx = None;
+                    self.satscard_found(Err("the lookup stopped".into()));
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -2411,6 +2525,7 @@ impl App {
             s.wallet
                 .borrow()
                 .hardware()
+                .filter(|d| gallium_core::types::has_screen(d))
                 .map(gallium_core::types::device_name)
                 .unwrap_or_default()
                 .into(),
@@ -4527,6 +4642,8 @@ impl App {
         d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device()));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
+        d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
+        d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
         d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
@@ -4670,6 +4787,8 @@ impl App {
         self.sweep_rx = None;
         self.sweep_coins.clear();
         self.sweep = None;
+        self.satscard = None;
+        self.satscard_rx = None;
     }
 
     fn wizard_chain(d: &WalletWizard) -> Chain {
@@ -4798,6 +4917,113 @@ impl App {
             Purpose::WizardKeys {
                 brain,
                 sweep,
+                chain,
+            },
+        );
+    }
+
+    /// The sweep's destination wallet's network (the wizard follows it).
+    fn sweep_chain(&self, d: &WalletWizard) -> Option<Chain> {
+        let Some(s) = self.sessions.get(d.get_destination().max(0) as usize) else {
+            d.set_sweep_status("Open the wallet to sweep to first.".into());
+            return None;
+        };
+        let chain = s.wallet.borrow().chain;
+        if let Some(i) = Chain::ALL.iter().position(|c| *c == chain) {
+            d.set_network(i as i32);
+        }
+        Some(chain)
+    }
+
+    /// A SATSCARD on the reader, read by the signer (no code).
+    fn wizard_read_satscard(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let Some(chain) = self.sweep_chain(&d) else {
+            return;
+        };
+        self.wizard_reset_seed();
+        self.satscard = None;
+        self.satscard_rx = None;
+        d.set_satscard_read(false);
+        d.set_satscard_can_unseal(false);
+        d.set_satscard_unsealed(false);
+        d.set_satscard_status("".into());
+        d.set_seed_busy(true);
+        d.set_seed_ok(false);
+        d.set_sweep_ready(false);
+        d.set_sweep_status("".into());
+        self.signer.call(
+            Request::ReadSatscard {
+                network: chain.name().to_string(),
+            },
+            Purpose::Satscard { chain },
+        );
+    }
+
+    /// The card as read: shown, its slots' coins looked up.
+    fn satscard_read(&mut self, r: SatscardRead) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        d.set_seed_busy(false);
+        d.set_satscard_read(true);
+        d.set_satscard_can_unseal(r.can_unseal());
+        d.set_satscard_unsealed(r.any_unsealed());
+        d.set_satscard_status(r.status(None, self.unit.get()).into());
+        let addrs: Vec<bitcoin::Address> = r.looked_up().into_iter().map(|(_, a)| a).collect();
+        if !addrs.is_empty() {
+            match self.wizard_target(r.chain) {
+                Ok(t) => {
+                    d.set_sweep_status(
+                        format!("Looking up the slots' coins on {}:{}…", t.host, t.port).into(),
+                    );
+                    self.satscard_rx = Some(lookup::start_balances(t, addrs));
+                }
+                Err(e) => d.set_sweep_status(format!("Cannot look up coins ({e}).").into()),
+            }
+        }
+        self.satscard = Some(r);
+    }
+
+    fn satscard_found(&mut self, r: Result<Vec<u64>, String>) {
+        let (Some(d), Some(card)) = (self.wizard.as_ref(), &self.satscard) else {
+            return;
+        };
+        match r {
+            Ok(amounts) => {
+                d.set_satscard_status(card.status(Some(&amounts), self.unit.get()).into());
+                d.set_sweep_status("".into());
+            }
+            Err(e) => d.set_sweep_status(format!("The lookup failed: {e}").into()),
+        }
+    }
+
+    /// The card's keys on the signer (unsealing its active slot first if
+    /// `unseal`), then their coins found for the sweep.
+    fn wizard_satscard_keys(&mut self, unseal: bool) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let Some((card, chain)) = self.satscard.as_ref().map(|c| (c.card.clone(), c.chain)) else {
+            return;
+        };
+        self.wizard_reset_seed();
+        d.set_seed_busy(true);
+        d.set_seed_ok(false);
+        d.set_seed_status("".into());
+        d.set_sweep_ready(false);
+        d.set_sweep_status("".into());
+        self.signer.call(
+            Request::SatscardKeys {
+                network: chain.name().to_string(),
+                card,
+                unseal,
+            },
+            Purpose::WizardKeys {
+                brain: false,
+                sweep: true,
                 chain,
             },
         );
@@ -5110,7 +5336,7 @@ impl App {
     }
 
     /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
-    /// the signer, 2..=5 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 6 a
+    /// the signer, 2..=6 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 7 a
     /// key file here. Its seed or device is then checked to give the
     /// imported key.
     fn ms_place(&mut self, i: i32, v: i32) {
@@ -5141,7 +5367,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            6 => MsRow {
+            7 => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -5152,7 +5378,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=5 => MsRow {
+            2..=6 => MsRow {
                 source: 3,
                 device: v - 2,
                 status: format!("Read the key: the device must be [{fp}]"),
@@ -5559,7 +5785,7 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
-                    4 => 6,
+                    4 => 7,
                     _ => 0,
                 },
                 own_file: r.own_file,
@@ -6135,8 +6361,9 @@ impl App {
                 detail: match s.id.as_str() {
                     "passport" => "Air-gapped: QR codes, read with the camera",
                     "bitbox02" | "trezor" | "ledger" => "Over USB",
+                    "tapsigner" => "NFC card (also SATSCHIP); no screen",
                     "camera" => "Reads QR codes, e.g. Passport's",
-                    "nfc" => "Not used yet",
+                    "nfc" => "Card readers: TAPSIGNER, SATSCARD",
                     _ => "",
                 }
                 .into(),
@@ -6820,6 +7047,7 @@ impl App {
             switch("bitbox02", "BitBox02", true),
             switch("trezor", "Trezor", false),
             switch("ledger", "Ledger", false),
+            switch("tapsigner", "TAPSIGNER", true),
             switch("camera", "Camera", true),
             switch("nfc", "NFC", false),
         ]);
@@ -6837,7 +7065,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 24] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 26] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -6850,7 +7078,7 @@ impl App {
         ("import-3-enter", true, 0, 2),
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
-        ("import-brain", true, 6, 1),
+        ("import-brain", true, 7, 1),
         ("new-keys-empty", false, 8, 3),
         ("import-sweep-keys", true, 5, 0),
         ("import-sweep-keys-ready", true, 5, 2),
@@ -6858,7 +7086,9 @@ impl App {
         ("new-ms-finish", false, 1, 2),
         ("import-shares", true, 0, 1),
         ("import-keys-addresses", true, 3, 3),
-        ("import-brain-sweep", true, 6, 3),
+        ("import-brain-sweep", true, 7, 3),
+        ("import-satscard", true, 6, 2),
+        ("new-hw-tapsigner", false, 6, 2),
         ("import-ms-keys", true, 1, 1),
         ("import-key-file", true, 0, 1),
         ("new-ms-key-files", false, 1, 1),
@@ -7085,6 +7315,34 @@ impl App {
                 lookup::apply(&mut self.found, &[(0, 0, 0), (2, 4, 120_000), (4, 2, 0)]);
                 d.set_scan_status("Looked up 5 addresses: 2 with history.".into());
                 self.refresh_found();
+            }
+            "import-satscard" => {
+                let card = SatscardRead {
+                    card: "XDXKQ-W6VW6-GEQI3-ATSC2".into(),
+                    chain: Chain::Mainnet,
+                    active: 2,
+                    slots: (0..10)
+                        .map(|i| gallium_pipe::SatscardSlot {
+                            state: match i {
+                                0 | 1 => "unsealed",
+                                2 => "sealed",
+                                _ => "unused",
+                            }
+                            .into(),
+                            address: match i {
+                                0 => "bc1qdu05evh9kw0w482lfl2ktxm6ylp060km28z8fr",
+                                1 => "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+                                2 => "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                                _ => "",
+                            }
+                            .into(),
+                        })
+                        .collect(),
+                };
+                d.set_satscard_read(true);
+                d.set_satscard_can_unseal(card.can_unseal());
+                d.set_satscard_unsealed(card.any_unsealed());
+                d.set_satscard_status(card.status(Some(&[0, 0, 125_000]), self.unit.get()).into());
             }
             "import-brain-sweep" | "import-sweep-keys-ready" => {
                 d.set_brain_understood(true);

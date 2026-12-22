@@ -34,6 +34,8 @@
 #                         the Trezor driver against Trezor's emulators
 #                         (T1B1 T2T1 T3B1 T3T1 T3W1, default all)
 #   make ledger-sim       the Ledger driver against Ledger's Speculos emulator
+#   make cktap-sim        the TAPSIGNER and SATSCARD code against Coinkite's
+#                         card emulator (ecard.py, pinned)
 #   make ledger-emulator  starts Speculos with the Bitcoin app for demo mode
 #                         (APDU port 9999, screen at http://127.0.0.1:5000);
 #                         then, in a DEMO=1 build,
@@ -62,7 +64,7 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
 
 .DEFAULT_GOAL := macos
 .PHONY: macos dmg version demo signer check linux windows shots sim trezor-sim \
-        ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
+        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
 
 macos:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) macos.sh
@@ -103,6 +105,9 @@ sim:
 
 trezor-sim:
 	@sh $(B)/trezor-sim.sh $(MODELS)
+
+cktap-sim:
+	@sh $(B)/cktap-sim.sh
 
 ledger-sim:
 	@sh $(B)/ledger.sh sim

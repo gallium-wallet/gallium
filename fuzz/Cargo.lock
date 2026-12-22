@@ -251,7 +251,9 @@ dependencies = [
  "bitcoin",
  "gallium-chain",
  "gallium-core",
+ "gallium-hw-cktap",
  "gallium-hw-qr",
+ "gallium-nfc",
  "gallium-pipe",
  "libfuzzer-sys",
  "minicbor",
@@ -270,6 +272,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw"
+version = "1.0.0"
+dependencies = [
+ "bip39",
+ "bitcoin",
+ "gallium-core",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "gallium-hw-cktap"
+version = "1.0.0"
+dependencies = [
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-nfc",
+ "getrandom 0.4.4",
+ "minicbor",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "gallium-hw-qr"
 version = "1.0.0"
 dependencies = [
@@ -279,6 +306,14 @@ dependencies = [
  "serde_json",
  "thiserror",
  "ur",
+]
+
+[[package]]
+name = "gallium-nfc"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "thiserror",
 ]
 
 [[package]]

@@ -12,6 +12,9 @@ The reader code and Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) are
 built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and SATSCARD");
 still to do:
 
+- **Wallet → Sweep SATSCARD…** (asked 2026-12-22: the sweep was found
+  only under Import): opens the SATSCARD sweep to the open wallet, like
+  Sweep private key….
 - **Tangem (`crates/hw-tangem`)**: Tangem Wallet cards and rings, from
   Tangem's open-source SDK (TLV over APDU, its session encryption):
   read the card, its secp256k1 wallet's account keys (derived on the

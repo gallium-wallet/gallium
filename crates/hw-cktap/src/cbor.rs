@@ -176,12 +176,25 @@ impl Map {
     }
 }
 
-fn count(n: Option<u64>) -> Result<u64, Malformed> {
-    match n {
-        None => Err(Malformed("indefinite length")),
-        Some(n) if n > MAX_ITEMS => Err(Malformed("too many items")),
-        Some(n) => Ok(n),
+/// Whether an array or map of length `n` (none: indefinite, up to a
+/// break) has another item after `i` read; the break is consumed.
+fn more(d: &mut minicbor::Decoder, n: Option<u64>, i: u64) -> Result<bool, Malformed> {
+    let bad = |_| Malformed("CBOR");
+    let more = match n {
+        Some(n) => i < n,
+        None => {
+            if d.datatype().map_err(bad)? == Type::Break {
+                d.set_position(d.position() + 1);
+                false
+            } else {
+                true
+            }
+        }
+    };
+    if more && i >= MAX_ITEMS {
+        return Err(Malformed("too many items"));
     }
+    Ok(more)
 }
 
 fn value(d: &mut minicbor::Decoder, depth: usize) -> Result<Value, Malformed> {
@@ -199,18 +212,20 @@ fn value(d: &mut minicbor::Decoder, depth: usize) -> Result<Value, Malformed> {
             d.null().map_err(bad)?;
             Value::Null
         }
-        Type::Array if depth < MAX_DEPTH => {
-            let n = count(d.array().map_err(bad)?)?;
+        // Definite or indefinite length (a SATSCARD sends its status as
+        // an indefinite map), at most `MAX_ITEMS` either way.
+        Type::Array | Type::ArrayIndef if depth < MAX_DEPTH => {
+            let n = d.array().map_err(bad)?;
             let mut a = Vec::new();
-            for _ in 0..n {
+            while more(d, n, a.len() as u64)? {
                 a.push(value(d, depth + 1)?);
             }
             Value::Array(a)
         }
-        Type::Map if depth < MAX_DEPTH => {
-            let n = count(d.map().map_err(bad)?)?;
+        Type::Map | Type::MapIndef if depth < MAX_DEPTH => {
+            let n = d.map().map_err(bad)?;
             let mut m: Vec<(String, Value)> = Vec::new();
-            for _ in 0..n {
+            while more(d, n, m.len() as u64)? {
                 let k = match d.datatype().map_err(bad)? {
                     Type::String => d.str().map_err(bad)?.to_string(),
                     _ => return Err(Malformed("a key that is not text")),
@@ -223,7 +238,9 @@ fn value(d: &mut minicbor::Decoder, depth: usize) -> Result<Value, Malformed> {
             }
             Value::Map(m)
         }
-        Type::Array | Type::Map => return Err(Malformed("nested too deep")),
+        Type::Array | Type::Map | Type::ArrayIndef | Type::MapIndef => {
+            return Err(Malformed("nested too deep"));
+        }
         Type::Undefined | Type::Simple | Type::F16 | Type::F32 | Type::F64 => {
             d.skip().map_err(bad)?;
             Value::Other
@@ -251,7 +268,6 @@ fn value(d: &mut minicbor::Decoder, depth: usize) -> Result<Value, Malformed> {
             }
             Value::Text(t)
         }
-        Type::ArrayIndef | Type::MapIndef => return Err(Malformed("indefinite length")),
         Type::Break => return Err(Malformed("a stray break")),
         Type::Unknown(_) => return Err(Malformed("an unknown CBOR type")),
     })
@@ -289,16 +305,35 @@ mod tests {
         assert!(m.array::<3>("nonce").is_err());
     }
 
+    /// A real SATSCARD's status (firmware 1.0.3): an indefinite map.
+    #[test]
+    fn satscard_status() {
+        let hex = "bf6570726f746f016376657265312e302e336562697274681a000c350065736c6f747382010a646164647278236263317177353038643671655f5f5f7a6172766172793063357877376b763866337434667075626b657958210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817986a636172645f6e6f6e63655042000102030405060708090a0b0c0d0eff";
+        let b: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let m = Map::read(&b).unwrap();
+        assert_eq!(m.uint("proto").unwrap(), 1);
+        assert_eq!(m.text("ver").unwrap(), "1.0.3");
+        assert_eq!(m.numbers("slots").unwrap(), [1, 10]);
+        assert_eq!(m.text("addr").unwrap(), "bc1qw508d6qe___zarvary0c5xw7kv8f3t4");
+        assert_eq!(m.array::<16>("card_nonce").unwrap()[0], 0x42);
+    }
+
     #[test]
     fn strict_reading() {
-        // Not a map, trailing data, duplicate key, indefinite map.
+        // Not a map, trailing data, duplicate key, an indefinite map
+        // without its break.
         assert!(Map::read(&[0x01]).is_err());
+        assert!(Map::read(&[0xBF, 0x61, b'a', 0x01]).is_err());
         // Text in chunks is joined.
         let m = Map::read(&[0xA1, 0x61, b'v', 0x7F, 0x61, b'1', 0x62, b'.', b'0', 0xFF]).unwrap();
         assert_eq!(m.text("v").unwrap(), "1.0");
         assert!(Map::read(&[0xA0, 0x00]).is_err());
         assert!(Map::read(&[0xA2, 0x61, b'a', 0x01, 0x61, b'a', 0x02]).is_err());
-        assert!(Map::read(&[0xBF, 0xFF]).is_err());
+        assert!(Map::read(&[0xBF, 0xFF]).unwrap().get("a").is_none());
+        assert!(Map::read(&[0x9F, 0xFF]).is_err());
         assert!(Map::read(&[]).is_err());
         assert!(Map::read(&[0xA0]).is_ok());
         // Nested deeper than three.

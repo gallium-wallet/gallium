@@ -8,7 +8,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **195**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **197**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
@@ -23,7 +23,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 | `crates/hw-ledger` | 4 | 0 | APDU frame round trip, status word split, out-of-order reports refused, standard accounts. |
 | `crates/hw` | 3 | 0 | Standard paths, review as one key, multisig signatures checked. |
 | `crates/hw-bitbox` | 2 | 0 | Supported script types, pairing file round trip. |
-| `crates/hw-cktap` | 6 | 0 | Card replies read strictly (not a map, data after it, a key twice, indefinite lengths, too deep, a number as key, too many items; floats and tagged values passed over, text in chunks joined) and requests written; the card ident against Coinkite's `card_pubkey_to_ident` for one key, base32; our nonces never one byte repeated; the wrong-code message; paths split as the card takes them (hardened part, at most two normal steps). |
+| `crates/hw-cktap` | 8 | 0 | A real SATSCARD's status (firmware 1.0.3, an indefinite-length map) read, product, slots, version and birth; card replies read strictly (not a map, data after it, a key twice, an indefinite map without its break, too deep, a number as key, too many items; floats and tagged values passed over, text in chunks joined) and requests written; the card ident against Coinkite's `card_pubkey_to_ident` for one key, base32; our nonces never one byte repeated; the wrong-code message; paths split as the card takes them (hardened part, at most two normal steps). |
 | `crates/hw-tangem` | 4 | 0 | TLV written and read back (one-byte and three-byte lengths, empty values), read strictly (cut lengths and values, a tag twice), text shown without its NUL; APDUs with extended lengths as Tangem's SDK sends them, the default access code's hash, firmware versions read from their names. |
 | `crates/nfc` | 3 | 0 | Short and extended APDUs (Le too), reader name lists (PC/SC multi-strings) and names shown without control characters, replies printed without their data. |
 | `crates/harden` | 4 | 0 | Config folder from the OS account, self-check reports Off without `lock_down`; Linux only: the seccomp program's jumps stay inside it, and in a child process the filter allows `AF_UNIX` sockets but refuses internet sockets and `exec`. |

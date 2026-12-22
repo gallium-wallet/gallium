@@ -825,6 +825,23 @@ mod tests {
         assert_eq!(ident(&k), "IYKC5-XN6ZN-3AGAA-BWABB");
     }
 
+    /// A real SATSCARD's status (firmware 1.0.3, slot 1 of 10).
+    #[test]
+    fn real_satscard_status() {
+        let hex = "bf6570726f746f016376657265312e302e336562697274681a000c350065736c6f747382010a646164647278236263317177353038643671655f5f5f7a6172766172793063357877376b763866337434667075626b657958210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817986a636172645f6e6f6e63655042000102030405060708090a0b0c0d0eff";
+        let b: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let st = status_of(&b).unwrap();
+        assert_eq!(st.product, Product::Satscard);
+        assert_eq!(st.slots, Some((1, 10)));
+        assert_eq!(st.version, "1.0.3");
+        assert_eq!(st.birth, 800_000);
+        assert!(!st.testnet);
+        assert_eq!(st.ident().len(), 23);
+    }
+
     #[test]
     fn nonces_are_never_flat() {
         for _ in 0..100 {

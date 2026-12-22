@@ -456,6 +456,12 @@ fn main() {
     ]);
     let certs = card_map(&[("cert_chain", Cv::L(&[&[31; 65], &[40; 65]]))]);
     let error = card_map(&[("error", Cv::T("bad auth")), ("code", Cv::U(401))]);
+    // A real SATSCARD's status (an indefinite map), then the same replies.
+    let real: Vec<u8> = {
+        let h = "bf6570726f746f016376657265312e302e336562697274681a000c350065736c6f747382010a646164647278236263317177353038643671655f5f5f7a6172766172793063357877376b763866337434667075626b657958210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817986a636172645f6e6f6e63655042000102030405060708090a0b0c0d0eff";
+        (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).expect("hex")).collect()
+    };
+    put("cktap", "satscard-real", &card_script(0, &[&real, &read, &read, &certs, &read]));
     for (pick, name, replies) in [
         (0u8, "satscard-read", vec![&status_sc, &read, &read, &certs, &read]),
         (1, "satscard-dump", vec![&status_sc, &read, &error, &read]),

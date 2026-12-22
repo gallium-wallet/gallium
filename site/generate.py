@@ -329,7 +329,7 @@ class Site:
                 last = max(mine, key=lambda r: r["date"].replace("by ", ""))
                 status.append(render(
                     "status.html", kind="real",
-                    text=f"Real device · {len(mine)} run{'s' if len(mine) > 1 else ''} · {last['date']}",
+                    text=f"Tested on a real device · {last['date']}",
                     title=f"{last['device']}: {last['what']}",
                     href=self.doc_link("HARDWARE.md")))
             else:

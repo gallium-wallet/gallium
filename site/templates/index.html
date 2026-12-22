@@ -109,7 +109,8 @@
   <p>Everything builds in Docker: the host needs only <strong>Docker</strong>, <strong>make</strong> and <strong>git</strong>. No Rust or other toolchain is installed on your machine.</p>
   <pre><code>{{clone}}
 cd gallium
-make            # macOS: dist/Gallium.app, signed ad hoc for this Mac
+make            # every platform: all three below
+make macos      # dist/Gallium.app, signed ad hoc for this Mac
 make linux      # dist/linux-x86_64/ and dist/linux-aarch64/
 make windows    # dist/windows-x86_64/ and dist/windows-aarch64/
 make check      # formatting, clippy and the tests</code></pre>
@@ -118,11 +119,11 @@ make check      # formatting, clippy and the tests</code></pre>
   <div class="grid steps">
     <article>
       <h4>macOS: sign it yourself</h4>
-      <p><code>make</code> cross-compiles in Docker, then signs <code>dist/Gallium.app</code> on your Mac with the hardened runtime, <strong>ad hoc</strong>: it runs on that Mac only, and needs nothing but <code>codesign</code>, which comes with macOS. Move it to Applications and open it.</p>
+      <p><code>make macos</code> (or <code>make</code>) cross-compiles in Docker, then signs <code>dist/Gallium.app</code> on your Mac with the hardened runtime, <strong>ad hoc</strong>: it runs on that Mac only, and needs nothing but <code>codesign</code>, which comes with macOS. Move it to Applications and open it.</p>
       <p>With an Apple Developer ID of your own it runs on any Mac:</p>
-      <pre><code>make SIGN_IDENTITY="Developer ID Application: …"
+      <pre><code>make macos SIGN_IDENTITY="Developer ID Application: …"
 # notarized and stapled too, with a notarytool keychain profile:
-make SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
+make macos SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
       <p>The build ends with the signer's self-check: what macOS enforces on it (no network, no programs, no debugging).</p>
     </article>
     <article>

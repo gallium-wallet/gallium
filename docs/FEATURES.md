@@ -769,7 +769,8 @@ chain directly; there is no demo controls window. `gallium-signer
 ## Build and release
 
 Everything builds in Docker (`make`, see the Makefile header; steps in
-`packaging/build/`). macOS is cross-compiled with zig and the macOS SDK
+`packaging/build/`): plain `make` builds every platform, `make macos`,
+`make linux` and `make windows` one each. macOS is cross-compiled with zig and the macOS SDK
 and signed on the Mac, inside out, with the hardened runtime: ad hoc by
 default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 (secure timestamp); with `NOTARY_PROFILE=<profile>` also notarized and

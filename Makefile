@@ -2,8 +2,9 @@
 # host. The steps live in packaging/build/: *.sh run in the build
 # container through in-docker.sh, the rest on the host.
 #
-#   make                  macOS (Apple Silicon): dist/Gallium.app, signed ad
-#   make macos            hoc with the hardened runtime (SIGN_IDENTITY and
+#   make                  every platform: macos, linux and windows below
+#   make macos            macOS (Apple Silicon): dist/Gallium.app, signed ad
+#                         hoc with the hardened runtime (SIGN_IDENTITY and
 #                         NOTARY_PROFILE: Developer ID and notarized, see
 #                         packaging/build/sign-macos.sh)
 #   make dmg              the same, packed into dist/Gallium-<version>.dmg;
@@ -50,7 +51,7 @@
 #                         dist/shots (make shots first) and the release tags,
 #                         written to OUT (outside this tree; python3 on the
 #                         host, standard library only: site/generate.py)
-#   make all              check, macos, linux, windows
+#   make all              check, then every platform
 #   make shell            a shell in the build container
 #
 # Cargo registry, build output and zig cache live in Docker volumes
@@ -68,9 +69,11 @@ OUT ?= ../gallium-wallet.github.io
 APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
-.DEFAULT_GOAL := macos
-.PHONY: macos dmg version demo signer check linux windows shots sim trezor-sim \
+.DEFAULT_GOAL := build
+.PHONY: build macos dmg version demo signer check linux windows shots sim trezor-sim \
         cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site all shell
+
+build: macos linux windows
 
 macos:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) macos.sh
@@ -131,7 +134,7 @@ site:
 	@python3 site/test_generate.py
 	@python3 site/generate.py "$(OUT)"
 
-all: check macos linux windows
+all: check build
 
 shell:
 	@sh $(B)/shell.sh

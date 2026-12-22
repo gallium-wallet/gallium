@@ -176,3 +176,11 @@ with "can send / can receive"; costs shown before the QR appears;
 and days ("412 000 sat back on-chain at block 981 240, ≈ 13 days, nothing
 to do"); visible backup status.
 
+
+## Show randomness sources used when generating seeds. Can it be proven?
+
+## Many hardware wallets have their own setups for multisig. Is it compatible with ours? 
+If we create one in software using multisig option, is this going to create the same wallet as 
+using the option inside hardware wallet?
+Foundation supports multisig and expects to scan something - what exactly? PBST? Can we generate it at this point?
+

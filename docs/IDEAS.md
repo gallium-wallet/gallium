@@ -53,6 +53,10 @@ and removed here; a dropped one is deleted.
   device? (Passport: see `PLAN.md`.)
 - **Seed randomness** (2026-12-21): show which randomness sources were
   used when generating a seed. Can it be proven?
+- **Test platforms** (2026-12-22): the author will provide a Windows VM
+  and a Linux host, so the full test suite runs on macOS, Linux and
+  Windows; then a `TESTS.md` that shows what was tested on which platform,
+  beside the headless tests and fuzzing.
 - **Regtest** `bitcoind` + `electrs` (skipped: does not fit on the
   laptop) and CI building and testing the three platforms (no CI yet).
 - **Supply chain**: `cargo-deny` / `cargo-vet`, reproducible builds

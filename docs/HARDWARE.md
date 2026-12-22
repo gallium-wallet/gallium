@@ -18,6 +18,8 @@ messages.
 | by 2026-12-20 | BitBox02 | everything | works |
 | by 2026-12-20 | Foundation Passport | everything (accounts from Envoy and Sparrow exports read with the Mac's camera, Verify Address, signing, messages) | works |
 | by 2026-12-20 | Trezor and BitBox02 | multisig: New wallet → Multisig vault with device keys, signing | works |
+| 2026-12-22 | Foundation Passport, Tangem card | mainnet: a small payment from the Tangem wallet (made in Tangem's app) to a 2-of-2 multisig of a Gallium Signer seed and Passport, then back from the multisig (signed on the signer and on Passport) to the Tangem wallet | works |
+| 2026-12-22 | Foundation Passport | multisig deleted on Passport, then the setup file from its microSD imported anew | works |
 | 2026-12-22 | Foundation Passport | multisig setup file saved to its microSD from Information (e9b1abe) and imported on Passport: refused as a duplicate of the multisig it already held (same setup) | works |
 | 2026-12-22 | Foundation Passport | multisig setup: taken right after the key export (Connect Wallet → Sparrow, the key read with the Mac's camera, then Passport offered to scan Gallium's setup code) | works |
 | 2026-12-22 | Foundation Passport | multisig: key read in the Multisig vault wizard, setup imported on Passport, address verified on Passport, addresses match (signing not tried yet) | works |
@@ -33,5 +35,4 @@ messages.
 
 - Ledger (anything, multisig included)
 - Trezor Safe 7 (the author's has its USB port turned off on purpose)
-- Passport signing a multisig transaction
 - TAPSIGNER, SATSCHIP, SATSCARD (anything)

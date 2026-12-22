@@ -80,6 +80,9 @@ pub enum Prompt {
     Tap,
     /// NFC: after wrong codes the card makes us wait this many seconds.
     Delay(u32),
+    /// NFC: the card on the reader is another kind (what it is, as far as
+    /// the driver can tell); the driver keeps waiting for its own.
+    WrongCard(String),
 }
 
 /// What a driver needs typed on the signer (see [`Ui::ask`]).

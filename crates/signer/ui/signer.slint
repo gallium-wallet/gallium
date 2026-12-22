@@ -955,7 +955,8 @@ component Device inherits Rectangle {
     in property <Skin> skin;
     in property <[Page]> pages;
     in-out property <int> page: 0;
-    in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error
+    in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error, 3 reading a card (blinks)
+    property <bool> blink-off;
     in-out property <string> password;
     in property <string> phrase;
     in property <string> wallet;
@@ -1117,9 +1118,18 @@ component Device inherits Rectangle {
         height: 9px;
         border-radius: 4.5px;
         background: root.led == 2 ? #e5484d : root.led == 1 ? #f5a524 : #3dd68c;
+        opacity: root.led == 3 && root.blink-off ? 0.15 : 1;
+        animate opacity { duration: 120ms; }
         drop-shadow-blur: 6px;
         drop-shadow-color: self.background;
     }
+    // Reading a card: the light blinks.
+    Timer {
+        interval: 450ms;
+        running: root.led == 3;
+        triggered => { root.blink-off = !root.blink-off; }
+    }
+    changed led => { root.blink-off = false; }
     Text {
         x: 44px;
         y: 20px;

@@ -552,7 +552,11 @@ carrying a CBOR map each way), over `crates/nfc`.
   … on the reader"), polling the readers every 200 ms: each new card is
   connected in a PC/SC transaction and passed over if it is not the
   kind asked for (another card or a YubiKey on another reader is left
-  alone until it leaves). A card taken off too soon ends the call ("hold
+  alone until it leaves); the signer names it ("The card on the reader
+  is a SATSCARD" / "not a Coinkite card" / "a card that does not answer
+  as Coinkite's do") and asks for the right one. While it looks for the
+  card and while it reads it, the signer's status light blinks green. A
+  card taken off too soon ends the call ("hold
   it there until the signer is done, and try again"). `gallium-signer
   --nfc` lists the readers, the ATR of each card, and names Coinkite
   cards (product, ident, firmware, slot or path; for a card whose ATR

@@ -74,6 +74,8 @@ const QUIZ_WORDS: usize = 3;
 const LED_IDLE: i32 = 0;
 const LED_WAITING: i32 = 1;
 const LED_ALERT: i32 = 2;
+/// Blinking green: reading a card on the NFC reader, or looking for one.
+const LED_READING: i32 = 3;
 
 /// An address's full derivation path (`[fingerprint] m/…`), or its origin
 /// for imported keys.
@@ -366,6 +368,8 @@ struct HwStep {
     cancel: Arc<AtomicBool>,
     /// The driver waits for something typed here (see [`Device::hw_ask`]).
     answer: Option<std::sync::mpsc::Sender<Zeroizing<String>>>,
+    /// A card on an NFC reader (it asked for one): working means reading.
+    nfc: bool,
     done: OnWork,
 }
 
@@ -5382,6 +5386,7 @@ private keys.",
                 confirm,
                 cancel: cancel.clone(),
                 answer: None,
+                nfc: false,
                 done: Box::new(move |d, call, r| {
                     let r = *r
                         .downcast::<Result<T, gallium_hw::Error>>()
@@ -5456,17 +5461,27 @@ private keys.",
 
     /// A driver's prompt, for the call it belongs to (if still running).
     pub fn hw_prompt(&mut self, call: u64, p: gallium_hw::Prompt) {
-        let page = match &self.flow {
+        use gallium_hw::Prompt;
+        let (page, nfc) = match &mut self.flow {
             Some(Flow {
                 call: c,
                 step: Step::Hardware(h),
-            }) if *c == call => hw_page(h.name, &p, &h.confirm),
+            }) if *c == call => {
+                if matches!(
+                    p,
+                    Prompt::Tap | Prompt::NoReader | Prompt::NoReaderService | Prompt::WrongCard(_)
+                ) {
+                    h.nfc = true;
+                }
+                (hw_page(h.name, &p, &h.confirm), h.nfc)
+            }
             _ => return,
         };
-        let led = if p == gallium_hw::Prompt::Working {
-            LED_WAITING
-        } else {
-            LED_ALERT
+        let led = match p {
+            Prompt::Tap | Prompt::Delay(_) => LED_READING,
+            Prompt::Working if nfc => LED_READING,
+            Prompt::Working => LED_WAITING,
+            _ => LED_ALERT,
         };
         self.show(led, vec![page]);
     }
@@ -5698,6 +5713,11 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
             "NFC",
             &format!("Hold {name}"),
             "on the reader, and keep\nit there until done.\n\n✕ stops.",
+        ),
+        Prompt::WrongCard(found) => text(
+            "NFC",
+            "Another card",
+            &format!("The card on the reader is\n{found}.\nHold {name} there\ninstead. ✕ stops."),
         ),
         Prompt::Delay(n) => text(
             "WAIT",

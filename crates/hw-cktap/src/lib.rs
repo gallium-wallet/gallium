@@ -86,13 +86,23 @@ impl Cards {
                 };
                 let mut pick = |c: gallium_nfc::Card| -> Result<Option<Card>, gallium_nfc::Error> {
                     let link: Box<dyn Link> = Box::new(c);
-                    match Session::open(link) {
-                        Ok(Some(s)) if want(s.status()) => Ok(Some(s)),
-                        Ok(_) => Ok(None),
-                        Err(card::Error::Link(e)) => Err(e),
-                        // Not a card we understand: someone else's.
-                        Err(_) => Ok(None),
-                    }
+                    let found = match Session::open(link) {
+                        Ok(Some(s)) if want(s.status()) => return Ok(Some(s)),
+                        Ok(Some(s)) => format!("a {}", s.status().product.name()),
+                        // Taken off, or ✕: the search goes on, or stops.
+                        Err(card::Error::Link(
+                            e @ (gallium_nfc::Error::Removed | gallium_nfc::Error::Cancelled),
+                        )) => return Err(e),
+                        // Another applet, or a card that answers oddly:
+                        // someone else's card.
+                        Ok(None) => "not a Coinkite card".into(),
+                        Err(card::Error::Link(_)) => {
+                            "a card that does not answer as Coinkite's do".into()
+                        }
+                        Err(e) => format!("a card that could not be read ({e})"),
+                    };
+                    ui.prompt(Prompt::WrongCard(found));
+                    Ok(None)
                 };
                 gallium_nfc::find(&cancelled, &mut waiting, &mut pick)
                     .map_err(|e| err(card::Error::Link(e)))?

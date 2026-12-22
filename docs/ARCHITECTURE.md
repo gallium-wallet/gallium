@@ -85,7 +85,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 |---|---|
 | Language | Rust 2024 edition (toolchain pinned in `rust-toolchain.toml`) |
 | Bitcoin | `bitcoin` (rust-bitcoin 0.32); descriptors by our own code (§0), no `miniscript` |
-| Seeds | `bip39`; SLIP-39 own implementation (`signer/slip39.rs`) |
+| Seeds | `bip39`; SLIP-39 own implementation (`signer/slip39.rs`); Electrum seeds own implementation (`core::electrum`, NFKD by `unicode-normalization`) |
 | Storage | one JSON file per wallet (`crates/store`, §5); no database |
 | Backend | Electrum protocol 1.4, pipelined JSON-RPC (`crates/chain`) |
 | GUI | Slint: declarative `.slint` UI, real OS windows, native menubar on macOS, platform style (Cupertino on macOS, Fluent elsewhere), lazy list models |
@@ -94,7 +94,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 ### Who depends on what (Cargo manifests)
 - `gallium-signer` does not depend on `gallium-chain`; `rustls`, `webpki-roots` and `x509-cert` are dependencies of `gallium-chain` only.
 - `gallium-gui` does not depend on `gallium-store`, `gallium-camera`, `gallium-nfc` or any `gallium-hw*` crate: wallet files, keys, hardware wallets, the camera and card readers are handled in the signer. (The app can still read the files: it runs unsandboxed as the same user, `SECURITY.md` S1.)
-- `gallium-core` depends on `bitcoin`, `bip39`, `base64`, `thiserror`, `serde` and `zeroize`.
+- `gallium-core` depends on `bitcoin`, `bip39`, `unicode-normalization`, `base64`, `thiserror`, `serde` and `zeroize`.
 
 ---
 

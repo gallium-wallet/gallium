@@ -95,6 +95,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "electrum_seed"
+path = "fuzz_targets/electrum_seed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "electrum"
 path = "fuzz_targets/electrum.rs"
 test = false

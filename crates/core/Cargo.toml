@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bitcoin.workspace = true
 bip39.workspace = true
+unicode-normalization.workspace = true
 base64.workspace = true
 thiserror.workspace = true
 serde.workspace = true

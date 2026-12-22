@@ -411,6 +411,21 @@ fn main() {
             lines.join("\n").as_bytes(),
         );
     }
+    // Electrum seeds: one of each type, Electrum's test phrases.
+    for (name, text) in [
+        ("standard", "cycle rocket west magnet parrot shuffle foot correct salt library feed song\n"),
+        ("segwit", "bitter grass shiver impose acquire brush forget axis eager alone wine silver\nDid you ever hear"),
+        ("2fa", "kiss live scene rude gate step hip quarter bunker oxygen motor glove\n"),
+        ("2fa-pre27", "bind clever room kidney crucial sausage spy edit canvas soul liquid ribbon slam open alpha suffer gate relax voice carpet law hill woman tonight abstract\n"),
+        ("2fa-segwit", "universe topic remind silver february ranch shine worth innocent cattle enhance wise\n"),
+        ("old", "powerful random nobody notice nothing important anyway look away hidden message over\n"),
+        ("old-odd", "early given garden bond decay curtain companion random storm chair learn lust\n"),
+        ("old-hex", "acb740e454c3134901d7c8f16497cc1c\n"),
+        ("short", "9dk\n"),
+        ("spanish", "alm\u{ed}bar tibio superar vencer hacha peat\u{f3}n pr\u{ed}ncipe matar consejo polen veh\u{ed}culo odisea\nara\u{f1}a"),
+    ] {
+        put("electrum_seed", name, text.as_bytes());
+    }
     // Certificates: self-signed, expired, and one a CA of its own issued.
     let ck = rcgen::generate_simple_self_signed(vec!["electrum.example.org".into()])
         .expect("certificate");

@@ -280,6 +280,7 @@ dependencies = [
  "bitcoin",
  "serde",
  "thiserror",
+ "unicode-normalization",
  "zeroize",
 ]
 

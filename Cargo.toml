@@ -16,6 +16,7 @@ gallium-core = { path = "crates/core" }
 gallium-chain = { path = "crates/chain" }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
+unicode-normalization = "0.1"
 base64 = "0.22"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

@@ -506,7 +506,13 @@ pub fn identify(mut card: gallium_nfc::Card) -> Option<String> {
     };
     let s = match card::status_of(&reply.data) {
         Ok(s) => s,
-        Err(e) => return Some(format!("Coinkite card; its status is unreadable: {e}")),
+        Err(e) => {
+            // Its status holds only public values: shown whole, to find out.
+            let hex: String = reply.data.iter().map(|b| format!("{b:02x}")).collect();
+            return Some(format!(
+                "Coinkite card; its status is unreadable: {e}; status {hex}"
+            ));
+        }
     };
     let st = &s;
     let state = match (st.product, &st.path, st.slots) {

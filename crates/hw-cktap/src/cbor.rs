@@ -49,6 +49,9 @@ pub enum Value {
     Text(String),
     Bool(bool),
     Null,
+    /// Something we never read (a float, a tagged value, …): the
+    /// protocol has clients ignore fields they do not know.
+    Other,
     Array(Vec<Value>),
     Map(Vec<(String, Value)>),
 }
@@ -221,7 +224,36 @@ fn value(d: &mut minicbor::Decoder, depth: usize) -> Result<Value, Malformed> {
             Value::Map(m)
         }
         Type::Array | Type::Map => return Err(Malformed("nested too deep")),
-        _ => return Err(Malformed("an unexpected type")),
+        Type::Undefined | Type::Simple | Type::F16 | Type::F32 | Type::F64 => {
+            d.skip().map_err(bad)?;
+            Value::Other
+        }
+        // A tagged value: the tag is dropped, what it tags still read
+        // (and counted in the depth).
+        Type::Tag if depth < MAX_DEPTH => {
+            d.tag().map_err(bad)?;
+            value(d, depth + 1)?;
+            Value::Other
+        }
+        Type::Tag => return Err(Malformed("nested too deep")),
+        // Byte and text strings in chunks: joined.
+        Type::BytesIndef => {
+            let mut b = Vec::new();
+            for chunk in d.bytes_iter().map_err(bad)? {
+                b.extend_from_slice(chunk.map_err(bad)?);
+            }
+            Value::Bytes(b)
+        }
+        Type::StringIndef => {
+            let mut t = String::new();
+            for chunk in d.str_iter().map_err(bad)? {
+                t.push_str(chunk.map_err(bad)?);
+            }
+            Value::Text(t)
+        }
+        Type::ArrayIndef | Type::MapIndef => return Err(Malformed("indefinite length")),
+        Type::Break => return Err(Malformed("a stray break")),
+        Type::Unknown(_) => return Err(Malformed("an unknown CBOR type")),
     })
 }
 
@@ -261,6 +293,9 @@ mod tests {
     fn strict_reading() {
         // Not a map, trailing data, duplicate key, indefinite map.
         assert!(Map::read(&[0x01]).is_err());
+        // Text in chunks is joined.
+        let m = Map::read(&[0xA1, 0x61, b'v', 0x7F, 0x61, b'1', 0x62, b'.', b'0', 0xFF]).unwrap();
+        assert_eq!(m.text("v").unwrap(), "1.0");
         assert!(Map::read(&[0xA0, 0x00]).is_err());
         assert!(Map::read(&[0xA2, 0x61, b'a', 0x01, 0x61, b'a', 0x02]).is_err());
         assert!(Map::read(&[0xBF, 0xFF]).is_err());
@@ -268,6 +303,9 @@ mod tests {
         assert!(Map::read(&[0xA0]).is_ok());
         // Nested deeper than three.
         assert!(Map::read(&[0xA1, 0x61, b'a', 0x81, 0x81, 0x81, 0x00]).is_err());
+        // A float and a tagged value are read and passed over.
+        let m = Map::read(&[0xA2, 0x61, b'f', 0xF9, 0x3C, 0x00, 0x61, b't', 0xC1, 0x01]).unwrap();
+        assert!(m.has("f") && m.uint("t").is_err());
         // A key that is a number.
         assert!(Map::read(&[0xA1, 0x01, 0x01]).is_err());
         // Too many items claimed.

@@ -65,7 +65,7 @@ component Screen inherits Rectangle {
     // Nothing to answer (Ready): no button hints.
     in property <bool> idle;
     // A card on the NFC reader is being looked for or read: a green
-    // light blinks on the title line, about twice a second.
+    // light blinks on the title line, three times a second.
     in property <bool> reading;
     property <bool> blink-off;
     in property <int> index;
@@ -129,7 +129,7 @@ component Screen inherits Rectangle {
             }
         }
         Timer {
-            interval: 250ms;
+            interval: 167ms;
             running: root.reading;
             triggered => { root.blink-off = !root.blink-off; }
         }

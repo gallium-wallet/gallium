@@ -5480,7 +5480,8 @@ private keys.",
             _ => return,
         };
         let led = match p {
-            Prompt::Tap | Prompt::Delay(_) => LED_READING,
+            // Still looking for the right card after another one.
+            Prompt::Tap | Prompt::Delay(_) | Prompt::WrongCard(_) => LED_READING,
             Prompt::Working if nfc => LED_READING,
             Prompt::Working => LED_WAITING,
             _ => LED_ALERT,

@@ -11,7 +11,7 @@
 - **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
 - **Reality**:
-  1. *No Filesystem Isolation*: App and signer run under the same OS user account with identical permissions. The network-facing app has direct read/write access to `<config>/Gallium/signer/security-phrase`, wallet files, and key files.
+  1. *No Filesystem Isolation*: App and signer run under the same OS user account with identical permissions. The network-facing app has direct read/write access to `<config>/Gallium/signer/security-phrase`, wallet files, and key files. Wallets with a password and all key files are encrypted on disk, so it gets keys only from password-less wallets, or by guessing a password offline or getting it typed into a fake screen (2).
   2. *Security Phrase Spoofing*: The security phrase meant to authenticate the signer screen is stored on disk in plaintext accessible to the app, allowing a compromised app to draw identical approval screens.
   3. *Password-less wallets*: a wallet created without a password keeps its keys in plain JSON, readable by the app and by any program running as the user.
   4. *Rollback*: the app can replace an encrypted wallet with an older copy, restoring an older policy and approval log (which resets the 24-hour spending limit).

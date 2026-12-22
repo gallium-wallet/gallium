@@ -39,7 +39,7 @@ not a risk beyond that of a typical wallet.
 
 ## Process isolation
 
-### S1 — The main app can read and write everything the signer keeps (high)
+### S1 — The main app can read and write the signer's files, encrypted or not (high)
 
 - **Source**: `crates/harden/src/lib.rs` (module doc: "the app itself
   gets no file or network sandbox"), `lock_down(Role::App)`;
@@ -47,7 +47,11 @@ not a risk beyond that of a typical wallet.
   `crates/signer/src/phrase.rs`.
 - **Issue**: app and signer run as the same OS user and the app has no
   file sandbox, so the network-facing app can open the wallets folder,
-  key files and `<config>/Gallium/signer/`.
+  key files and `<config>/Gallium/signer/`. Wallet files with a password
+  and every key file are sealed (Argon2id, XChaCha20-Poly1305,
+  `crates/store`): the app sees only their clear headers. In the clear
+  are wallets kept without a password, the security phrase and the
+  device pairing files (which hold no wallet keys).
 - **Impact**: a compromised app can
   - read the private keys of every wallet without a password (its file
     is plain JSON);

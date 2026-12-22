@@ -44,6 +44,8 @@ ditto dist/Gallium.app "$stage/Gallium.app"
 ln -s /Applications "$stage/Applications"
 rm -f "$dmg"
 hdiutil create -quiet -volname Gallium -srcfolder "$stage" -fs APFS -format ULFO "$dmg"
+# The app's manifest (macos.sh) beside it: what make verify compares.
+cp dist/Gallium.app.sha256 "dist/Gallium-$VERSION.app.sha256"
 
 if [ -z "$id" ]; then
   echo "warning: $dmg is not signed (no SIGN_IDENTITY): for this Mac only, see packaging/build/dmg-macos.sh" >&2

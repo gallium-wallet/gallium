@@ -1,6 +1,6 @@
 # Gallium — Test suites, coverage and gaps
 
-**Rule for this file: it states only facts found in the source code, Cargo manifests, the Makefile, and build scripts**, except §5, where the project's author's manual tests go as the author reports them, one dated line per test. No other test results reported by people, no plans. When tests are added, modified, or removed, or when what is covered changes, update this file in the same commit.
+**Rule for this file: it states only facts found in the source code, Cargo manifests, the Makefile, and build scripts**, except §6, where the project's author's manual tests go as the author reports them, one dated line per test. No other test results reported by people, no plans. When tests are added, modified, or removed, or when what is covered changes, update this file in the same commit.
 
 Real-hardware runs reported by people are in `HARDWARE.md`.
 
@@ -75,7 +75,13 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 
 ---
 
-## 4. Not covered by automated tests
+## 4. Reproducible builds (`make repro-check [REV=HEAD]`)
+
+`packaging/build/repro-check.sh` exports the commit twice (`dist/repro/a`, `dist/repro/b`), builds each with `macos.sh`, `linux.sh` and `windows.sh` in a fresh target volume of its own, and compares the manifests (`packaging/build/repro.pl manifest`) of `Gallium.app` (unsigned: the container does not sign) and of the Linux and Windows build folders, every file. Not part of `make check`. `make verify` compares a given app, .dmg or build folder with your own build the same way.
+
+---
+
+## 5. Not covered by automated tests
 
 1. **`crates/usb`**: no tests; device discovery and transport run only against real devices or the simulators in §2.
 2. **PC/SC (`crates/nfc`)**: only APDU encoding and name handling are tested; reader discovery, waiting for a card, transactions and `transmit` (`sys.rs` bindings on each system, pcsc-lite loaded at run time) run only with a real reader. The emulator runs in §2 skip PC/SC. Two examples are run by hand on a Mac (built for `aarch64-apple-darwin`, signed with or without the entitlement, run under `sandbox-exec`): `wait [SECONDS]` waits for a card as the signer does, `probe [ROUNDS] [MS]` lists the readers in a loop.
@@ -89,7 +95,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 
 ---
 
-## 5. Manual tests by the author
+## 6. Manual tests by the author
 
 Tests the author ran by hand, as reported by the author. Runs on hardware wallets and cameras are in `HARDWARE.md`.
 

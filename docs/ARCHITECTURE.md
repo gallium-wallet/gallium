@@ -89,7 +89,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 | Storage | one JSON file per wallet (`crates/store`, §5); no database |
 | Backend | Electrum protocol 1.4, pipelined JSON-RPC (`crates/chain`) |
 | GUI | Slint: declarative `.slint` UI, real OS windows, native menubar on macOS, platform style (Cupertino on macOS, Fluent elsewhere), lazy list models |
-| Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK); no host toolchain |
+| Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK), pinned by digest; no host toolchain. Reproducible: each linker's random or time field set from the file's content (`packaging/build/repro.pl`), builds compared with code signatures left out (`FEATURES.md`, "Build and release") |
 
 ### Who depends on what (Cargo manifests)
 - `gallium-signer` does not depend on `gallium-chain`; `rustls`, `webpki-roots` and `x509-cert` are dependencies of `gallium-chain` only.

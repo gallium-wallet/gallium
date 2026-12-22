@@ -46,6 +46,15 @@
 #   make fuzz [FUZZ=target] [FUZZ_SECONDS=60]
 #                         run one fuzz target (default: all) for FUZZ_SECONDS
 #                         each; crashes land in fuzz/artifacts/
+#   make verify BUILD=<Gallium.app | Gallium-*.dmg | build folder> [AGAINST=…]
+#                         is it the same build as yours (default
+#                         dist/Gallium.app, or dist/<folder>)? Build the
+#                         same commit or tag first; signatures are left out
+#   make repro-check [REV=HEAD]
+#                         builds REV twice from nothing (fresh target
+#                         volumes, dist/repro/) for every platform and
+#                         checks every file is the same
+#   make icons            remakes packaging/macos/*.icns from assets/*.svg
 #   make site [OUT=../gallium-wallet.github.io]
 #                         the website, from docs/site.json, the docs it cites,
 #                         dist/shots (make shots first) and the release tags,
@@ -71,7 +80,7 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
 
 .DEFAULT_GOAL := build
 .PHONY: build macos dmg version demo signer check linux windows shots sim trezor-sim \
-        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site all shell
+        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify repro-check icons all shell
 
 build: macos linux windows
 
@@ -129,6 +138,15 @@ ledger-emulator-stop:
 
 fuzz:
 	@sh $(B)/fuzz.sh $(FUZZ) $(FUZZ_SECONDS)
+
+verify:
+	@sh $(B)/verify.sh "$(BUILD)" $(AGAINST)
+
+repro-check:
+	@sh $(B)/repro-check.sh $(REV)
+
+icons:
+	@$(IN_DOCKER) icons.sh
 
 site:
 	@python3 site/test_generate.py

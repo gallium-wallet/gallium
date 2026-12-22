@@ -13,14 +13,15 @@ builder() {
 }
 
 # run <shell script>: runs in the build container. RUN_NET=… joins another
-# container's network (an emulator's).
+# container's network (an emulator's); SRC_DIR=… and TARGET_VOLUME=… build
+# another tree in another target volume (repro-check.sh).
 run() {
   tty=; [ -t 1 ] && tty=-t
   docker run --rm $tty ${RUN_NET:+--network "$RUN_NET"} \
-    -v "$PWD":/src \
+    -v "${SRC_DIR:-$PWD}":/src \
     -v gallium-cargo-registry:/usr/local/cargo/registry \
     -v gallium-cargo-git:/usr/local/cargo/git \
-    -v gallium-target:/target \
+    -v "${TARGET_VOLUME:-gallium-target}":/target \
     -v gallium-cache:/root/.cache \
     -e VERSION="$VERSION" -e BUNDLE_ID="$BUNDLE_ID" \
     ${RUN_ENV:-} \

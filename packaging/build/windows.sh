@@ -7,5 +7,7 @@ for t in x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm; do
   out=dist/windows-${t%%-*}
   mkdir -p $out
   cp /target/$t/release/gallium.exe /target/$t/release/gallium-signer.exe $out/
+  # Reproducible: the link stamps set from the files' own content.
+  perl packaging/build/repro.pl fix $out/gallium.exe $out/gallium-signer.exe
   (cd $out && sha256sum gallium.exe gallium-signer.exe >SHA256SUMS)
 done

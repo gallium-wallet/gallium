@@ -777,6 +777,28 @@ default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 stapled. The build ends with the signer's `--self-check`. Linux and
 Windows builds write `SHA256SUMS`. Linux loads fontconfig at run time.
 
+**Reproducible builds**: two builds of one commit are the same, byte for
+byte, whoever makes them: the build runs in the image pinned by digest
+(`Dockerfile`) with the toolchain pinned (`rust-toolchain.toml`) and
+every dependency locked (`--locked`), at the same paths (`/src`,
+`/target`); the macOS icons are kept made (`packaging/macos/*.icns`,
+`make icons` remakes them), so no tool the image installs reaches a
+release. The one field each linker fills from chance or the clock is set
+from the file's own content right after linking
+(`packaging/build/repro.pl fix`): the macOS binaries' build UUID and the
+Windows programs' link stamp. The macOS build writes
+`dist/Gallium.app.sha256`, the app's manifest: each file's SHA-256 with
+code signatures left out (a Mach-O file hashed up to its signature, the
+fields signing sets zeroed; `_CodeSignature/` and `CodeResources`
+skipped), so an unsigned, ad hoc, Developer ID or notarized copy of one
+build has the same manifest; `make dmg` keeps it as
+`dist/Gallium-<version>.app.sha256`. `make verify BUILD=<Gallium.app, a
+.dmg or a build folder> [AGAINST=…]` compares it with your own build of
+the same commit (by default `dist/Gallium.app` or `dist/<folder>`; a .dmg
+is mounted read-only; Perl only). `make repro-check [REV=HEAD]` builds a
+commit twice from nothing (fresh target volumes, its own copies of the
+tree in `dist/repro/`) for every platform and compares every file.
+
 Releases: `make dmg` packs `dist/Gallium-<version>.dmg`. The version lives
 in `Cargo.toml` only (`make version [V=X.Y.Z]`); a release needs a clean
 tree, takes the next patch version if the current one is tagged, and tags

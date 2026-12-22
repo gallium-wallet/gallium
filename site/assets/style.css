@@ -72,7 +72,7 @@ h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.01em; }
 .note { color: var(--muted); font-size: 0.9rem; }
 .sub { margin-top: 56px; font-size: 1.35rem; }
 .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.why-grid { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.why-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 .src { display: inline-block; margin-top: 8px; font-size: 0.8rem; color: var(--muted); }
 
 article { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; position: relative; }
@@ -146,6 +146,7 @@ table.issues { width: 100%; border-collapse: collapse; background: var(--paper);
 .download.none { display: block; background: var(--alt); color: var(--ink); margin-top: 32px; }
 .download.none p { color: var(--ink); }
 .steps { margin-top: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.steps .wide { grid-column: 1 / -1; }
 .platforms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* Footer */

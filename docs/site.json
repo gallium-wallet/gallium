@@ -51,6 +51,11 @@
       "source": "ARCHITECTURE.md#0. The design"
     },
     {
+      "title": "Builds you can check",
+      "text": "One commit builds to the same bytes on any machine, so a copy of Gallium can be checked against the source it claims to come from: build the same commit yourself and `make verify` compares the two, code signatures left out.",
+      "source": "FEATURES.md#Build and release"
+    },
+    {
       "title": "Open about its weak spots",
       "text": "Free software under the GPL-3.0. The project keeps a public list of its own security issues and of what its trust model accepts; both are on this page, read straight from the repository.",
       "source": "SECURITY.md#Limits of the design"
@@ -113,6 +118,8 @@
     { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys; any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
 
+    { "area": "Builds", "title": "Reproducible builds", "text": "Two builds of one commit are the same, byte for byte, on any machine. `make verify` checks an app, a .dmg or a build folder against your own build; `make repro-check` builds a commit twice from nothing and compares every file.", "source": "FEATURES.md#Build and release", "since": "next" },
+    { "area": "Builds", "title": "One command for every platform", "text": "Plain `make` builds macOS, Linux and Windows in Docker; `make macos`, `make linux` and `make windows` one each.", "source": "FEATURES.md#Build and release", "since": "next" },
     { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
     { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" }
   ],
@@ -154,6 +161,7 @@
     { "title": "Every device signature checked", "text": "Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.", "source": "FEATURES.md#Hardware wallets" },
     { "title": "Hostile input parsed as hostile", "text": "Server answers, PSBTs, frames between the two processes, camera codes and NFC cards' replies are treated as hostile; the parsers are fuzzed.", "source": "ARCHITECTURE.md#8. Trust boundaries" },
     { "title": "A strict pipe between app and signer", "text": "Length-prefixed JSON frames of one expected type, unknown fields refused; any rule break ends the session.", "source": "ARCHITECTURE.md#4. App–signer protocol (`crates/pipe`)" },
+    { "title": "Reproducible builds", "text": "One commit builds to the same bytes on any machine, so anyone can check that a copy of Gallium was built from the published source: `make verify` compares a build with your own, code signatures left out.", "source": "FEATURES.md#Build and release" },
     { "title": "Secrets kept short-lived", "text": "An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).", "source": "ARCHITECTURE.md#Secrets in memory (`crates/core/src/secrets.rs`)" }
   ]
 }

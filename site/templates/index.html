@@ -35,7 +35,7 @@
     <p class="tagline">{{tagline}}</p>
     <p class="lead">{{{lead}}}</p>
     <div class="actions">{{{hero_actions}}}</div>
-    <p class="meta">Free software, {{license}} · macOS, Linux, Windows · <a href="{{repository}}">Source code</a></p>
+    <p class="meta">Free software, {{license}} · <a href="#build">reproducible builds</a> · macOS, Linux, Windows · <a href="{{repository}}">Source code</a></p>
   </div>
   <div class="hero-shots">
     <img class="hero-app" src="{{hero_app}}" alt="Gallium's History tab: balance chart and 3 000 transactions in compartments">
@@ -47,7 +47,7 @@
 <section id="why" class="band">
 <div class="wrap">
   <h2>Why Gallium</h2>
-  <p class="intro">What the code is built around, in eight points.</p>
+  <p class="intro">What the code is built around.</p>
   <div class="grid why-grid">{{{why}}}</div>
 </div>
 </section>
@@ -132,6 +132,13 @@ make macos SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
       <p>On Linux, card readers need the <code>pcscd</code> service; fontconfig is loaded at run time.</p>
       <p>Check the signer's sandbox at any time:</p>
       <pre><code>./gallium-signer --self-check</code></pre>
+    </article>
+    <article class="wide">
+      <h4>Check a build</h4>
+      <p>Builds are reproducible: one commit gives the same bytes on any machine. To check a copy of Gallium someone gave you, build the same commit or tag yourself, then:</p>
+      <pre><code>make verify BUILD=/Applications/Gallium.app
+# or a Gallium-….dmg, or a Linux or Windows build folder</code></pre>
+      <p>Code signatures are left out of the comparison, so a signed or notarized app compares with your own. <code>make repro-check</code> builds a commit twice from nothing and compares every file.</p>
     </article>
   </div>
 </div>

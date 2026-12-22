@@ -142,6 +142,7 @@ pub fn run(dir: &str) {
         (App::shot_watch, "watch.png", (720, 520)),
         (App::shot_cert, "certificate.png", (640, 520)),
         (App::shot_certs, "certificates.png", (900, 420)),
+        (App::shot_cert_view, "certificate-view.png", (720, 900)),
         (App::shot_addr_txs, "address-txs.png", (860, 460)),
     ] {
         let before = windows.borrow().len();

@@ -1300,6 +1300,7 @@ export component CertDialog inherits Window {
     in property <string> warning;
     in property <[Field]> fields;
     in property <int> waiting;
+    callback view();
     callback trust-once();
     callback trust-forever();
     callback reject-once();
@@ -1324,6 +1325,13 @@ export component CertDialog inherits Window {
             wrap: word-wrap;
         }
         for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Show certificate…";
+                clicked => { root.view(); }
+            }
+        }
         Muted {
             text: "Someone between you and the server (on this network, or the proxy) could send their own certificate. Trust it only if its SHA-256 matches what the server's operator gives you (for your own node: its certificate file). Everything the server says is still checked: a false server can hide transactions and learn your addresses, but not change amounts or confirmations.";
             wrap: word-wrap;
@@ -1383,6 +1391,7 @@ export component CertsDialog inherits Window {
     callback trust(int);
     callback reject(int);
     callback forget(int);
+    callback view(int);
     callback copy(string);
     VerticalLayout {
         padding: Theme.s4;
@@ -1441,6 +1450,11 @@ export component CertsDialog inherits Window {
             alignment: end;
             property <bool> some: root.selected >= 0 && root.selected < root.rows.length;
             Button {
+                text: "View…";
+                enabled: some;
+                clicked => { root.view(root.selected); }
+            }
+            Button {
                 text: "Copy SHA-256";
                 enabled: some;
                 clicked => { root.copy(root.rows[root.selected].fingerprint); }
@@ -1459,6 +1473,74 @@ export component CertsDialog inherits Window {
                 text: "Trust always";
                 enabled: some;
                 clicked => { root.trust(root.selected); }
+            }
+        }
+    }
+}
+
+export struct CertDetail {
+    heading: bool,
+    key: string,
+    value: string,
+}
+
+// A certificate in full, field by field, as browsers show it.
+export component CertViewDialog inherits Window {
+    title: "Certificate";
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 480px;
+    min-height: 320px;
+    in property <string> server;
+    in property <[CertDetail]> rows;
+    // Empty when only the fingerprint is known (a pin from before).
+    in property <bool> has-pem;
+    callback copy-pem();
+    callback close();
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Text {
+            text: "Certificate sent by " + root.server;
+            font-weight: 600;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.s1;
+                alignment: start;
+                for d in root.rows: VerticalLayout {
+                    if d.heading: SectionTitle { text: d.key; }
+                    if !d.heading: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel {
+                            text: d.key;
+                            width: 190px;
+                            vertical-alignment: top;
+                        }
+                        Text {
+                            text: d.value;
+                            horizontal-stretch: 1;
+                            // Hex has no spaces: break anywhere.
+                            wrap: char-wrap;
+                            font-family: Theme.mono;
+                            font-size: Theme.font-small;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Copy PEM";
+                enabled: root.has-pem;
+                clicked => { root.copy-pem(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.close(); }
             }
         }
     }

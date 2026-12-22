@@ -46,6 +46,10 @@ pub struct KnownCert {
     /// When it was decided (unix seconds; 0: a pin from before).
     #[serde(default)]
     pub decided: u64,
+    /// The certificate (DER, hex), to show in full; empty for a pin from
+    /// before.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub der: String,
 }
 
 fn on() -> bool {
@@ -206,6 +210,7 @@ impl Settings {
                     issuer: String::new(),
                     not_after: 0,
                     decided: 0,
+                    der: String::new(),
                 });
             }
         }

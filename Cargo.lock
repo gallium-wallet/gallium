@@ -1998,6 +1998,7 @@ dependencies = [
 name = "gallium-chain"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "bitcoin",
  "gallium-core",
  "rcgen",

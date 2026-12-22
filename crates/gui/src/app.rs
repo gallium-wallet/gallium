@@ -26,10 +26,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    CertDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow, CosignDialog, Field, FlowCard,
-    ImportKeysDialog, KeychainInfo, MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow,
-    ReviewDialog, ServerRow, SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog,
-    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow, CosignDialog,
+    Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MessageDialog, MsKey,
+    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, SignStep, TxDialog,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -618,6 +618,7 @@ pub struct App {
     /// The certificate being asked about, and its dialog.
     cert_dialog: Option<(CertDialog, gallium_chain::certs::CertInfo)>,
     certs_dialog: Option<CertsDialog>,
+    cert_view: Option<CertViewDialog>,
     /// Certificates decided on this session (shown in the list).
     cert_seen: Vec<gallium_chain::certs::CertInfo>,
     alerts_dialog: Option<AlertsDialog>,
@@ -729,6 +730,7 @@ pub fn start(
             certs: certs::store(&settings),
             cert_dialog: None,
             certs_dialog: None,
+            cert_view: None,
             cert_seen: Vec::new(),
             settings: settings.clone(),
             settings_dialog: None,
@@ -6718,6 +6720,7 @@ impl App {
             issuer: "CN=electrum.example.org".into(),
             not_after: 1_900_000_000,
             decided: 1_766_000_000,
+            der: String::new(),
         }];
         self.open_settings();
     }

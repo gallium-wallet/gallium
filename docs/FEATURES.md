@@ -219,7 +219,16 @@ retry within half a second. Lasting decisions are kept in
 `settings.json` with what was shown; pins from earlier versions became
 trusted entries. Tools → Server certificates… lists the decisions
 (lasting, or "this session") to trust, reject or forget (asked again at
-the next connection), and copies a SHA-256. Subject and issuer are shown
+the next connection), and copies a SHA-256. "Show certificate…" (in the
+question) and "View…" (in the list) show the whole certificate as
+browsers do (`chain::certs::details`): subject and issuer by attribute,
+validity, version, serial number, signature algorithm, public key
+(algorithm, curve or RSA size and exponent, the key), each extension by
+name with critical marked (alternative names as DNS / IP / email / URI,
+basic constraints, key usage, extended key usage, key identifiers; others
+as bytes), the signature, and SHA-256 and SHA-1 fingerprints; Copy PEM.
+Lasting decisions keep the certificate (hex, in `settings.json`) to show
+later; pins from earlier versions have only the fingerprint. Subject and issuer are shown
 with control characters replaced and cut at 256 characters. Settings
 shows "TLS · trusted" / "rejected" per server.
 

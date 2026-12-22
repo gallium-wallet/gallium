@@ -70,7 +70,13 @@ pub struct CertInfo {
     pub not_after: Option<u64>,
     /// Trusted before: asked about again because it has expired since.
     pub was_trusted: bool,
+    /// The certificate itself (DER), for `details` and PEM; empty if it
+    /// was longer than `MAX_DER`.
+    pub der: Vec<u8>,
 }
+
+/// The longest certificate kept to show in full.
+pub const MAX_DER: usize = 64 * 1024;
 
 /// The longest name shown (in characters); a certificate can hold far
 /// longer ones.
@@ -139,6 +145,11 @@ impl CertInfo {
             not_before,
             not_after,
             was_trusted: false,
+            der: if der.len() <= MAX_DER {
+                der.to_vec()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -249,6 +260,280 @@ impl CertStore {
     }
 }
 
+/// One line of a certificate shown in full: a heading (`key` only) or a
+/// field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Detail {
+    pub heading: bool,
+    pub key: String,
+    pub value: String,
+}
+
+/// The longest value shown (in characters); public keys and signatures
+/// are cut there.
+pub const MAX_VALUE: usize = 1024;
+/// The most extensions or name parts shown.
+pub const MAX_ITEMS: usize = 64;
+
+/// `name` as `shown`, with a longer cut for values.
+fn value(v: &str) -> String {
+    let mut out: String = v
+        .chars()
+        .take(MAX_VALUE)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if v.chars().nth(MAX_VALUE).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// Bytes as uppercase hex pairs joined by ':', as browsers show them.
+fn colon_hex(b: &[u8]) -> String {
+    let max = MAX_VALUE / 3;
+    let mut s = b
+        .iter()
+        .take(max)
+        .map(|x| format!("{x:02X}"))
+        .collect::<Vec<_>>()
+        .join(":");
+    if b.len() > max {
+        s.push('…');
+    }
+    s
+}
+
+fn oid_name(oid: &x509_cert::der::oid::ObjectIdentifier) -> String {
+    match x509_cert::der::oid::db::DB.by_oid(oid) {
+        Some(n) => format!("{n} ({oid})"),
+        None => oid.to_string(),
+    }
+}
+
+/// The certificate `der` field by field, as a browser's viewer shows it:
+/// every name, date, key and extension; names and values tamed like
+/// `CertInfo`'s (no control characters, cut), at most `MAX_ITEMS` of each
+/// list. Bytes that are no certificate give one line saying so.
+pub fn details(der: &[u8]) -> Vec<Detail> {
+    use bitcoin::hashes::{Hash, sha1, sha256};
+    use x509_cert::der::Decode;
+    use x509_cert::der::oid::AssociatedOid;
+    use x509_cert::ext::pkix::{
+        AuthorityKeyIdentifier, BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAltName,
+        SubjectKeyIdentifier, name::GeneralName,
+    };
+
+    let mut out = Vec::new();
+    let head = |out: &mut Vec<Detail>, k: &str| {
+        out.push(Detail {
+            heading: true,
+            key: k.into(),
+            value: String::new(),
+        })
+    };
+    let field = |out: &mut Vec<Detail>, k: &str, v: String| {
+        out.push(Detail {
+            heading: false,
+            key: shown(k),
+            value: value(&v),
+        })
+    };
+    let Ok(cert) = Certificate::from_der(der) else {
+        head(&mut out, "Certificate");
+        field(
+            &mut out,
+            "Contents",
+            format!("not readable ({} bytes)", der.len()),
+        );
+        return out;
+    };
+    let t = &cert.tbs_certificate;
+    let names = |out: &mut Vec<Detail>, title: &str, n: &x509_cert::name::Name| {
+        head(out, title);
+        let mut count = 0;
+        for rdn in n.0.iter() {
+            for atv in rdn.0.iter() {
+                count += 1;
+                if count > MAX_ITEMS {
+                    continue;
+                }
+                let s = atv.to_string();
+                let (k, v) = s.split_once('=').unwrap_or(("", s.as_str()));
+                field(out, k, v.to_string());
+            }
+        }
+        if count > MAX_ITEMS {
+            field(out, "…", format!("{} more", count - MAX_ITEMS));
+        }
+    };
+    names(&mut out, "Subject", &t.subject);
+    names(&mut out, "Issuer", &t.issuer);
+
+    head(&mut out, "Validity");
+    field(&mut out, "Not before", t.validity.not_before.to_string());
+    field(&mut out, "Not after", t.validity.not_after.to_string());
+
+    head(&mut out, "Certificate");
+    field(&mut out, "Version", format!("{:?}", t.version));
+    field(
+        &mut out,
+        "Serial number",
+        colon_hex(t.serial_number.as_bytes()),
+    );
+    field(
+        &mut out,
+        "Signature algorithm",
+        oid_name(&cert.signature_algorithm.oid),
+    );
+
+    head(&mut out, "Public key");
+    let spki = &t.subject_public_key_info;
+    field(&mut out, "Algorithm", oid_name(&spki.algorithm.oid));
+    if let Some(p) = &spki.algorithm.parameters
+        && let Ok(curve) = p.decode_as::<x509_cert::der::oid::ObjectIdentifier>()
+    {
+        field(&mut out, "Curve", oid_name(&curve));
+    }
+    let key = spki.subject_public_key.raw_bytes();
+    if spki.algorithm.oid.to_string() == "1.2.840.113549.1.1.1" {
+        // RSA: SEQUENCE { modulus, exponent }.
+        use x509_cert::der::{Reader, SliceReader, asn1::UintRef};
+        let rsa = SliceReader::new(key).ok().and_then(|mut r| {
+            r.sequence(|r| Ok((UintRef::decode(r)?, UintRef::decode(r)?)))
+                .ok()
+        });
+        if let Some((n, e)) = rsa {
+            let bytes = n.as_bytes();
+            let bits = bytes.len() * 8 - bytes.first().map_or(0, |b| b.leading_zeros() as usize);
+            field(&mut out, "Key size", format!("{bits} bits"));
+            field(&mut out, "Exponent", colon_hex(e.as_bytes()));
+        }
+    }
+    field(&mut out, "Public key", colon_hex(key));
+
+    if let Some(exts) = &t.extensions {
+        head(&mut out, "Extensions");
+        for (i, x) in exts.iter().enumerate() {
+            if i == MAX_ITEMS {
+                field(&mut out, "…", format!("{} more", exts.len() - MAX_ITEMS));
+                break;
+            }
+            let b = x.extn_value.as_bytes();
+            let oid = x.extn_id;
+            let text = if oid == SubjectAltName::OID {
+                SubjectAltName::from_der(b).ok().map(|n| {
+                    n.0.iter()
+                        .take(MAX_ITEMS)
+                        .map(|g| match g {
+                            GeneralName::DnsName(d) => format!("DNS: {}", d.as_str()),
+                            GeneralName::Rfc822Name(d) => format!("Email: {}", d.as_str()),
+                            GeneralName::UniformResourceIdentifier(d) => {
+                                format!("URI: {}", d.as_str())
+                            }
+                            GeneralName::IpAddress(o) => match o.as_bytes() {
+                                [a, b, c, d] => format!("IP: {a}.{b}.{c}.{d}"),
+                                b if b.len() == 16 => {
+                                    let mut a = [0u8; 16];
+                                    a.copy_from_slice(b);
+                                    format!("IP: {}", std::net::Ipv6Addr::from(a))
+                                }
+                                b => format!("IP: {}", colon_hex(b)),
+                            },
+                            GeneralName::DirectoryName(n) => format!("Name: {n}"),
+                            _ => "other name".into(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+            } else if oid == BasicConstraints::OID {
+                BasicConstraints::from_der(b).ok().map(|c| {
+                    let mut s = format!("CA: {}", if c.ca { "yes" } else { "no" });
+                    if let Some(n) = c.path_len_constraint {
+                        s += &format!(", path length {n}");
+                    }
+                    s
+                })
+            } else if oid == KeyUsage::OID {
+                KeyUsage::from_der(b).ok().map(|k| {
+                    k.0.into_iter()
+                        .map(|f| format!("{f:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+            } else if oid == ExtendedKeyUsage::OID {
+                ExtendedKeyUsage::from_der(b).ok().map(|e| {
+                    e.0.iter()
+                        .take(MAX_ITEMS)
+                        .map(oid_name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+            } else if oid == SubjectKeyIdentifier::OID {
+                SubjectKeyIdentifier::from_der(b)
+                    .ok()
+                    .map(|k| colon_hex(k.0.as_bytes()))
+            } else if oid == AuthorityKeyIdentifier::OID {
+                AuthorityKeyIdentifier::from_der(b).ok().map(|a| {
+                    a.key_identifier
+                        .map(|k| colon_hex(k.as_bytes()))
+                        .unwrap_or_else(|| "no key id".into())
+                })
+            } else {
+                None
+            };
+            let name = match x509_cert::der::oid::db::DB.by_oid(&oid) {
+                Some(n) => n.to_string(),
+                None => oid.to_string(),
+            };
+            let key = if x.critical {
+                format!("{name} (critical)")
+            } else {
+                name
+            };
+            field(
+                &mut out,
+                &key,
+                text.unwrap_or_else(|| format!("{} bytes: {}", b.len(), colon_hex(b))),
+            );
+        }
+    }
+
+    head(&mut out, "Signature");
+    field(
+        &mut out,
+        "Algorithm",
+        oid_name(&cert.signature_algorithm.oid),
+    );
+    field(&mut out, "Value", colon_hex(cert.signature.raw_bytes()));
+
+    head(&mut out, "Fingerprints");
+    field(
+        &mut out,
+        "SHA-256",
+        colon_hex(sha256::Hash::hash(der).as_byte_array()),
+    );
+    field(
+        &mut out,
+        "SHA-1",
+        colon_hex(sha1::Hash::hash(der).as_byte_array()),
+    );
+    out
+}
+
+/// `der` as PEM text ("-----BEGIN CERTIFICATE-----", base64 in lines of
+/// 64).
+pub fn pem(der: &[u8]) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
+    for line in b64.as_bytes().chunks(64) {
+        out.push_str(std::str::from_utf8(line).unwrap_or_default());
+        out.push('\n');
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,7 +548,64 @@ mod tests {
             not_before: Some(0),
             not_after: Some(1),
             was_trusted: false,
+            der: Vec::new(),
         }
+    }
+
+    /// A certificate shown in full: names, the server's addresses, the
+    /// key, and fingerprints that match the one decisions are kept by.
+    #[test]
+    fn details_of_a_certificate() {
+        let ck = rcgen::generate_simple_self_signed(vec![
+            "electrum.example.org".into(),
+            "10.0.0.5".into(),
+        ])
+        .unwrap();
+        let der = ck.cert.der().to_vec();
+        let d = details(&der);
+        let get = |k: &str| {
+            d.iter()
+                .find(|x| !x.heading && x.key == k)
+                .map(|x| x.value.clone())
+        };
+        for h in [
+            "Subject",
+            "Issuer",
+            "Validity",
+            "Public key",
+            "Extensions",
+            "Fingerprints",
+        ] {
+            assert!(d.iter().any(|x| x.heading && x.key == h), "{h}: {d:?}");
+        }
+        let san = d
+            .iter()
+            .find(|x| x.key.starts_with("subjectAltName") || x.value.contains("DNS:"))
+            .unwrap();
+        assert!(san.value.contains("DNS: electrum.example.org"), "{san:?}");
+        assert!(san.value.contains("IP: 10.0.0.5"), "{san:?}");
+        let sha = get("SHA-256").unwrap().replace(':', "").to_lowercase();
+        assert_eq!(sha, crate::net::fingerprint(&der));
+        assert!(
+            get("Algorithm").unwrap().contains("1.2.840.10045.2.1"),
+            "{d:?}"
+        );
+        // PEM: the same bytes, in lines of 64.
+        let p = pem(&der);
+        assert!(p.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        assert!(p.lines().all(|l| l.len() <= 64));
+        use base64::Engine;
+        let body: String = p.lines().filter(|l| !l.starts_with("-----")).collect();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(body)
+                .unwrap(),
+            der
+        );
+        // Not a certificate: said so, nothing else.
+        let bad = details(b"junk");
+        assert_eq!(bad.len(), 2);
+        assert!(bad[1].value.contains("not readable"));
     }
 
     /// What a server puts in its names is shown tamed: no control

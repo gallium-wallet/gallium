@@ -7,13 +7,14 @@ use std::cell::RefCell;
 use std::rc::Weak;
 use std::sync::Arc;
 
+use bitcoin::hex::{DisplayHex, FromHex};
 use gallium_chain::certs::{CertInfo, CertStore, Decision};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::App;
 use crate::fmt;
 use crate::settings::{KnownCert, Settings};
-use crate::{CertDialog, CertRow, CertsDialog, Field};
+use crate::{CertDetail, CertDialog, CertRow, CertViewDialog, CertsDialog, Field};
 
 /// The store for a session, loaded with the lasting decisions.
 pub(super) fn store(settings: &Settings) -> Arc<CertStore> {
@@ -116,6 +117,12 @@ impl App {
             field("SHA-256", grouped(&info.fingerprint)),
         ])));
         d.set_waiting(pending.len().saturating_sub(1) as i32);
+        d.on_view(with_app!(self.me, |a| {
+            if let Some((_, info)) = &a.cert_dialog {
+                let info = info.clone();
+                a.view_cert(&info);
+            }
+        }));
         d.on_trust_once(with_app!(self.me, |a| a.decide_cert(true, false)));
         d.on_trust_forever(with_app!(self.me, |a| a.decide_cert(true, true)));
         d.on_reject_once(with_app!(self.me, |a| a.decide_cert(false, false)));
@@ -167,6 +174,7 @@ impl App {
             issuer: info.issuer.clone(),
             not_after: info.not_after.unwrap_or(0),
             decided: gallium_chain::electrum::now(),
+            der: info.der.to_lower_hex_string(),
         };
         let certs = &mut self.settings.certs;
         match certs
@@ -179,12 +187,72 @@ impl App {
         let _ = self.settings.save();
     }
 
+    /// The certificate in full, in a window of its own.
+    fn view_cert(&mut self, info: &CertInfo) {
+        let d = match self.cert_view.take() {
+            Some(d) => d,
+            None => {
+                let d = CertViewDialog::new().expect("dialog");
+                let weak = d.as_weak();
+                d.on_close(move || {
+                    if let Some(d) = weak.upgrade() {
+                        let _ = d.hide();
+                    }
+                });
+                d
+            }
+        };
+        let rows: Vec<CertDetail> = if info.der.is_empty() {
+            vec![
+                CertDetail {
+                    heading: true,
+                    key: "Certificate".into(),
+                    value: "".into(),
+                },
+                CertDetail {
+                    heading: false,
+                    key: "SHA-256".into(),
+                    value: grouped(&info.fingerprint).into(),
+                },
+                CertDetail {
+                    heading: false,
+                    key: "Contents".into(),
+                    value: "not kept (decided by an earlier version); shown in full when the server sends it again and you forget and decide anew".into(),
+                },
+            ]
+        } else {
+            gallium_chain::certs::details(&info.der)
+                .into_iter()
+                .map(|x| CertDetail {
+                    heading: x.heading,
+                    key: x.key.into(),
+                    value: x.value.into(),
+                })
+                .collect()
+        };
+        d.set_server(info.server.as_str().into());
+        d.set_rows(ModelRc::new(VecModel::from(rows)));
+        d.set_has_pem(!info.der.is_empty());
+        let pem = gallium_chain::certs::pem(&info.der);
+        d.on_copy_pem(with_app!(self.me, |a| a.copy(&pem)));
+        let _ = d.show();
+        self.cert_view = Some(d);
+    }
+
     pub(super) fn open_certs(&mut self) {
         if self.certs_dialog.is_none() {
             let d = CertsDialog::new().expect("dialog");
             d.on_trust(with_app!(self.me, |a, i: i32| a.cert_row(i, Some(true))));
             d.on_reject(with_app!(self.me, |a, i: i32| a.cert_row(i, Some(false))));
             d.on_forget(with_app!(self.me, |a, i: i32| a.cert_row(i, None)));
+            d.on_view(with_app!(self.me, |a, i: i32| {
+                let c = usize::try_from(i)
+                    .ok()
+                    .and_then(|i| a.cert_list().into_iter().nth(i));
+                if let Some(c) = c {
+                    a.view_cert(&c);
+                }
+            }));
             d.on_copy(with_app!(self.me, |a, text: slint::SharedString| {
                 a.copy(text.as_str());
             }));
@@ -211,6 +279,11 @@ impl App {
                 not_before: None,
                 not_after: (c.not_after > 0).then_some(c.not_after),
                 was_trusted: false,
+                // Only what fits: anything longer was not written by us.
+                der: Some(&c.der)
+                    .filter(|h| h.len() <= 2 * gallium_chain::certs::MAX_DER)
+                    .and_then(|h| Vec::<u8>::from_hex(h).ok())
+                    .unwrap_or_default(),
             })
             .collect();
         for c in &self.cert_seen {
@@ -316,11 +389,26 @@ impl App {
             not_before: Some(1_700_000_000),
             not_after: Some(1_760_000_000),
             was_trusted: true,
+            der: Vec::new(),
         };
         self.certs = CertStore::new();
         let _ = self.certs.check(info);
         self.cert_dialog = None;
         self.ask_certs();
+    }
+
+    /// A whole certificate (`data/example-cert.der`: a throwaway
+    /// self-signed one).
+    pub fn shot_cert_view(&mut self) {
+        let der = include_bytes!("../../data/example-cert.der");
+        let info = CertInfo::read(
+            "electrum.example.org:50002",
+            der,
+            gallium_chain::net::fingerprint(der),
+            Some(gallium_chain::certs::CertProblem::UnknownIssuer),
+            1_766_000_000,
+        );
+        self.view_cert(&info);
     }
 
     /// The list, with a lasting decision and one for this session.
@@ -339,6 +427,7 @@ impl App {
             issuer: "CN=electrum.example.org".into(),
             not_after: 1_900_000_000,
             decided: 1_766_000_000,
+            der: String::new(),
         }];
         self.certs = store(&self.settings);
         let seen = CertInfo {
@@ -350,6 +439,7 @@ impl App {
             not_before: None,
             not_after: Some(1_800_000_000),
             was_trusted: false,
+            der: Vec::new(),
         };
         self.certs
             .decide(&seen.server, &seen.fingerprint, Some(Decision::Reject));
@@ -381,6 +471,7 @@ mod tests {
             issuer: String::new(),
             not_after: 0,
             decided: 0,
+            der: String::new(),
         };
         s.certs = vec![k("aa", true), k("bb", false)];
         let store = store(&s);

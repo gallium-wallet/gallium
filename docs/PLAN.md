@@ -12,6 +12,10 @@ The reader code and Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) are
 built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and SATSCARD");
 still to do:
 
+- **The reading light on the screen** (asked 2026-12-22): the green light
+  that shows a card is being read sits at the top right of the signer's
+  screen, on the page title's line, and blinks about twice a second;
+  the status light by "GALLIUM" stays as it was.
 - **Tangem (`crates/hw-tangem`)**: Tangem Wallet cards and rings, from
   Tangem's open-source SDK (TLV over APDU, its session encryption):
   read the card, its secp256k1 wallet's account keys (derived on the

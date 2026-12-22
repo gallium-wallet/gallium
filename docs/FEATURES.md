@@ -160,16 +160,17 @@ without it).
   menu (Wallet, Tools, View submenus, Settings, Lock wallet, About, Quit);
   wallet-only items are hidden while no wallet is open; Lock wallet closes
   it. Amounts in BTC or sat. About carries a text credit for Slint.
-- **Settings** (`gui/ui/settings.slint`): a sidebar of four sections, each
+- **Settings** (`gui/ui/settings.slint`): a sidebar of five sections, each
   a page of cards whose rows give a title, a short description and the
   control (switch, list, number or text field). General: amounts in BTC
   or satoshis. Transactions: default fee (Slow, Normal, Fast), RBF, change
   outputs, spending others' unconfirmed payments, the two fee warnings,
   freezing small incoming coins. Servers: the server list (see "Server
   trust model"; "Add…" opens a form for host, port, network and TLS) and
-  several servers at once. Privacy and security: the SOCKS5 proxy, a row
-  that opens Server certificates, a row that opens the signer's Settings
-  (hardware wallets, camera and NFC on or off), what the signer does. Changes take
+  several servers at once. Devices: the signer's switches (see "Devices
+  on or off"; they apply at once, not on Save) and a row that opens the
+  signer's Settings. Privacy and security: the SOCKS5 proxy, a row that
+  opens Server certificates, what the signer does. Other changes take
   effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
 - **Server certificates** (Tools): see "Server trust model".
@@ -414,10 +415,13 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
   `hidapi`, raw USB via `nusb`, no libusb); `hw-qr` (BC-UR, one `Profile`
   per QR device: only `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
-- **Devices on or off** (signer's Settings → Devices; the app's
-  Settings → Privacy and security opens it, pipe 15): each device this
-  build supports (Passport and each USB driver compiled in), the camera
-  and NFC can be turned off. A device's driver is then never made (a
+- **Devices on or off** (the app's Settings → Devices, pipe 16, and the
+  signer's Settings → Devices): each device this build supports (Passport
+  and each USB driver compiled in), the camera and NFC can be turned off.
+  The app shows them as the signer has them; turning one off there
+  applies at once, turning one on waits for ✓ on the signer ("TURN ON?
+  Asked by the app"; ✕ leaves it off). The app's Devices page also opens
+  the signer's Settings window, which comes to the front (pipe 15). A device's driver is then never made (a
   running one is dropped, session and all); choosing it in the wizard,
   signing a transaction or message with it, showing an address or adding
   it to a multisig is refused ("… is turned off in the signer's Settings

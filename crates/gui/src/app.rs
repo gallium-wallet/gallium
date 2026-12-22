@@ -28,11 +28,12 @@ use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
     CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow, CosignDialog,
     Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MessageDialog, MsKey,
-    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, SignStep, TxDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog, SignStep, SwitchRow,
+    TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
+    lookup, qr,
 };
 use gallium_core::persist::WalletData;
-use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
+use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, WalletFile, WalletId};
 
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
@@ -613,6 +614,8 @@ pub struct App {
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
+    /// The ids of the switches shown in Settings, in their order.
+    switch_ids: Vec<String>,
     /// Decisions on server certificates, shared by every connection.
     certs: std::sync::Arc<gallium_chain::certs::CertStore>,
     /// The certificate being asked about, and its dialog.
@@ -734,6 +737,7 @@ pub fn start(
             cert_seen: Vec::new(),
             settings: settings.clone(),
             settings_dialog: None,
+            switch_ids: Vec::new(),
             alerts_dialog: None,
             alert_sessions: Vec::new(),
             alerts_seen: 0,
@@ -1592,6 +1596,27 @@ impl App {
                     self.ui.set_files_message(e.as_str().into());
                 }
             }
+            (Purpose::Switches | Purpose::SetSwitch, Response::Switches { switches }) => {
+                if let Some(d) = &self.settings_dialog {
+                    d.set_message("".into());
+                }
+                self.fill_switches(switches);
+            }
+            (Purpose::Switches, _) => {
+                let e = error.unwrap_or_else(|| "unexpected answer".into());
+                if let Some(d) = &self.settings_dialog {
+                    d.set_switches_note(format!("Gallium Signer did not answer: {e}").into());
+                }
+            }
+            (Purpose::SetSwitch, _) => {
+                let e = error.unwrap_or_else(|| "unexpected answer".into());
+                if let Some(d) = &self.settings_dialog {
+                    d.set_ok(false);
+                    d.set_message(format!("Not changed: {e}").into());
+                }
+                // Show the switches as they are.
+                self.signer.call(Request::Switches, Purpose::Switches);
+            }
             (Purpose::FileEdit, Response::Renamed { name }) => {
                 self.ui.set_files_busy(false);
                 self.set_note(format!("Renamed to “{name}”."));
@@ -1773,6 +1798,8 @@ impl App {
                     Purpose::Seed | Purpose::Account { .. } => self.info_message(&e, false),
                     // An older signer, or none: no key files to offer.
                     Purpose::KeyFiles => {}
+                    // Every answer to these is handled above.
+                    Purpose::Switches | Purpose::SetSwitch => {}
                     Purpose::KeyFilePassword => self.set_note(format!("Signer: {e}")),
                     Purpose::Address => self.set_note(format!("Signer: {e}")),
                     Purpose::CreateWatch | Purpose::Watch { .. } => {
@@ -6085,9 +6112,63 @@ impl App {
         });
         d.on_certificates(with_app!(self.me, |a| a.open_certs()));
         d.on_signer_settings(with_app!(self.me, |a| a.signer.show_settings()));
+        d.on_switch_on(with_app!(self.me, |a, i: i32, on: bool| a.set_switch(i, on)));
         d.on_save(with_app!(self.me, |a| a.save_settings()));
+        d.set_switches_note("Asking Gallium Signer…".into());
         let _ = d.show();
         self.settings_dialog = Some(d);
+        self.signer.call(Request::Switches, Purpose::Switches);
+    }
+
+    /// The signer's switches, shown in Settings → Devices.
+    fn fill_switches(&mut self, switches: Vec<Switch>) {
+        let Some(d) = &self.settings_dialog else {
+            return;
+        };
+        self.switch_ids = switches.iter().map(|s| s.id.clone()).collect();
+        let rows: Vec<SwitchRow> = switches
+            .into_iter()
+            .map(|s| SwitchRow {
+                detail: match s.id.as_str() {
+                    "passport" => "Air-gapped: QR codes, read with the camera",
+                    "bitbox02" | "trezor" | "ledger" => "Over USB",
+                    "camera" => "Reads QR codes, e.g. Passport's",
+                    "nfc" => "Not used yet",
+                    _ => "",
+                }
+                .into(),
+                name: s.name.as_str().into(),
+                on: s.on,
+            })
+            .collect();
+        d.set_switches_note(if rows.is_empty() {
+            "Gallium Signer has nothing to turn off".into()
+        } else {
+            "".into()
+        });
+        d.set_switches(ModelRc::new(VecModel::from(rows)));
+    }
+
+    /// Off applies at once; on is confirmed on the signer.
+    fn set_switch(&mut self, i: i32, on: bool) {
+        let Some(id) = usize::try_from(i).ok().and_then(|i| self.switch_ids.get(i)) else {
+            return;
+        };
+        if let Some(d) = &self.settings_dialog {
+            d.set_ok(true);
+            d.set_message(
+                if on {
+                    "Confirm it on Gallium Signer…"
+                } else {
+                    ""
+                }
+                .into(),
+            );
+        }
+        self.signer.call(
+            Request::SetSwitch { id: id.clone(), on },
+            Purpose::SetSwitch,
+        );
     }
 
     fn save_settings(&mut self) {
@@ -6726,6 +6807,19 @@ impl App {
             der: String::new(),
         }];
         self.open_settings();
+        let switch = |id: &str, name: &str, on: bool| Switch {
+            id: id.into(),
+            name: name.into(),
+            on,
+        };
+        self.fill_switches(vec![
+            switch("passport", "Passport", true),
+            switch("bitbox02", "BitBox02", true),
+            switch("trezor", "Trezor", false),
+            switch("ledger", "Ledger", false),
+            switch("camera", "Camera", true),
+            switch("nfc", "NFC", false),
+        ]);
     }
 
     pub fn shot_settings_page(&mut self, page: i32) {

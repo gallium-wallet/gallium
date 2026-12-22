@@ -28,6 +28,16 @@ fn off_path() -> Option<std::path::PathBuf> {
 /// read) and NFC (nothing uses it yet).
 pub const FEATURES: [(&str, &str); 2] = [("camera", "Camera"), ("nfc", "NFC")];
 
+/// What can be turned off: the devices this build supports (Passport and
+/// each USB driver compiled in), then the camera and NFC.
+pub fn switches() -> Vec<(&'static str, &'static str)> {
+    gallium_core::types::DEVICES
+        .into_iter()
+        .filter(|(id, _)| *id == "passport" || built_in(id))
+        .chain(FEATURES)
+        .collect()
+}
+
 /// The name of a device or feature id.
 pub fn name(id: &str) -> &str {
     FEATURES

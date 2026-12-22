@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -123,6 +123,16 @@ pub enum Request {
     /// with [`Response::Shown`]. Changes there are made by the user on
     /// the signer only.
     ShowSettings,
+    /// The devices and features that can be turned off, answered with
+    /// [`Response::Switches`].
+    Switches,
+    /// Turns a device or feature off at once, or (*device*) on once the
+    /// user confirms it on the signer; answered with
+    /// [`Response::Switches`].
+    SetSwitch {
+        id: String,
+        on: bool,
+    },
     /// The wallet files in the signer's wallets folder.
     ListWallets,
     /// *Device*: a new demo wallet; its password is set on the device.
@@ -416,6 +426,15 @@ pub enum Reply {
     Event { event: Event },
 }
 
+/// A device or feature the signer can turn off (its Settings → Devices).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Switch {
+    pub id: String,
+    pub name: String,
+    pub on: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct WalletFile {
@@ -460,6 +479,9 @@ pub enum Response {
         nonce: u64,
     },
     Shown,
+    Switches {
+        switches: Vec<Switch>,
+    },
     Wallets {
         /// The folder, for display.
         dir: String,

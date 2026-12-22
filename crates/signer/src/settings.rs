@@ -63,6 +63,10 @@ pub fn open() {
         if let Some(w) = c.as_ref() {
             fill(w);
             let _ = w.show();
+            // Asked by the app: come forward, over the app's windows.
+            w.window().set_minimized(false);
+            use slint::winit_030::WinitWindowAccessor;
+            w.window().with_winit_window(|w| w.focus_window());
         }
     });
 }
@@ -135,14 +139,18 @@ fn fill_cameras(w: &SignerSettings) {
     w.set_camera_note(note.into());
 }
 
-/// What can be turned off: the devices this build supports (Passport and
-/// each USB driver compiled in), then the camera and NFC.
 fn devices() -> Vec<(&'static str, &'static str)> {
-    gallium_core::types::DEVICES
-        .into_iter()
-        .filter(|(id, _)| *id == "passport" || crate::hw::built_in(id))
-        .chain(crate::hw::FEATURES)
-        .collect()
+    crate::hw::switches()
+}
+
+/// Shows switches changed from the app, if the window is open.
+pub fn refresh() {
+    WINDOW.with(|cell| {
+        if let Some(w) = cell.borrow().as_ref() {
+            fill_devices(w, "");
+            fill_cameras(w);
+        }
+    });
 }
 
 fn fill_devices(w: &SignerSettings, note: &str) {

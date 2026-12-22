@@ -18,6 +18,13 @@ export struct ServerRow {
     cert: string,
 }
 
+/// A device or feature of the signer that can be turned off.
+export struct SwitchRow {
+    name: string,
+    detail: string,
+    on: bool,
+}
+
 // A line icon on a 24-unit grid.
 component Icon inherits Path {
     in property <color> tint: Theme.muted;
@@ -175,6 +182,9 @@ export component SettingsDialog inherits Window {
     in-out property <int> warn-fee-percent: 10;
     in-out property <int> dust: 1000;
     in property <[ServerRow]> servers;
+    in property <[SwitchRow]> switches;
+    // Why the switches are not shown ("" when they are).
+    in property <string> switches-note;
     in-out property <bool> adding;
     in-out property <string> new-host;
     in-out property <string> new-port: "50001";
@@ -190,6 +200,7 @@ export component SettingsDialog inherits Window {
     callback server-on(int, bool);
     callback certificates();
     callback signer-settings();
+    callback switch-on(int, bool);
     callback save();
     callback cancel();
 
@@ -236,11 +247,18 @@ export component SettingsDialog inherits Window {
                     clicked => { root.page = 2; }
                 }
                 NavItem {
+                    text: "Devices";
+                    // A hardware wallet: a small device with a screen.
+                    icon: "M7 3 L17 3 L17 21 L7 21 Z M9.5 6 L14.5 6 L14.5 11 L9.5 11 Z M12 16 L12 17";
+                    active: root.page == 3;
+                    clicked => { root.page = 3; }
+                }
+                NavItem {
                     text: "Privacy and security";
                     // A shield.
                     icon: "M12 3 L19 6 L19 11 C19 16 16 19 12 21 C8 19 5 16 5 11 L5 6 Z";
-                    active: root.page == 3;
-                    clicked => { root.page = 3; }
+                    active: root.page == 4;
+                    clicked => { root.page = 4; }
                 }
             }
             Rectangle {
@@ -488,6 +506,45 @@ export component SettingsDialog inherits Window {
 
                     if root.page == 3: VerticalLayout {
                         spacing: Theme.s2;
+                        PageTitle { text: "Devices"; height: 40px; vertical-alignment: center; }
+                        Muted {
+                            text: "Hardware wallets, the camera and NFC, as Gallium Signer has them. What is off is never run: its code stays in the program but cannot be reached, so there is less to attack. Turn off what you do not use.";
+                        }
+                        Rectangle { height: Theme.s2; }
+                        CardTitle { text: "On or off"; }
+                        Card {
+                            for sw[i] in root.switches: SettingRow {
+                                first: i == 0;
+                                dim: !sw.on;
+                                title: sw.name;
+                                description: sw.detail;
+                                Switch {
+                                    checked: sw.on;
+                                    toggled => { root.switch-on(i, self.checked); }
+                                }
+                            }
+                            if root.switches-note != "": SettingRow {
+                                first: true;
+                                title: root.switches-note;
+                            }
+                        }
+                        Muted {
+                            text: "Changes apply at once, in the signer; Save is not needed. Turning one off happens right away; turning one on waits for you to confirm it on Gallium Signer, so this app cannot turn it back on by itself.";
+                        }
+                        Rectangle { height: Theme.s3; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                link: true;
+                                title: "Gallium Signer's Settings";
+                                description: "The camera to use, each wallet's spending policy, and what the operating system enforces for the signer.";
+                                clicked => { root.signer-settings(); }
+                            }
+                        }
+                    }
+
+                    if root.page == 4: VerticalLayout {
+                        spacing: Theme.s2;
                         PageTitle { text: "Privacy and security"; height: 40px; vertical-alignment: center; }
                         CardTitle { text: "Connection"; }
                         Card {
@@ -514,12 +571,6 @@ export component SettingsDialog inherits Window {
                         Card {
                             SettingRow {
                                 first: true;
-                                link: true;
-                                title: "Hardware wallets, camera and NFC";
-                                description: "Turned on or off in Gallium Signer's Settings, which this opens. What is off is never run: its code stays in the program but cannot be reached, so there is less to attack.";
-                                clicked => { root.signer-settings(); }
-                            }
-                            SettingRow {
                                 title: "Gallium Signer";
                                 description: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
                             }

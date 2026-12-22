@@ -130,7 +130,7 @@ pub fn run(dir: &str) {
     let before = windows.borrow().len();
     app.borrow_mut().shot_settings();
     if let Some(w) = windows.borrow().get(before) {
-        for (page, name) in ["general", "transactions", "servers", "privacy"]
+        for (page, name) in ["general", "transactions", "servers", "devices", "privacy"]
             .into_iter()
             .enumerate()
         {

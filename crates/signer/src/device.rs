@@ -486,6 +486,20 @@ fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
     tx
 }
 
+/// Every device and feature that can be turned off, and whether it is on.
+fn switches() -> Response {
+    Response::Switches {
+        switches: crate::hw::switches()
+            .into_iter()
+            .map(|(id, name)| gallium_pipe::Switch {
+                id: id.into(),
+                name: name.into(),
+                on: !crate::hw::is_off(id),
+            })
+            .collect(),
+    }
+}
+
 fn failed(message: impl Into<String>) -> Response {
     Response::Error {
         code: ErrorCode::Failed,
@@ -839,6 +853,7 @@ impl Device {
                 | Request::ShowAddress { .. }
                 | Request::ExportKeys { .. }
                 | Request::DeviceKey { .. }
+                | Request::SetSwitch { on: true, .. }
         );
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
@@ -921,6 +936,11 @@ impl Device {
                 self.reply(id, Response::Shown);
                 Ok(())
             }
+            Request::Switches => {
+                self.reply(id, switches());
+                Ok(())
+            }
+            Request::SetSwitch { id: what, on } => self.set_switch(id, what, on),
             Request::ListWallets => {
                 self.reply(
                     id,
@@ -2887,6 +2907,43 @@ private keys.",
     }
 
     /// Deletes a closed wallet file (moved aside) after a hold-to-confirm.
+    /// Turning off applies at once; turning on, asked by the app, waits
+    /// for ✓ here, so the app cannot reopen what the user closed.
+    fn set_switch(&mut self, call: u64, id: String, on: bool) -> Result<(), String> {
+        let Some((id, name)) = crate::hw::switches().into_iter().find(|(i, _)| *i == id) else {
+            return Err("no such device or feature".into());
+        };
+        if !on {
+            crate::hw::set_on(id, false)?;
+            crate::settings::refresh();
+            self.reply(call, switches());
+            return Ok(());
+        }
+        if !crate::hw::is_off(id) {
+            self.reply(call, switches());
+            return Ok(());
+        }
+        let page = Page {
+            big: name.into(),
+            body: "Turn on?\nAsked by the app.\nIts code then runs\nwhen it is used.".into(),
+            ..page(TEXT, "TURN ON?")
+        };
+        self.pages(call, vec![page], move |d, call| {
+            match crate::hw::set_on(id, true) {
+                Ok(()) => {
+                    crate::settings::refresh();
+                    d.finish(
+                        call,
+                        switches(),
+                        Some(result(true, &format!("{name}\nis on."))),
+                    )
+                }
+                Err(e) => d.finish(call, failed(e), None),
+            }
+        });
+        Ok(())
+    }
+
     fn delete(&mut self, call: u64, file: String) -> Result<(), String> {
         if self.wallets.is_open(&file) {
             return Err("close the wallet first".into());

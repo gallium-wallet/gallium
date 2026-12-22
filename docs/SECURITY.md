@@ -92,6 +92,19 @@ sandbox; **medium** weakens a protection under a stated condition;
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
 
+## Hardware wallets
+
+### S14 — The app can turn the signer's devices off (low)
+
+- **Source**: `crates/signer/src/device.rs` (`set_switch`: off applies
+  without asking the user); `crates/pipe/src/lib.rs`
+  (`Request::SetSwitch`).
+- **Issue**: a device, the camera or NFC is turned off at the app's
+  request with nothing shown on the signer (turning on waits for ✓).
+- **Impact**: a compromised app can stop hardware wallets and the camera
+  from working until the user turns them on again; nothing is signed or
+  revealed by it.
+
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

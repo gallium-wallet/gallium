@@ -55,6 +55,10 @@ pub enum Purpose {
         version: u64,
     },
     Ignore,
+    /// The signer's device and feature switches, for Settings.
+    Switches,
+    /// Turning one of them on or off.
+    SetSwitch,
     Password {
         file: String,
     },

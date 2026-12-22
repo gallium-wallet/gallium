@@ -8,12 +8,10 @@ here.
 
 ## NFC cards (agreed 2026-12-22: next, the author's reader is an ACS ACR1252U)
 
-The reader code and Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) are
-built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and SATSCARD");
-still to do:
+The reader code, Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) and
+Tangem are built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and
+SATSCARD" and "Tangem"); still to do:
 
-- **Tangem**: signing tried on the author's card (built: see `FEATURES.md`,
-  "Hardware wallets" → "Tangem"; no emulator).
 - **Is it genuine?** (agreed 2026-12-22) Without the network the card
   only proves it holds its key (`AttestCardKey`). The full check is
   offered, not run unasked: the signer explains what it does (the app

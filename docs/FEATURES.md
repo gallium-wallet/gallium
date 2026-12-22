@@ -290,7 +290,7 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   Graphite, Titanium, Signal Orange, Paper), ✕/✓ buttons, hold-to-sign,
   keyboard drawer. Hidden until a request (or a new security phrase),
   then brought to the front. ≡ menu: theme, Settings… (what the OS
-  enforces, each open wallet's policy, camera), Approvals…. Packaged as
+  enforces, each open wallet's policy, camera, devices), Approvals…. Packaged as
   `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon).
 - **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
   sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging
@@ -389,6 +389,15 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
   `hidapi`, raw USB via `nusb`, no libusb); `hw-qr` (BC-UR, one `Profile`
   per QR device: only `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
+- **Devices on or off** (signer's Settings → Devices): each device this
+  build supports (Passport and each USB driver compiled in) can be turned
+  off. Its driver is then never made (a running one is dropped, session
+  and all); for Passport the camera is not opened for it. Choosing it in
+  the wizard, signing, showing an address or adding it to a multisig is
+  refused ("… is turned off in the signer's Settings (Devices)"). Kept in
+  `<config>/Gallium/signer/devices-off`, one id per line (unknown ids
+  ignored, files over 4 KiB not read). The code stays in the program,
+  unused.
 - **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer
   says so); Trezor Model One: scrambled on the device, a blank 3×3 grid on
   the signer (positions only).

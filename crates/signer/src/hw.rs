@@ -10,13 +10,93 @@ use std::time::Duration;
 
 use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing};
 
-/// The driver for device `id`, if this build has one: one per device for
-/// the signer's lifetime, so a driver can keep a session open between
-/// calls (a Trezor's wallet, passphrase and all).
+type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
+
+/// The drivers made so far, by device id.
+static DRIVERS: OnceLock<Drivers> = OnceLock::new();
+
+/// The devices turned off in Settings, as last read or saved.
+static OFF: OnceLock<std::sync::Mutex<Vec<String>>> = OnceLock::new();
+
+/// `<config>/Gallium/signer/devices-off`: the ids of devices turned off,
+/// one per line.
+fn off_path() -> Option<std::path::PathBuf> {
+    gallium_store::config_dir().map(|d| d.join("signer").join("devices-off"))
+}
+
+/// The ids in the file that name a device; anything else is ignored.
+fn read_off(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| gallium_core::types::DEVICES.iter().any(|(id, _)| id == l))
+        .map(String::from)
+        .collect()
+}
+
+fn off() -> std::sync::MutexGuard<'static, Vec<String>> {
+    OFF.get_or_init(|| {
+        // A few ids: anything longer is not ours.
+        let text = off_path()
+            .and_then(|p| std::fs::read(p).ok())
+            .filter(|b| b.len() <= 4096)
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_default();
+        std::sync::Mutex::new(read_off(&text))
+    })
+    .lock()
+    .unwrap_or_else(|p| p.into_inner())
+}
+
+/// Whether device `id` is turned off in Settings: its driver is never
+/// made (for Passport, the camera never opened for it).
+pub fn is_off(id: &str) -> bool {
+    off().iter().any(|d| d == id)
+}
+
+/// An error naming device `id` if it is turned off.
+pub fn check_on(id: &str) -> Result<(), String> {
+    if is_off(id) {
+        return Err(format!(
+            "{} is turned off in the signer's Settings (Devices)",
+            gallium_core::types::device_name(id)
+        ));
+    }
+    Ok(())
+}
+
+/// Turns device `id` on or off, and saves it. Turning it off drops its
+/// driver (and any session it held).
+pub fn set_on(id: &str, on: bool) -> Result<(), String> {
+    let text = {
+        let mut o = off();
+        o.retain(|d| d != id);
+        if !on {
+            o.push(id.to_string());
+        }
+        o.join("\n")
+    };
+    if !on && let Some(all) = DRIVERS.get() {
+        all.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
+    }
+    let p = off_path().ok_or("no config folder")?;
+    gallium_store::write(&p, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Whether this build has a USB driver for device `id` (a cargo feature
+/// each).
+pub fn built_in(id: &str) -> bool {
+    (id == "bitbox02" && cfg!(feature = "bitbox"))
+        || (id == "trezor" && cfg!(feature = "trezor"))
+        || (id == "ledger" && cfg!(feature = "ledger"))
+}
+
+/// The driver for device `id`, if this build has one and it is on: one
+/// per device for the signer's lifetime, so a driver can keep a session
+/// open between calls (a Trezor's wallet, passphrase and all).
 pub fn driver(id: &str) -> Option<Arc<dyn Driver>> {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    static DRIVERS: OnceLock<Mutex<HashMap<String, Arc<dyn Driver>>>> = OnceLock::new();
+    if is_off(id) {
+        return None;
+    }
     let mut all = DRIVERS
         .get_or_init(Default::default)
         .lock()
@@ -78,6 +158,7 @@ pub fn is_emulated(id: &str) -> bool {
 /// device, only demo wallets get it: a real wallet's transactions never go
 /// to something that only plays a device.
 pub fn wallet_driver(id: &str, demo: bool) -> Result<Option<Arc<dyn Driver>>, String> {
+    check_on(id)?;
     if is_emulated(id) && !demo {
         return Err(
             "the signer runs with the Ledger emulator (demo mode): real Ledger wallets are off"
@@ -127,5 +208,20 @@ impl Ui for Relay {
                 Err(_) => return Err(Error::Cancelled),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The file names devices; anything else in it is ignored.
+    #[test]
+    fn devices_off_file() {
+        assert_eq!(
+            read_off("trezor\n ledger \nnot-a-device\n\n../x"),
+            vec!["trezor", "ledger"]
+        );
+        assert!(read_off("").is_empty());
     }
 }

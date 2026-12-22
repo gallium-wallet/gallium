@@ -1461,6 +1461,11 @@ export component SignerWindow inherits Window {
     }
 }
 
+export struct DeviceRow {
+    name: string,
+    on: bool,
+}
+
 export struct CheckRow {
     name: string,
     // 0 enforced, 1 partly, 2 not enforced
@@ -1541,6 +1546,10 @@ export component SignerSettings inherits Window {
     in-out property <int> camera-index;
     in property <string> camera-note;
     callback pick-camera(int);
+    // Devices this build supports, each on or off.
+    in property <[DeviceRow]> devices;
+    in property <string> devices-note;
+    callback device-on(int, bool);
     callback pick-wallet(int);
     callback save-policy();
     callback dismiss();
@@ -1597,6 +1606,24 @@ export component SignerSettings inherits Window {
             }
             if root.camera-note != "": Note {
                 text: root.camera-note;
+            }
+            Rectangle {
+                height: 1px;
+                background: #3a3b40;
+            }
+            Heading {
+                text: "Devices";
+            }
+            Note {
+                text: "A device that is off is never started: its driver (for Passport, the camera) does not run, and its wallets cannot sign or show addresses until it is on again.";
+            }
+            for d[i] in root.devices: CheckBox {
+                text: d.name;
+                checked: d.on;
+                toggled => { root.device-on(i, self.checked); }
+            }
+            if root.devices-note != "": Note {
+                text: root.devices-note;
             }
             Rectangle {
                 height: 1px;

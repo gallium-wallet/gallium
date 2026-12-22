@@ -199,6 +199,19 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
         "iPhone Camera".into(),
     ])));
     s.set_camera_index(2);
+    s.set_devices(ModelRc::new(VecModel::from(
+        [
+            ("Passport", true),
+            ("BitBox02", true),
+            ("Trezor", false),
+            ("Ledger", true),
+        ]
+        .map(|(name, on)| crate::DeviceRow {
+            name: name.into(),
+            on,
+        })
+        .to_vec(),
+    )));
     s.set_no_mixing(true);
     s.set_max_daily("1".into());
     s.set_max_fee_rate("500".into());

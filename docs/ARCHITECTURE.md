@@ -165,6 +165,7 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 - **Trezor (`crates/hw-trezor`)**: Model One, Model T, Safe 3 and Safe 5 over protocol v1; the Safe 7 over THP only: Noise XX (X25519, AES-GCM, SHA-256) via `trezor-thp`, paired once with a 6-digit code typed on the signer and checked with CPace. The Model One's PIN goes through the signer's blank grid and its passphrase is typed on the signer; the others take both on the device. Pairing in `<config>/Gallium/signer/trezor.json`.
 - **BitBox02 (`crates/hw-bitbox`)**: through `bitbox-api` over `gallium-usb`, Noise channel; pairing (channel key, paired devices) in `<config>/Gallium/signer/bitbox02.json`.
 - **Ledger (`crates/hw-ledger`)**: Nano S Plus, Nano X, Stax, Flex, Bitcoin app 2.x, through `ledger_bitcoin_client`; single-key accounts use the app's default wallet policies (not registered); a PSBT is signed account by account and every signature is checked against it.
+- **Devices off** (`signer/src/hw.rs`: `is_off`, `check_on`, `set_on`): a device turned off in the signer's Settings gets no driver (`driver` returns none, `wallet_driver` and the wizard's and multisig's device steps refuse it); its code is linked in but never called.
 - **QR (`crates/hw-qr`, `crates/camera`)**: on macOS the signer reads animated UR codes from the camera with Apple Vision; QR codes are drawn with the `qrcode` crate.
 
 ---

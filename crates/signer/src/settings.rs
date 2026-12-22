@@ -10,7 +10,7 @@ use gallium_pipe::WalletId;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::device::with_device;
-use crate::{CheckRow, SignerSettings};
+use crate::{CheckRow, DeviceRow, SignerSettings};
 
 const MAX_SATS: u64 = 21_000_000 * 100_000_000;
 
@@ -47,6 +47,12 @@ pub fn open() {
                 }
             });
             let weak = w.as_weak();
+            w.on_device_on(move |i, on| {
+                if let Some(w) = weak.upgrade() {
+                    device_on(&w, i as usize, on);
+                }
+            });
+            let weak = w.as_weak();
             w.on_save_policy(move || {
                 if let Some(w) = weak.upgrade() {
                     save(&w);
@@ -76,6 +82,7 @@ fn fill(w: &SignerSettings) {
         .collect();
     w.set_checks(ModelRc::new(VecModel::from(checks)));
     fill_cameras(w);
+    fill_devices(w, "");
     let mut records = Vec::new();
     with_device(|d| records = d.records());
     let names: Vec<SharedString> = records.iter().map(|r| r.1.as_str().into()).collect();
@@ -114,6 +121,38 @@ fn fill_cameras(w: &SignerSettings) {
     w.set_cameras(ModelRc::new(VecModel::from(names)));
     w.set_camera_index(index as i32);
     w.set_camera_note(note.into());
+}
+
+/// The devices this build supports: Passport (camera) and each USB
+/// driver compiled in.
+fn devices() -> Vec<(&'static str, &'static str)> {
+    gallium_core::types::DEVICES
+        .into_iter()
+        .filter(|(id, _)| *id == "passport" || crate::hw::built_in(id))
+        .collect()
+}
+
+fn fill_devices(w: &SignerSettings, note: &str) {
+    let rows: Vec<DeviceRow> = devices()
+        .into_iter()
+        .map(|(id, name)| DeviceRow {
+            name: name.into(),
+            on: !crate::hw::is_off(id),
+        })
+        .collect();
+    w.set_devices(ModelRc::new(VecModel::from(rows)));
+    w.set_devices_note(note.into());
+}
+
+fn device_on(w: &SignerSettings, i: usize, on: bool) {
+    let Some((id, _)) = devices().get(i).copied() else {
+        return;
+    };
+    let note = match crate::hw::set_on(id, on) {
+        Ok(()) => String::new(),
+        Err(e) => format!("Not saved: {e}"),
+    };
+    fill_devices(w, &note);
 }
 
 fn pick_camera(w: &SignerSettings, i: usize) {

@@ -2039,6 +2039,7 @@ private keys.",
             if here.contains(fp) || apart.iter().any(|(_, h)| h.fingerprint == *fp) {
                 return Err(format!("[{fp}] is both a seed here and on a device"));
             }
+            crate::hw::check_on(dev)?;
             if crate::hw::driver(dev).is_none() {
                 return Err(format!(
                     "this signer cannot sign multisig with {}",
@@ -2214,6 +2215,7 @@ private keys.",
         if crate::hw::is_emulated(device) {
             return Err("the Ledger emulator is for demo wallets only".into());
         }
+        crate::hw::check_on(device)?;
         let driver = crate::hw::driver(device).ok_or(format!("unknown device {device:?}"))?;
         let name = driver.name();
         let net = chain.network();
@@ -4561,6 +4563,7 @@ private keys.",
     fn device_accounts(&mut self, call: u64, device: &str, network: &str) -> Result<(), String> {
         let chain = Chain::parse(network).ok_or("unknown network")?;
         self.room_to_hold()?;
+        crate::hw::check_on(device)?;
         if let Some(p) = gallium_hw_qr::profile(device) {
             return self.qr_accounts(call, p, chain);
         }

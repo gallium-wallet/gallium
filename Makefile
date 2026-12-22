@@ -17,7 +17,10 @@
 #   make version [V=X.Y.Z]
 #                         prints the version, or sets it (a minor or major
 #                         step; the next release uses it as it is)
-#   make demo             the same, then starts it with --demo
+#                         Release builds (macos, dmg, linux, windows) have
+#                         no demo mode and no Ledger emulator; DEMO=1 adds
+#                         them (make macos DEMO=1), never for make dmg
+#   make demo             make macos DEMO=1, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
 #   make check            rustfmt check, clippy (deny warnings) and tests
 #   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium
@@ -33,7 +36,8 @@
 #   make ledger-sim       the Ledger driver against Ledger's Speculos emulator
 #   make ledger-emulator  starts Speculos with the Bitcoin app for demo mode
 #                         (APDU port 9999, screen at http://127.0.0.1:5000);
-#                         then dist/Gallium.app/Contents/MacOS/gallium --demo
+#                         then, in a DEMO=1 build,
+#                         dist/Gallium.app/Contents/MacOS/gallium --demo
 #                         --ledger-emulator 9999
 #   make ledger-emulator-stop
 #   make fuzz [FUZZ=target] [FUZZ_SECONDS=60]
@@ -61,10 +65,11 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
         ledger-sim ledger-emulator ledger-emulator-stop fuzz all shell
 
 macos:
-	@$(IN_DOCKER) macos.sh
+	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) macos.sh
 	@sh $(B)/sign-macos.sh
 
 dmg:
+	@test -z "$(DEMO)" || { echo "make dmg is a release: no DEMO"; exit 1; }
 	@sh $(B)/version.sh prepare
 	@$(IN_DOCKER) macos.sh
 	@sh $(B)/sign-macos.sh
@@ -74,7 +79,8 @@ dmg:
 version:
 	@sh $(B)/version.sh $(if $(V),set $(V))
 
-demo: macos
+demo:
+	@$(MAKE) --no-print-directory macos DEMO=1
 	"$(APP)/Contents/MacOS/gallium" --demo
 
 signer: macos
@@ -84,10 +90,10 @@ check:
 	@$(IN_DOCKER) check.sh
 
 linux:
-	@$(IN_DOCKER) linux.sh
+	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) linux.sh
 
 windows:
-	@$(IN_DOCKER) windows.sh
+	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) windows.sh
 
 shots:
 	@$(IN_DOCKER) shots.sh

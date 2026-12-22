@@ -43,6 +43,7 @@ type Client<'a> = BitcoinClient<Link<'a>>;
 /// The Ledger driver.
 pub struct Ledger {
     /// The Speculos emulator's APDU port on this computer, instead of USB.
+    #[cfg(feature = "emulator")]
     emulator: Option<u16>,
     /// Multisig wallets registered on Ledgers: the app's proof of each
     /// registration (an HMAC under the device's own key), by policy id.
@@ -104,6 +105,7 @@ impl Ledger {
     /// file).
     pub fn new(registrations: PathBuf) -> Ledger {
         Ledger {
+            #[cfg(feature = "emulator")]
             emulator: None,
             registrations: Registrations {
                 file: Some(registrations),
@@ -113,6 +115,7 @@ impl Ledger {
     }
 
     /// Talks to the Speculos emulator on `127.0.0.1:port` instead of USB.
+    #[cfg(feature = "emulator")]
     pub fn emulator(port: u16) -> Ledger {
         Ledger {
             emulator: Some(port),
@@ -124,10 +127,14 @@ impl Ledger {
     }
 
     pub fn is_emulator(&self) -> bool {
-        self.emulator.is_some()
+        #[cfg(feature = "emulator")]
+        return self.emulator.is_some();
+        #[cfg(not(feature = "emulator"))]
+        false
     }
 
     fn link<'a>(&self, ui: &'a dyn Ui) -> Result<Option<Link<'a>>, Error> {
+        #[cfg(feature = "emulator")]
         if let Some(port) = self.emulator {
             return Link::emulator(port, ui).map(Some);
         }

@@ -1,7 +1,9 @@
 # In the build container: Windows x86_64 + arm64.
+# Demo mode and the Ledger emulator only with DEMO=1 (never for release).
+features=${DEMO:+--features gallium-gui/demo,gallium-signer/demo}
 for t in x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm; do
   echo "== build ($t)"
-  cargo zigbuild --release --locked -p gallium-gui -p gallium-signer --target $t
+  cargo zigbuild --release --locked -p gallium-gui -p gallium-signer $features --target $t
   out=dist/windows-${t%%-*}
   mkdir -p $out
   cp /target/$t/release/gallium.exe /target/$t/release/gallium-signer.exe $out/

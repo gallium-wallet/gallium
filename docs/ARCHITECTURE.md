@@ -46,7 +46,7 @@ Gallium is two programs, run as the same OS user, talking only over the signer's
 ```
 
 ### Process lifecycle (`crates/pipe`, `crates/harden/src/spawn.rs`)
-1. **Start**: the app starts `gallium-signer --pipe` (plus `--ledger-emulator PORT` in demo mode) through `SignerProcess::spawn_with` → `gallium_harden::spawn::Process::spawn_own`. The child gets two pipes as stdin and stdout and the app's stderr. On macOS it is started with `posix_spawn`, `POSIX_SPAWN_CLOEXEC_DEFAULT` (only those three descriptors reach it) and responsibility disclaimed, so it asks for the camera in its own name; elsewhere with `std::process::Command`.
+1. **Start**: the app starts `gallium-signer --pipe` (plus `--ledger-emulator PORT` in demo mode, demo builds only) through `SignerProcess::spawn_with` → `gallium_harden::spawn::Process::spawn_own`. The child gets two pipes as stdin and stdout and the app's stderr. On macOS it is started with `posix_spawn`, `POSIX_SPAWN_CLOEXEC_DEFAULT` (only those three descriptors reach it) and responsibility disclaimed, so it asks for the camera in its own name; elsewhere with `std::process::Command`.
 2. **Hello**: the app's first call is `Request::Hello { version, app }`; the signer's `Gate` checks it (§4).
 3. **End**: the signer quits when its stdin closes. `SignerProcess`'s `Drop` closes it, waits up to `QUIT_GRACE` (3 s), then kills and reaps the child.
 
@@ -97,14 +97,16 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 
 ## 3. Hardening (`crates/harden`)
 
-`lock_down(role)` runs in each `main` after the command line is parsed, before the app or signer starts (the signer calls `allow_loopback_port` before it for `--ledger-emulator`).
+`lock_down(role)` runs in each `main` after the command line is parsed, before the app or signer starts (in demo builds the signer calls `allow_loopback_port` before it for `--ledger-emulator`; release builds have neither, see below).
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| **Signer: no network** | Seatbelt profile `SIGNER_PROFILE` (`deny network*`; loopback to one port with `--ledger-emulator`) | seccomp: `socket` only for `AF_UNIX`, other families `EACCES`; `io_uring_setup` refused | not enforced |
+| **Signer: no network** | Seatbelt profile `SIGNER_PROFILE` (`deny network*`; in demo builds, loopback to one port with `--ledger-emulator`) | seccomp: `socket` only for `AF_UNIX`, other families `EACCES`; `io_uring_setup` refused | not enforced |
 | **Signer: no programs** | Seatbelt `deny process-exec* process-fork` | seccomp: `execve`, `execveat` refused | not enforced |
 | **Debugging** | signer: `PT_DENY_ATTACH`; hardened runtime from the code signature | both: `PR_SET_DUMPABLE` 0 | both: extension points off, no remote or low-label DLLs |
 | **Core dumps** | both: `RLIMIT_CORE` 0 | both: `RLIMIT_CORE` 0 | – |
+
+**Demo builds** (cargo feature `demo` of `gallium-gui` and `gallium-signer`, which turns on `gallium-harden/emulator` and `gallium-hw-ledger/emulator`): only they have `--demo`, `--ledger-emulator`, the loopback exception and the Ledger emulator's TCP link. The release scripts (`packaging/build/macos.sh`, `linux.sh`, `windows.sh`) add the feature only with `DEMO=1`; `make dmg` refuses it.
 
 The seccomp filter kills the process on any other architecture and returns `ENOSYS` for x32 calls. The app gets no file or network sandbox. `config_base()` finds the per-user folder from the OS account (`getpwuid_r` on Unix, `SHGetKnownFolderPath` on Windows), not from environment variables. `self_check` tests at run time what holds, for the signer's self-check screen.
 

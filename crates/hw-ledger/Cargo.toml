@@ -16,11 +16,17 @@ serde_json.workspace = true
 # synchronous; "paranoid" checks each address it returns against the policy.
 ledger_bitcoin_client = { version = "0.8", default-features = false, features = ["client", "paranoid_client"] }
 
+[features]
+# The Speculos emulator over TCP (`Ledger::emulator`): for demo builds and
+# `make ledger-sim`, never in release builds.
+emulator = []
+
 [dev-dependencies]
 bip39.workspace = true
 
 [[example]]
 name = "speculos"
+required-features = ["emulator"]
 
 [lints]
 workspace = true

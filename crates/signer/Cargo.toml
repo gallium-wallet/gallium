@@ -40,6 +40,10 @@ default = ["bitbox", "trezor", "ledger"]
 bitbox = ["dep:gallium-hw-bitbox"]
 trezor = ["dep:gallium-hw-trezor"]
 ledger = ["dep:gallium-hw-ledger"]
+# `--ledger-emulator PORT` (demo mode with Speculos) and the sandbox's
+# loopback exception for it. Never in release builds (`make demo`,
+# `make macos DEMO=1`).
+demo = ["gallium-harden/emulator", "gallium-hw-ledger?/emulator"]
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
 [dev-dependencies]

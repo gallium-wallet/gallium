@@ -27,7 +27,7 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 | `crates/camera` | 1 | 0 | macOS only: Apple Vision reads a UR QR code drawn into a synthetic 1280×720 gray frame. |
 | `crates/usb` | 0 | 0 | None. |
 
-`check.sh` runs in a Linux container, so the macOS-only tests (`crates/camera`) do not run there; the Linux-only seccomp tests do.
+`check.sh` also runs clippy on the demo build (`gallium-gui/demo`, `gallium-signer/demo`, `gallium-hw-ledger/emulator`, which builds the Speculos example). `check.sh` runs in a Linux container, so the macOS-only tests (`crates/camera`) do not run there; the Linux-only seccomp tests do.
 
 ---
 
@@ -40,7 +40,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 | **BitBox02** | `make sim` (`packaging/build/bitbox-sim.sh`, `crates/hw-bitbox/examples/simulator.rs`) | BitBox02 firmware simulator v9.29.0 for Linux (`debian:bookworm-slim`); it confirms every screen itself | Accounts, a second session paired without a code, an address on the screen, a signed message, a signed PSBT; a 2-of-3 of each multisig kind (P2WSH, P2SH-P2WSH) with the simulator as one key: its key, registration on first use, an address on its screen, a transaction with multisig change that it signs and another key completes. |
 | **Trezor** | `make trezor-sim [MODELS=…]` (`packaging/build/trezor-sim.sh`, `crates/hw-trezor/examples/emulator.rs`) | Trezor emulators T1B1 v1.15.0, T2T1 / T3B1 / T3T1 / T3W1 v2.13.2; for the Safe 7 (T3W1) also Tropic Square's secure element model (tvl 2.5) | Accounts, an address shown, a signed message and a transaction with one input of each kind; the THP pairing kept, sessions kept (the passphrase asked once) and asked again after a refusal; a 2-of-3 of each multisig kind with the emulator as one key; screens confirmed through the debug link, including the Safe 7's pairing code and the Model One's PIN grid. |
 | **Ledger** | `make ledger-sim` (`packaging/build/ledger.sh sim`, `crates/hw-ledger/examples/speculos.rs`) | Speculos, Nano S Plus, Bitcoin Test app 2.4.2 built from source at its tag | Accounts, an address shown, a signed message and a transaction with one input of each kind; a 2-of-3 of each multisig kind with the Ledger as one key: its key, an address shown, a transaction with multisig change that it signs and another key completes; screens confirmed through Speculos's HTTP API. |
-| **Ledger (demo)** | `make ledger-emulator` / `make ledger-emulator-stop` (`packaging/build/ledger.sh`) | Speculos with the mainnet Bitcoin app: APDU port 9999, screen at `http://127.0.0.1:5000` | Not a test: for `gallium --demo --ledger-emulator 9999`. |
+| **Ledger (demo)** | `make ledger-emulator` / `make ledger-emulator-stop` (`packaging/build/ledger.sh`) | Speculos with the mainnet Bitcoin app: APDU port 9999, screen at `http://127.0.0.1:5000` | Not a test: for `gallium --demo --ledger-emulator 9999` in a demo build (`make macos DEMO=1`). |
 
 ---
 

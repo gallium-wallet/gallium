@@ -758,7 +758,9 @@ fn main() {
     match args.next().as_deref() {
         Some("--pipe") => {
             // Demo mode with the Ledger emulator: its port is the one
-            // network exception (and real Ledger wallets are off).
+            // network exception (and real Ledger wallets are off). Demo
+            // builds only.
+            #[cfg(feature = "demo")]
             if args.next().as_deref() == Some("--ledger-emulator")
                 && let Some(port) = args.next().and_then(|p| p.parse::<u16>().ok())
             {
@@ -769,17 +771,20 @@ fn main() {
             pipe::run()
         }
         Some("--self-check") => {
-            // `--self-check --ledger-emulator PORT`: also shows that only
-            // that port is reachable.
+            // `--self-check --ledger-emulator PORT` (demo builds): also
+            // shows that only that port is reachable.
+            #[cfg(feature = "demo")]
             let port = (args.next().as_deref() == Some("--ledger-emulator"))
                 .then(|| args.next().and_then(|p| p.parse::<u16>().ok()))
                 .flatten();
+            #[cfg(feature = "demo")]
             if let Some(p) = port {
                 gallium_harden::allow_loopback_port(p);
             }
             lock_down();
             let checks = gallium_harden::self_check(gallium_harden::Role::Signer);
             print!("{}", gallium_harden::report_text(&checks));
+            #[cfg(feature = "demo")]
             if let Some(p) = port {
                 let try_port = |p: u16| match std::net::TcpStream::connect(("127.0.0.1", p)) {
                     Ok(_) => "connected".to_string(),

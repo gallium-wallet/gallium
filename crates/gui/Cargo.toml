@@ -30,6 +30,9 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
 
 [features]
+# `--demo` (a simulated chain) and `--ledger-emulator PORT`: for
+# development (`make demo`, `make macos DEMO=1`), never in release builds.
+demo = []
 # Headless rendering of every window to PNG (`--screenshot DIR`), for
 # checking the layout without a display.
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]

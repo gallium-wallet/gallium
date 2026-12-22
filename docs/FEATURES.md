@@ -463,10 +463,13 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   registered). Signs once per account the inputs come from; mixing
   accounts makes the app warn about "external inputs". Show address and
   message signing (legacy, nested, segwit).
-- **Demo mode with the emulator**: `make ledger-emulator`, then `gallium
-  --demo --ledger-emulator 9999`; the signer's sandbox allows TCP to
-  127.0.0.1:9999 only (macOS); wallets from it are demo wallets and get
-  two demo payments per account.
+- **Demo mode with the emulator** (demo builds only, see "Demo mode"):
+  `make ledger-emulator`, then `gallium --demo --ledger-emulator 9999`;
+  the signer's sandbox allows TCP to 127.0.0.1:9999 only (macOS); wallets
+  from it are demo wallets and get two demo payments per account. The
+  emulator's TCP link (`gallium-hw-ledger` feature `emulator`) and the
+  sandbox exception (`gallium-harden` feature `emulator`) are not in
+  release builds.
 
 ## Message signing
 
@@ -477,7 +480,11 @@ the software signer, Passport, BitBox02, Trezor and Ledger (no taproot without B
 
 ## Demo mode
 
-`--demo`: `DemoChain` implements `ChainSource`; keys and signing are real,
+Demo builds only (cargo feature `demo`: `make demo`, or `make macos
+DEMO=1` and the same for Linux and Windows); release builds (`make
+macos`, `make dmg`, `make linux`, `make windows`) have neither `--demo`
+nor `--ledger-emulator`, and `make dmg` refuses `DEMO`. `--demo`:
+`DemoChain` implements `ChainSource`; keys and signing are real,
 only the chain is simulated (mainnet-format addresses, red DEMO banner,
 nothing broadcast). File → New demo wallet…. `demo::generate_history`
 fills large histories for screenshots and benchmarks. The screenshot

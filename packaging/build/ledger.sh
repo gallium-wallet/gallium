@@ -40,7 +40,7 @@ case ${1:-} in
   sim)
     builder
     ledger_app
-    run 'cargo build --locked -p gallium-hw-ledger --example speculos'
+    run 'cargo build --locked -p gallium-hw-ledger --features emulator --example speculos'
     speculos gallium-speculos testnet-nanosp.elf
     trap 'docker rm -f gallium-speculos >/dev/null 2>&1' EXIT
     RUN_NET=container:gallium-speculos run 'timeout 600 /target/debug/examples/speculos 9999 5000'

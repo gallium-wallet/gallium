@@ -81,17 +81,6 @@ sandbox; **medium** weakens a protection under a stated condition;
 - **Impact**: an inherited internet socket would give the signer network
   access.
 
-### S6 — The app controls a loopback hole in the signer's sandbox (low)
-
-- **Source**: `crates/signer/src/main.rs` (`--pipe --ledger-emulator
-  PORT` → `gallium_harden::allow_loopback_port`), `crates/signer/src/hw.rs`
-  (`is_emulated`: only Ledger wallets are refused outside demo).
-- **Issue**: the app chooses whether the signer allows TCP to
-  `127.0.0.1:PORT` (macOS) and which port. In that mode the signer still
-  opens every real wallet except Ledger ones.
-- **Impact**: a signer started this way can reach whatever listens on
-  that local port.
-
 ## Storage
 
 ### S9 — Windows: written files get the folder's default permissions (low)

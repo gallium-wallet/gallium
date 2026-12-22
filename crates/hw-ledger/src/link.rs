@@ -2,7 +2,9 @@
 //! tag 0x05, sequence number; the first carries the length) or the
 //! Speculos emulator's TCP port (length, APDU; length, answer, status).
 
+#[cfg(feature = "emulator")]
 use std::io::{Read, Write};
+#[cfg(feature = "emulator")]
 use std::net::TcpStream;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -95,6 +97,7 @@ fn split(answer: Vec<u8>) -> Result<(StatusWord, Vec<u8>), Error> {
 
 enum Wire {
     Hid(gallium_usb::Hid),
+    #[cfg(feature = "emulator")]
     Tcp(TcpStream),
 }
 
@@ -113,6 +116,7 @@ impl<'a> Link<'a> {
     }
 
     /// The emulator on this computer's TCP `port`.
+    #[cfg(feature = "emulator")]
     pub fn emulator(port: u16, ui: &'a dyn Ui) -> Result<Link<'a>, Error> {
         let s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| {
             Error::Device(format!(
@@ -148,6 +152,7 @@ impl<'a> Link<'a> {
                     }
                 }
             }
+            #[cfg(feature = "emulator")]
             Wire::Tcp(s) => {
                 let io = |e: std::io::Error| Error::Device(format!("Ledger emulator: {e}"));
                 let mut msg = (apdu.len() as u32).to_be_bytes().to_vec();

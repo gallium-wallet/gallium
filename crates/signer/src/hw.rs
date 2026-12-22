@@ -37,8 +37,9 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
         )?))),
         #[cfg(feature = "ledger")]
         "ledger" => Some(Arc::new(match ledger_emulator() {
+            #[cfg(feature = "demo")]
             Some(port) => gallium_hw_ledger::Ledger::emulator(port),
-            None => gallium_hw_ledger::Ledger::new(pairing_file("ledger.json")?),
+            _ => gallium_hw_ledger::Ledger::new(pairing_file("ledger.json")?),
         })),
         #[cfg(feature = "trezor")]
         "trezor" => Some(Arc::new(gallium_hw_trezor::Trezor::new(pairing_file(
@@ -49,17 +50,23 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
 }
 
 /// The Ledger emulator's port, when the signer was started with
-/// `--ledger-emulator PORT` (demo mode only).
+/// `--ledger-emulator PORT` (demo builds only).
+#[cfg(feature = "demo")]
 static LEDGER_EMULATOR: OnceLock<u16> = OnceLock::new();
 
 /// Uses the Ledger emulator on `127.0.0.1:port` instead of USB Ledgers,
 /// for this whole run. Only before the first driver is made.
+#[cfg(feature = "demo")]
 pub fn use_ledger_emulator(port: u16) {
     let _ = LEDGER_EMULATOR.set(port);
 }
 
+/// Never without feature `demo`.
 pub fn ledger_emulator() -> Option<u16> {
-    LEDGER_EMULATOR.get().copied()
+    #[cfg(feature = "demo")]
+    return LEDGER_EMULATOR.get().copied();
+    #[cfg(not(feature = "demo"))]
+    None
 }
 
 /// Whether device `id` is an emulator in this run.

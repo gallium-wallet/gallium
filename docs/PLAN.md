@@ -6,17 +6,7 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Security fixes (agreed 2026-12-22: first)
-
-Fix the issues in `SECURITY.md`, each in its own commit that removes it
-there and updates `THREATS.md`. Issues whose fix is a design choice
-(S1–S5: the app's file sandbox, the signer's file access, Windows,
-D-Bus, inherited descriptors) are agreed with the author before they
-are built.
-
-- **S9** waits for a Windows VM to test it on (2026-12-22).
-
-## Passport multisig (agreed 2026-12-22: next after the security fixes)
+## Passport multisig (agreed 2026-12-22: next)
 
 Passport imports a multisig as a setup (script type, threshold, every
 cosigner's key) from an animated QR code or microSD, then signs its

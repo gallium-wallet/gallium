@@ -195,6 +195,7 @@ impl SignerLink {
 
     pub fn start(&mut self) {
         self.stop();
+        // Set only by `--ledger-emulator` (demo builds).
         let port = LEDGER_EMULATOR.get().map(u16::to_string);
         let extra: Vec<&str> = match &port {
             Some(p) => vec!["--ledger-emulator", p.as_str()],

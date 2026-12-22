@@ -1,7 +1,9 @@
 # In the build container: dist/Gallium.app (unsigned; sign-macos.sh signs
 # it on the Mac).
-echo "== build (macOS aarch64)"
-cargo zigbuild --release --locked -p gallium-gui -p gallium-signer --target aarch64-apple-darwin
+# Demo mode and the Ledger emulator only with DEMO=1 (never for release).
+features=${DEMO:+--features gallium-gui/demo,gallium-signer/demo}
+echo "== build (macOS aarch64${DEMO:+, demo})"
+cargo zigbuild --release --locked -p gallium-gui -p gallium-signer $features --target aarch64-apple-darwin
 # icon <svg> <out.icns>
 icon() {
   tmp=$(mktemp -d)

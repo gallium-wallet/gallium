@@ -647,6 +647,11 @@ export component WalletInfoDialog inherits Window {
     in property <string> descriptor;
     // The public keys in other wallets' forms (see `core::backup`).
     in property <string> backup;
+    // Mounted drives (a microSD card) to save the multisig setup file to.
+    in property <[string]> drives;
+    in-out property <int> drive: 0;
+    callback refresh-drives();
+    callback save-setup();
     callback show-seed();
     callback copy-descriptor();
     callback copy-backup();
@@ -687,6 +692,34 @@ export component WalletInfoDialog inherits Window {
                     Button {
                         text: "Copy descriptor";
                         clicked => { root.copy-descriptor(); }
+                    }
+                }
+                Rectangle { height: Theme.s2; }
+                Text {
+                    text: "Setup file for a hardware wallet's microSD (Passport, Coldcard, Keystone)";
+                    font-weight: 600;
+                }
+                Muted { text: "Saved as the wallet's name with .txt at the top of the drive; an existing file is never replaced. It holds public keys only."; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.s2;
+                    if root.drives.length > 0: ComboBox {
+                        width: 260px;
+                        model: root.drives;
+                        current-index <=> root.drive;
+                    }
+                    if root.drives.length == 0: Muted {
+                        text: "No drive found: insert the microSD card, then Look again.";
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "Save setup file";
+                        enabled: root.drives.length > 0;
+                        clicked => { root.save-setup(); }
+                    }
+                    Button {
+                        text: "Look again";
+                        clicked => { root.refresh-drives(); }
                     }
                 }
             }

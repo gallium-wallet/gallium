@@ -94,32 +94,7 @@ pub fn write_key_file(path: &Path, f: &KeyFile) -> Result<(), StoreError> {
 
 /// `Gallium Keys` folders at the top of mounted drives (that exist).
 pub fn drive_key_dirs() -> Vec<PathBuf> {
-    fn children(dir: &Path) -> Vec<PathBuf> {
-        fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .collect()
-    }
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if cfg!(target_os = "macos") {
-        roots = children(Path::new("/Volumes"));
-    } else if cfg!(windows) {
-        for l in b'A'..=b'Z' {
-            roots.push(PathBuf::from(format!("{}:\\", l as char)));
-        }
-    } else {
-        // /media/<user>/<drive>, /run/media/<user>/<drive>, /media/<drive>, /mnt/<drive>
-        for base in ["/media", "/run/media"] {
-            for p in children(Path::new(base)) {
-                roots.extend(children(&p));
-                roots.push(p);
-            }
-        }
-        roots.extend(children(Path::new("/mnt")));
-    }
-    roots
+    gallium_harden::drives()
         .into_iter()
         .map(|r| r.join(KEY_FOLDER))
         .filter(|d| d.is_dir())

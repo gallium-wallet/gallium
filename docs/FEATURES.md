@@ -421,6 +421,15 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
   as for USB devices. "Show on Passport [fp]": the address as a code for
   Verify Address. The PSBT carries no global xpubs.
+- **Setup file on microSD** (Information, multisig wallets): the drives
+  mounted now (`gallium_harden::drives`, the system's own disk left out;
+  "Look again" after inserting a card) in a list, and "Save setup file"
+  writes `Policy::setup_file` as `<wallet name>.txt` (letters, digits,
+  spaces, `-`, `_`, `.`; at most 40 characters; "Gallium multisig" if
+  none are left) to the drive's top folder, or `<name> 2.txt` and so on
+  if that name is taken: an existing file is never replaced. It holds
+  public keys only. For Passport's, Coldcard's or Keystone's import
+  from microSD.
 
 ## Hardware wallets
 

@@ -258,6 +258,50 @@ pub fn config_base() -> Option<PathBuf> {
     }
 }
 
+/// The top folders of mounted drives, as the OS lists them: macOS
+/// `/Volumes/*`, Windows' drive letters, Linux's `/media/<user>/*`,
+/// `/run/media/<user>/*`, `/media/*` and `/mnt/*`. The system's own disk
+/// may be among them (macOS lists it in `/Volumes` too).
+pub fn drives() -> Vec<PathBuf> {
+    fn children(dir: &std::path::Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect()
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        roots = children(std::path::Path::new("/Volumes"));
+    } else if cfg!(windows) {
+        for l in b'A'..=b'Z' {
+            roots.push(PathBuf::from(format!("{}:\\", l as char)));
+        }
+    } else {
+        for base in ["/media", "/run/media"] {
+            for p in children(std::path::Path::new(base)) {
+                roots.extend(children(&p));
+                roots.push(p);
+            }
+        }
+        roots.extend(children(std::path::Path::new("/mnt")));
+    }
+    roots.into_iter().filter(|r| r.is_dir()).collect()
+}
+
+/// Whether `dir` is the system's own disk (its top folder is the root of
+/// the file system, or Windows' `C:`).
+pub fn is_system_drive(dir: &std::path::Path) -> bool {
+    let c = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    c.parent().is_none()
+        && (cfg!(not(windows))
+            || c.to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_ascii_uppercase()
+                .starts_with("C:"))
+}
+
 /// The report as plain text (one line per check), for `--self-check`.
 pub fn report_text(checks: &[Check]) -> String {
     checks
@@ -281,6 +325,16 @@ mod tests {
     fn config_base_comes_from_the_account() {
         let base = config_base().expect("a config folder");
         assert!(base.is_absolute(), "{}", base.display());
+    }
+
+    #[test]
+    fn system_drive() {
+        let tmp = std::env::temp_dir();
+        assert!(!is_system_drive(&tmp), "{}", tmp.display());
+        #[cfg(unix)]
+        assert!(is_system_drive(std::path::Path::new("/")));
+        // Every listed drive is a folder.
+        assert!(drives().iter().all(|d| d.is_dir()));
     }
 
     #[test]

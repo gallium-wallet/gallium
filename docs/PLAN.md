@@ -6,17 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Passport multisig (agreed 2026-12-22: next)
-
-Built (see `FEATURES.md`, "Multisig" → "On Passport"); still to do:
-
-- The setup file saved for microSD (it is shown as QR codes and as text
-  in Information only): "Save to microSD…" in Information → Backup /
-  use elsewhere lists the mounted drives and writes `<wallet name>.txt`
-  to the chosen drive's top folder; the drive listing the signer uses
-  for key files moves to a crate both can use (2026-12-22, the author's
-  choice).
-
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 
 Every seed type Electrum has, restored and (where Electrum can) created.

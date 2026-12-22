@@ -675,6 +675,8 @@ pub struct App {
     addr_txs: Option<AddressTxDialog>,
     message: Option<MessageDialog>,
     info: Option<WalletInfoDialog>,
+    /// The drives the Information window offers for the setup file.
+    info_drives: Vec<std::path::PathBuf>,
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
     wizard: Option<WalletWizard>,
@@ -808,6 +810,7 @@ pub fn start(
             addr_txs: None,
             message: None,
             info: None,
+            info_drives: Vec::new(),
             import: None,
             watch: None,
             wizard: None,
@@ -4527,9 +4530,94 @@ impl App {
         }));
         d.on_add_standard(with_app!(self.me, |a| a.info_add(false)));
         d.on_add_custom(with_app!(self.me, |a| a.info_add(true)));
+        d.on_refresh_drives(with_app!(self.me, |a| a.info_drives()));
+        d.on_save_setup(with_app!(self.me, |a| a.info_save_setup()));
         let _ = d.show();
         self.info = Some(d);
         self.refresh_info();
+        self.info_drives();
+    }
+
+    /// The drives to save a setup file to: mounted ones but the
+    /// system's own disk.
+    fn info_drives(&mut self) {
+        self.info_drives = gallium_harden::drives()
+            .into_iter()
+            .filter(|d| !gallium_harden::is_system_drive(d))
+            .collect();
+        if let Some(d) = &self.info {
+            d.set_drives(vm(self
+                .info_drives
+                .iter()
+                .map(|p| {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| p.display().to_string())
+                        .into()
+                })
+                .collect()));
+            d.set_drive(0);
+        }
+    }
+
+    /// Writes the wallet's multisig setup file (`Policy::setup_file`) to
+    /// the chosen drive's top folder as `<name>.txt` (`<name> 2.txt` and
+    /// so on if taken; never over a file).
+    fn info_save_setup(&mut self) {
+        let Some(d) = &self.info else { return };
+        let Some(dir) = self.info_drives.get(d.get_drive().max(0) as usize).cloned() else {
+            return self.info_message("Choose a drive first.", false);
+        };
+        let Some((name, policy)) = self.session().and_then(|s| {
+            let w = s.wallet.borrow();
+            let p = w.keychains().iter().find_map(|k| k.policy().cloned())?;
+            Some((w.name.clone(), p))
+        }) else {
+            return self.info_message("This wallet is not a multisig.", false);
+        };
+        let text = policy.setup_file(&name);
+        let base: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+            .take(40)
+            .collect::<String>()
+            .trim()
+            .trim_start_matches('.')
+            .to_string();
+        let base = if base.is_empty() {
+            "Gallium multisig".to_string()
+        } else {
+            base
+        };
+        let mut r = Err(std::io::Error::other("no free file name"));
+        for n in 1..100 {
+            let file = if n == 1 {
+                format!("{base}.txt")
+            } else {
+                format!("{base} {n}.txt")
+            };
+            let path = dir.join(&file);
+            r = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .and_then(|mut f| {
+                    use std::io::Write;
+                    f.write_all(text.as_bytes())?;
+                    f.sync_all()
+                })
+                .map(|()| path);
+            if !matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+                break;
+            }
+        }
+        match r {
+            Ok(path) => self.info_message(
+                &format!("Saved {}: public keys only.", path.display()),
+                true,
+            ),
+            Err(e) => self.info_message(&format!("Not saved: {e}"), false),
+        }
     }
 
     fn refresh_info(&self) {
@@ -7741,6 +7829,11 @@ impl App {
 
     pub fn shot_dialogs(&mut self) {
         self.open_info();
+        // As for a multisig, with a microSD card in.
+        if let Some(d) = &self.info {
+            d.set_descriptor("wsh(sortedmulti(2,[73c5da0a/48'/0'/0'/2']xpub…/<0;1>/*,…))".into());
+            d.set_drives(vm(vec!["NO NAME".into()]));
+        }
         self.open_message(None);
         self.open_import();
         self.menu("about");

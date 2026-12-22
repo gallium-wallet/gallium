@@ -62,7 +62,7 @@ crates/
 ├── chain/      # Electrum client, TLS and SOCKS5, SPV (checkpoints, headers, merkle), multi-server, demo chain, one-shot HTTPS GET
 ├── pipe/       # App–signer protocol: framing, messages, Gate, SignerProcess
 ├── store/      # Wallet files, vaults, key files (Argon2id, XChaCha20-Poly1305)
-├── harden/     # lock_down, self_check, config_base, spawning the signer
+├── harden/     # lock_down, self_check, config_base, mounted drives, spawning the signer
 ├── hw/         # Common hardware-wallet driver interface and review
 ├── hw-trezor/  # Trezor: protocol v1, THP (Safe 7)
 ├── hw-bitbox/  # BitBox02 through bitbox-api

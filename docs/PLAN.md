@@ -16,8 +16,16 @@ still to do:
   Tangem's open-source SDK (TLV over APDU, its session encryption):
   read the card, its secp256k1 wallet's account keys (derived on the
   card), sign sighashes (blind), each signature checked. The access code
-  is typed on the signer. Card attestation as the SDK does it offline.
+  is typed on the signer. The author's card has firmware 6.33r (the
+  protocol before COS 8: TLV, optional Fast/Strong AES session).
   No emulator: tried on the author's card.
+- **Is it genuine?** (agreed 2026-12-22) Without the network the card
+  only proves it holds its key (`AttestCardKey`). The full check is
+  offered, not run unasked: the signer explains what it does (the app
+  sends the card's id and public key to Tangem's server and gets back
+  Tangem's signatures, so Tangem learns that this card is used here and
+  when), and only if the user agrees does the app fetch them and the
+  signer check them against Tangem's manufacturer key.
 
 ## Passport multisig (agreed 2026-12-22: next)
 

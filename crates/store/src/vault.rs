@@ -157,9 +157,16 @@ pub fn reseal_vault(
     seal_secrets(secrets, key, v.slots.clone(), context)
 }
 
+/// The most slots a vault may have: each password slot tried costs an
+/// Argon2 run, and the count is read before anything is authenticated.
+pub const MAX_SLOTS: usize = 16;
+
 /// The vault key from the first password slot `password` opens.
 /// *Slow*: Argon2 once per password slot tried.
 pub fn vault_key(v: &SealedVault, password: &str) -> Result<VaultKey, StoreError> {
+    if v.slots.len() > MAX_SLOTS {
+        return Err(StoreError::TooCostly);
+    }
     for slot in &v.slots {
         if let Some(k) = open_password_slot(slot, password)? {
             return Ok(k);
@@ -304,6 +311,21 @@ mod tests {
         assert!(matches!(
             open_vault(&sealed, "pw", b"elsewhere"),
             Err(StoreError::Decrypt)
+        ));
+        // Too many slots, or a slot asking too much of Argon2: refused
+        // before any is tried.
+        let mut many = sealed.clone();
+        many.slots = vec![sealed.slots[0].clone(); MAX_SLOTS + 1];
+        assert!(matches!(
+            open_vault(&many, "pw", b""),
+            Err(StoreError::TooCostly)
+        ));
+        let mut costly = sealed.clone();
+        let Factor::Password { t, .. } = &mut costly.slots[0].factors[0];
+        *t = KdfParams::MAX.t + 1;
+        assert!(matches!(
+            open_vault(&costly, "pw", b""),
+            Err(StoreError::TooCostly)
         ));
         // Session vault: no plain secrets in its ciphertext.
         let sv = SessionVault::new(&sd).unwrap();

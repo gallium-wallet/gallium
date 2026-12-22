@@ -94,16 +94,6 @@ sandbox; **medium** weakens a protection under a stated condition;
 
 ## Storage
 
-### S8 — Argon2id parameters and slot count come from the file unchecked (low)
-
-- **Source**: `crates/store/src/lib.rs` (`Key32::derive` from
-  `enc.params`), `crates/store/src/vault.rs` (`open_password_slot`,
-  `open_vault_v1`, `vault_key` loops over every slot).
-- **Issue**: `m_kib`, `t`, `p` and the number of password slots are read
-  from the file and used before anything is authenticated; no bounds.
-- **Impact**: a crafted wallet or key file makes the signer abort
-  (memory) or hang (iterations, many slots) when opened.
-
 ### S9 — Windows: written files get the folder's default permissions (low)
 
 - **Source**: `crates/store/src/lib.rs` (`write`),

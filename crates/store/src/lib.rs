@@ -37,6 +37,8 @@ pub enum StoreError {
     NeedPassword,
     #[error("not a Gallium wallet file")]
     Format,
+    #[error("the file asks for more work to open than Gallium allows")]
+    TooCostly,
     #[error("file error: {0}")]
     Io(#[from] std::io::Error),
     #[error("invalid wallet data: {0}")]
@@ -66,6 +68,20 @@ impl KdfParams {
         t: 1,
         p: 1,
     };
+    /// The most a file may ask for. Files carry their own parameters, read
+    /// before anything is authenticated, so without a limit a crafted one
+    /// makes opening it run out of memory or never end. Eight times the
+    /// memory of `STRONG`, ten times its passes.
+    pub const MAX: KdfParams = KdfParams {
+        m_kib: 2 * 1024 * 1024,
+        t: 32,
+        p: 16,
+    };
+
+    /// Whether these are within `MAX`.
+    pub fn allowed(self) -> bool {
+        self.m_kib <= Self::MAX.m_kib && self.t <= Self::MAX.t && self.p <= Self::MAX.p
+    }
 }
 
 /// Readable without the password.
@@ -126,6 +142,9 @@ impl Key32 {
     }
 
     pub fn derive(password: &str, salt: [u8; 16], params: KdfParams) -> Result<Key32, StoreError> {
+        if !params.allowed() {
+            return Err(StoreError::TooCostly);
+        }
         let p = Params::new(params.m_kib, params.t, params.p, Some(32))
             .map_err(|e| StoreError::Crypto(e.to_string()))?;
         let mut key = Zeroizing::new([0u8; 32]);
@@ -533,6 +552,15 @@ mod tests {
             open(forged.as_bytes(), Some("correct horse battery staple")),
             Err(StoreError::Decrypt)
         ));
+        // Argon2 parameters above the limit are refused before Argon2 runs
+        // (the header is authenticated only after it).
+        let costly = text.replacen("\"m_kib\":64", "\"m_kib\":4194304", 1);
+        assert_ne!(costly, text);
+        assert!(matches!(
+            open(costly.as_bytes(), Some("correct horse battery staple")),
+            Err(StoreError::TooCostly)
+        ));
+        assert!(KdfParams::STRONG.allowed() && KdfParams::MAX.allowed());
     }
 
     /// A save keeps the previous file as `.bak`; a password change does not

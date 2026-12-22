@@ -6,6 +6,39 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
+## NFC cards (agreed 2026-12-22: next, the author's reader is an ACS ACR1252U)
+
+Cards tapped on a USB PC/SC reader (Macs have no NFC). The signer talks
+to the reader; the app never does. NFC's switch in the signer's Settings
+turns all of it off.
+
+- **`crates/nfc`**: the only crate that talks to PC/SC (`pcsc`: PCSC
+  framework on macOS, pcsc-lite on Linux, WinSCard on Windows): list
+  readers, wait for a card on one, exchange APDUs (extended length).
+  `gallium-signer --nfc` lists readers and names the card on each.
+- **Coinkite cards (`crates/hw-cktap`)**: our own code for the Tap
+  protocol (CBOR in one APDU; CVC sent XORed with an ECDH session key),
+  from Coinkite's `protocol.md`; every card answer checked (lengths,
+  keys on the curve, signatures) and fuzzed. Each card's certificate
+  chain is checked against Coinkite's factory root key before it is used.
+  - **Tapsigner / Satschip**: a hardware wallet without a screen
+    (blind signing, so the signer's own review is all there is): accounts
+    (`derive` + `xpub`), signing (sighashes signed on the card, each
+    signature checked), multisig key. The CVC is typed on the signer.
+  - **Satscard**: Import → sweep, like a brain wallet: the signer
+    reads the active slot (address checked against the card's own
+    signature), unseals it after the user agrees (cannot be undone) with
+    the CVC typed on the signer, and keeps the key for one sweep.
+    Already unsealed slots are swept the same way (`dump`).
+  - Tests against Coinkite's card emulator (`emulator/ecard.py`) in
+    Docker, like the other simulators.
+- **Tangem (`crates/hw-tangem`)**: Tangem Wallet cards and rings, from
+  Tangem's open-source SDK (TLV over APDU, its session encryption):
+  read the card, its secp256k1 wallet's account keys (derived on the
+  card), sign sighashes (blind), each signature checked. The access code
+  is typed on the signer. Card attestation as the SDK does it offline.
+  No emulator: tried on the author's card.
+
 ## Passport multisig (agreed 2026-12-22: next)
 
 Built (see `FEATURES.md`, "Multisig" → "On Passport"); still to do:

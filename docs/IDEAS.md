@@ -79,9 +79,6 @@ and removed here; a dropped one is deleted.
   Bluetooth for the Safe 7 (documented for Trezor Suite only), passphrase
   on the signer for models that can take it on the device.
 - **Ledger**: Bluetooth.
-- **Tangem / Satscard**: NFC via a USB PC/SC reader (`pcsc`, Macs have no
-  NFC); no screen, so blind signing; Satscard as Import → sweep. The
-  wizard shows it as "NFC · later".
 - **Linux**: udev rules note for users.
 
 ## Key storage backends (agreed 2026-12-19)

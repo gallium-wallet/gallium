@@ -185,7 +185,10 @@ fn device_on(w: &SignerSettings, i: usize, on: bool) {
         return;
     };
     let note = match crate::hw::set_on(id, on) {
-        Ok(()) => String::new(),
+        Ok(()) => {
+            with_device(|d| d.notify(gallium_pipe::Event::SwitchesChanged));
+            String::new()
+        }
         Err(e) => format!("Not saved: {e}"),
     };
     fill_devices(w, &note);

@@ -6,11 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Device switches synced both ways (asked 2026-12-22: now)
-
-- A switch changed in the signer's own Settings shows at once in the
-  app's Settings → Devices (the signer tells the app over the pipe).
-
 ## Passport multisig (agreed 2026-12-22: next)
 
 Passport imports a multisig as a setup (script type, threshold, every

@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -586,6 +586,9 @@ pub enum ErrorCode {
 pub enum Event {
     /// The user switched the device off; the signer exits after this.
     Closing,
+    /// A device or feature was turned on or off in the signer's own
+    /// Settings: ask [`Request::Switches`] again.
+    SwitchesChanged,
 }
 
 /// What a reader thread delivers.

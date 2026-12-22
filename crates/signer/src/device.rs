@@ -2907,6 +2907,11 @@ private keys.",
     }
 
     /// Deletes a closed wallet file (moved aside) after a hold-to-confirm.
+    /// Tells the app something changed on the signer's side.
+    pub fn notify(&self, event: gallium_pipe::Event) {
+        self.out.send(Reply::Event { event });
+    }
+
     /// Turning off applies at once; turning on, asked by the app, waits
     /// for ✓ here, so the app cannot reopen what the user closed.
     fn set_switch(&mut self, call: u64, id: String, on: bool) -> Result<(), String> {

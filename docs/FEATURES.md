@@ -418,7 +418,8 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
   signer's Settings → Devices): each device this build supports (Passport
   and each USB driver compiled in), the camera and NFC can be turned off.
-  The app shows them as the signer has them; turning one off there
+  The app shows them as the signer has them, and a change made on the
+  signer shows there at once (pipe 17); turning one off there
   applies at once, turning one on waits for ✓ on the signer ("TURN ON?
   Asked by the app"; ✕ leaves it off). The app's Devices page also opens
   the signer's Settings window, which comes to the front (pipe 15). A device's driver is then never made (a

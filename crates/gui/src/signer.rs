@@ -375,6 +375,10 @@ impl SignerLink {
                 Incoming::Msg(Reply::Event {
                     event: Event::Closing,
                 }) => self.end("switched off on the device".into()),
+                // Turned on or off in the signer's Settings: show it in ours.
+                Incoming::Msg(Reply::Event {
+                    event: Event::SwitchesChanged,
+                }) => self.call(Request::Switches, Purpose::Switches),
                 Incoming::End(why) => {
                     self.end(why.unwrap_or_else(|| "the signer exited".into()));
                 }

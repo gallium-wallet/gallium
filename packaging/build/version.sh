@@ -26,10 +26,12 @@ set_version() {
   tmp=$(mktemp)
   sed '/^\[workspace.package\]/,/^\[/s/^version = ".*"/version = "'"$1"'"/' Cargo.toml >"$tmp"
   cat "$tmp" >Cargo.toml
-  # Our own crates in the lock files, so `cargo --locked` still builds.
+  # Our own crates in the lock files, so `cargo --locked` still builds
+  # (not gallium-fuzz: it keeps version 0.0.0, fuzz/Cargo.toml).
   for lock in Cargo.lock fuzz/Cargo.lock; do
     [ -f "$lock" ] || continue
     awk -v v="$1" '
+      /^name = "gallium-fuzz"$/ { print; next }
       /^name = "gallium-/ { ours = 1; print; next }
       ours && /^version = / { print "version = \"" v "\""; ours = 0; next }
       { ours = 0; print }' "$lock" >"$tmp"

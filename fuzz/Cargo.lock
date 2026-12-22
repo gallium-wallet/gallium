@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-fuzz"
-version = "1.0.1"
+version = "0.0.0"
 dependencies = [
  "bip39",
  "bitcoin",

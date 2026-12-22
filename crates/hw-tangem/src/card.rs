@@ -47,6 +47,7 @@ const SESSION_KEY_A: u8 = 0x1A;
 const SESSION_KEY_B: u8 = 0x1B;
 const PAUSE: u8 = 0x1C;
 const MANUFACTURER_NAME: u8 = 0x20;
+const ISSUER_PUBLIC_KEY: u8 = 0x30;
 const INTERACTION_MODE: u8 = 0x23;
 const TRANSACTION_OUT_HASH: u8 = 0x50;
 const TRANSACTION_OUT_HASH_SIZE: u8 = 0x51;
@@ -157,6 +158,11 @@ pub struct CardInfo {
     pub settings: Option<u32>,
     /// The card's own key (it signs `AttestCardKey` with it).
     pub public_key: Option<PublicKey>,
+    /// That key exactly as the card sent it (its issuer signed these
+    /// bytes), at most 65 bytes.
+    pub raw_public_key: Vec<u8>,
+    /// The key of the card's issuer (`IssuerPublicKey`).
+    pub issuer_key: Option<PublicKey>,
     /// Whether its owner set an access code (firmware 4.33 on: the card
     /// sends `PinIsDefault` while it has none). `READ` answers with any
     /// code; every other command checks it.
@@ -200,6 +206,14 @@ impl CardInfo {
             settings: items.uint(SETTINGS_MASK),
             public_key: items
                 .get(CARD_PUBLIC_KEY)
+                .and_then(|k| PublicKey::from_slice(k).ok()),
+            raw_public_key: items
+                .get(CARD_PUBLIC_KEY)
+                .filter(|k| k.len() <= 65)
+                .unwrap_or_default()
+                .to_vec(),
+            issuer_key: items
+                .get(ISSUER_PUBLIC_KEY)
                 .and_then(|k| PublicKey::from_slice(k).ok()),
             access_code_set: None,
             passcode_set: None,
@@ -835,6 +849,8 @@ mod tests {
             wallets: None,
             settings: s,
             public_key: None,
+            raw_public_key: Vec::new(),
+            issuer_key: None,
             access_code_set: None,
             passcode_set: None,
         };

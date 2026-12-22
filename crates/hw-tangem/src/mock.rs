@@ -64,6 +64,10 @@ impl Mock {
         }
     }
 
+    pub fn issuer_key(&self) -> PublicKey {
+        PublicKey::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[8; 32]).unwrap())
+    }
+
     pub fn card_key(&self) -> PublicKey {
         PublicKey::from_secret_key(&Secp256k1::new(), &self.card_key)
     }
@@ -106,6 +110,7 @@ impl Mock {
                     put(&mut out, 0x02, &[2]);
                     put(&mut out, 0x80, self.firmware.as_bytes());
                     put(&mut out, 0x03, &self.card_key().serialize_uncompressed());
+                    put(&mut out, 0x30, &self.issuer_key().serialize_uncompressed());
                     put(&mut out, 0x0A, &self.settings.to_be_bytes());
                     put(&mut out, 0x83, b"TANGEM AG\0");
                     put(&mut out, 0x66, &[self.room]);

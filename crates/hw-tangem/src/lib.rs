@@ -28,6 +28,7 @@ use gallium_nfc::Link;
 
 pub mod card;
 pub mod crypto;
+pub mod genuine;
 #[cfg(test)]
 mod mock;
 pub mod tlv;
@@ -141,8 +142,8 @@ impl Tangem {
             .map_err(|e| err(card::Error::Link(e)))
     }
 
-    /// A card on the reader, unlocked, and its Bitcoin wallet.
-    fn open<'u>(&self, ui: &'u dyn Ui) -> Result<(Card<'u>, Btc), Error> {
+    /// A card on the reader, unlocked, and its wallets.
+    fn unlocked<'u>(&self, ui: &'u dyn Ui) -> Result<(Card<'u>, Vec<Wallet>), Error> {
         ui.prompt(Prompt::Tap);
         let mut s = self.find(ui)?;
         ui.prompt(Prompt::Working);
@@ -151,6 +152,26 @@ impl Tangem {
             !ui.cancelled()
         });
         let wallets = Self::unlock(&mut s, ui)?;
+        Ok((s, wallets))
+    }
+
+    /// The card on the reader for the genuineness check: unlocked, and
+    /// its key proven (it signs a fresh challenge, `AttestCardKey`). What
+    /// the check needs of it.
+    pub fn read_for_check(&self, ui: &dyn Ui) -> Result<genuine::Held, Error> {
+        let (mut s, _) = self.unlocked(ui)?;
+        s.attest().map_err(|e| match e {
+            card::Error::BadSignature => Error::Device(
+                "the card could not prove it holds its own key: it is not genuine".into(),
+            ),
+            e => err(e),
+        })?;
+        Ok(genuine::Held::of(s.card().expect("read")))
+    }
+
+    /// A card on the reader, unlocked, and its Bitcoin wallet.
+    fn open<'u>(&self, ui: &'u dyn Ui) -> Result<(Card<'u>, Btc), Error> {
+        let (s, wallets) = self.unlocked(ui)?;
         let c = s.card().expect("read").clone();
         if !c.hd() {
             return Err(Error::Device(
@@ -663,6 +684,23 @@ mod tests {
                     &script(&[])
                 )
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn read_for_the_genuineness_check() {
+        let m = locked();
+        let (card, issuer) = (m.card_key(), m.issuer_key());
+        let ui = script(&["123456"]);
+        let h = with(m).read_for_check(&ui).unwrap();
+        assert_eq!(h.card_id, "CB00000000000001");
+        assert_eq!(h.public_key, card.serialize_uncompressed());
+        assert_eq!(h.public_key_hex().len(), 130);
+        assert_eq!(h.issuer_key, Some(issuer));
+        assert_eq!(h.manufacturer.as_deref(), Some("TANGEM"));
+        assert_eq!(
+            *ui.asked.lock().unwrap(),
+            [Ask::AccessCode { again: false }]
         );
     }
 

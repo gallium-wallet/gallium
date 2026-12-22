@@ -698,6 +698,8 @@ pub struct App {
     /// the lookup of their coins.
     satscard: Option<SatscardRead>,
     satscard_rx: Option<Receiver<Result<Vec<u64>, String>>>,
+    /// Tangem's reply about a card, being fetched for the signer's check.
+    tangem_rx: Option<Receiver<Result<gallium_chain::https::Reply, String>>>,
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
     /// A sweep signed on the signer: its draft and destination session.
     sweep: Option<(bitcoin::Psbt, usize)>,
@@ -821,6 +823,7 @@ pub fn start(
             sweep: None,
             satscard: None,
             satscard_rx: None,
+            tangem_rx: None,
             about: None,
             certs: certs::store(&settings),
             cert_dialog: None,
@@ -1904,6 +1907,27 @@ impl App {
             }
             (Purpose::SweepSign, Response::PsbtSigned { psbt }) => self.sweep_signed(&psbt),
             (
+                Purpose::TangemCard { tor },
+                Response::TangemCard {
+                    card_id,
+                    public_key,
+                },
+            ) => self.tangem_fetch(card_id, public_key, tor),
+            (Purpose::TangemCheck, Response::TangemChecked { genuine, detail }) => {
+                if let Some(d) = &self.wizard {
+                    d.set_genuine_busy(false);
+                    d.set_genuine_verdict(if genuine { 1 } else { 2 });
+                    d.set_genuine_status(
+                        if genuine {
+                            "Genuine: Gallium Signer checked Tangem's signatures for this card, and the card proved it holds its key.".to_string()
+                        } else {
+                            format!("Not shown genuine: {detail}")
+                        }
+                        .into(),
+                    );
+                }
+            }
+            (
                 Purpose::Satscard { chain },
                 Response::Satscard {
                     card,
@@ -2000,6 +2024,13 @@ impl App {
                             d.set_busy(false);
                             d.set_message(e.into());
                             d.set_ok(false);
+                        }
+                    }
+                    Purpose::TangemCard { .. } | Purpose::TangemCheck => {
+                        if let Some(d) = &self.wizard {
+                            d.set_genuine_busy(false);
+                            d.set_genuine_verdict(0);
+                            d.set_genuine_status(e.into());
                         }
                     }
                     Purpose::WizardKeys { .. } | Purpose::Satscard { .. } => {
@@ -2265,6 +2296,19 @@ impl App {
                 Err(TryRecvError::Disconnected) => {
                     self.satscard_rx = None;
                     self.satscard_found(Err("the lookup stopped".into()));
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.tangem_rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.tangem_rx = None;
+                    self.tangem_fetched(r);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.tangem_rx = None;
+                    self.tangem_fetched(Err("the request stopped".into()));
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -4717,6 +4761,7 @@ impl App {
         )));
         d.on_check_seed(with_app!(self.me, |a| a.wizard_seed(true)));
         d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device()));
+        d.on_check_genuine(with_app!(self.me, |a, tor: bool| a.wizard_check_genuine(tor)));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
         d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
@@ -4860,6 +4905,7 @@ impl App {
         self.sweep = None;
         self.satscard = None;
         self.satscard_rx = None;
+        self.tangem_rx = None;
     }
 
     fn wizard_chain(d: &WalletWizard) -> Chain {
@@ -4924,6 +4970,95 @@ impl App {
         d.set_seed_ok(false);
         d.set_seed_status("".into());
         self.signer.call(req, Purpose::WizardSeed { typed, chain });
+    }
+
+    /// The Tangem genuineness check: the signer says what goes to Tangem,
+    /// reads the card and has it prove its key; then (`tangem_fetch`)
+    /// Gallium asks Tangem's server, and the signer checks the reply.
+    fn wizard_check_genuine(&mut self, tor: bool) {
+        let Some(d) = &self.wizard else {
+            return;
+        };
+        d.set_genuine_busy(true);
+        d.set_genuine_verdict(0);
+        d.set_genuine_status("Continue on the signer; keep the card on the reader.".into());
+        self.signer
+            .call(Request::TangemCard, Purpose::TangemCard { tor });
+    }
+
+    /// Asks Tangem's server about the card the signer read.
+    fn tangem_fetch(&mut self, card_id: String, public_key: String, tor: bool) {
+        let hex = |s: &str, max: usize| {
+            !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        let fail = |a: &Self, e: &str| {
+            if let Some(d) = &a.wizard {
+                d.set_genuine_busy(false);
+                d.set_genuine_status(e.into());
+            }
+        };
+        if !hex(&card_id, 32) || !hex(&public_key, 130) {
+            return fail(self, "the signer sent an odd card id or key");
+        }
+        let proxy = if tor {
+            match Proxy::parse(&self.settings.tor_proxy) {
+                Ok(Some(p)) => Some(p),
+                Ok(None) => Some(Proxy {
+                    host: "127.0.0.1".into(),
+                    port: 9050,
+                    auth: None,
+                }),
+                Err(_) => return fail(self, "the proxy setting is invalid: fix it in Settings"),
+            }
+        } else {
+            None
+        };
+        if let Some(d) = &self.wizard {
+            d.set_genuine_status(
+                match &proxy {
+                    Some(p) => format!("Asking Tangem's server over Tor ({p})…"),
+                    None => "Asking Tangem's server…".into(),
+                }
+                .into(),
+            );
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("tangem-check".into())
+            .spawn(move || {
+                let _ = tx.send(gallium_chain::https::get(
+                    gallium_pipe::TANGEM_HOST,
+                    gallium_pipe::TANGEM_PATH,
+                    &[("card_id", &card_id), ("card_public_key", &public_key)],
+                    proxy.as_ref(),
+                    "gallium-tangem-check",
+                ));
+            })
+            .expect("spawn tangem check");
+        self.tangem_rx = Some(rx);
+    }
+
+    /// Tangem's reply (or why there is none): to the signer to check.
+    fn tangem_fetched(&mut self, r: Result<gallium_chain::https::Reply, String>) {
+        let Some(d) = &self.wizard else {
+            return;
+        };
+        match r {
+            Ok(reply) => {
+                d.set_genuine_status("Gallium Signer checks Tangem's answer…".into());
+                self.signer.call(
+                    Request::TangemCheck {
+                        status: reply.status,
+                        body: String::from_utf8_lossy(&reply.body).into_owned(),
+                    },
+                    Purpose::TangemCheck,
+                );
+            }
+            Err(e) => {
+                d.set_genuine_busy(false);
+                d.set_genuine_status(format!("Could not reach Tangem's server: {e}").into());
+            }
+        }
     }
 
     /// A hardware wallet's accounts, read by the signer (Passport: its

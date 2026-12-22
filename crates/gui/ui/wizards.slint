@@ -380,6 +380,12 @@ export component WalletWizard inherits Window {
     in property <bool> seed-busy;
     in-out property <bool> seed-ok;
     in-out property <string> seed-status;
+    // The Tangem genuineness check (optional, before the accounts).
+    in-out property <bool> genuine-busy;
+    in-out property <bool> genuine-tor;
+    in-out property <string> genuine-status;
+    // 0 not checked or failed to ask, 1 genuine, 2 not shown genuine.
+    in-out property <int> genuine-verdict;
     // Changing what the seed was made with means making it again.
     changed network => { root.seed-changed(); root.refresh-key-files(); }
     changed words => { root.seed-changed(); }
@@ -413,6 +419,7 @@ export component WalletWizard inherits Window {
     callback make-seed();
     // A hardware wallet's accounts, read by the signer (Passport: camera).
     callback scan-device();
+    callback check-genuine(bool);
     // Private keys or a brain wallet's phrase, on the signer.
     callback enter-keys();
     // SATSCARD: read it; then its keys (unsealing the active slot or not).
@@ -1263,12 +1270,37 @@ export component WalletWizard inherits Window {
                         status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Tangem card's accounts.";
                         extra: "The access code goes to the card only in an encrypted session. The signer reads only public keys of the card's Bitcoin wallet (native and nested segwit; not taproot), derived on the card. The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
                     }
+                    SectionTitle { text: "Is it genuine? (optional)"; }
+                    Text {
+                        wrap: word-wrap;
+                        text: "Gallium asks Tangem's server for its signatures of this card, then Gallium Signer checks them against Tangem's own key and has the card prove it holds its key. Tangem learns this card's id and public key, and when; over Tor, not from where.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.s3;
+                        Button {
+                            text: root.genuine-verdict == 0 ? "Check it on the signer" : "Check it again";
+                            enabled: !root.genuine-busy && !root.seed-busy;
+                            clicked => { root.check-genuine(root.genuine-tor); }
+                        }
+                        CheckBox {
+                            text: "Over Tor";
+                            checked <=> root.genuine-tor;
+                            enabled: !root.genuine-busy;
+                        }
+                    }
+                    if root.genuine-status != "": Text {
+                        text: root.genuine-status;
+                        wrap: word-wrap;
+                        color: root.genuine-busy ? Theme.warning : root.genuine-verdict == 1 ? Theme.positive : Theme.negative;
+                    }
+                    SectionTitle { text: "Accounts"; }
                     HorizontalLayout {
                         alignment: start;
                         Button {
                             text: root.seed-ok ? "Read it again" : "Read it on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
+                            enabled: !root.seed-busy && !root.genuine-busy;
                             clicked => { root.scan-device(); }
                         }
                     }

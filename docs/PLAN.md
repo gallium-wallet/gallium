@@ -6,22 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## NFC cards (agreed 2026-12-22: next, the author's reader is an ACS ACR1252U)
-
-The reader code, Coinkite's cards (TAPSIGNER, SATSCHIP, SATSCARD) and
-Tangem are built (see `FEATURES.md`, "Hardware wallets" → "TAPSIGNER and
-SATSCARD" and "Tangem"); still to do:
-
-- **Is it genuine?** (agreed 2026-12-22) Without the network the card
-  only proves it holds its key (`AttestCardKey`). The full check is
-  offered, not run unasked: the signer explains what it does (the app
-  sends the card's id and public key to Tangem's server and gets back
-  Tangem's signatures, so Tangem learns that this card is used here and
-  when), and only if the user agrees does the app fetch them and the
-  signer check them against Tangem's manufacturer key. (2026-12-22, as
-  asked by the author:) an optional step in the Tangem wallet wizard
-  before the accounts are read, with a checkbox to fetch over Tor.
-
 ## Passport multisig (agreed 2026-12-22: next)
 
 Built (see `FEATURES.md`, "Multisig" → "On Passport"); still to do:

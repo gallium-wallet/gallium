@@ -648,8 +648,25 @@ Hardware wallet → Tangem, multisig key "Tangem (NFC)".
   is typed on the signer ("PASSCODE", `Ask::Passcode`) and sent in a
   Strong session. Messages are signed the same way (the recovery id
   found from the card's key). Multisig signing as single-key. No screen:
-  showing an address on it is refused. The card's own key is not checked
-  against Tangem (`AttestCardKey` is only in `--tangem`).
+  showing an address on it is refused.
+- **Is it genuine?** (optional, on the wizard's Tangem page above
+  "Accounts": "Check it on the signer", with an "Over Tor" box). The
+  page and then the signer ("IS IT GENUINE?", ✓ to go on) say what it
+  sends: Tangem learns the card's id and public key, and when (over Tor,
+  not from where). The signer reads the card, asks its access code and
+  has it sign a fresh challenge with its key (`AttestCardKey`; a card
+  that cannot is "not genuine"). Gallium then asks Tangem's server
+  (`GET https://api.tangem.org/card`, directly or through the Settings
+  proxy, `127.0.0.1:9050` if none is set; the server's certificate
+  checked against the Web PKI only) and hands its reply to the signer,
+  which checks it: Tangem's manufacturer key must have signed the card's
+  issuer key, and the issuer key the card's key ("Genuine Tangem card"
+  on the signer, "Genuine: …" in the wizard). Otherwise it says why:
+  the server does not know the card, answered an error, sent no or bad
+  signatures, a signature does not verify ("not genuine"), or the card
+  names a maker other than Tangem. "Could not reach Tangem's server: …"
+  when the request fails. The check is not required to read the
+  accounts.
 
 ### Ledger
 

@@ -223,7 +223,7 @@ pub fn connect(t: &Target) -> Result<Conn, ConnError> {
     })
 }
 
-fn direct(host: &str, port: u16) -> Result<TcpStream, String> {
+pub(crate) fn direct(host: &str, port: u16) -> Result<TcpStream, String> {
     let addrs: Vec<_> = (host, port)
         .to_socket_addrs()
         .map_err(|e| format!("cannot resolve {host}: {e}"))?

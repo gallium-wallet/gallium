@@ -547,6 +547,10 @@ pub struct Device {
     /// created, the wizard closes, or another seed replaces it.
     held: Vec<(SeedId, HeldSeed)>,
     next_seed: SeedId,
+    /// A Tangem card read for the genuineness check, until Tangem's reply
+    /// comes (`Request::TangemCheck`).
+    #[cfg(feature = "tangem")]
+    tangem: Option<gallium_hw_tangem::genuine::Held>,
     /// Steps an animated QR code on the screen (stopped by `show`).
     anim: RefCell<Option<slint::Timer>>,
 }
@@ -570,6 +574,8 @@ impl Device {
             phrase_intro: new_phrase,
             result_up: Default::default(),
             held: Vec::new(),
+            #[cfg(feature = "tangem")]
+            tangem: None,
             next_seed: 1,
             anim: RefCell::new(None),
         };
@@ -838,6 +844,8 @@ impl Device {
                 | Request::EnterBrain { .. }
                 | Request::ReadSatscard { .. }
                 | Request::SatscardKeys { .. }
+                | Request::TangemCard
+                | Request::TangemCheck { .. }
                 | Request::CreateFromKeys { .. }
                 | Request::CreateEmptyKeys { .. }
                 | Request::CreateMultisig { .. }
@@ -1004,6 +1012,8 @@ impl Device {
             }
             Request::EnterBrain { network } => self.enter_brain(id, &network),
             Request::ReadSatscard { network } => self.read_satscard(id, &network),
+            Request::TangemCard => self.tangem_card(id),
+            Request::TangemCheck { status, body } => self.tangem_check(id, status, &body),
             Request::SatscardKeys {
                 network,
                 card,
@@ -1883,6 +1893,94 @@ impl Device {
     #[cfg(not(feature = "cktap"))]
     fn read_satscard(&mut self, _: u64, _: &str) -> Result<(), String> {
         Err("this build has no SATSCARD support".into())
+    }
+
+    #[cfg(not(feature = "tangem"))]
+    fn tangem_card(&mut self, _: u64) -> Result<(), String> {
+        Err("this build has no Tangem support".into())
+    }
+
+    #[cfg(not(feature = "tangem"))]
+    fn tangem_check(&mut self, _: u64, _: u16, _: &str) -> Result<(), String> {
+        Err("this build has no Tangem support".into())
+    }
+
+    /// The genuineness check, first half: what goes to Tangem said and
+    /// agreed to, then the card read, unlocked and its key proven; kept
+    /// for `tangem_check`, and its id and key handed to the app.
+    #[cfg(feature = "tangem")]
+    fn tangem_card(&mut self, call: u64) -> Result<(), String> {
+        crate::hw::check_on("tangem")?;
+        self.tangem = None;
+        let pages = vec![text(
+            "IS IT GENUINE?",
+            "Ask Tangem",
+            "Gallium asks Tangem's\nserver for its signatures\nof this card: Tangem\nlearns the card's id and\nkey, and when (over Tor:\nnot from where).\n\nThe signer checks them\nitself. ✓ to go on.",
+        )];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            d.on_worker(
+                call,
+                "Tangem",
+                String::new(),
+                move |ui| gallium_hw_tangem::Tangem::new().read_for_check(ui),
+                move |d, call, r| match r {
+                    Ok(h) => {
+                        let res = Response::TangemCard {
+                            card_id: h.card_id.clone(),
+                            public_key: h.public_key_hex(),
+                        };
+                        d.tangem = Some(h);
+                        d.finish(
+                            call,
+                            res,
+                            Some(text(
+                                "IS IT GENUINE?",
+                                "Asking Tangem…",
+                                "The card proved it holds\nits key. Gallium now asks\nTangem's server; the\nanswer is checked here.",
+                            )),
+                        );
+                    }
+                    Err(e) => d.finish(call, failed(e.to_string()), None),
+                },
+            );
+        });
+        Ok(())
+    }
+
+    /// The second half: Tangem's reply checked against the card kept and
+    /// Tangem's manufacturer key, and the verdict shown.
+    #[cfg(feature = "tangem")]
+    fn tangem_check(&mut self, call: u64, status: u16, body: &str) -> Result<(), String> {
+        let h = self
+            .tangem
+            .take()
+            .ok_or("read the Tangem card on the signer first")?;
+        self.bring_to_front();
+        let (res, page) = match gallium_hw_tangem::genuine::check(&h, status, body) {
+            Ok(()) => (
+                Response::TangemChecked {
+                    genuine: true,
+                    detail: format!("Tangem card {} is genuine", h.card_id),
+                },
+                result(
+                    true,
+                    &format!(
+                        "Genuine Tangem card\n{}\n\nTangem's key vouches for\nits issuer, the issuer for\nthe card's key, and the\ncard holds that key.",
+                        h.card_id
+                    ),
+                ),
+            ),
+            Err(e) => (
+                Response::TangemChecked {
+                    genuine: false,
+                    detail: e.clone(),
+                },
+                result(false, &format!("Not shown genuine:\n{e}")),
+            ),
+        };
+        self.finish(call, res, Some(page));
+        Ok(())
     }
 
     #[cfg(not(feature = "cktap"))]

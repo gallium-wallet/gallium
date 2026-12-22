@@ -32,7 +32,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
+
+/// Where the app asks Tangem for a card's certificates
+/// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
+/// headers `card_id` and `card_public_key`, as in Tangem's SDK.
+pub const TANGEM_HOST: &str = "api.tangem.org";
+pub const TANGEM_PATH: &str = "/card";
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -242,6 +248,22 @@ pub enum Request {
     /// factory). Answered with [`Response::Satscard`].
     ReadSatscard {
         network: String,
+    },
+    /// *Device*: the first half of the check that a Tangem card is
+    /// genuine. The signer says what the check sends to Tangem and, if the
+    /// user agrees, reads the card on the reader, asks its access code and
+    /// has the card prove it holds its key; it keeps what it read for
+    /// [`Request::TangemCheck`]. Answered with [`Response::TangemCard`]:
+    /// what the app asks Tangem's server about.
+    TangemCard,
+    /// The second half: Tangem's reply (HTTP status and body, as the app
+    /// got it from `gallium_hw_tangem::genuine::HOST`), which the signer
+    /// checks against the card it kept and Tangem's manufacturer key, and
+    /// shows. The body as received (the signer reads at most 4 KiB of
+    /// it). Answered with [`Response::TangemChecked`].
+    TangemCheck {
+        status: u16,
+        body: String,
     },
     /// *Device*: the private keys of SATSCARD `card` (its ident, from
     /// [`Response::Satscard`]) to sweep: with `unseal`, the active slot is
@@ -569,6 +591,18 @@ pub enum Response {
     KeysReady {
         seed: SeedId,
         keys: Vec<HeldKey>,
+    },
+    /// A Tangem card to ask Tangem's server about ([`Request::TangemCard`]):
+    /// its id and public key, in hex as the server takes them.
+    TangemCard {
+        card_id: String,
+        public_key: String,
+    },
+    /// The verdict on that card ([`Request::TangemCheck`]): genuine, or
+    /// why not.
+    TangemChecked {
+        genuine: bool,
+        detail: String,
     },
     /// A SATSCARD as read ([`Request::ReadSatscard`]).
     Satscard {

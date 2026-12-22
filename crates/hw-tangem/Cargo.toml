@@ -15,6 +15,8 @@ aes.workspace = true
 getrandom.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

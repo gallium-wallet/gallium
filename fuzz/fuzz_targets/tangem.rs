@@ -1,7 +1,8 @@
 //! A Tangem card's replies, made up: whatever the card on the reader
 //! answers goes through the session's checks without a panic (TLV read
 //! strictly, wallets, derivation, signatures, the card's key, a session's
-//! replies decrypted), and what is shown of it is printable and short.
+//! replies decrypted, Tangem's server's answer), and what is shown of it
+//! is printable and short.
 #![no_main]
 use bitcoin::secp256k1::{PublicKey, Secp256k1, SecretKey};
 use gallium_hw_tangem::card::{DEFAULT_ACCESS_CODE, Session, identify, inspect};
@@ -57,6 +58,32 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let _ = crypto::open(&[7; 32], rest);
+    // Tangem's answer about a card: whatever the server sends is read as
+    // JSON and checked without a panic, and never passes for made-up
+    // signatures of a made-up card.
+    if let Ok(body) = std::str::from_utf8(rest) {
+        let card = gallium_hw_tangem::card::CardInfo {
+            raw_id: vec![0xCB, 0, 0, 0, 0, 0, 0, 1],
+            id: "CB00000000000001".into(),
+            firmware: "6.33r".into(),
+            manufacturer: Some("TANGEM".into()),
+            issuer: None,
+            status: None,
+            wallets: None,
+            settings: None,
+            public_key: None,
+            raw_public_key: vec![4; 65],
+            issuer_key: Some(PublicKey::from_secret_key(
+                &Secp256k1::new(),
+                &SecretKey::from_slice(&[2; 32]).unwrap(),
+            )),
+            access_code_set: None,
+            passcode_set: None,
+        };
+        let held = gallium_hw_tangem::genuine::Held::of(&card);
+        let status = [200, 404, 403, 500][(pick % 4) as usize];
+        assert!(gallium_hw_tangem::genuine::check(&held, status, body).is_err());
+    }
     if let Some(s) = identify(&mut Script(rest)) {
         shown(&s, 200);
     }

@@ -7,6 +7,7 @@ use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 pub mod certs;
 pub mod demo;
 pub mod electrum;
+pub mod https;
 pub mod multi;
 pub mod net;
 pub mod spv;

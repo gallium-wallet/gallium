@@ -101,6 +101,13 @@ pub enum Purpose {
         sweep: bool,
         chain: gallium_core::types::Chain,
     },
+    /// A Tangem card read for the genuineness check; its question to
+    /// Tangem's server goes over Tor if `tor`.
+    TangemCard {
+        tor: bool,
+    },
+    /// Tangem's reply, handed to the signer to check.
+    TangemCheck,
     /// A SATSCARD read for the wizard's sweep.
     Satscard {
         chain: gallium_core::types::Chain,

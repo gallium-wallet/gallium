@@ -545,6 +545,16 @@ fn main() {
         out
     };
     put("tangem", "read", &read);
+    let sig = "ab".repeat(64);
+    put(
+        "tangem",
+        "genuine-reply",
+        &[&[1u8][..], format!(r#"{{"manufacturer_signature":"{sig}","issuer_signature":"{sig}"}}"#).as_bytes()].concat(),
+    );
+    // HTTPS replies as Tangem's server and others send them.
+    put("https", "length", b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 45\r\n\r\n{\"statusCode\":404,\"message\":\"Card not found\"}");
+    put("https", "chunked", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4;x\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n");
+    put("https", "to-the-end", b"HTTP/1.0 200 OK\r\nServer: x\r\n\r\nbody");
     put("tangem", "wallets", &script(0, &[(&empty, 0), (&read, 0), (&list, 0)]));
     put("tangem", "derive", &script(1, &[(&empty, 0), (&read, 0), (&one, 0)]));
     put("tangem", "sign-paused", &script(2, &[(&empty, 0), (&read, 0), (&pause, 1), (&sign, 0)]));

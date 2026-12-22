@@ -359,6 +359,8 @@ dependencies = [
  "gallium-hw",
  "gallium-nfc",
  "getrandom 0.4.4",
+ "serde",
+ "serde_json",
  "thiserror",
  "zeroize",
 ]

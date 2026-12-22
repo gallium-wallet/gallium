@@ -990,7 +990,8 @@ export struct ServerRow {
     tls: bool,
     /// The network it serves ("Mainnet", "Testnet4", "Signet", "Regtest").
     network: string,
-    /// SHA-256 of a pinned self-signed certificate; empty: none.
+    /// What is decided about its certificate ("" none): "trusted",
+    /// "rejected".
     cert: string,
 }
 
@@ -1163,7 +1164,7 @@ export component SettingsDialog inherits Window {
                                     Cell { text: srv.network; width: 80px; dim: srv.network != "Mainnet"; }
                                     Cell { text: srv.port; width: 60px; numeric: true; }
                                     Cell {
-                                        text: !srv.tls ? "plain TCP" : srv.cert != "" ? "TLS · pinned" : "TLS";
+                                        text: !srv.tls ? "plain TCP" : srv.cert != "" ? "TLS · " + srv.cert : "TLS";
                                         width: 120px;
                                         dim: !srv.tls;
                                     }
@@ -1225,7 +1226,7 @@ export component SettingsDialog inherits Window {
                         font-family: Theme.mono;
                     }
                 }
-                Muted { text: "Test networks come with public servers (remove them if you run your own). Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A self-signed TLS certificate is pinned the first time; remove and add the server again to accept a new one."; }
+                Muted { text: "Test networks come with public servers (remove them if you run your own). Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser); each wallet gets its own circuit. Other proxies: host:port or user:password@host:port. Host names are resolved by the proxy, and .onion servers need it. A TLS certificate no certificate authority vouches for (most Electrum servers make their own), or an expired one, is shown to you to trust or reject; see Tools → Server certificates."; }
                 HorizontalLayout {
                     spacing: Theme.s3;
                     FieldLabel { text: "Use at once"; width: 200px; }
@@ -1272,6 +1273,183 @@ export component SettingsDialog inherits Window {
                 text: "Save";
                 primary: true;
                 clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// A server certificate no CA vouches for (or an expired one): shown, and
+// the user decides. One at a time; `waiting` more after it.
+export component CertDialog inherits Window {
+    title: "Server certificate not verified";
+    preferred-width: 640px;
+    min-width: 480px;
+    in property <string> server;
+    // Why it is not accepted on its own; and, when it was trusted before,
+    // that it has expired since.
+    in property <string> problems;
+    in property <string> warning;
+    in property <[Field]> fields;
+    in property <int> waiting;
+    callback trust-once();
+    callback trust-forever();
+    callback reject-once();
+    callback reject-forever();
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Text {
+            text: "The server " + root.server + " sent a certificate Gallium cannot verify.";
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.problems;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        if root.warning != "": Text {
+            text: root.warning;
+            color: Theme.negative;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        for f in root.fields: FieldRow { field: f; }
+        Muted {
+            text: "Someone between you and the server (on this network, or the proxy) could send their own certificate. Trust it only if its SHA-256 matches what the server's operator gives you (for your own node: its certificate file). Everything the server says is still checked: a false server can hide transactions and learn your addresses, but not change amounts or confirmations.";
+            wrap: word-wrap;
+        }
+        if root.waiting > 0: Muted {
+            text: root.waiting + " more certificate(s) waiting after this one.";
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Reject always";
+                clicked => { root.reject-forever(); }
+            }
+            Button {
+                text: "Reject";
+                clicked => { root.reject-once(); }
+            }
+            Rectangle { width: Theme.s3; }
+            Button {
+                text: "Trust this session";
+                clicked => { root.trust-once(); }
+            }
+            Button {
+                text: "Trust always";
+                clicked => { root.trust-forever(); }
+            }
+        }
+        Muted {
+            text: "\"Reject\" and \"Trust this session\" last until Gallium quits. Change any decision in Tools → Server certificates.";
+            wrap: word-wrap;
+        }
+    }
+}
+
+export struct CertRow {
+    server: string,
+    // "Trusted", "Rejected", "Trusted this session", "Rejected this session".
+    status: string,
+    trusted: bool,
+    until: string,
+    subject: string,
+    // Grouped SHA-256, and the whole one.
+    short: string,
+    fingerprint: string,
+}
+
+// The decisions on server certificates no CA vouches for.
+export component CertsDialog inherits Window {
+    title: "Server certificates";
+    preferred-width: 900px;
+    preferred-height: 420px;
+    min-width: 560px;
+    min-height: 260px;
+    in property <[CertRow]> rows;
+    in-out property <int> selected: -1;
+    callback trust(int);
+    callback reject(int);
+    callback forget(int);
+    callback copy(string);
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Muted {
+            text: "Certificates no certificate authority vouches for, or expired ones, as you decided on them. A forgotten one is asked about again at the next connection.";
+            wrap: word-wrap;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Server"; width: 240px; }
+                        HeaderCell { text: "Decision"; width: 140px; }
+                        HeaderCell { text: "Valid until"; width: 130px; }
+                        HeaderCell { text: "Subject"; horizontal-stretch: 1; }
+                        HeaderCell { text: "SHA-256"; width: 170px; }
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for c[i] in root.rows: RowBase {
+                        index: i;
+                        selected: root.selected == i;
+                        clicked => { root.selected = i; }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            Cell { text: c.server; font-family: Theme.mono; width: 240px; }
+                            Cell { text: c.status; width: 140px; dim: !c.trusted; }
+                            Cell { text: c.until; width: 130px; }
+                            Cell { text: c.subject; horizontal-stretch: 1; }
+                            Cell { text: c.short; font-family: Theme.mono; width: 170px; }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Muted {
+                    text: "No decisions yet.";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    height: 60px;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            property <bool> some: root.selected >= 0 && root.selected < root.rows.length;
+            Button {
+                text: "Copy SHA-256";
+                enabled: some;
+                clicked => { root.copy(root.rows[root.selected].fingerprint); }
+            }
+            Button {
+                text: "Forget";
+                enabled: some;
+                clicked => { root.forget(root.selected); }
+            }
+            Button {
+                text: "Reject always";
+                enabled: some;
+                clicked => { root.reject(root.selected); }
+            }
+            Button {
+                text: "Trust always";
+                enabled: some;
+                clicked => { root.trust(root.selected); }
             }
         }
     }

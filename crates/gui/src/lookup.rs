@@ -492,7 +492,7 @@ mod tests {
             host: host.into(),
             port: port.parse().unwrap(),
             tls: false,
-            pin: None,
+            certs: gallium_chain::net::CertStore::new(),
             proxy: None,
             isolation: String::new(),
         };

@@ -8,16 +8,16 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **170**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **177**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
 | `crates/core` | 48 | 0 | Spending and fee policy limits, the 24-hour limit, mixing prevention, sweep of compressed/uncompressed keys, huge gap limits and address counts refused on restore, setup files and BSMS, address freezing, cosigner PSBT read back as the draft, forged spends of our coins refused, private keys refused without echo, descriptors, compartments, hardware review from public keys and signatures, own transactions surviving a server drop, message signing, cancel, RBF and CPFP, watched addresses, SLIP-132 prefixes, multisig partial signatures, snapshot round trip. |
 | `crates/signer` | 27 | 0 | Settings amounts and dates, own receive addresses named in a review (not taken as change), entropy pool mixed with the system's, SLIP-39 word list and reference vectors, seed entry with decoys and completion, PSBT QR parts, the security phrase made once then kept, encrypted / watch-only / multisig / keys wallet files, updates that cannot change keys, vault v1 migration and resealing, key files. |
-| `crates/chain` | 21 | 0 | Electrum script hashes, lookups and unspent checks; decoy generation (fetched, never reported) and split routing; SPV checkpoint, header rules, block 170 merkle branch; SOCKS5 parsing and TLS through it; self-signed certificates pinned on first use; forged headers refused, unproven confirmations reported unconfirmed and a proof failing twice against the same header reported as a false claim, once; demo chain histories and two wallets sharing it. |
+| `crates/chain` | 25 | 0 | Electrum script hashes, lookups and unspent checks; decoy generation (fetched, never reported) and split routing; SPV checkpoint, header rules, block 170 merkle branch; SOCKS5 parsing and TLS through it; a certificate no CA vouches for waiting for a decision (shown once, trusted, rejected, forgotten, asked again once expired, accepted expired when trusted so), names from certificates shown without control characters and cut, unreadable certificates; forged headers refused, unproven confirmations reported unconfirmed and a proof failing twice against the same header reported as a false claim, once; demo chain histories and two wallets sharing it. |
 | `crates/hw-trezor` | 19 | 0 | Transaction inputs/outputs/paths, OP_RETURN, txid byte order, SLIP-132 keys, device failures, THP pairing (CPace, 6-digit code, Elligator2 vectors, low-order keys refused), protobuf packing, v1 wire framing and length limits, device properties. |
 | `crates/pipe` | 15 | 0 | Hello first, version and app-name checks, second hello and old call ids refused, frame round trip and stable wire format, truncated and oversized frames, malformed bodies, rule-breaking calls and garbage ending the session, clean close, end of stream when the signer's pipe closes. |
-| `crates/gui` | 14 | 2 | Balance chart steps and axes, bounded rendering of many transactions, script/account lookup, list selection, formatting, old settings getting the test servers, pasted transactions. *Ignored:* `lookup::tests::real_server` (needs `GALLIUM_SERVER`), `settings::tests::default_servers_answer` (connects to every default server). |
+| `crates/gui` | 17 | 2 | Certificates pinned by earlier versions kept as trusted, lasting certificate decisions loaded, SHA-256 grouped for display; balance chart steps and axes, bounded rendering of many transactions, script/account lookup, list selection, formatting, old settings getting the test servers, pasted transactions. *Ignored:* `lookup::tests::real_server` (needs `GALLIUM_SERVER`), `settings::tests::default_servers_answer` (connects to every default server). |
 | `crates/store` | 7 | 0 | File names, plain and encrypted round trips and failures, Argon2 parameters above the limit refused, a password change leaving no `.bak`, key files, reading v1, vault slots (too many, or too costly, refused). |
 | `crates/hw-qr` | 5 | 0 | `crypto-account` export, PSBT round trip through UR parts, hostile codes, ColdCard-style JSON, Envoy export. |
 | `crates/hw-ledger` | 4 | 0 | APDU frame round trip, status word split, out-of-order reports refused, standard accounts. |
@@ -46,7 +46,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 
 ## 3. Fuzzing (`make fuzz [FUZZ=target] [FUZZ_SECONDS=n]`)
 
-`packaging/build/fuzz.sh` runs `fuzz/run.sh` in the build container: it writes the seed corpus (`fuzz/src/bin/seed_corpus.rs`: real frames, PSBTs, saved wallets, descriptors, transactions, headers, shares), then runs each `cargo-fuzz` target for `FUZZ_SECONDS` (default 60), failing if a target leaves a crash input in `fuzz/artifacts/<target>/`.
+`packaging/build/fuzz.sh` runs `fuzz/run.sh` in the build container: it writes the seed corpus (`fuzz/src/bin/seed_corpus.rs`: real frames, PSBTs, saved wallets, descriptors, transactions, headers, shares, certificates), then runs each `cargo-fuzz` target for `FUZZ_SECONDS` (default 60), failing if a target leaves a crash input in `fuzz/artifacts/<target>/`.
 
 | Target | Input |
 |---|---|
@@ -56,6 +56,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 | `ur` | UR codes (animated QR parts) and the account exports and PSBTs inside them. |
 | `spv` | Block headers and checkpoints from a server. |
 | `slip39` | Shamir shares as typed on the signer. |
+| `cert` | A server's TLS certificate read for the user (any bytes): names stay short and free of control characters, problems listed once and in order, self-signed only when issuer is subject. |
 | `electrum` | A whole Electrum session against a server that lies wherever the fuzzer chooses (wrong ids, errors, junk lines, forged headers and proofs, impossible histories, closed connections); a false proof is reported only with checked headers and only for the server's own transactions. |
 | `electrum_oneshot` | A server's answers to the one-shot lookups: accounts a seed has used, and the coins of a sweep. |
 | `chain_events` | Transactions from a server applied to a wallet, as unconfirmed and confirmed, with parents. |

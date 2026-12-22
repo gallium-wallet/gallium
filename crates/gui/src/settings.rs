@@ -14,10 +14,35 @@ pub struct Server {
     /// server of their own network.
     #[serde(default = "mainnet")]
     pub network: String,
-    /// SHA-256 of the server's self-signed TLS certificate, pinned on
-    /// first use (cleared by removing the server).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Read from older settings only: the SHA-256 of a certificate pinned
+    /// on first use, moved to `Settings::certs` as trusted on load.
+    #[serde(default, skip_serializing)]
     pub cert: Option<String>,
+}
+
+/// A lasting decision on a server certificate no CA vouches for (see
+/// `gallium_chain::certs`), with what was shown when it was made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownCert {
+    /// "host:port".
+    pub server: String,
+    /// SHA-256 of the certificate, hex.
+    pub fingerprint: String,
+    /// Trusted; else rejected.
+    pub trusted: bool,
+    /// Trusted while already expired: accepted past its expiry date.
+    #[serde(default)]
+    pub expired_ok: bool,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub issuer: String,
+    /// Unix seconds; 0: not known (a pin from before).
+    #[serde(default)]
+    pub not_after: u64,
+    /// When it was decided (unix seconds; 0: a pin from before).
+    #[serde(default)]
+    pub decided: u64,
 }
 
 fn mainnet() -> String {
@@ -93,6 +118,8 @@ pub struct Settings {
     /// the user removed do not come back. Missing in older files: 0.
     #[serde(default)]
     pub default_servers: u32,
+    /// Lasting decisions on server certificates no CA vouches for.
+    pub certs: Vec<KnownCert>,
 }
 
 impl Default for Settings {
@@ -113,6 +140,7 @@ impl Default for Settings {
             decoys: 0,
             privacy_key: String::new(),
             default_servers: DEFAULTS,
+            certs: Vec::new(),
         }
     }
 }
@@ -141,8 +169,46 @@ impl Settings {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         s.add_defaults();
+        if s.move_pins() {
+            let _ = s.save();
+        }
         s.make_key();
         s
+    }
+
+    /// Moves pins of older settings (`Server::cert`) to `certs`, trusted:
+    /// the user accepted them before. Returns whether there were any.
+    fn move_pins(&mut self) -> bool {
+        let mut moved = false;
+        for srv in &mut self.servers {
+            let Some(fp) = srv.cert.take() else { continue };
+            moved = true;
+            let server = format!("{}:{}", srv.host, srv.port);
+            if !self
+                .certs
+                .iter()
+                .any(|c| c.server == server && c.fingerprint == fp)
+            {
+                self.certs.push(KnownCert {
+                    server,
+                    fingerprint: fp,
+                    trusted: true,
+                    expired_ok: false,
+                    subject: String::new(),
+                    issuer: String::new(),
+                    not_after: 0,
+                    decided: 0,
+                });
+            }
+        }
+        moved
+    }
+
+    /// The lasting decision on `fingerprint` of `server`, if any.
+    pub fn known_cert(&self, server: &str, fingerprint: &str) -> Option<&KnownCert> {
+        self.certs
+            .iter()
+            .find(|c| c.server == server && c.fingerprint == fingerprint)
     }
 
     /// Makes the privacy key if there is none (it then needs saving).
@@ -200,6 +266,23 @@ mod tests {
     use super::*;
     use bitcoin::hashes::Hash;
 
+    /// A certificate pinned by an older version stays trusted, now as a
+    /// known certificate; the server no longer carries it.
+    #[test]
+    fn old_pins_become_trusted_certificates() {
+        let fp = "ab".repeat(32);
+        let old =
+            format!(r#"{{"servers":[{{"host":"node","port":50002,"tls":true,"cert":"{fp}"}}]}}"#);
+        let mut s: Settings = serde_json::from_str(&old).unwrap();
+        assert!(s.move_pins());
+        let c = s.known_cert("node:50002", &fp).unwrap();
+        assert!(c.trusted && !c.expired_ok);
+        assert_eq!(s.servers[0].cert, None);
+        assert!(!serde_json::to_string(&s).unwrap().contains("\"cert\""));
+        assert!(!s.move_pins(), "once");
+        assert_eq!(s.certs.len(), 1);
+    }
+
     #[test]
     fn old_settings_get_the_test_servers_once() {
         let old = r#"{"servers":[{"host":"node","port":50001,"tls":false}]}"#;
@@ -225,7 +308,7 @@ mod tests {
                 host: s.host.clone(),
                 port: s.port,
                 tls: s.tls,
-                pin: None,
+                certs: gallium_chain::net::CertStore::new(),
                 proxy: None,
                 isolation: String::new(),
             };

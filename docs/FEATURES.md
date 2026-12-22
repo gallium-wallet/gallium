@@ -160,6 +160,7 @@ without it).
   wallet-only items are hidden while no wallet is open; Lock wallet closes
   it. Amounts in BTC or sat. About carries a text credit for Slint.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
+- **Server certificates** (Tools): see "Server trust model".
 - **Performance**: per-transaction summaries (net per compartment, fee,
   running balance) computed in memory when a wallet loads; virtualized
   tables lay out only visible rows.
@@ -190,8 +191,7 @@ those rules; a block before C is checked by linking its headers to the
 next listed hash (electrs has no `cp_height`). Proofs are saved with the
 wallet; those within 6 blocks of the tip are rechecked on each connection.
 
-**Connections**: TCP, TLS (CA-signed, or self-signed pinned on first
-use), SOCKS5 proxy/Tor with names resolved by the proxy, `.onion`
+**Connections**: TCP, TLS, SOCKS5 proxy/Tor with names resolved by the proxy, `.onion`
 servers, one Tor circuit per wallet. Resync starts from the transactions
 in the wallet file; only new ones are fetched. Reconnects by itself.
 Servers have a network; a wallet uses the first servers of its own.
@@ -199,7 +199,26 @@ Test networks come with public TLS servers (Testnet4:
 blackie.c3-soft.com:57010, fulcrum.theuplink.net:60002; Signet:
 mempool.space:60602). `cargo run -p gallium-chain --example
 electrum_probe -- HOST:PORT ITEM…` syncs a watch-only wallet from the
-command line.
+command line (a certificate no CA vouches for is printed, and used only
+with `TRUST=<SHA-256>`).
+
+**Server certificates** (`chain::certs`, `gui/src/app/certs.rs`): a TLS
+certificate a CA vouches for is accepted. Any other one (self-signed, an
+unknown issuer, another name, expired, not yet valid) is never accepted
+silently: the connection waits and a window shows the server, why the
+certificate is not verified, its subject, issuer, validity dates and
+SHA-256 (in groups of eight), with Trust always, Trust this session,
+Reject and Reject always. A trusted certificate past its expiry date is
+asked about again ("You trusted this certificate before. It expired
+on …"); trusted while already expired, it is accepted past its date.
+One decision covers every wallet using that server; waiting connections
+retry within half a second. Lasting decisions are kept in
+`settings.json` with what was shown; pins from earlier versions became
+trusted entries. Tools → Server certificates… lists the decisions
+(lasting, or "this session") to trust, reject or forget (asked again at
+the next connection), and copies a SHA-256. Subject and issuer are shown
+with control characters replaced and cut at 256 characters. Settings
+shows "TLS · trusted" / "rejected" per server.
 
 **Several servers** (`chain::multi`): Settings → "Use at once N servers
 per wallet". Each server has its own connection, checked header chain and

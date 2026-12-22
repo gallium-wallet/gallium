@@ -6,6 +6,9 @@
 //! Then reopens the wallet from its saved form, as the app does after a
 //! restart, and syncs again: only what is new should come back.
 //!
+//! A TLS certificate no CA vouches for is printed and not used, unless
+//! its SHA-256 is given as `TRUST=<hex>`.
+//!
 //! `SERVERS=n` connects n times at once (to the same server, standing in
 //! for several), `SPLIT=1` splits the addresses between the connections
 //! and `DECOYS=d` adds d decoy addresses per address.
@@ -13,8 +16,9 @@
 use std::time::{Duration, Instant};
 
 use gallium_chain::ChainSource;
+use gallium_chain::certs::Decision;
 use gallium_chain::electrum::ElectrumClient;
-use gallium_chain::net::{Proxy, Target};
+use gallium_chain::net::{CertStore, Proxy, Target};
 use gallium_core::types::{Chain, ScriptType};
 use gallium_core::wallet::Wallet;
 use gallium_core::watch::parse_item;
@@ -24,7 +28,7 @@ const QUIET: Duration = Duration::from_secs(3);
 
 /// Syncs until the client has been quiet for a while; returns the number
 /// of events, the time taken and the client's description.
-fn sync(w: &mut Wallet, t: &mut Target) -> (usize, Duration, String) {
+fn sync(w: &mut Wallet, t: &Target) -> (usize, Duration, String) {
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok());
     let n = env("SERVERS").unwrap_or(1).max(1);
     let mut c: Box<dyn ChainSource> = if n == 1 {
@@ -72,14 +76,19 @@ fn sync(w: &mut Wallet, t: &mut Target) -> (usize, Duration, String) {
         if d.contains("connected (") && !d.contains("finding decoys") && quiet.elapsed() > QUIET {
             break;
         }
+        if let Some(cert) = t.certs.pending().first() {
+            println!("certificate not verified ({:?}):", cert.problems);
+            println!(
+                "  subject {}\n  issuer {}\n  SHA-256 {}",
+                cert.subject, cert.issuer, cert.fingerprint
+            );
+            println!("run again with TRUST={} to use it", cert.fingerprint);
+            std::process::exit(1);
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
     println!("fees: {:?}", c.fee_estimates());
     println!("status: {}", c.description());
-    if let Some((_, pin)) = c.learned_pins().pop() {
-        println!("pinned certificate {pin}");
-        t.pin = Some(pin);
-    }
     // The quiet wait at the end is not sync time.
     (
         events,
@@ -96,11 +105,19 @@ fn main() {
         None => (false, server.as_str()),
     };
     let (host, port) = server.rsplit_once(':').expect("HOST:PORT");
-    let mut target = Target {
+    let certs = CertStore::new();
+    if let Ok(fp) = std::env::var("TRUST") {
+        certs.decide(
+            server,
+            fp.trim(),
+            Some(Decision::Trust { expired_ok: true }),
+        );
+    }
+    let target = Target {
         host: host.into(),
         port: port.parse().expect("port"),
         tls,
-        pin: None,
+        certs,
         proxy: Proxy::parse(&std::env::var("PROXY").unwrap_or_default()).expect("PROXY"),
         isolation: String::new(),
     };
@@ -109,7 +126,7 @@ fn main() {
         let item = parse_item(&it, Chain::Mainnet).expect("item");
         w.add_watch(&item, ScriptType::P2wpkh, 0).expect("add");
     }
-    let (events, took, desc) = sync(&mut w, &mut target);
+    let (events, took, desc) = sync(&mut w, &target);
     let b = w.total_balance();
     println!("server: {desc}");
     println!("tip: {}", w.tip());
@@ -137,7 +154,7 @@ fn main() {
         r.history().len(),
         r.addresses().len()
     );
-    let (events, took, _) = sync(&mut r, &mut target);
+    let (events, took, _) = sync(&mut r, &target);
     println!(
         "second sync: {events} events in {:.1}s; {} transactions, balance {} sat, alerts {}",
         took.as_secs_f32(),

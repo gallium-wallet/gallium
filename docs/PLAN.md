@@ -11,17 +11,10 @@ here.
 Fix the issues in `SECURITY.md`, each in its own commit that removes it
 there and updates `THREATS.md`. Issues whose fix is a design choice
 (S1–S5: the app's file sandbox, the signer's file access, Windows,
-D-Bus, inherited descriptors; S10: how a certificate is confirmed) are
-agreed with the author before they are built.
+D-Bus, inherited descriptors) are agreed with the author before they
+are built.
 
 - **S9** waits for a Windows VM to test it on (2026-12-22).
-- **S10** (agreed 2026-12-22): a certificate that no CA vouches for, or
-  one that has expired, is never accepted silently. The app shows it
-  (server, why it is not verified, subject, issuer, validity dates,
-  SHA-256) and the user chooses: trust once (this session), trust
-  forever, reject (this session), reject forever. A trusted certificate
-  past its expiry date is asked about again. A new window lists the
-  known certificates and their decisions, to change or forget them.
 
 ## Passport multisig (agreed 2026-12-22: next after the security fixes)
 

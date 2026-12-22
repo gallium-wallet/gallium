@@ -83,8 +83,6 @@ struct Shared {
     status: String,
     connected: bool,
     fees: Option<FeeEstimates>,
-    /// A self-signed certificate seen first on this connection (SHA-256).
-    new_pin: Option<String>,
     /// The last checked block hashes, up to the tip (for comparing
     /// servers).
     recent: Vec<(u32, BlockHash)>,
@@ -95,6 +93,8 @@ pub(crate) type CallReply = Result<Vec<Result<Value, String>>, String>;
 
 /// Recent block hashes kept for comparing servers.
 const RECENT: u32 = 12;
+/// How often a client waiting for a certificate decision looks for one.
+const CERT_POLL: Duration = Duration::from_millis(500);
 /// Decoy scripts with longer histories get no transactions fetched.
 const DECOY_MAX_HISTORY: usize = 20;
 
@@ -214,16 +214,6 @@ impl ChainSource for ElectrumClient {
         self.shared.lock().map(|s| s.connected).unwrap_or(false)
     }
 
-    fn learned_pins(&self) -> Vec<(String, String)> {
-        self.shared
-            .lock()
-            .ok()
-            .and_then(|s| s.new_pin.clone())
-            .map(|p| (self.server.clone(), p))
-            .into_iter()
-            .collect()
-    }
-
     fn fee_estimates(&self) -> FeeEstimates {
         self.shared
             .lock()
@@ -241,6 +231,9 @@ impl ChainSource for ElectrumClient {
 enum Error {
     /// The connection is unusable: reconnect.
     Conn(String),
+    /// The server's certificate is undecided or rejected: wait for a
+    /// decision before trying again (see `certs`).
+    Cert(String),
     Stop,
 }
 
@@ -257,7 +250,6 @@ struct Link {
     /// Shown in the status line.
     summary: String,
     /// A certificate seen for the first time: to be pinned.
-    new_pin: Option<String>,
     /// Ends the connection (and with it the reader).
     close: Box<dyn FnOnce() + Send>,
 }
@@ -272,8 +264,10 @@ fn dial_tcp(target: &Target, conn_gen: u64, tx: &Sender<Input>) -> Res<Link> {
         writer,
         sock,
         summary,
-        new_pin,
-    } = net::connect(target).map_err(conn)?;
+    } = net::connect(target).map_err(|e| match e {
+        net::ConnError::Other(e) => Error::Conn(e),
+        e => Error::Cert(e.to_string()),
+    })?;
     let tx = tx.clone();
     thread::Builder::new()
         .name("electrum-reader".into())
@@ -282,7 +276,6 @@ fn dial_tcp(target: &Target, conn_gen: u64, tx: &Sender<Input>) -> Res<Link> {
     Ok(Link {
         writer,
         summary,
-        new_pin,
         close: Box::new(move || {
             let _ = sock.shutdown(std::net::Shutdown::Both);
         }),
@@ -446,6 +439,17 @@ impl Worker {
                         return;
                     }
                 }
+                Err(Error::Cert(e)) => {
+                    // Not again until the user decides (or changes a
+                    // decision): asking would only repeat the question.
+                    self.set_status(e, false);
+                    let since = self.target.certs.generation();
+                    while self.target.certs.generation() == since {
+                        if self.wait(CERT_POLL).is_err() {
+                            return;
+                        }
+                    }
+                }
                 Ok(()) => return,
             }
         }
@@ -544,13 +548,6 @@ impl Worker {
         );
         let conn_gen = self.conn_gen + 1;
         let link = (self.dial)(&self.target, conn_gen, &self.input_tx)?;
-        if let Some(pin) = &link.new_pin {
-            // Pinned from now on (the app saves it with the server).
-            self.target.pin = Some(pin.clone());
-            if let Ok(mut g) = self.shared.lock() {
-                g.new_pin = Some(pin.clone());
-            }
-        }
         self.conn_gen = conn_gen;
         self.link = Some(link);
         self.live = false;
@@ -1334,7 +1331,7 @@ fn one_shot(
             bitcoin::secp256k1::rand::random::<u64>()
         );
     }
-    let c = net::connect(&target)?;
+    let c = net::connect(&target).map_err(|e| e.to_string())?;
     let Conn {
         reader,
         mut writer,
@@ -1741,7 +1738,6 @@ pub mod scripted {
                     closed: false,
                 }),
                 summary: "scripted".into(),
-                new_pin: None,
                 close: Box::new(|| {}),
             })
         });
@@ -1754,7 +1750,7 @@ pub mod scripted {
             host: "scripted".into(),
             port: 0,
             tls: false,
-            pin: None,
+            certs: net::CertStore::new(),
             proxy: None,
             isolation: String::new(),
         };
@@ -1891,7 +1887,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port,
             tls: false,
-            pin: None,
+            certs: net::CertStore::new(),
             proxy: None,
             isolation: String::new(),
         }

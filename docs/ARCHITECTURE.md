@@ -89,7 +89,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 | Build | Docker image based on `cargo-zigbuild` (zig + macOS SDK); no host toolchain |
 
 ### Who depends on what (Cargo manifests)
-- `gallium-signer` does not depend on `gallium-chain`; `rustls` and `webpki-roots` are dependencies of `gallium-chain` only.
+- `gallium-signer` does not depend on `gallium-chain`; `rustls`, `webpki-roots` and `x509-cert` are dependencies of `gallium-chain` only.
 - `gallium-gui` does not depend on `gallium-store`, `gallium-camera` or any `gallium-hw*` crate: wallet files, keys, hardware wallets and the camera are handled in the signer. (The app can still read the files: it runs unsandboxed as the same user, `SECURITY.md` S1.)
 - `gallium-core` depends on `bitcoin`, `bip39`, `base64`, `thiserror`, `serde` and `zeroize`.
 
@@ -151,7 +151,7 @@ An open wallet holds only public data. `Secrets` exist while an operation needs 
 
 ## 6. Chain (`crates/chain`, in the app)
 
-1. **Transport**: TLS with `rustls` and `webpki-roots`; a certificate that fails the CA checks is pinned on first use (SHA-256 kept per server in `settings.json`); optional SOCKS5 proxy (e.g. Tor at `127.0.0.1:9050`).
+1. **Transport**: TLS with `rustls` and `webpki-roots`; optional SOCKS5 proxy (e.g. Tor at `127.0.0.1:9050`). A certificate that fails the CA check (`net::Verifier`) is read with `x509-cert` (`certs::CertInfo::read`: subject and issuer with control characters replaced and cut, validity dates, SHA-256) and judged by the one `CertStore` every `Target` of the app carries: accepted if the user trusted it (and it is in date, unless trusted while expired), refused if rejected, else kept in the store's `pending` list and the handshake fails (`ConnError::Undecided`). A client refused for its certificate does not reconnect until a decision changes (the store's `generation`). The app shows pending certificates and writes decisions to the store, lasting ones also to `settings.json` (`Settings::certs`).
 2. **SPV**: `spv::checkpoint(chain)` gives mainnet a checkpoint (every 2016th block hash up to a height C, and the header at C); headers after C must extend it under the consensus rules (links, proof of work, difficulty), headers before C must link to a listed hash. Other networks have no checkpoint.
 3. **Merkle proofs**: a confirmation counts when the transaction's merkle branch leads to the checked header's root; otherwise the transaction is reported as `TxStatus::Mempool`. A branch that fails twice against the same checked header (once could be a reorg the headers have not caught up with) is sent once as `ChainEvent::BadProof`, which the wallet turns into a security alert naming the server; the server stays connected.
 4. **Servers** (`chain::multi`): one server, *Split* (each address asked of one server) or *Compare*. Decoy addresses are built but the app sets `decoys_per_address: 0`.

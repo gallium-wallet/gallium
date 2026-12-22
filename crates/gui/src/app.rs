@@ -26,10 +26,10 @@ use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, BumpDialog,
-    ChartPoint, ChartTick, Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog,
-    KeychainInfo, MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog,
-    ServerRow, SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab,
-    WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    CertDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow, CosignDialog, Field, FlowCard,
+    ImportKeysDialog, KeychainInfo, MainWindow, MessageDialog, MsKey, NewWalletDialog, RecvRow,
+    ReviewDialog, ServerRow, SettingsDialog, SignStep, TxDialog, WalletFileRow, WalletInfoDialog,
+    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, WalletFile, WalletId};
@@ -148,6 +148,8 @@ macro_rules! with_app {
         }
     }};
 }
+
+mod certs;
 
 /// Per-wallet state of the main window's forms, filters and selections:
 /// saved when switching away from a wallet tab and restored on return.
@@ -611,6 +613,13 @@ pub struct App {
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
+    /// Decisions on server certificates, shared by every connection.
+    certs: std::sync::Arc<gallium_chain::certs::CertStore>,
+    /// The certificate being asked about, and its dialog.
+    cert_dialog: Option<(CertDialog, gallium_chain::certs::CertInfo)>,
+    certs_dialog: Option<CertsDialog>,
+    /// Certificates decided on this session (shown in the list).
+    cert_seen: Vec<gallium_chain::certs::CertInfo>,
     alerts_dialog: Option<AlertsDialog>,
     /// The session of each row in the alerts window.
     alert_sessions: Vec<usize>,
@@ -661,6 +670,19 @@ pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
 
 /// Creates the main window and controller and shows the window.
 /// `shot`: headless screenshots; starts with one fresh wallet, no dialogs.
+/// The settings window's note on a server's certificates: "trusted",
+/// "rejected", both, or "" when nothing is decided.
+fn cert_note(certs: &[crate::settings::KnownCert], srv: &Server) -> String {
+    let server = format!("{}:{}", srv.host, srv.port);
+    let mine = || certs.iter().filter(|c| c.server == server);
+    match (mine().any(|c| c.trusted), mine().any(|c| !c.trusted)) {
+        (true, true) => "trusted, rejected".into(),
+        (true, false) => "trusted".into(),
+        (false, true) => "rejected".into(),
+        (false, false) => String::new(),
+    }
+}
+
 pub fn start(
     demo: bool,
     shot: bool,
@@ -704,6 +726,10 @@ pub fn start(
             sweep_coins: Vec::new(),
             sweep: None,
             about: None,
+            certs: certs::store(&settings),
+            cert_dialog: None,
+            certs_dialog: None,
+            cert_seen: Vec::new(),
             settings: settings.clone(),
             settings_dialog: None,
             alerts_dialog: None,
@@ -1025,6 +1051,7 @@ impl App {
             }
             "settings" => self.open_settings(),
             "alerts" => self.open_alerts(),
+            "certs" => self.open_certs(),
             "about" => {
                 let d = self
                     .about
@@ -1139,7 +1166,7 @@ impl App {
                 host: srv.host.clone(),
                 port: srv.port,
                 tls: srv.tls,
-                pin: srv.cert.clone(),
+                certs: self.certs.clone(),
                 proxy: proxy.clone(),
                 isolation: String::new(),
             })
@@ -2039,14 +2066,6 @@ impl App {
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
-            let pins = s.client.learned_pins();
-            if !pins.is_empty() && !s.wallet.borrow().demo {
-                let chain = s.wallet.borrow().chain;
-                for (server, pin) in pins {
-                    self.pin_certificate(chain, &server, pin);
-                }
-            }
-            let s = &mut self.sessions[i];
             if s.dirty()
                 && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS)
                 && !self.signer.saving(&s.file)
@@ -2055,6 +2074,8 @@ impl App {
                 self.signer.call(req, p);
             }
         }
+        // Certificates the connections (and one-shot lookups) wait on.
+        self.ask_certs();
         if self
             .alerts_dialog
             .as_ref()
@@ -6000,7 +6021,7 @@ impl App {
                     port: s.port as i32,
                     tls: s.tls,
                     network: s.network.as_str().into(),
-                    cert: s.cert.clone().unwrap_or_default().into(),
+                    cert: cert_note(&st.certs, s).into(),
                 })
                 .collect::<Vec<_>>(),
         ));
@@ -6064,7 +6085,7 @@ impl App {
                 port: r.port as u16,
                 tls: r.tls,
                 network: r.network.to_string(),
-                cert: Some(r.cert.to_string()).filter(|c| !c.is_empty()),
+                cert: None,
             })
             .collect();
         if let Err(e) = Proxy::parse(&d.get_tor_proxy()) {
@@ -6088,6 +6109,7 @@ impl App {
             decoys: self.settings.decoys,
             privacy_key: self.settings.privacy_key.clone(),
             default_servers: self.settings.default_servers,
+            certs: self.settings.certs.clone(),
         };
         match st.save() {
             Ok(_) => {
@@ -6104,10 +6126,7 @@ impl App {
                 st.servers_for(c.name()),
                 self.settings.servers_for(c.name()),
             );
-            a.len() != b.len()
-                || a.iter()
-                    .zip(&b)
-                    .any(|(a, b)| !a.same_endpoint(b) || a.cert != b.cert)
+            a.len() != b.len() || a.iter().zip(&b).any(|(a, b)| !a.same_endpoint(b))
         }) || st.tor_proxy != self.settings.tor_proxy
             || st.split_addresses != self.settings.split_addresses;
         self.unit
@@ -6130,29 +6149,6 @@ impl App {
             }
         }
         self.refresh();
-    }
-
-    /// Saves the certificate a client pinned on first use with that
-    /// server ("host:port") of its network.
-    fn pin_certificate(&mut self, chain: Chain, server: &str, pin: String) {
-        let Some(srv) = self
-            .settings
-            .servers
-            .iter_mut()
-            .find(|s| s.network == chain.name() && format!("{}:{}", s.host, s.port) == server)
-        else {
-            return;
-        };
-        if !srv.tls || srv.cert.as_ref() == Some(&pin) {
-            return;
-        }
-        if srv.cert.is_some() {
-            // A client made before a change: it pinned what it saw first,
-            // and the saved pin stays.
-            return;
-        }
-        srv.cert = Some(pin);
-        let _ = self.settings.save();
     }
 
     fn open_alerts(&mut self) {
@@ -6679,7 +6675,7 @@ impl App {
                 port: 50002,
                 tls: true,
                 network: "Mainnet".into(),
-                cert: Some("ab".repeat(32)),
+                cert: None,
             },
             Server {
                 host: "10.0.0.5".into(),
@@ -6699,6 +6695,16 @@ impl App {
         self.settings
             .servers
             .extend(crate::settings::default_servers());
+        self.settings.certs = vec![crate::settings::KnownCert {
+            server: "electrum.example.org:50002".into(),
+            fingerprint: "ab".repeat(32),
+            trusted: true,
+            expired_ok: false,
+            subject: "CN=electrum.example.org".into(),
+            issuer: "CN=electrum.example.org".into(),
+            not_after: 1_900_000_000,
+            decided: 1_766_000_000,
+        }];
         self.open_settings();
     }
 

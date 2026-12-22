@@ -401,10 +401,6 @@ impl ChainSource for MultiClient {
         }
     }
 
-    fn learned_pins(&self) -> Vec<(String, String)> {
-        self.servers.iter().flat_map(|s| s.learned_pins()).collect()
-    }
-
     fn decoys(&self) -> Vec<(u64, ScriptBuf)> {
         self.decoys.lock().map(|g| g.clone()).unwrap_or_default()
     }

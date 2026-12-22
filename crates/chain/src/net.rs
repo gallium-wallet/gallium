@@ -7,9 +7,10 @@
 //!   the wallets cannot be linked by exit or server; proxies that need no
 //!   login just pick "none".
 //! - TLS (rustls, Mozilla's roots): a certificate a CA vouches for is
-//!   accepted. Most Electrum servers use self-signed ones: such a
-//!   certificate is pinned the first time (its SHA-256 is reported back,
-//!   for the app to save) and from then on only that one is accepted.
+//!   accepted. Any other one (most Electrum servers use self-signed ones,
+//!   or an expired one) is accepted only as the user decided, in the
+//!   `CertStore` the target carries (see `certs`); one not decided on
+//!   fails the connection and waits there for the user.
 //!
 //! What the server says is checked anyway (see `electrum.rs`): TLS and Tor
 //! are for privacy and against tampering in transit, not for trust.
@@ -20,14 +21,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bitcoin::hashes::{Hash, sha256};
-use bitcoin::hex::{DisplayHex, FromHex};
+use bitcoin::hex::DisplayHex;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme,
+    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore,
+    SignatureScheme,
 };
+
+pub use crate::certs::CertStore;
+use crate::certs::{CertInfo, CertProblem, Verdict};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Tor may take a while to build a circuit (onion services especially).
@@ -107,8 +112,9 @@ pub struct Target {
     pub host: String,
     pub port: u16,
     pub tls: bool,
-    /// SHA-256 of the pinned certificate (hex), if one was pinned.
-    pub pin: Option<String>,
+    /// The user's decisions on certificates no CA vouches for (shared by
+    /// all connections).
+    pub certs: Arc<CertStore>,
     pub proxy: Option<Proxy>,
     /// SOCKS credentials when the proxy has none configured (Tor circuit
     /// isolation); one per client.
@@ -121,10 +127,45 @@ pub struct Conn {
     pub reader: Box<dyn Read + Send>,
     pub writer: Box<dyn Write + Send>,
     pub sock: TcpStream,
-    /// Shown in the status line, e.g. "TLS, pinned certificate · via Tor".
+    /// Shown in the status line, e.g. "TLS, trusted certificate · via Tor".
     pub summary: String,
-    /// A certificate seen for the first time (SHA-256 hex): to be pinned.
-    pub new_pin: Option<String>,
+}
+
+/// Why `connect` failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnError {
+    /// The certificate needs the user's decision (it waits in the store).
+    Undecided,
+    /// The user rejected the certificate.
+    Rejected,
+    Other(String),
+}
+
+impl std::fmt::Display for ConnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            ConnError::Undecided => {
+                write!(
+                    f,
+                    "the server's TLS certificate is not verified: waiting for your decision"
+                )
+            }
+            ConnError::Rejected => write!(f, "you rejected the server's TLS certificate"),
+            ConnError::Other(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<String> for ConnError {
+    fn from(e: String) -> Self {
+        ConnError::Other(e)
+    }
+}
+
+impl From<&str> for ConnError {
+    fn from(e: &str) -> Self {
+        ConnError::Other(e.into())
+    }
 }
 
 impl Conn {
@@ -133,14 +174,15 @@ impl Conn {
     }
 }
 
-pub fn connect(t: &Target) -> Result<Conn, String> {
+pub fn connect(t: &Target) -> Result<Conn, ConnError> {
     let sock = match &t.proxy {
         Some(p) => socks5(p, &t.host, t.port, &t.isolation)?,
         None if is_onion(&t.host) => {
             return Err(format!(
                 "{} is a Tor onion service: set the SOCKS5 proxy (Tor) in Settings",
                 t.host
-            ));
+            )
+            .into());
         }
         None => direct(&t.host, t.port)?,
     };
@@ -162,19 +204,12 @@ pub fn connect(t: &Target) -> Result<Conn, String> {
             writer: Box::new(sock.try_clone().map_err(|e| e.to_string())?),
             sock,
             summary,
-            new_pin: None,
         });
     }
     let (tls, seen) = tls_handshake(t, sock.try_clone().map_err(|e| e.to_string())?)?;
-    let (summary, new_pin) = match seen {
-        Some(Seen { ca_valid: true, .. }) => (format!("TLS{via}"), None),
-        Some(Seen { fingerprint, .. }) if t.pin.as_deref() == Some(&fingerprint) => {
-            (format!("TLS, pinned certificate{via}"), None)
-        }
-        Some(Seen { fingerprint, .. }) => (
-            format!("TLS, self-signed certificate pinned now{via}"),
-            Some(fingerprint),
-        ),
+    let summary = match seen {
+        Some(Seen { ca_valid: true }) => format!("TLS{via}"),
+        Some(Seen { ca_valid: false }) => format!("TLS, certificate you trusted{via}"),
         None => return Err("TLS: no certificate".into()),
     };
     sock.set_read_timeout(Some(TLS_POLL))
@@ -185,7 +220,6 @@ pub fn connect(t: &Target) -> Result<Conn, String> {
         writer: Box::new(TlsWriter(shared)),
         sock,
         summary,
-        new_pin,
     })
 }
 
@@ -302,7 +336,6 @@ pub struct Tls {
 
 #[derive(Clone, Debug, Default)]
 struct Seen {
-    fingerprint: String,
     ca_valid: bool,
 }
 
@@ -312,15 +345,38 @@ pub fn fingerprint(der: &[u8]) -> String {
         .to_lower_hex_string()
 }
 
-/// Accepts what a CA vouches for, else the pinned certificate, else (no
-/// pin yet) any: that one is then pinned. Handshake signatures are always
-/// checked against the certificate's key.
+/// What the CA check's refusal means for the user.
+fn ca_problem(e: &rustls::Error) -> CertProblem {
+    match e {
+        rustls::Error::InvalidCertificate(c) => match c {
+            CertificateError::UnknownIssuer => CertProblem::UnknownIssuer,
+            CertificateError::Expired | CertificateError::ExpiredContext { .. } => {
+                CertProblem::Expired
+            }
+            CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => {
+                CertProblem::NotYetValid
+            }
+            CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+                CertProblem::OtherName
+            }
+            other => CertProblem::Invalid(format!("{other:?}")),
+        },
+        other => CertProblem::Invalid(other.to_string()),
+    }
+}
+
+/// Accepts what a CA vouches for, else what the user trusted (see
+/// `certs`); anything else fails the handshake and waits in the store.
+/// Handshake signatures are always checked against the certificate's key.
 #[derive(Debug)]
 struct Verifier {
     webpki: Arc<WebPkiServerVerifier>,
-    pin: Option<[u8; 32]>,
+    /// "host:port", as decisions are kept.
+    server: String,
+    certs: Arc<CertStore>,
     provider: Arc<CryptoProvider>,
     seen: Arc<Mutex<Option<Seen>>>,
+    verdict: Arc<Mutex<Option<Verdict>>>,
 }
 
 impl ServerCertVerifier for Verifier {
@@ -332,21 +388,31 @@ impl ServerCertVerifier for Verifier {
         ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let fp = sha256::Hash::hash(end_entity.as_ref()).to_byte_array();
-        let ca_valid = self
+        let ca = self
             .webpki
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp, now)
-            .is_ok();
+            .verify_server_cert(end_entity, intermediates, server_name, ocsp, now);
         if let Ok(mut s) = self.seen.lock() {
             *s = Some(Seen {
-                fingerprint: fp.to_lower_hex_string(),
-                ca_valid,
+                ca_valid: ca.is_ok(),
             });
         }
-        match self.pin {
-            _ if ca_valid => Ok(ServerCertVerified::assertion()),
-            Some(pin) if pin != fp => Err(rustls::Error::General(CERT_CHANGED.into())),
-            _ => Ok(ServerCertVerified::assertion()),
+        let Err(e) = ca else {
+            return Ok(ServerCertVerified::assertion());
+        };
+        let info = CertInfo::read(
+            &self.server,
+            end_entity.as_ref(),
+            fingerprint(end_entity.as_ref()),
+            Some(ca_problem(&e)),
+            now.as_secs(),
+        );
+        let verdict = self.certs.check(info);
+        if let Ok(mut v) = self.verdict.lock() {
+            *v = Some(verdict);
+        }
+        match verdict {
+            Verdict::Accept => Ok(ServerCertVerified::assertion()),
+            Verdict::Ask | Verdict::Rejected => Err(rustls::Error::General(UNDECIDED.into())),
         }
     }
 
@@ -393,9 +459,9 @@ pub fn ring_provider() -> CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
-const CERT_CHANGED: &str = "the server's TLS certificate is not the one pinned on first use";
+const UNDECIDED: &str = "certificate not accepted";
 
-fn tls_handshake(t: &Target, mut sock: TcpStream) -> Result<(Tls, Option<Seen>), String> {
+fn tls_handshake(t: &Target, mut sock: TcpStream) -> Result<(Tls, Option<Seen>), ConnError> {
     let provider = Arc::new(ring_provider());
     let roots = Arc::new(RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -403,16 +469,15 @@ fn tls_handshake(t: &Target, mut sock: TcpStream) -> Result<(Tls, Option<Seen>),
     let webpki = WebPkiServerVerifier::builder_with_provider(roots, provider.clone())
         .build()
         .map_err(|e| e.to_string())?;
-    let pin = match &t.pin {
-        Some(h) => Some(<[u8; 32]>::from_hex(h).map_err(|_| "bad pinned certificate hash")?),
-        None => None,
-    };
     let seen = Arc::new(Mutex::new(None));
+    let verdict = Arc::new(Mutex::new(None));
     let verifier = Verifier {
         webpki,
-        pin,
+        server: format!("{}:{}", t.host, t.port),
+        certs: t.certs.clone(),
         provider: provider.clone(),
         seen: seen.clone(),
+        verdict: verdict.clone(),
     };
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -426,13 +491,10 @@ fn tls_handshake(t: &Target, mut sock: TcpStream) -> Result<(Tls, Option<Seen>),
         .map_err(|e| e.to_string())?;
     while conn.is_handshaking() {
         if let Err(e) = conn.complete_io(&mut sock) {
-            let text = e.to_string();
-            return Err(if text.contains(CERT_CHANGED) {
-                format!(
-                    "{CERT_CHANGED}. If its operator replaced it, remove the server in Settings and add it again"
-                )
-            } else {
-                format!("TLS: {text}")
+            return Err(match verdict.lock().ok().and_then(|v| *v) {
+                Some(Verdict::Ask) => ConnError::Undecided,
+                Some(Verdict::Rejected) => ConnError::Rejected,
+                _ => format!("TLS: {e}").into(),
             });
         }
     }
@@ -503,9 +565,23 @@ mod tests {
     /// line with "pong". Returns its port and the certificate's hash.
     fn tls_server() -> (u16, String) {
         let ck = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let der = ck.cert.der().clone();
+        tls_server_with(ck.cert, ck.key_pair)
+    }
+
+    /// The same with a self-signed certificate that expired in 2001.
+    fn expired_tls_server() -> (u16, String) {
+        let mut params = rcgen::CertificateParams::new(vec!["localhost".into()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(2000, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2001, 1, 1);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+        tls_server_with(cert, key)
+    }
+
+    fn tls_server_with(cert: rcgen::Certificate, key: rcgen::KeyPair) -> (u16, String) {
+        let der = cert.der().clone();
         let fp = fingerprint(&der);
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der()));
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
         let config = Arc::new(
             ServerConfig::builder_with_provider(Arc::new(ring_provider()))
                 .with_safe_default_protocol_versions()
@@ -537,12 +613,12 @@ mod tests {
         (port, fp)
     }
 
-    fn target(port: u16, tls: bool, pin: Option<String>) -> Target {
+    fn target(port: u16, tls: bool, certs: &Arc<CertStore>) -> Target {
         Target {
             host: "127.0.0.1".into(),
             port,
             tls,
-            pin,
+            certs: certs.clone(),
             proxy: None,
             isolation: "x".into(),
         }
@@ -559,23 +635,68 @@ mod tests {
     }
 
     #[test]
-    fn self_signed_certificates_are_pinned_on_first_use() {
+    fn unverified_certificates_wait_for_a_decision() {
+        use crate::certs::{CertProblem, Decision};
         let (port, fp) = tls_server();
-        // First use: accepted, and its hash reported for pinning.
-        let c = connect(&target(port, true, None)).unwrap();
-        assert_eq!(c.new_pin.as_deref(), Some(fp.as_str()));
-        assert!(c.summary.contains("pinned now"), "{}", c.summary);
+        let server = format!("127.0.0.1:{port}");
+        let certs = CertStore::new();
+        // Not accepted silently: the connection fails and the certificate
+        // waits, with what the user needs to decide.
+        let e = connect(&target(port, true, &certs)).err().unwrap();
+        assert_eq!(e, ConnError::Undecided);
+        let p = certs.pending();
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            (p[0].server.as_str(), p[0].fingerprint.as_str()),
+            (server.as_str(), fp.as_str())
+        );
+        assert_eq!(p[0].problems, vec![CertProblem::SelfSigned]);
+        assert!(
+            p[0].subject.contains("CN=") && p[0].subject == p[0].issuer,
+            "{p:?}"
+        );
+        assert!(p[0].not_before < p[0].not_after && !p[0].was_trusted);
+        // Trusted: accepted, and said so.
+        certs.decide(&server, &fp, Some(Decision::Trust { expired_ok: false }));
+        let c = connect(&target(port, true, &certs)).unwrap();
+        assert_eq!(c.summary, "TLS, certificate you trusted");
         assert_eq!(ping(c), "pong\n");
-        // Pinned: accepted quietly.
-        let c = connect(&target(port, true, Some(fp.clone()))).unwrap();
-        assert_eq!(c.new_pin, None);
-        assert_eq!(c.summary, "TLS, pinned certificate");
-        assert_eq!(ping(c), "pong\n");
-        // Another certificate than the pinned one: refused.
-        let e = connect(&target(port, true, Some("00".repeat(32))))
-            .err()
-            .unwrap();
-        assert!(e.contains("not the one pinned"), "{e}");
+        // Rejected: refused, and not asked about again.
+        certs.decide(&server, &fp, Some(Decision::Reject));
+        let e = connect(&target(port, true, &certs)).err().unwrap();
+        assert_eq!(e, ConnError::Rejected);
+        assert!(certs.pending().is_empty());
+        // Trust is per certificate: another server's (another key) asks.
+        let (other, _) = tls_server();
+        let e = connect(&target(other, true, &certs)).err().unwrap();
+        assert_eq!(e, ConnError::Undecided);
+    }
+
+    #[test]
+    fn expired_certificates_are_asked_about_again() {
+        use crate::certs::{CertProblem, Decision};
+        let (port, fp) = expired_tls_server();
+        let server = format!("127.0.0.1:{port}");
+        let certs = CertStore::new();
+        assert_eq!(
+            connect(&target(port, true, &certs)).err(),
+            Some(ConnError::Undecided)
+        );
+        let p = certs.pending();
+        assert_eq!(
+            p[0].problems,
+            vec![CertProblem::SelfSigned, CertProblem::Expired]
+        );
+        // Trusted while it was in date (as if): expired now, asked again.
+        certs.decide(&server, &fp, Some(Decision::Trust { expired_ok: false }));
+        assert_eq!(
+            connect(&target(port, true, &certs)).err(),
+            Some(ConnError::Undecided)
+        );
+        assert!(certs.pending()[0].was_trusted);
+        // Trusted knowing it expired: accepted.
+        certs.decide(&server, &fp, Some(Decision::Trust { expired_ok: true }));
+        assert!(connect(&target(port, true, &certs)).is_ok());
     }
 
     /// A SOCKS5 proxy that wants a login, checks the request (host name
@@ -625,7 +746,15 @@ mod tests {
             host: "electrum.example.onion".into(),
             port: 50002,
             tls: true,
-            pin: Some(fp),
+            certs: {
+                let c = CertStore::new();
+                c.decide(
+                    "electrum.example.onion:50002",
+                    &fp,
+                    Some(crate::certs::Decision::Trust { expired_ok: false }),
+                );
+                c
+            },
             proxy: Proxy::parse(&format!("127.0.0.1:{proxy}")).unwrap(),
             isolation: "wallet-1".into(),
         };
@@ -634,7 +763,7 @@ mod tests {
         assert_eq!(ping(c), "pong\n");
         // Without the proxy an onion address is not even tried.
         let e = connect(&Target { proxy: None, ..t }).err().unwrap();
-        assert!(e.contains("Tor"), "{e}");
+        assert!(e.to_string().contains("Tor"), "{e}");
     }
 
     #[test]

@@ -346,6 +346,28 @@ fn main() {
             lines.join("\n").as_bytes(),
         );
     }
+    // Certificates: self-signed, expired, and one a CA of its own issued.
+    let ck = rcgen::generate_simple_self_signed(vec!["electrum.example.org".into()])
+        .expect("certificate");
+    put("cert", "self-signed", &[[1u8].as_slice(), ck.cert.der()].concat());
+    let mut p = rcgen::CertificateParams::new(vec!["localhost".into()]).expect("params");
+    p.not_before = rcgen::date_time_ymd(2000, 1, 1);
+    p.not_after = rcgen::date_time_ymd(2001, 1, 1);
+    let key = rcgen::KeyPair::generate().expect("key");
+    let old = p.self_signed(&key).expect("certificate");
+    put("cert", "expired", &[[2u8].as_slice(), old.der()].concat());
+    let mut ca = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+    ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    ca.distinguished_name
+        .push(rcgen::DnType::CommonName, "Test CA");
+    let ca_key = rcgen::KeyPair::generate().expect("key");
+    let ca_cert = ca.self_signed(&ca_key).expect("ca");
+    let leaf = rcgen::CertificateParams::new(vec!["node.example".into()])
+        .expect("params")
+        .signed_by(&key, &ca_cert, &ca_key)
+        .expect("leaf");
+    put("cert", "issued", &[[1u8].as_slice(), leaf.der()].concat());
+
     let _ = ScriptType::ALL;
     println!("corpus written");
 }

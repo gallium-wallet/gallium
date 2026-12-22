@@ -6,14 +6,7 @@
 
 ## 1. Threat scenarios
 
-### Threat 1 — Public Network / MITM on Electrum Connections
-- **Underlying Issue**: `SECURITY.md` S10 (`crates/chain/src/net.rs`, `crates/gui/src/app.rs`).
-- **Severity for Average User**: **Medium** (self-signed servers), **Low** (CA-signed)
-- **Scenario**: A user connects Gallium to a custom or public Electrum server while on an untrusted network (e.g. airport/hotel Wi-Fi, malicious ISP).
-- **Reality**: *Silent TOFU Pinning*: On the initial TLS connection to an Electrum server using a self-signed certificate, Gallium accepts and pins the certificate automatically. It does not display the certificate fingerprint, warn the user, or prompt for confirmation.
-- **Impact**: Only servers with self-signed certificates are affected; CA-signed ones are checked normally. An active network attacker on the user's first connection to such a server is pinned in its place for good, and so gains the powers of a malicious server, no more: on mainnet, confirmations still need a merkle proof against checked headers, so fake *confirmed* payments are not possible. Any server, honest-looking or not, can show fake *unconfirmed* payments; they are marked unconfirmed and not spent by automatic coin selection. Severity: Medium for self-signed servers, Low otherwise.
-
-### Threat 2 — Host Compromise & The "Air-Gap" Illusion
+### Threat 1 — Host Compromise & The "Air-Gap" Illusion
 - **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
 - **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
@@ -31,6 +24,5 @@
 
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
-| **Connecting over public Wi-Fi** | `SECURITY.md` S10 | Man-in-the-middle on initial network connection | Silent pinning of a self-signed server's certificate; the attacker then acts as a malicious server | **Medium** (self-signed), **Low** (CA-signed) |
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |

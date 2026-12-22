@@ -103,22 +103,6 @@ sandbox; **medium** weakens a protection under a stated condition;
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
 
-## Network
-
-### S10 — Self-signed server certificates are pinned silently on first use (medium)
-
-- **Source**: `crates/chain/src/net.rs` (`Verifier::verify_server_cert`:
-  without a pin, a certificate that fails CA checks is accepted and
-  learned), `crates/gui/src/app.rs` (`learned_pins` →
-  `pin_certificate`, no prompt).
-- **Issue**: the first TLS connection to a server without a CA-signed
-  certificate pins whatever certificate it gets, without showing its
-  fingerprint.
-- **Impact**: an attacker on the network at that first connection is
-  pinned in place of the server. What the server says is still verified
-  (txids, parents, SPV on mainnet), so this gives the attacker the
-  powers of a malicious server, not more.
-
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

@@ -19,8 +19,9 @@ One fact, one place: a file links to another instead of repeating it.
   read them) as reported by the author, one dated line per run.
 - `TESTS.md`: automated test suites, emulators, fuzz targets, tested
   invariants, and untested gaps, checked against the code, manifests,
-  and build scripts. Facts only: no test results reported by people, no
-  plans. When tests are added, modified, or removed, update this file in
+  and build scripts. Facts only: no test results reported by people
+  (except the author's manual tests, in their own section, one dated
+  line per test, as reported), no plans. When tests are added, modified, or removed, update this file in
   the same commit.
 - `ARCHITECTURE.md`: the grand design and what sets Gallium apart, the
   system architecture, process boundaries, IPC protocol, crate

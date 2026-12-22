@@ -1,6 +1,6 @@
 # Gallium — Test suites, coverage and gaps
 
-**Rule for this file: it states only facts found in the source code, Cargo manifests, the Makefile, and build scripts.** No test results reported by people, no plans. When tests are added, modified, or removed, or when what is covered changes, update this file in the same commit.
+**Rule for this file: it states only facts found in the source code, Cargo manifests, the Makefile, and build scripts**, except §5, where the project's author's manual tests go as the author reports them, one dated line per test. No other test results reported by people, no plans. When tests are added, modified, or removed, or when what is covered changes, update this file in the same commit.
 
 Real-hardware runs reported by people are in `HARDWARE.md`.
 
@@ -84,3 +84,13 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 7. **Live network**: `lookup::tests::real_server` and `settings::tests::default_servers_answer` are `#[ignore]`d.
 8. **Passport**: no emulator. The signer's QR flows (accounts, multisig key, setup shown, signing, Verify Address) are not run by any test; only the parsers and UR parts in `crates/hw-qr` are.
 9. **Tangem**: no emulator; `crates/hw-tangem` runs against `mock.rs` only (§1), which follows the same reading of Tangem's SDK as the code, so the byte layouts themselves are checked only on a real card.
+
+---
+
+## 5. Manual tests by the author
+
+Tests the author ran by hand, as reported by the author. Runs on hardware wallets and cameras are in `HARDWARE.md`.
+
+| Date | Build | What | Result |
+|---|---|---|---|
+| 2026-12-22 | a5fd6b4 | A new Electrum segwit seed made in Gallium (no extension), restored in Electrum: the same addresses | works |

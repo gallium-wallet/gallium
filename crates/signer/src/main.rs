@@ -886,7 +886,9 @@ fn main() {
                     #[cfg(feature = "cktap")]
                     if let Some(what) = gallium_hw_cktap::identify(c) {
                         println!("{reader}: {what}");
+                        return;
                     }
+                    println!("{reader}: not a card Gallium knows");
                 });
             }
         },

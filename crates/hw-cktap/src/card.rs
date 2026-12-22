@@ -314,6 +314,11 @@ fn digest(parts: &[&[u8]]) -> Message {
     Message::from_digest(sha256::Hash::from_engine(e).to_byte_array())
 }
 
+/// A card's status as its applet select (or `status`) gives it.
+pub fn status_of(data: &[u8]) -> Result<Status, Error> {
+    Ok(Status::read(&Map::read(data)?)?.0)
+}
+
 /// A connection to one card (its applet selected), with the card nonce
 /// the next command needs.
 pub struct Session<L: Link> {

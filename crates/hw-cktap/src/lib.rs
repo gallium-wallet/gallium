@@ -486,9 +486,29 @@ impl Driver for Tapsigner {
 
 /// What a card is, if it is one of Coinkite's (diagnostics): product,
 /// ident, firmware, and its state.
-pub fn identify(card: gallium_nfc::Card) -> Option<String> {
-    let s = Session::open(Box::new(card) as Box<dyn Link>).ok()??;
-    let st = s.status();
+pub fn identify(mut card: gallium_nfc::Card) -> Option<String> {
+    // Coinkite's cards say so in their ATR ("Coinkite"): for those, say
+    // why reading them failed instead of nothing.
+    let ours = card.atr().windows(8).any(|w| w == b"Coinkite");
+    let sel = card.transmit(&gallium_nfc::apdu(
+        0x00,
+        0xA4,
+        0x04,
+        0x00,
+        card::APP_ID,
+        None,
+    ));
+    let reply = match sel {
+        Ok(r) if r.ok() => r,
+        Ok(r) if ours => return Some(format!("Coinkite card; selecting it answered {:04X}", r.sw)),
+        Err(e) if ours => return Some(format!("Coinkite card; selecting it failed: {e}")),
+        _ => return None,
+    };
+    let s = match card::status_of(&reply.data) {
+        Ok(s) => s,
+        Err(e) => return Some(format!("Coinkite card; its status is unreadable: {e}")),
+    };
+    let st = &s;
     let state = match (st.product, &st.path, st.slots) {
         (Product::Satscard, _, Some((a, n))) => format!("slot {a} of {n}"),
         (_, Some(p), _) => format!(

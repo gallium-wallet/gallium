@@ -154,7 +154,7 @@ pub fn identify(link: &mut dyn Link) -> Option<String> {
                 .map(|i| format!(", issuer {i}"))
                 .unwrap_or_default(),
             c.wallets
-                .map(|n| format!(", {n} wallet{}", if n == 1 { "" } else { "s" }))
+                .map(|n| format!(", room for {n} wallet{}", if n == 1 { "" } else { "s" }))
                 .unwrap_or_default(),
         ),
         Ok(Read::AccessCodeSet) => {

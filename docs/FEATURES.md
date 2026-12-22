@@ -550,9 +550,11 @@ carrying a CBOR map each way), over `crates/nfc`.
   alone until it leaves). A card taken off too soon ends the call ("hold
   it there until the signer is done, and try again"). `gallium-signer
   --nfc` lists the readers, the ATR of each card, and names Coinkite
-  cards (product, ident, firmware, slot or path) and Tangem cards
+  cards (product, ident, firmware, slot or path; for a card whose ATR
+  says Coinkite but which cannot be read, why) and Tangem cards
   (`crates/hw-tangem`: card id, firmware, issuer and wallet count read
-  with the default access code, or that an access code is set; nothing
+  with the default access code, or that an access code is set; any other
+  card is "not a card Gallium knows"; nothing
   else of Tangem is used yet).
 - **Checks** on every card: its status (protocol 1; versions and
   addresses shown printable and cut), its certificate chain from its own

@@ -1,8 +1,26 @@
 //! What a camera reads off an air-gapped device: UR codes (animated QR
-//! parts) and the account exports and PSBTs inside them.
+//! parts) and the account exports, multisig keys and PSBTs inside them.
 #![no_main]
 use gallium_hw_qr::ur::{self, Progress, Scanner};
+use gallium_core::types::ScriptType;
 use libfuzzer_sys::fuzz_target;
+
+/// A multisig key read from `m` must be a BIP48 key of its script type
+/// and network, its path as deep as the key.
+fn multisig(t: &str, m: &[u8], net: bitcoin::Network) {
+    for (st, script) in [(ScriptType::P2wshMulti, 2), (ScriptType::P2shP2wshMulti, 1)] {
+        if let Ok(k) = ur::multisig_key(t, m, net, st) {
+            let p: Vec<u32> = k.path.into_iter().map(|c| u32::from(*c)).collect();
+            let h = 0x8000_0000;
+            let coin = if net == bitcoin::Network::Bitcoin { 0 } else { 1 };
+            assert_eq!(p.len(), 4);
+            assert_eq!((p[0], p[1], p[3]), (h | 48, h | coin, h | script));
+            assert!(p[2] >= h);
+            assert_eq!(k.xpub.depth, 4);
+            assert_eq!(k.xpub.network, bitcoin::NetworkKind::from(net));
+        }
+    }
+}
 
 const TYPES: [&str; 6] = [
     "crypto-account",
@@ -24,6 +42,13 @@ fuzz_target!(|data: &[u8]| {
             if let Ok(accounts) = ur::accounts(t, rest, net) {
                 assert!(!accounts.is_empty() && accounts.len() <= ur::MAX_ACCOUNTS);
             }
+            multisig(t, rest, net);
+        }
+        // The JSON inside a `bytes` code, straight.
+        if let Ok(text) = std::str::from_utf8(rest) {
+            for st in [ScriptType::P2wshMulti, ScriptType::P2shP2wshMulti] {
+                let _ = ur::multisig_json(text, bitcoin::Network::Bitcoin, st);
+            }
         }
         let _ = ur::psbt_of(t, rest);
         return;
@@ -38,6 +63,7 @@ fuzz_target!(|data: &[u8]| {
             let (t, m) = s.message().expect("complete");
             assert!(m.len() <= ur::MAX_MESSAGE);
             let _ = ur::accounts(t, m, bitcoin::Network::Bitcoin);
+            multisig(t, m, bitcoin::Network::Bitcoin);
             let _ = ur::psbt_of(t, m);
             break;
         }

@@ -99,8 +99,9 @@ struct MsRow {
     busy: bool,
 }
 
-/// The hardware wallets a multisig key row can read (`MsKey.device`).
-const MS_DEVICES: [&str; 3] = ["bitbox02", "trezor", "ledger"];
+/// The hardware wallets a multisig key row can read (`MsKey.device`; the
+/// same order as the device lists of the keys page in wizards.slint).
+const MS_DEVICES: [&str; 4] = ["bitbox02", "trezor", "ledger", "passport"];
 
 /// Shown when a wizard path that is not wired up yet is finished.
 const PROTOTYPE: &str =
@@ -5109,8 +5110,9 @@ impl App {
     }
 
     /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
-    /// the signer, 2.. a hardware wallet ([`MS_DEVICES`]`[v - 2]`). Its
-    /// seed or device is then checked to give the imported key.
+    /// the signer, 2..=5 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 6 a
+    /// key file here. Its seed or device is then checked to give the
+    /// imported key.
     fn ms_place(&mut self, i: i32, v: i32) {
         let Some(r) = self.ms.get_mut(i as usize) else {
             return;
@@ -5139,7 +5141,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            5 => MsRow {
+            6 => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -5150,7 +5152,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=4 => MsRow {
+            2..=5 => MsRow {
                 source: 3,
                 device: v - 2,
                 status: format!("Read the key: the device must be [{fp}]"),
@@ -5324,7 +5326,7 @@ impl App {
             let device = r.device;
             let path = Self::ms_row_path(&d, r);
             let req = Request::DeviceKey {
-                device: MS_DEVICES[device.clamp(0, 2) as usize].into(),
+                device: MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize].into(),
                 network: chain.name().into(),
                 path,
             };
@@ -5557,7 +5559,7 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
-                    4 => 5,
+                    4 => 6,
                     _ => 0,
                 },
                 own_file: r.own_file,
@@ -5689,7 +5691,8 @@ impl App {
                     let k = gallium_core::multisig::parse_key(r.key.as_deref()?).ok()?;
                     Some((
                         k.fingerprint.to_string(),
-                        MS_DEVICES[r.device.clamp(0, 2) as usize].to_string(),
+                        MS_DEVICES[r.device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize]
+                            .to_string(),
                     ))
                 })
                 .collect();

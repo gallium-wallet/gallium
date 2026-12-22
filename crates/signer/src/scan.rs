@@ -190,6 +190,15 @@ pub fn psbt_images(psbt: &[u8]) -> Vec<Image> {
         .collect()
 }
 
+/// The QR codes of `data` (a multisig setup file) as `bytes` images, in
+/// the order to show them, like [`psbt_images`].
+pub fn bytes_images(data: &[u8]) -> Vec<Image> {
+    gallium_hw_qr::ur::bytes_parts(data, FRAGMENT, extra(data.len()))
+        .iter()
+        .map(|p| crate::qr::coarse(p))
+        .collect()
+}
+
 /// Bytes per animated QR code: small enough for a phone-sized camera to
 /// read off a laptop screen.
 const FRAGMENT: usize = 60;

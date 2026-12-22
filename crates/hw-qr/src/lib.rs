@@ -17,6 +17,10 @@ pub struct Profile {
     pub export: &'static str,
     /// The device's menu steps to sign a transaction it is shown.
     pub sign: &'static str,
+    /// The device's menu steps to show its multisig (BIP48) key.
+    pub multisig_export: &'static str,
+    /// What the device does with a multisig setup it is shown.
+    pub multisig_import: &'static str,
 }
 
 pub const PASSPORT: Profile = Profile {
@@ -26,6 +30,10 @@ pub const PASSPORT: Profile = Profile {
     // a quarter of the codes of Sparrow's six (multisig included).
     export: "Manage Account\n→ Connect Wallet → Envoy\n(or Sparrow → Single-sig\n→ QR Code).",
     sign: "Sign with QR Code.",
+    // `flows/connect_wallet_flow.py`: after the key, Passport asks for the
+    // setup at once (Sparrow, Nunchuk and Keeper alike).
+    multisig_export: "Manage Account\n→ Connect Wallet → Sparrow\n→ Multisig → QR Code.",
+    multisig_import: "Import from QR\n(or Settings → Multisig\n→ Import).",
 };
 
 pub const PROFILES: &[&Profile] = &[&PASSPORT];

@@ -95,9 +95,11 @@ impl Policy {
             self.threshold,
             self.keys.len()
         );
+        // `m/` included: Passport checks the path's slashes against the
+        // key's depth (`multisig_wallet.py`, `check_xpub`).
         for k in &self.keys {
             out += &format!(
-                "\nDerivation: {}\n{}: {}\n",
+                "\nDerivation: m/{}\n{}: {}\n",
                 k.path,
                 k.fingerprint.to_string().to_uppercase(),
                 k.xpub
@@ -224,6 +226,8 @@ mod tests {
         let p = Policy::new(2, keys, ScriptType::P2wshMulti, bitcoin::Network::Bitcoin).unwrap();
         let file = p.setup_file("A very long vault name indeed");
         assert!(file.contains("Name: A very long vault na\n"));
+        assert!(file.contains("\nDerivation: m/48'/0'/0'/2'\n"));
+        assert!(file.contains("\nFormat: P2WSH\n"));
         let back = crate::multisig::parse_import(&file, bitcoin::Network::Bitcoin).unwrap();
         assert_eq!(back.policy.descriptor(), p.descriptor());
         assert_eq!(back.name.as_deref(), Some("A very long vault na"));

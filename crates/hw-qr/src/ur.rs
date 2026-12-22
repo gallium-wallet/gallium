@@ -9,6 +9,8 @@
 //!   account), or `bytes` holding Coldcard-style JSON.
 //! - [`psbt_parts`] / [`psbt_of`] carry PSBTs both ways (`crypto-psbt`; the
 //!   newer `psbt` type is read too).
+//! - [`multisig_key`] reads a device's multisig (BIP48) key export;
+//!   [`bytes_parts`] shows it the multisig's setup file.
 //!
 //! What a camera reads is hostile input: sizes are capped before anything
 //! is allocated, and every key that comes out is checked (network, depth,
@@ -20,6 +22,7 @@ use minicbor::Decoder;
 use minicbor::data::Type;
 
 use gallium_core::device::{Account, AccountXpub};
+use gallium_core::multisig::MultiKey;
 use gallium_core::types::ScriptType;
 
 /// Longest message accepted (a PSBT with many inputs fits easily).
@@ -47,6 +50,8 @@ pub enum UrError {
     Network { got: String, want: String },
     #[error("no accounts in this export")]
     Empty,
+    #[error("a single-signature export: choose Multisig on the device")]
+    SingleSig,
 }
 
 fn bad(e: impl std::fmt::Display) -> UrError {
@@ -183,15 +188,25 @@ fn check_part(payload: &str, total: usize) -> Result<u64, UrError> {
 /// plain parts first, then as many mixed ones as `extra` (a camera that
 /// missed some catches up on those). A small PSBT is one code.
 pub fn psbt_parts(psbt: &[u8], fragment: usize, extra: usize) -> Vec<String> {
-    let mut cbor = Vec::with_capacity(psbt.len() + 5);
+    parts_of("crypto-psbt", psbt, fragment, extra)
+}
+
+/// The QR codes of `data` as a `bytes` message (a multisig setup file for
+/// a device's Import from QR), in the order shown, like [`psbt_parts`].
+pub fn bytes_parts(data: &[u8], fragment: usize, extra: usize) -> Vec<String> {
+    parts_of("bytes", data, fragment, extra)
+}
+
+fn parts_of(ur_type: &'static str, data: &[u8], fragment: usize, extra: usize) -> Vec<String> {
+    let mut cbor = Vec::with_capacity(data.len() + 5);
     // A CBOR byte string: the major type 2 header, then the bytes.
     minicbor::Encoder::new(&mut cbor)
-        .bytes(psbt)
+        .bytes(data)
         .expect("writing to a Vec");
     if cbor.len() <= fragment {
-        return vec![ur::ur::encode(&cbor, &ur::Type::Custom("crypto-psbt")).to_uppercase()];
+        return vec![ur::ur::encode(&cbor, &ur::Type::Custom(ur_type)).to_uppercase()];
     }
-    let Ok(mut enc) = ur::Encoder::new(&cbor, fragment, "crypto-psbt") else {
+    let Ok(mut enc) = ur::Encoder::new(&cbor, fragment, ur_type) else {
         return Vec::new();
     };
     let n = enc.fragment_count() + extra;
@@ -586,6 +601,105 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
     Ok(out)
 }
 
+// ------------------------------------------------------------ multisig
+
+/// A device's multisig cosigner key (BIP48) for `script_type`, from its
+/// export: Passport → Connect Wallet → Sparrow (or Nunchuk, Keeper) →
+/// Multisig gives a `bytes` code of Coldcard's generic multisig JSON.
+pub fn multisig_key(
+    ur_type: &str,
+    cbor: &[u8],
+    network: Network,
+    script_type: ScriptType,
+) -> Result<MultiKey, UrError> {
+    match ur_type {
+        "bytes" => {
+            let data = byte_string(cbor)?;
+            let text = std::str::from_utf8(data).map_err(|_| bad("not text"))?;
+            multisig_json(text, network, script_type)
+        }
+        "crypto-account" | "account" | "crypto-output" | "output" | "crypto-hdkey" | "hdkey" => {
+            Err(UrError::SingleSig)
+        }
+        "crypto-psbt" | "psbt" => Err(UrError::OtherType(ur_type.to_string())),
+        other => Err(UrError::Unsupported(other.to_string())),
+    }
+}
+
+/// Coldcard's generic multisig export, as Passport writes it
+/// (`wallets/multisig_json.py`): the master fingerprint as `xfp`, then per
+/// script type the key and its path, `p2wsh` / `p2wsh_deriv`
+/// (`m/48'/coin'/account'/2'`) and `p2wsh_p2sh` / `p2wsh_p2sh_deriv`
+/// (`…/1'`; Coldcard also writes it `p2sh_p2wsh`). The key must be a
+/// BIP48 key for `network` at that path: a key of another script type
+/// (its SLIP-132 prefix), network or depth is refused.
+pub fn multisig_json(
+    text: &str,
+    network: Network,
+    script_type: ScriptType,
+) -> Result<MultiKey, UrError> {
+    if text.len() > MAX_TEXT * 8 {
+        return Err(UrError::TooLarge);
+    }
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
+    let (names, script): (&[&str], u32) = match script_type {
+        ScriptType::P2wshMulti => (&["p2wsh"], 2),
+        ScriptType::P2shP2wshMulti => (&["p2wsh_p2sh", "p2sh_p2wsh"], 1),
+        other => return Err(UrError::Unsupported(other.label().to_string())),
+    };
+    let found = names.iter().find_map(|n| {
+        let x = v.get(*n)?.as_str()?;
+        let d = v.get(format!("{n}_deriv"))?.as_str()?;
+        Some((x, d))
+    });
+    let Some((x, deriv)) = found else {
+        let single = ["bip44", "bip49", "bip84", "bip86"]
+            .iter()
+            .any(|s| v.get(s).is_some());
+        return Err(if single {
+            UrError::SingleSig
+        } else {
+            bad(format!("no {} key in it", script_type.label()))
+        });
+    };
+    let fingerprint = xfp_of(v.get("xfp").ok_or_else(|| bad("no xfp"))?)?;
+    let (xpub, st) = gallium_core::watch::parse_any_xpub(x).map_err(|e| bad(e.to_string()))?;
+    if st.is_some_and(|st| st != script_type) {
+        return Err(bad("the key is for another script type"));
+    }
+    if xpub.network != NetworkKind::from(network) {
+        return Err(UrError::Network {
+            got: format!("{:?}", xpub.network),
+            want: format!("{network}"),
+        });
+    }
+    let path: DerivationPath = deriv.parse().map_err(|_| bad("deriv"))?;
+    if path.len() != xpub.depth as usize {
+        return Err(bad("path and key disagree"));
+    }
+    let coin = if network == Network::Bitcoin { 0 } else { 1 };
+    let bip48 = match path.as_ref() {
+        [
+            ChildNumber::Hardened { index: 48 },
+            ChildNumber::Hardened { index: c },
+            ChildNumber::Hardened { .. },
+            ChildNumber::Hardened { index: s },
+        ] => *c == coin && *s == script,
+        _ => false,
+    };
+    if !bip48 {
+        return Err(bad(format!(
+            "{path} is not a BIP48 {} path",
+            script_type.label()
+        )));
+    }
+    Ok(MultiKey {
+        fingerprint,
+        path,
+        xpub,
+    })
+}
+
 /// A master fingerprint in JSON: eight hex digits, or the number Coldcard
 /// and Passport keep it as (its bytes little-endian, so `0xD4EEB537` is
 /// `37b5eed4`).
@@ -774,6 +888,132 @@ mod tests {
             .next_part()
             .unwrap();
         assert!(matches!(s.receive(&other), Err(UrError::OtherType(_))));
+    }
+
+    /// Passport's multisig export (`wallets/multisig_json.py`) of a test
+    /// key: `xfp`, then `p2sh`, `p2wsh_p2sh`, `p2wsh` with their paths,
+    /// the keys SLIP-132 (Ypub, Zpub) or plain when `plain`.
+    fn multisig_export(plain: bool, account: u32) -> (String, Fingerprint, Xpub, Xpub) {
+        use bitcoin::bip32::Xpriv;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let m = Xpriv::new_master(Network::Bitcoin, &[7u8; 32]).unwrap();
+        let fp = m.fingerprint(&secp);
+        let at = |p: &str| {
+            let p: DerivationPath = p.parse().unwrap();
+            Xpub::from_priv(&secp, &m.derive_priv(&secp, &p).unwrap())
+        };
+        let (nested, native, p2sh) = (
+            at(&format!("m/48'/0'/{account}'/1'")),
+            at(&format!("m/48'/0'/{account}'/2'")),
+            at("m/45'"),
+        );
+        let show = |x: &Xpub, st| {
+            if plain {
+                x.to_string()
+            } else {
+                gallium_core::backup::slip132(x, st)
+            }
+        };
+        let j = format!(
+            r#"{{"p2sh_deriv":"m/45'","p2sh":"{}","p2wsh_p2sh_deriv":"m/48'/0'/{account}'/1'","p2wsh_p2sh":"{}","p2wsh_deriv":"m/48'/0'/{account}'/2'","p2wsh":"{}","xfp":"{}"}}"#,
+            p2sh,
+            show(&nested, ScriptType::P2shP2wshMulti),
+            show(&native, ScriptType::P2wshMulti),
+            fp.to_string().to_uppercase(),
+        );
+        (j, fp, native, nested)
+    }
+
+    #[test]
+    fn passport_multisig_key() {
+        for plain in [false, true] {
+            let (j, fp, native, nested) = multisig_export(plain, 0);
+            let k = multisig_json(&j, Network::Bitcoin, ScriptType::P2wshMulti).unwrap();
+            assert_eq!((k.fingerprint, k.xpub), (fp, native));
+            assert_eq!(k.path.to_string(), "48'/0'/0'/2'");
+            let k = multisig_json(&j, Network::Bitcoin, ScriptType::P2shP2wshMulti).unwrap();
+            assert_eq!((k.fingerprint, k.xpub), (fp, nested));
+            assert_eq!(k.path.to_string(), "48'/0'/0'/1'");
+            // In a `bytes` code, as Passport shows it.
+            let mut cbor = Vec::new();
+            minicbor::Encoder::new(&mut cbor)
+                .bytes(j.as_bytes())
+                .unwrap();
+            let k = multisig_key("bytes", &cbor, Network::Bitcoin, ScriptType::P2wshMulti).unwrap();
+            assert_eq!(k.xpub, native);
+            assert!(multisig_json(&j, Network::Testnet4, ScriptType::P2wshMulti).is_err());
+            assert!(multisig_json(&j, Network::Bitcoin, ScriptType::P2wpkh).is_err());
+        }
+        // Another account is read at its own path (the signer asks first).
+        let (j, ..) = multisig_export(false, 3);
+        let k = multisig_json(&j, Network::Bitcoin, ScriptType::P2wshMulti).unwrap();
+        assert_eq!(k.path.to_string(), "48'/0'/3'/2'");
+        // Coldcard's spelling of the nested key.
+        let (j, _, _, nested) = multisig_export(true, 0);
+        let c = j.replace("p2wsh_p2sh", "p2sh_p2wsh");
+        let k = multisig_json(&c, Network::Bitcoin, ScriptType::P2shP2wshMulti).unwrap();
+        assert_eq!(k.xpub, nested);
+    }
+
+    #[test]
+    fn passport_multisig_key_refused() {
+        let (j, _, native, nested) = multisig_export(false, 0);
+        let ms = ScriptType::P2wshMulti;
+        // A Ypub (nested) given as the native key.
+        let z = gallium_core::backup::slip132(&native, ScriptType::P2wshMulti);
+        let y = gallium_core::backup::slip132(&nested, ScriptType::P2shP2wshMulti);
+        let swapped = j.replace(&z, &y);
+        assert!(multisig_json(&swapped, Network::Bitcoin, ms).is_err());
+        // A path that does not fit the key, or is no BIP48 path.
+        let bad_path = j.replace("m/48'/0'/0'/2'", "m/48'/0'/0'");
+        assert!(multisig_json(&bad_path, Network::Bitcoin, ms).is_err());
+        let not48 = j.replace("m/48'/0'/0'/2'", "m/84'/0'/0'/2'");
+        assert!(multisig_json(&not48, Network::Bitcoin, ms).is_err());
+        let wrong_script = j.replace("m/48'/0'/0'/2'", "m/48'/0'/0'/1'");
+        assert!(multisig_json(&wrong_script, Network::Bitcoin, ms).is_err());
+        // No xfp; a single-sig export; another code type.
+        let no_xfp = j.replace(r#""xfp""#, r#""xfq""#);
+        assert!(multisig_json(&no_xfp, Network::Bitcoin, ms).is_err());
+        let single = r#"{"xfp":"37B5EED4","bip84":{"deriv":"m/84'/0'/0'","xpub":"x"}}"#;
+        assert_eq!(
+            multisig_json(single, Network::Bitcoin, ms),
+            Err(UrError::SingleSig)
+        );
+        assert_eq!(
+            multisig_key("crypto-account", &[], Network::Bitcoin, ms),
+            Err(UrError::SingleSig)
+        );
+        assert!(multisig_key("crypto-psbt", &[], Network::Bitcoin, ms).is_err());
+        // A private key is never taken.
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let m = bitcoin::bip32::Xpriv::new_master(Network::Bitcoin, &[7u8; 32]).unwrap();
+        let p: DerivationPath = "m/48'/0'/0'/2'".parse().unwrap();
+        let prv = m.derive_priv(&secp, &p).unwrap().to_string();
+        let private = j.replace(&z, &prv);
+        assert!(multisig_json(&private, Network::Bitcoin, ms).is_err());
+    }
+
+    #[test]
+    fn setup_file_round_trip_through_parts() {
+        let text = "Name: Vault\nPolicy: 2 of 3\nFormat: P2WSH\n".repeat(20);
+        let parts = bytes_parts(text.as_bytes(), 60, 3);
+        assert!(parts.len() > 3);
+        assert!(parts.iter().all(|p| p.starts_with("UR:BYTES/")));
+        let mut s = Scanner::new();
+        let mut done = false;
+        for p in &parts {
+            if s.receive(p).unwrap() == Progress::Complete {
+                done = true;
+                break;
+            }
+        }
+        assert!(done);
+        let (t, m) = s.message().unwrap();
+        assert_eq!(t, "bytes");
+        assert_eq!(byte_string(m).unwrap(), text.as_bytes());
+        // A small one is a single code.
+        let one = bytes_parts(b"Name: V", 60, 3);
+        assert_eq!(one.len(), 1);
     }
 
     #[test]

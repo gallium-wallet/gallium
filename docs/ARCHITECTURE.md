@@ -67,7 +67,7 @@ crates/
 ├── hw-trezor/  # Trezor: protocol v1, THP (Safe 7)
 ├── hw-bitbox/  # BitBox02 through bitbox-api
 ├── hw-ledger/  # Ledger through ledger_bitcoin_client (USB HID, or Speculos TCP)
-├── hw-qr/      # UR codes (crypto-psbt, crypto-account), ColdCard-style JSON, Envoy exports
+├── hw-qr/      # UR codes (crypto-psbt, crypto-account, bytes), ColdCard-style JSON, Envoy and multisig key exports
 ├── usb/        # USB HID (system HID library) and raw USB (nusb); the only crate that talks to USB
 ├── camera/     # macOS camera capture and Apple Vision QR detection
 ├── gui/        # Binary `gallium`

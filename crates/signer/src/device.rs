@@ -2065,13 +2065,24 @@ private keys.",
                 return Err(format!("[{fp}] is both a seed here and on a device"));
             }
             crate::hw::check_on(dev)?;
-            if crate::hw::driver(dev).is_none() {
+            if crate::hw::driver(dev).is_none() && gallium_hw_qr::profile(dev).is_none() {
                 return Err(format!(
                     "this signer cannot sign multisig with {}",
                     gallium_core::types::device_name(dev)
                 ));
             }
         }
+        // QR devices learn the multisig from its setup file (USB ones are
+        // told by their drivers when they first sign or show an address).
+        let qr_keys: Vec<(String, &'static gallium_hw_qr::Profile)> = devices
+            .iter()
+            .filter_map(|(fp, dev)| Some((fp.clone(), gallium_hw_qr::profile(dev)?)))
+            .collect();
+        let setup = p.setup_file(&name);
+        let first = wallet
+            .peek_fresh(wallet.keychains()[0].id, false)
+            .map(|a| wallet.addr(a).address.to_string())
+            .unwrap_or_default();
         wallet.key_devices = all_devices.clone();
         let keys: Vec<String> = p
             .keys
@@ -2121,34 +2132,80 @@ private keys.",
         ));
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
-            d.key_file_passwords(
-                call,
-                chain,
-                to_write,
-                Vec::new(),
-                Box::new(move |d, call, pending| {
-                    let mut wallet = wallet;
-                    for k in &pending {
-                        wallet
-                            .key_devices
-                            .insert(k.header.fingerprint.clone(), k.device());
-                    }
-                    d.new_password(
-                        call,
-                        name,
-                        dust,
-                        NewKind::Built {
-                            wallet: Box::new(wallet),
-                            secrets,
-                            seeds,
-                            key_files: pending,
-                        },
-                        None,
-                    )
-                }),
-            )
+            let rest = move |d: &mut Device, call| {
+                d.key_file_passwords(
+                    call,
+                    chain,
+                    to_write,
+                    Vec::new(),
+                    Box::new(move |d, call, pending| {
+                        let mut wallet = wallet;
+                        for k in &pending {
+                            wallet
+                                .key_devices
+                                .insert(k.header.fingerprint.clone(), k.device());
+                        }
+                        d.new_password(
+                            call,
+                            name,
+                            dust,
+                            NewKind::Built {
+                                wallet: Box::new(wallet),
+                                secrets,
+                                seeds,
+                                key_files: pending,
+                            },
+                            None,
+                        )
+                    }),
+                )
+            };
+            if qr_keys.is_empty() {
+                rest(d, call)
+            } else {
+                d.qr_setup(call, qr_keys, setup, first, rest)
+            }
         });
         Ok(())
+    }
+
+    /// A new multisig's setup for the QR devices holding its keys
+    /// (`keys`: fingerprint, device): the setup file as animated `bytes`
+    /// codes for their Import from QR, then its first address as a code
+    /// for their Verify Address; then `then`.
+    fn qr_setup(
+        &mut self,
+        call: u64,
+        keys: Vec<(String, &'static gallium_hw_qr::Profile)>,
+        setup: String,
+        first: String,
+        then: impl FnOnce(&mut Device, u64) + 'static,
+    ) {
+        let Some(p) = keys.first().map(|(_, p)| *p) else {
+            return then(self, call);
+        };
+        let name = p.name;
+        let fps: Vec<String> = keys.iter().map(|(f, _)| format!("[{f}]")).collect();
+        let codes = scan::bytes_images(setup.as_bytes());
+        let hint = format!(
+            "{name} {}: {}\n✓ once it took it.",
+            fps.join(" "),
+            p.multisig_import
+        );
+        self.show_codes(call, "MULTISIG SETUP", &hint, codes, move |d, call| {
+            if first.is_empty() {
+                return then(d, call);
+            }
+            let verify = Page {
+                qr: crate::qr::image(&first),
+                body: format!(
+                    "On {name}: Verify Address,\nthen scan this code.\nIt should find it in\nthis multisig."
+                )
+                .into(),
+                ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
+            };
+            d.pages(call, vec![verify], then)
+        });
     }
 
     /// Asks a password for each seed in `todo` (label, fingerprint,
@@ -2231,11 +2288,9 @@ private keys.",
     ) -> Result<(), String> {
         let chain = Chain::parse(network).ok_or("unknown network")?;
         let (_, dp) = wallets::parse_path(path)?;
-        if gallium_hw_qr::profile(device).is_some() {
-            return Err(format!(
-                "{} as a multisig key comes later: paste its key instead",
-                gallium_core::types::device_name(device)
-            ));
+        if let Some(p) = gallium_hw_qr::profile(device) {
+            crate::hw::check_on(device)?;
+            return self.qr_multisig_key(call, p, chain, dp);
         }
         if crate::hw::is_emulated(device) {
             return Err("the Ledger emulator is for demo wallets only".into());
@@ -2264,6 +2319,86 @@ private keys.",
         Ok(())
     }
 
+    /// A QR device's multisig key, read with the camera from its export.
+    /// It exports the key of its own active account: one other than
+    /// `asked` is shown as a warning and taken only on ✓.
+    fn qr_multisig_key(
+        &mut self,
+        call: u64,
+        p: &'static gallium_hw_qr::Profile,
+        chain: Chain,
+        asked: bitcoin::bip32::DerivationPath,
+    ) -> Result<(), String> {
+        let script_type = match asked.as_ref().get(3) {
+            Some(bitcoin::bip32::ChildNumber::Hardened { index: 2 }) => ScriptType::P2wshMulti,
+            Some(bitcoin::bip32::ChildNumber::Hardened { index: 1 }) => ScriptType::P2shP2wshMulti,
+            _ => {
+                return Err(format!(
+                    "{} gives only BIP48 multisig keys (m/48'/…'/…'/2' or 1'), not {asked}",
+                    p.name
+                ));
+            }
+        };
+        let name = p.name;
+        let intro = text(
+            &name.to_uppercase(),
+            "Multisig key",
+            &format!(
+                "On {name}: {}\n\n✓ opens the camera here.",
+                p.multisig_export
+            ),
+        );
+        self.bring_to_front();
+        self.pages(call, vec![intro], move |d, call| {
+            d.scan(
+                call,
+                &format!("SCAN {}", name.to_uppercase()),
+                &format!("Hold up {name}'s\nmultisig QR code."),
+                move |d, call, kind, data| {
+                    match gallium_hw_qr::ur::multisig_key(&kind, &data, chain.network(), script_type)
+                    {
+                        Ok(k) if k.path == asked => d.qr_multisig_key_read(call, p, k),
+                        Ok(k) => {
+                            let page = warn(text(
+                                "OTHER ACCOUNT",
+                                &format!("{name} [{}]", k.fingerprint),
+                                &format!(
+                                    "Asked for\nm/{asked}\n{name} gave\nm/{}\n(its active account).\n\n✓ takes this one,\n✕ refuses it.",
+                                    k.path
+                                ),
+                            ));
+                            d.pages(call, vec![page], move |d, call| {
+                                d.qr_multisig_key_read(call, p, k)
+                            });
+                        }
+                        Err(e) => {
+                            d.finish(call, failed(format!("{name}'s multisig key: {e}")), None)
+                        }
+                    }
+                },
+            )
+        });
+        Ok(())
+    }
+
+    fn qr_multisig_key_read(
+        &mut self,
+        call: u64,
+        p: &'static gallium_hw_qr::Profile,
+        k: gallium_core::multisig::MultiKey,
+    ) {
+        let body = format!(
+            "Read the multisig key\nof {} [{}].\n\n{} asks for the setup\nnext: Gallium shows it\nonce the wallet is made.",
+            p.name, k.fingerprint, p.name
+        );
+        self.finish(
+            call,
+            Response::SeedKey { key: k.expr() },
+            Some(result(true, &body)),
+        )
+    }
+
+    // ---- sweep
     // ---- sweep
 
     /// Signs a sweep of kept keys (private keys, a brain wallet) after the review; the
@@ -4320,6 +4455,32 @@ private keys.",
             .key_devices
             .get(fp)
             .ok_or("that key is not on a hardware wallet")?;
+        if gallium_hw_qr::profile(dev).is_some() {
+            crate::hw::check_on(dev)?;
+            let name = gallium_core::types::device_name(dev);
+            let body = format!(
+                "{} · {}\n{}\n\n{name} [{fp}] should\nfind it in its multisig.",
+                policy.size(),
+                policy.script_type.label(),
+                path_of(restored, info)
+            );
+            let pages = vec![
+                Page {
+                    qr: crate::qr::image(&s),
+                    body: format!("On {name}: Verify Address,\nthen scan this code.").into(),
+                    ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
+                },
+                address("MULTISIG ADDRESS", "", &s, &body, false),
+            ];
+            self.bring_to_front();
+            self.pages(call, pages, |d, call| {
+                d.reply(call, Response::AddressShown);
+                d.flow = None;
+                d.result_up.set(true);
+                d.dismissed();
+            });
+            return Ok(());
+        }
         let driver = crate::hw::wallet_driver(dev, restored.demo)?.ok_or(format!(
             "this signer cannot talk to {}",
             gallium_core::types::device_name(dev)
@@ -4796,29 +4957,42 @@ private keys.",
         }
         let p = qr.expect("a QR device");
         self.pages(call, pages, move |d, call| {
-            let codes = scan::psbt_images(&psbt.serialize());
-            let hint = format!("{name}: {}\n✓ once it shows its own.", p.sign);
-            let title = format!("SCAN WITH {}", name.to_uppercase());
-            d.show_codes(call, &title, &hint, codes, move |d, call| {
-                d.scan(
-                    call,
-                    "READ SIGNED",
-                    &format!("Hold up {name}'s\nsigned QR code."),
-                    move |d, call, kind, data| {
-                        let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
-                            .map_err(|e| e.to_string())
-                            .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")));
-                        match r {
-                            Ok(signed) => {
-                                d.device_signed(call, wallet, psbt, &signed, &review, &name)
-                            }
-                            Err(e) => d.finish(call, failed(e), None),
-                        }
-                    },
-                )
-            });
+            d.sign_by_qr(call, wallet, psbt, review, p)
         });
         Ok(())
+    }
+
+    /// The reviewed `psbt` to a QR device as animated codes, its signed
+    /// copy read back with the camera; only its signatures for the
+    /// reviewed transaction are kept ([`Device::device_signed`]).
+    fn sign_by_qr(
+        &mut self,
+        call: u64,
+        wallet: WalletId,
+        psbt: Psbt,
+        review: gallium_core::device::Review,
+        p: &'static gallium_hw_qr::Profile,
+    ) {
+        let name = p.name;
+        let codes = scan::psbt_images(&psbt.serialize());
+        let hint = format!("{name}: {}\n✓ once it shows its own.", p.sign);
+        let title = format!("SCAN WITH {}", name.to_uppercase());
+        self.show_codes(call, &title, &hint, codes, move |d, call| {
+            d.scan(
+                call,
+                "READ SIGNED",
+                &format!("Hold up {name}'s\nsigned QR code."),
+                move |d, call, kind, data| {
+                    let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")));
+                    match r {
+                        Ok(signed) => d.device_signed(call, wallet, psbt, &signed, &review, name),
+                        Err(e) => d.finish(call, failed(e), None),
+                    }
+                },
+            )
+        });
     }
 
     /// A multisig wallet's key `fp` on a hardware wallet signs: the signer
@@ -4838,10 +5012,19 @@ private keys.",
             .get(fp)
             .cloned()
             .ok_or("that key is not on a hardware wallet of this wallet")?;
-        let driver = crate::hw::wallet_driver(&dev, restored.demo)?.ok_or(format!(
-            "this signer cannot talk to {} (device {dev:?})",
-            gallium_core::types::device_name(&dev)
-        ))?;
+        let qr = gallium_hw_qr::profile(&dev);
+        let driver = match qr {
+            Some(_) => {
+                crate::hw::check_on(&dev)?;
+                None
+            }
+            None => Some(
+                crate::hw::wallet_driver(&dev, restored.demo)?.ok_or(format!(
+                    "this signer cannot talk to {} (device {dev:?})",
+                    gallium_core::types::device_name(&dev)
+                ))?,
+            ),
+        };
         // The multisig the inputs spend, with that key (a wallet may have
         // several, say native and nested).
         let secp = bitcoin::secp256k1::Secp256k1::verification_only();
@@ -4890,19 +5073,28 @@ private keys.",
             });
             return Ok(());
         }
-        let name = driver.name();
+        let name = gallium_core::types::device_name(&dev);
         let mut pages = review_pages(&review);
         if let Some(last) = pages.pop() {
+            let how = if qr.is_some() {
+                format!("✓ shows it to {name}\nas QR codes.")
+            } else {
+                format!("✓ sends it to {name};\nconfirm there.")
+            };
             pages.push(text(
                 &format!("SIGN ON {}", name.to_uppercase()),
                 &last.big,
-                &format!(
-                    "{}\n\nkey [{fp}] of {}\n✓ sends it to {name};\nconfirm there.",
-                    last.body,
-                    policy.size()
-                ),
+                &format!("{}\n\nkey [{fp}] of {}\n{how}", last.body, policy.size()),
             ));
         }
+        let Some(driver) = driver else {
+            let p = qr.expect("a QR device");
+            self.pages(call, pages, move |d, call| {
+                d.sign_by_qr(call, wallet, psbt, review, p)
+            });
+            return Ok(());
+        };
+        let name = driver.name();
         let net = self.wallets.get(wallet)?.network();
         let wname = restored.name.clone();
         self.pages(call, pages, move |d, call| {

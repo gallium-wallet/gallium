@@ -236,8 +236,8 @@ fn main() {
         .as_bytes(),
     );
 
-    // UR: an animated PSBT (one code per line), a single code, and a
-    // Coldcard-style JSON export in a `bytes` code.
+    // UR: an animated PSBT (one code per line), a single code, and
+    // Coldcard-style JSON exports (single-sig, multisig) in `bytes` codes.
     {
         let psbt = vec![0x70u8; 700];
         let mut lines = vec![1u8];
@@ -255,6 +255,19 @@ fn main() {
             .bytes(json.as_bytes())
             .expect("vec");
         put("ur", "coldcard-json", &cbor);
+        // Passport's multisig key export (Coldcard's generic multisig JSON).
+        let k = &policy.keys[0];
+        let json = format!(
+            r#"{{"p2wsh_deriv":"{}","p2wsh":"{}","xfp":"{}"}}"#,
+            k.path,
+            k.xpub,
+            k.fingerprint.to_string().to_uppercase()
+        );
+        let mut cbor = vec![3u8 << 1];
+        minicbor::Encoder::new(&mut cbor)
+            .bytes(json.as_bytes())
+            .expect("vec");
+        put("ur", "multisig-json", &cbor);
     }
 
     // Pipe: a session from the app, and the signer's answers.

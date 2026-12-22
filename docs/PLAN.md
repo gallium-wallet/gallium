@@ -8,23 +8,12 @@ here.
 
 ## Passport multisig (agreed 2026-12-22: next)
 
-Passport imports a multisig as a setup (script type, threshold, every
-cosigner's key) from an animated QR code or microSD, then signs its
-PSBTs; Gallium makes that setup file (`core::backup`, Coldcard-style)
-but shows it only as text, and skips Passport's BIP48 entries.
+Built (see `FEATURES.md`, "Multisig" → "On Passport"); still to do:
 
-- Passport's BIP48 key as a multisig key in the wizard: its Connect
-  Wallet → Multisig export (`ur:bytes` JSON, `p2wsh` / `p2wsh_p2sh` with
-  their `_deriv` paths), read with the camera; an account other than the
-  one asked for is shown as a warning and taken only if the user agrees.
-- The setup shown on the signer as animated QR (`ur:bytes`) for
-  Passport's Import from QR (checked against Passport's own format), and
-  saved for microSD; then the first address for Passport to verify.
-  Whether Passport takes it straight after its export or later from its
-  own multisig menu: built, then tried on the author's Passport.
-- Signing multisig PSBTs on Passport (QR both ways); no global xpubs in
-  the PSBT, so Passport checks against the imported setup.
-- Passport as "where is it" for an imported multisig key.
+- The setup file saved for microSD (it is shown as QR codes and as text
+  in Information only).
+- Whether Passport takes the setup straight after its export or later
+  from its own multisig menu: tried on the author's Passport.
 
 ## Electrum seeds (agreed 2026-12-20: must come soon, full support)
 

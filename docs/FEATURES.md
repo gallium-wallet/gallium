@@ -355,8 +355,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 - **Backup / use elsewhere** (`core::backup`, Information window): per
   account its SLIP-132 key for Electrum (zpub/ypub; none for Taproot) and
   descriptor; per multisig each key as Zpub/Ypub, the descriptor and a
-  Coldcard-style setup file (reads back with `parse_import`). Public data
-  only.
+  Coldcard-style setup file (`Derivation: m/…` per key; reads back with
+  `parse_import`). Public data only.
 - Decrypted secrets stay in the signer's memory session-encrypted until
   the wallet is locked or closed, and are zeroized.
 
@@ -365,15 +365,15 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 - **Wizard** ("Multisig vault", its own card in New and Import): Start →
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
+  Trezor, Ledger, Passport; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file.
 - **Import** (`multisig::parse_import`): descriptors (Sparrow, Specter,
   Nunchuk, Bitcoin Core; `/**` too), Coldcard-style setup files (Coldcard,
   Passport, Keystone) and BSMS 1.0 records (first address checked). Each
-  key then says where it is (elsewhere, seed words here, a device, a key
-  file here) and must match at its own path.
+  key then says where it is (elsewhere, seed words here, a device,
+  Passport included, a key file here) and must match at its own path.
 - **Signing**: the signer adds a signature per key it holds and finalizes
   once there are enough; change is ours only if the wallet's own policy
   derives it; inputs are checked in CHECKMULTISIG order. The descriptor is
@@ -389,6 +389,20 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   `<config>/Gallium/signer/ledger.json`. The wallet file's `key_devices`
   (fingerprint → device) is set only by the signer. "Sign on Trezor [fp]"
   and "Show on Trezor [fp]" per device key.
+- **On Passport** (QR, no pipe change): the key is read with the camera
+  from Passport's Manage Account → Connect Wallet → Sparrow → Multisig
+  export (`hw_qr::ur::multisig_key`: a `bytes` code of Coldcard's generic
+  multisig JSON, `p2wsh` / `p2wsh_p2sh` or `p2sh_p2wsh` with their
+  `_deriv` paths; only a BIP48 key of the wizard's script type and
+  network, at a path as deep as the key, is taken). Passport exports its
+  active account: a path other than the one asked for is shown as "OTHER
+  ACCOUNT" and taken only on ✓. When the wallet is made, the signer shows
+  the setup file (`Policy::setup_file`) as animated `bytes` codes for
+  Passport's Import from QR, then the first address as a code for its
+  Verify Address. Signing: review as that key, PSBT out as animated
+  `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
+  as for USB devices. "Show on Passport [fp]": the address as a code for
+  Verify Address. The PSBT carries no global xpubs.
 
 ## Hardware wallets
 
@@ -451,7 +465,8 @@ Emulator suites for BitBox02, Trezor and Ledger are in `TESTS.md` §2.
   fragments rebuilt. Account exports: `crypto-account`, `crypto-output`,
   `crypto-hdkey` (both tag sets) and Coldcard-layout JSON (Passport →
   Sparrow, 46 codes; Passport → Envoy, 11 codes, suggested). Keys checked
-  for network, depth and origin; multisig entries skipped. PSBTs both
+  for network, depth and origin; multisig entries skipped here (read by
+  the multisig wizard, see "Multisig"). PSBTs both
   ways as `crypto-psbt`: 60-byte fragments, low error correction, 250 ms
   per code.
 - **Wizard**: Hardware → Passport → "Open camera on the signer"

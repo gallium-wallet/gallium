@@ -775,7 +775,7 @@ export component WalletWizard inherits Window {
                         }
                         if k.pasted: ComboBox {
                             width: 230px;
-                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Key file here"];
+                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "Key file here"];
                             current-index: k.place;
                             enabled: !k.busy;
                             selected => { root.ms-place(i, self.current-index); }
@@ -807,7 +807,7 @@ export component WalletWizard inherits Window {
                         }
                         if !k.pasted && k.source == 3: ComboBox {
                             width: 230px;
-                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)"];
+                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)"];
                             current-index: k.device;
                             enabled: !k.busy;
                             selected => { root.ms-device(i, self.current-index); }
@@ -1299,7 +1299,7 @@ export component WalletWizard inherits Window {
                     Note {
                         title: root.importing ? "When you click Import" : "When you click Create";
                         text: root.multisig
-                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then."
+                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then. A Passport is shown the setup as QR codes to import (Import from QR), then the first address to verify."
                             : root.source == 0 && root.seed-place == 1
                             ? "Gallium Signer shows the account's first address, then asks for a password for the key file and one for the wallet file. It forgets its copy of the seed afterwards: the key file and your paper are the only copies."
                             : root.source == 0

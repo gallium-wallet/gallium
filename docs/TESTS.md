@@ -8,18 +8,18 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ## 1. Unit tests (`make check`: `packaging/build/check.sh` in the build container)
 
-`#[test]` functions in the workspace: **179**, 2 of them `#[ignore]` (they need the network).
+`#[test]` functions in the workspace: **182**, 2 of them `#[ignore]` (they need the network).
 
 | Crate | Tests | Ignored | What they cover |
 |---|---|---|---|
-| `crates/core` | 48 | 0 | Spending and fee policy limits, the 24-hour limit, mixing prevention, sweep of compressed/uncompressed keys, huge gap limits and address counts refused on restore, setup files and BSMS, address freezing, cosigner PSBT read back as the draft, forged spends of our coins refused, private keys refused without echo, descriptors, compartments, hardware review from public keys and signatures, own transactions surviving a server drop, message signing, cancel, RBF and CPFP, watched addresses, SLIP-132 prefixes, multisig partial signatures, snapshot round trip. |
+| `crates/core` | 48 | 0 | Spending and fee policy limits, the 24-hour limit, mixing prevention, sweep of compressed/uncompressed keys, huge gap limits and address counts refused on restore, setup files (their `Derivation: m/…` lines) and BSMS, address freezing, cosigner PSBT read back as the draft, forged spends of our coins refused, private keys refused without echo, descriptors, compartments, hardware review from public keys and signatures, own transactions surviving a server drop, message signing, cancel, RBF and CPFP, watched addresses, SLIP-132 prefixes, multisig partial signatures, snapshot round trip. |
 | `crates/signer` | 28 | 0 | The devices-off file read (device and feature ids only, camera and NFC included); settings amounts and dates, own receive addresses named in a review (not taken as change), entropy pool mixed with the system's, SLIP-39 word list and reference vectors, seed entry with decoys and completion, PSBT QR parts, the security phrase made once then kept, encrypted / watch-only / multisig / keys wallet files, updates that cannot change keys, vault v1 migration and resealing, key files. |
 | `crates/chain` | 26 | 0 | Electrum script hashes, lookups and unspent checks; decoy generation (fetched, never reported) and split routing; SPV checkpoint, header rules, block 170 merkle branch; SOCKS5 parsing and TLS through it; a certificate no CA vouches for waiting for a decision (shown once, trusted, rejected, forgotten, asked again once expired, accepted expired when trusted so), names from certificates shown without control characters and cut, unreadable certificates, a whole certificate's details (names, alternative names, key, fingerprints matching) and PEM round trip; forged headers refused, unproven confirmations reported unconfirmed and a proof failing twice against the same header reported as a false claim, once; demo chain histories and two wallets sharing it. |
 | `crates/hw-trezor` | 19 | 0 | Transaction inputs/outputs/paths, OP_RETURN, txid byte order, SLIP-132 keys, device failures, THP pairing (CPace, 6-digit code, Elligator2 vectors, low-order keys refused), protobuf packing, v1 wire framing and length limits, device properties. |
 | `crates/pipe` | 15 | 0 | Hello first, version and app-name checks, second hello and old call ids refused, frame round trip and stable wire format, truncated and oversized frames, malformed bodies, rule-breaking calls and garbage ending the session, clean close, end of stream when the signer's pipe closes. |
 | `crates/gui` | 17 | 2 | Certificates pinned by earlier versions kept as trusted, lasting certificate decisions loaded, SHA-256 grouped for display; balance chart steps and axes, bounded rendering of many transactions, script/account lookup, list selection, formatting, old settings getting the test servers, servers turned off kept but not used, pasted transactions. *Ignored:* `lookup::tests::real_server` (needs `GALLIUM_SERVER`), `settings::tests::default_servers_answer` (connects to every default server). |
 | `crates/store` | 7 | 0 | File names, plain and encrypted round trips and failures, Argon2 parameters above the limit refused, a password change leaving no `.bak`, key files, reading v1, vault slots (too many, or too costly, refused). |
-| `crates/hw-qr` | 5 | 0 | `crypto-account` export, PSBT round trip through UR parts, hostile codes, ColdCard-style JSON, Envoy export. |
+| `crates/hw-qr` | 8 | 0 | `crypto-account` export, PSBT round trip through UR parts, hostile codes, ColdCard-style JSON, Envoy export, Passport's multisig key export (SLIP-132 and plain keys, both script types, another account, Coldcard's spelling) and what it refuses (wrong script type, network, depth or path, no `xfp`, single-sig exports, private keys), a setup file round trip through `bytes` parts. |
 | `crates/hw-ledger` | 4 | 0 | APDU frame round trip, status word split, out-of-order reports refused, standard accounts. |
 | `crates/hw` | 3 | 0 | Standard paths, review as one key, multisig signatures checked. |
 | `crates/hw-bitbox` | 2 | 0 | Supported script types, pairing file round trip. |
@@ -53,7 +53,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 | `pipe_signer` | What the signer reads from the app: frames, calls, session rules. |
 | `pipe_app` | What the app reads from the signer. |
 | `psbt` | A PSBT from the app, reviewed and signed as the signer does (single-key wallet, and a 2-of-3 multisig holding two keys), then finalized as the app does after combining. |
-| `ur` | UR codes (animated QR parts) and the account exports and PSBTs inside them. |
+| `ur` | UR codes (animated QR parts) and the account exports, multisig keys and PSBTs inside them; a multisig key read must be a BIP48 key (`48'/coin'/account'/1'` or `2'`) of its network, depth 4. |
 | `spv` | Block headers and checkpoints from a server. |
 | `slip39` | Shamir shares as typed on the signer. |
 | `cert` | A server's TLS certificate read for the user (any bytes): names stay short and free of control characters, problems listed once and in order, self-signed only when issuer is subject; shown in full, every line bounded and free of control characters, the number of lines bounded; PEM framed. |
@@ -73,3 +73,4 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 4. **Signer process (`crates/pipe`)**: the tests use in-memory pipes; none starts a real signer process (`SignerProcess`) or kills one during a call.
 5. **User interface (`crates/gui`, `crates/signer`)**: no tests drive the windows. `make shots` (`packaging/build/shots.sh`) renders every window headlessly to `dist/shots` and `dist/signer-shots`; nothing asserts on the images.
 6. **Live network**: `lookup::tests::real_server` and `settings::tests::default_servers_answer` are `#[ignore]`d.
+7. **Passport**: no emulator. The signer's QR flows (accounts, multisig key, setup shown, signing, Verify Address) are not run by any test; only the parsers and UR parts in `crates/hw-qr` are.

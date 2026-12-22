@@ -292,12 +292,12 @@ global Starts {
     out property <[WizOption]> new-cards: [
         { mark: "GS", title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "Several keys (e.g. 2 of 3) on different devices, signer seeds or with other people; any chosen number of them can spend.", badge: "", enabled: true },
-        Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5],
+        Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5], Devices.all[6],
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
     ];
-    out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 4, 3];
-    out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 0, 0];
+    out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 2, 4, 3];
+    out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 6, 0, 0];
     out property <[WizOption]> import-cards: [
         { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },

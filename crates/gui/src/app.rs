@@ -7138,7 +7138,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 27] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 28] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -7152,7 +7152,7 @@ impl App {
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 7, 1),
-        ("new-keys-empty", false, 8, 3),
+        ("new-keys-empty", false, 9, 3),
         ("sweep-1-start", true, 0, 0),
         ("import-sweep-keys", true, 5, 1),
         ("import-sweep-keys-ready", true, 5, 2),
@@ -7163,6 +7163,7 @@ impl App {
         ("import-brain-sweep", true, 7, 3),
         ("import-satscard", true, 6, 2),
         ("new-hw-tapsigner", false, 6, 2),
+        ("new-hw-tangem", false, 7, 2),
         ("import-ms-keys", true, 1, 1),
         ("import-key-file", true, 0, 1),
         ("new-ms-key-files", false, 1, 1),

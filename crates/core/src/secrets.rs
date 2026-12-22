@@ -13,8 +13,18 @@ use bitcoin::{Network, PrivateKey};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::electrum::SeedType;
+
+/// A saved Electrum seed type; an unknown one is refused.
+fn seed_type(s: Option<&str>) -> Result<Option<SeedType>, String> {
+    s.map(|s| SeedType::parse(s).ok_or_else(|| format!("unknown Electrum seed type {s:?}")))
+        .transpose()
+}
+
 pub struct Secrets {
     pub mnemonic: Option<Zeroizing<String>>,
+    /// The words are an Electrum seed of this type (else BIP39).
+    pub electrum: Option<SeedType>,
     pub master: Option<Xpriv>,
     /// Imported keys; matched to keychains by public key.
     pub imported: Vec<PrivateKey>,
@@ -27,6 +37,8 @@ pub struct Secrets {
 pub struct MoreSeed {
     /// BIP39 words; none for a seed from Shamir shares.
     pub mnemonic: Option<Zeroizing<String>>,
+    /// The words are an Electrum seed of this type.
+    pub electrum: Option<SeedType>,
     pub master: Xpriv,
 }
 
@@ -53,6 +65,10 @@ impl Drop for Secrets {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct SecretsData {
     pub mnemonic: Option<String>,
+    /// Electrum's name for the seed type ([`SeedType::name`]) when the
+    /// words are an Electrum seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electrum: Option<String>,
     pub master: Option<String>,
     pub imported: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -62,6 +78,8 @@ pub struct SecretsData {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct MoreSeedData {
     pub mnemonic: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electrum: Option<String>,
     pub master: String,
 }
 
@@ -98,6 +116,7 @@ impl Secrets {
     pub fn empty() -> Self {
         Secrets {
             mnemonic: None,
+            electrum: None,
             master: None,
             imported: Vec::new(),
             more: Vec::new(),
@@ -118,9 +137,11 @@ impl Secrets {
             if self.master.is_none() {
                 self.master = Some(master);
                 self.mnemonic = other.mnemonic.take();
+                self.electrum = other.electrum.take();
             } else {
                 self.more.push(MoreSeed {
                     mnemonic: other.mnemonic.take(),
+                    electrum: other.electrum.take(),
                     master,
                 });
             }
@@ -132,6 +153,7 @@ impl Secrets {
     pub fn to_data(&self, network: Network) -> SecretsData {
         SecretsData {
             mnemonic: self.mnemonic.as_ref().map(|m| m.to_string()),
+            electrum: self.electrum.map(|t| t.name().to_string()),
             master: self.master.map(|m| m.to_string()),
             imported: self
                 .imported
@@ -147,6 +169,7 @@ impl Secrets {
                 .iter()
                 .map(|m| MoreSeedData {
                     mnemonic: m.mnemonic.as_ref().map(|w| w.to_string()),
+                    electrum: m.electrum.map(|t| t.name().to_string()),
                     master: m.master.to_string(),
                 })
                 .collect(),
@@ -157,6 +180,7 @@ impl Secrets {
         use std::str::FromStr;
         Ok(Secrets {
             mnemonic: d.mnemonic.clone().map(Zeroizing::new),
+            electrum: seed_type(d.electrum.as_deref())?,
             master: d
                 .master
                 .as_deref()
@@ -174,6 +198,7 @@ impl Secrets {
                 .map(|m| {
                     Ok(MoreSeed {
                         mnemonic: m.mnemonic.clone().map(Zeroizing::new),
+                        electrum: seed_type(m.electrum.as_deref())?,
                         master: Xpriv::from_str(&m.master)
                             .map_err(|e| format!("master key: {e}"))?,
                     })

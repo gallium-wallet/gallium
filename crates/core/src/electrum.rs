@@ -526,6 +526,17 @@ pub struct TwoFaKeys {
     pub segwit: bool,
 }
 
+/// The one account of a standard or segwit seed's Electrum wallet: its
+/// path under the master and its script type.
+pub fn account(t: SeedType) -> Option<(DerivationPath, crate::types::ScriptType)> {
+    use crate::types::ScriptType;
+    match t {
+        SeedType::Standard => Some((DerivationPath::master(), ScriptType::P2pkh)),
+        SeedType::Segwit => Some((DerivationPath::from(vec![hardened(0)]), ScriptType::P2wpkh)),
+        _ => None,
+    }
+}
+
 /// What a phrase gives, by its type.
 pub enum Keys {
     /// P2PKH, receive `m/0/*`, change `m/1/*`.

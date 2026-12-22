@@ -164,7 +164,8 @@ pub fn skip_all(found: &mut [Found]) {
     default_ticks(found);
 }
 
-/// Ticks the used accounts; with none, Native SegWit account 0. Single
+/// Ticks the used accounts; with none, Native SegWit account 0 (or the
+/// only account, an Electrum seed's). Single
 /// keys: each key's used types; a key without history, Native SegWit
 /// (legacy if uncompressed).
 pub fn default_ticks(found: &mut [Found]) {
@@ -190,11 +191,12 @@ pub fn default_ticks(found: &mut [Found]) {
         return;
     }
     let any = found.iter().any(Found::used);
+    let only = found.len() == 1;
     for f in found.iter_mut() {
         f.checked = if any {
             f.used()
         } else {
-            f.script == ScriptType::P2wpkh && f.key.account == 0
+            only || (f.script == ScriptType::P2wpkh && f.key.account == 0)
         };
     }
 }

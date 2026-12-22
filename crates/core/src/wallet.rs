@@ -323,6 +323,7 @@ impl Wallet {
             .map_err(|e| WalletError::Derivation(e.to_string()))?;
         let secrets = Secrets {
             mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
+            electrum: None,
             master: Some(master),
             imported: Vec::new(),
             more: Vec::new(),

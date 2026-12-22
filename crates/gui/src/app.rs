@@ -682,6 +682,8 @@ pub struct App {
     wizard: Option<WalletWizard>,
     /// The wizard's seed, kept on the signer, and its network.
     wiz_seed: Option<(SeedId, Chain)>,
+    /// That seed is an Electrum seed: its wallet has its one account.
+    wiz_electrum: bool,
     /// The key files the signer found (all networks).
     key_files: Vec<gallium_pipe::KeyFileInfo>,
     /// A typed seed's accounts, as looked up on the server.
@@ -815,6 +817,7 @@ pub fn start(
             watch: None,
             wizard: None,
             wiz_seed: None,
+            wiz_electrum: false,
             key_files: Vec::new(),
             found: Vec::new(),
             found_rows: Vec::new(),
@@ -1951,8 +1954,17 @@ impl App {
                     fingerprint,
                     passphrase,
                     accounts,
+                    electrum,
                 },
-            ) => self.wizard_seed_ready(typed, chain, seed, &fingerprint, passphrase, accounts),
+            ) => self.wizard_seed_ready(
+                typed,
+                chain,
+                seed,
+                &fingerprint,
+                passphrase,
+                accounts,
+                electrum.as_deref(),
+            ),
             (
                 Purpose::CreateSeed,
                 Response::Opened {
@@ -5006,6 +5018,10 @@ impl App {
         if let Some((seed, _)) = self.wiz_seed.take() {
             self.forget_seed(seed);
         }
+        self.wiz_electrum = false;
+        if let Some(d) = &self.wizard {
+            d.set_electrum_seed(false);
+        }
         self.found.clear();
         self.lookup_rx = None;
         self.sweep_rx = None;
@@ -5040,11 +5056,19 @@ impl App {
                 passphrase,
                 network,
             }
+        } else if typed && d.get_seed_format() == 3 {
+            Request::EnterSeed {
+                words: [12, 13, 24, 25][d.get_electrum_words().clamp(0, 3) as usize],
+                passphrase,
+                network,
+                electrum: true,
+            }
         } else if typed {
             Request::EnterSeed {
                 words: [12, 15, 18, 21, 24][d.get_words().clamp(0, 4) as usize],
                 passphrase,
                 network,
+                electrum: false,
             }
         } else {
             Request::NewSeed {
@@ -5332,6 +5356,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn wizard_seed_ready(
         &mut self,
         typed: bool,
@@ -5340,6 +5365,7 @@ impl App {
         fingerprint: &str,
         passphrase: bool,
         accounts: Vec<gallium_pipe::AccountKey>,
+        electrum: Option<&str>,
     ) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             // The wizard was closed meanwhile.
@@ -5347,6 +5373,13 @@ impl App {
             return;
         };
         self.wiz_seed = Some((seed, chain));
+        let electrum = electrum.map(|t| {
+            gallium_core::electrum::SeedType::parse(t)
+                .map(|t| t.label().to_string())
+                .unwrap_or_else(|| format!("Electrum seed ({t})"))
+        });
+        self.wiz_electrum = electrum.is_some();
+        d.set_electrum_seed(self.wiz_electrum);
         d.set_seed_busy(false);
         d.set_seed_ok(true);
         let n = accounts.len();
@@ -5361,8 +5394,9 @@ impl App {
                 )
             } else {
                 format!(
-                    "{} · fingerprint {fingerprint}{}",
+                    "{}{} · fingerprint {fingerprint}{}",
                     if typed { "Checked" } else { "Made" },
+                    electrum.map(|l| format!(" · {l}")).unwrap_or_default(),
                     if passphrase { " (with passphrase)" } else { "" }
                 )
             }
@@ -5553,6 +5587,17 @@ impl App {
                 account: d.get_account().max(0) as u32,
                 path: (!other.is_empty()).then_some(other),
             }];
+        }
+        if self.wiz_electrum {
+            // The seed's one account, at its own path.
+            return self
+                .found
+                .iter()
+                .map(|f| AccountSpec {
+                    path: Some(f.key.path.clone()),
+                    ..f.spec()
+                })
+                .collect();
         }
         let mut v: Vec<AccountSpec> = self
             .found
@@ -5906,6 +5951,7 @@ impl App {
                 words: [12, 15, 18, 21, 24][d.get_words().clamp(0, 4) as usize],
                 passphrase,
                 network,
+                electrum: false,
             }
         };
         if let Some(seed) = old {
@@ -7361,7 +7407,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 28] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 30] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -7390,6 +7436,8 @@ impl App {
         ("import-ms-keys", true, 1, 1),
         ("import-key-file", true, 0, 1),
         ("new-ms-key-files", false, 1, 1),
+        ("import-electrum", true, 0, 1),
+        ("import-electrum-accounts", true, 0, 3),
     ];
 
     /// Key files as the signer would list them, for screenshots.
@@ -7558,6 +7606,40 @@ impl App {
             "import-key-file" => {
                 d.set_seed_format(2);
                 self.shot_key_files();
+            }
+            "import-electrum" => {
+                d.set_seed_format(3);
+                d.set_passphrase(true);
+            }
+            "import-electrum-accounts" => {
+                d.set_seed_format(3);
+                d.set_seed_ok(true);
+                // Electrum's segwit test seed.
+                let secp = bitcoin::secp256k1::Secp256k1::new();
+                let Ok(gallium_core::electrum::Keys::Segwit(k)) = gallium_core::electrum::keys(
+                    &secp,
+                    "bitter grass shiver impose acquire brush forget axis eager alone wine silver",
+                    "",
+                    bitcoin::Network::Bitcoin,
+                ) else {
+                    return;
+                };
+                let fingerprint = k.fingerprint(&secp).to_string();
+                d.set_seed_status(
+                    format!("Checked · Electrum segwit seed · fingerprint {fingerprint}").into(),
+                );
+                d.set_electrum_seed(true);
+                self.wiz_electrum = true;
+                self.found = lookup::found(vec![gallium_pipe::AccountKey {
+                    script_type: "segwit".into(),
+                    account: 0,
+                    path: "0'".into(),
+                    xpub: k.xpub(&secp).map(|x| x.to_string()).unwrap_or_default(),
+                    fingerprint,
+                }]);
+                lookup::skip_all(&mut self.found);
+                d.set_scan_status("Not looked up (screenshot).".into());
+                self.refresh_found();
             }
             "new-ms-key-files" => {
                 d.set_name("Family vault".into());

@@ -31,6 +31,7 @@ use crate::seed_entry::{self, SeedEntry};
 use crate::slip39;
 use crate::wallets::{self, HeldSeed, KeyId, OpenWallet, Wallets, key_ids};
 use crate::{Page, SignerWindow, page};
+use gallium_core::electrum;
 
 /// Most private keys exported at once.
 const MAX_EXPORT: usize = 10_000;
@@ -68,6 +69,10 @@ const QR_FRAME: Duration = Duration::from_millis(250);
 
 /// Standard accounts per script type sent for looking up a typed seed.
 const LOOKUP_ACCOUNTS: u32 = 5;
+
+/// Word counts an Electrum seed is typed in: 2.x seeds have 12 or 13,
+/// old ones 12 or 24, 2FA seeds from before Electrum 2.7 mostly 24 or 25.
+const ELECTRUM_WORDS: [u32; 4] = [12, 13, 24, 25];
 /// Words of a new seed asked back.
 const QUIZ_WORDS: usize = 3;
 
@@ -352,6 +357,8 @@ enum Step {
     Working(OnWork),
     /// Seed words being typed (see `seed_entry`); done when complete.
     Seed(Box<SeedStep>),
+    /// One of a few answers asked for (see [`Device::choose`]).
+    Choice(Box<ChoiceStep>),
     /// Randomness for a new seed being collected; ✓ once it is enough.
     Entropy(Box<EntropyStep>),
     /// The camera is reading QR codes; done once a whole message is in.
@@ -374,6 +381,7 @@ struct HwStep {
 }
 
 type OnScanned = Box<dyn FnOnce(&mut Device, u64, String, Vec<u8>)>;
+type OnChoice = Box<dyn FnOnce(&mut Device, u64, usize)>;
 
 struct ScanStep {
     live: Option<scan::Live>,
@@ -431,6 +439,22 @@ struct SeedStep {
     new_seed: Option<bip39::Mnemonic>,
     /// SLIP-39 shares being typed: the ones in so far.
     shares: Option<Box<Shares>>,
+    /// An Electrum seed (its type is found from the words).
+    electrum: bool,
+}
+
+/// Seed words, once all are in: BIP39, or an Electrum seed of its type.
+enum Words {
+    Bip39(bip39::Mnemonic),
+    /// Its type is found again from the words.
+    Electrum(Zeroizing<String>),
+}
+
+/// One of a few answers, clicked or typed on the seed entry page.
+struct ChoiceStep {
+    page: Page,
+    options: Vec<&'static str>,
+    then: OnChoice,
 }
 
 struct Shares {
@@ -988,7 +1012,8 @@ impl Device {
                 words,
                 passphrase,
                 network,
-            } => self.enter_seed(id, words, passphrase, &network),
+                electrum,
+            } => self.enter_seed(id, words, passphrase, &network, electrum),
             Request::NewSeed {
                 words,
                 passphrase,
@@ -1157,14 +1182,24 @@ impl Device {
         words: u32,
         passphrase: bool,
         network: &str,
+        electrum: bool,
     ) -> Result<(), String> {
-        if ![12, 15, 18, 21, 24].contains(&words) {
+        if electrum && !ELECTRUM_WORDS.contains(&words) {
+            return Err(format!(
+                "{words} words: an Electrum seed has 12 or 13 (2.x), 12 or 24 (1.x), or 24 or 25 (2FA before 2.7)"
+            ));
+        }
+        if !electrum && ![12, 15, 18, 21, 24].contains(&words) {
             return Err(format!("{words} words: a seed has 12, 15, 18, 21 or 24"));
         }
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
         self.room_to_hold()?;
         let intro = text(
-            "IMPORT SEED",
+            if electrum {
+                "IMPORT ELECTRUM SEED"
+            } else {
+                "IMPORT SEED"
+            },
             &format!("{words} words"),
             "Asked in a random order, with decoy words mixed in. Type them, or click them in on the keyboard below.",
         );
@@ -1173,12 +1208,17 @@ impl Device {
             d.flow = Some(Flow {
                 call,
                 step: Step::Seed(Box::new(SeedStep {
-                    entry: SeedEntry::new(words as usize),
+                    entry: if electrum {
+                        SeedEntry::electrum(words as usize)
+                    } else {
+                        SeedEntry::new(words as usize)
+                    },
                     passphrase,
                     chain,
                     shuffled: false,
                     new_seed: None,
                     shares: None,
+                    electrum,
                 })),
             });
             d.ui.set_layout(seed_entry::layout_model(false));
@@ -1198,7 +1238,23 @@ impl Device {
     }
 
     fn show_seed_entry(&mut self, typed: &str, error: &str) {
-        let Some(page) = self.seed_step().and_then(|s| s.entry.page(typed, error)) else {
+        let page = match &self.flow {
+            Some(Flow {
+                step: Step::Choice(c),
+                ..
+            }) => Some(Page {
+                groups: ModelRc::new(VecModel::from(
+                    c.options
+                        .iter()
+                        .map(|o| SharedString::from(*o))
+                        .collect::<Vec<_>>(),
+                )),
+                unit: error.into(),
+                ..c.page.clone()
+            }),
+            _ => self.seed_step().and_then(|s| s.entry.page(typed, error)),
+        };
+        let Some(page) = page else {
             return;
         };
         self.ui.set_page(0);
@@ -1211,8 +1267,27 @@ impl Device {
         self.show_seed_entry(typed, "");
     }
 
-    /// A word (or a decoy) entered.
+    /// A word (or a decoy) entered, or a choice's answer.
     pub fn seed_entered(&mut self, typed: &str) {
+        if let Some(Flow {
+            step: Step::Choice(c),
+            ..
+        }) = &self.flow
+        {
+            let t = typed.trim().to_lowercase();
+            let Some(i) = c.options.iter().position(|o| *o == t) else {
+                return self.show_seed_entry(typed, "pick one of those below");
+            };
+            let Some(Flow {
+                call,
+                step: Step::Choice(c),
+            }) = self.flow.take()
+            else {
+                return;
+            };
+            self.ui.set_word(SharedString::new());
+            return (c.then)(self, call, i);
+        }
         let r = match &mut self.flow {
             Some(Flow {
                 step: Step::Seed(s),
@@ -1239,7 +1314,14 @@ impl Device {
     /// A key of the signer's keyboard while a seed is typed; false when
     /// no seed is being typed.
     pub fn seed_key(&mut self, k: &str) -> bool {
-        if self.seed_step().is_none() {
+        let choice = matches!(
+            &self.flow,
+            Some(Flow {
+                step: Step::Choice(_),
+                ..
+            })
+        );
+        if self.seed_step().is_none() && !choice {
             return false;
         }
         let mut w = Zeroizing::new(self.ui.get_word().to_string());
@@ -1284,6 +1366,7 @@ impl Device {
             chain,
             new_seed,
             shares,
+            electrum,
             ..
         } = *s;
         if let Some(sh) = shares {
@@ -1291,7 +1374,10 @@ impl Device {
         }
         if let Some(m) = new_seed {
             // Every word asked back was right.
-            return self.after_words(call, m, passphrase, chain, false);
+            return self.after_words(call, Words::Bip39(m), passphrase, chain, false);
+        }
+        if electrum {
+            return self.electrum_complete(call, entry, passphrase, chain);
         }
         let Some(m) = entry.mnemonic() else {
             self.finish(
@@ -1304,19 +1390,103 @@ impl Device {
             );
             return;
         };
-        self.after_words(call, m, passphrase, chain, true);
+        self.after_words(call, Words::Bip39(m), passphrase, chain, true);
+    }
+
+    /// The words of an Electrum seed are in: its type from the words; a
+    /// phrase that is valid BIP39 too is asked about.
+    fn electrum_complete(&mut self, call: u64, entry: SeedEntry, passphrase: bool, chain: Chain) {
+        let Some(words) = entry.words() else {
+            return self.finish(call, failed("the words are not all in"), None);
+        };
+        let phrase = Zeroizing::new(words.join(" "));
+        let bip39 = bip39::Mnemonic::parse_in(bip39::Language::English, phrase.as_str()).ok();
+        match (electrum::seed_type(&phrase), bip39) {
+            (None, None) => self.finish(
+                call,
+                failed("not an Electrum seed, nor BIP39: a word is wrong or in the wrong place"),
+                Some(result(
+                    false,
+                    "Not an Electrum seed:\na word is wrong or\nin the wrong place.",
+                )),
+            ),
+            (None, Some(m)) => self.after_words(call, Words::Bip39(m), passphrase, chain, true),
+            (Some(t), None) => self.electrum_words(call, phrase, t, passphrase, chain),
+            (Some(t), Some(m)) => {
+                let page = Page {
+                    big: "Electrum or BIP39?".into(),
+                    body: format!(
+                        "These words are both an {} and a BIP39 seed: each gives other keys. Pick electrum or bip39.",
+                        t.label()
+                    )
+                    .into(),
+                    ..page(seed_entry::ENTRY, "WHICH SEED?")
+                };
+                self.choose(call, page, &["electrum", "bip39"], move |d, call, i| {
+                    if i == 0 {
+                        d.electrum_words(call, phrase, t, passphrase, chain)
+                    } else {
+                        d.after_words(call, Words::Bip39(m), passphrase, chain, true)
+                    }
+                });
+            }
+        }
+    }
+
+    fn electrum_words(
+        &mut self,
+        call: u64,
+        phrase: Zeroizing<String>,
+        t: electrum::SeedType,
+        passphrase: bool,
+        chain: Chain,
+    ) {
+        if electrum::account(t).is_none() {
+            return self.finish(
+                call,
+                failed(format!("{}: not supported yet", t.label())),
+                None,
+            );
+        }
+        if passphrase && !electrum::can_have_passphrase(&phrase) {
+            return self.finish(
+                call,
+                failed(format!(
+                    "an {} has no passphrase (seed extension): enter it without one",
+                    t.label()
+                )),
+                None,
+            );
+        }
+        self.after_words(call, Words::Electrum(phrase), passphrase, chain, true);
+    }
+
+    /// Asks for one of `options` (clicked, or typed): `then` gets its
+    /// index.
+    fn choose(
+        &mut self,
+        call: u64,
+        page: Page,
+        options: &[&'static str],
+        then: impl FnOnce(&mut Device, u64, usize) + 'static,
+    ) {
+        self.flow = Some(Flow {
+            call,
+            step: Step::Choice(Box::new(ChoiceStep {
+                page,
+                options: options.to_vec(),
+                then: Box::new(then),
+            })),
+        });
+        self.ui.set_word(SharedString::new());
+        self.ui.set_layout(seed_entry::layout_model(false));
+        self.show_seed_entry("", "");
+        self.bring_to_front();
     }
 
     /// The words are in (typed, or new and checked): the passphrase if
     /// any, then the seed is kept.
-    fn after_words(
-        &mut self,
-        call: u64,
-        m: bip39::Mnemonic,
-        passphrase: bool,
-        chain: Chain,
-        typed: bool,
-    ) {
+    fn after_words(&mut self, call: u64, m: Words, passphrase: bool, chain: Chain, typed: bool) {
         if passphrase {
             self.seed_passphrase(call, m, chain, typed, None);
         } else {
@@ -1327,15 +1497,21 @@ impl Device {
     fn seed_passphrase(
         &mut self,
         call: u64,
-        m: bip39::Mnemonic,
+        m: Words,
         chain: Chain,
         typed: bool,
         error: Option<&str>,
     ) {
-        let body = if typed {
-            "Type the seed's passphrase. A different one opens a different, empty wallet."
-        } else {
-            "Choose the passphrase. Without it the words open a different, empty wallet: store it apart from them."
+        let body = match (&m, typed) {
+            (Words::Electrum(_), _) => {
+                "Type the seed's extension (Electrum's passphrase). A different one opens a different, empty wallet."
+            }
+            (_, true) => {
+                "Type the seed's passphrase. A different one opens a different, empty wallet."
+            }
+            (_, false) => {
+                "Choose the passphrase. Without it the words open a different, empty wallet: store it apart from them."
+            }
         };
         let page = password("PASSPHRASE", body, error);
         self.ask_password(call, page, move |d, call, first| {
@@ -1361,11 +1537,11 @@ impl Device {
 
     /// Derives the master key (PBKDF2, off the UI thread), keeps the seed
     /// and answers with its fingerprint (and, for a typed seed, the
-    /// standard accounts to look up).
+    /// accounts to look up: the standard ones, or an Electrum seed's).
     fn keep_seed(
         &mut self,
         call: u64,
-        m: bip39::Mnemonic,
+        m: Words,
         passphrase: Zeroizing<String>,
         chain: Chain,
         typed: bool,
@@ -1374,8 +1550,15 @@ impl Device {
             call,
             "deriving the master key",
             move || {
-                let held = HeldSeed::new(&m, passphrase.as_str(), chain)?;
-                let keys = if typed {
+                let held = match &m {
+                    Words::Bip39(m) => HeldSeed::new(m, passphrase.as_str(), chain)?,
+                    Words::Electrum(phrase) => {
+                        HeldSeed::electrum(phrase, passphrase.as_str(), chain)?
+                    }
+                };
+                let keys = if held.secrets.electrum.is_some() {
+                    held.electrum_account_keys()?
+                } else if typed {
                     held.account_keys(LOOKUP_ACCOUNTS)?
                 } else {
                     Vec::new()
@@ -1385,13 +1568,19 @@ impl Device {
             move |d, call, r| match r {
                 Ok((held, accounts)) => {
                     let (fingerprint, passphrase) = (held.fingerprint.clone(), held.passphrase);
+                    let kind = held.secrets.electrum;
                     let seed = d.hold(held);
-                    let body = if typed {
-                        format!(
+                    let body = match (kind, typed) {
+                        (Some(t), _) => format!(
+                            "{} checked.\nfingerprint {fingerprint}\n\nGallium looks up\nits account now.",
+                            t.label()
+                        ),
+                        (None, true) => format!(
                             "Seed checked.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
-                        )
-                    } else {
-                        format!("New seed ready.\nfingerprint {fingerprint}\n\nName the wallet\nin Gallium.")
+                        ),
+                        (None, false) => format!(
+                            "New seed ready.\nfingerprint {fingerprint}\n\nName the wallet\nin Gallium."
+                        ),
                     };
                     d.finish(
                         call,
@@ -1400,6 +1589,7 @@ impl Device {
                             fingerprint,
                             passphrase,
                             accounts,
+                            electrum: kind.map(|t| t.name().to_string()),
                         },
                         Some(result(true, &body)),
                     )
@@ -1562,6 +1752,7 @@ impl Device {
                     shuffled: false,
                     new_seed: Some(m),
                     shares: None,
+                    electrum: false,
                 })),
             });
             d.ui.set_word(SharedString::new());
@@ -1643,6 +1834,7 @@ impl Device {
                 shuffled: false,
                 new_seed: None,
                 shares: Some(Box::new(shares)),
+                electrum: false,
             })),
         });
         self.ui.set_word(SharedString::new());
@@ -1733,6 +1925,7 @@ impl Device {
                             fingerprint: fingerprint.clone(),
                             passphrase,
                             accounts,
+                            electrum: None,
                         },
                         Some(result(
                             true,
@@ -2925,13 +3118,18 @@ private keys.",
                     move || {
                         let secrets = crate::keyfiles::unlock(&f2, &pw)?;
                         let held = HeldSeed::from_key_file(secrets, chain, &f2.header)?;
-                        let keys = held.account_keys(LOOKUP_ACCOUNTS)?;
+                        let keys = if held.secrets.electrum.is_some() {
+                            held.electrum_account_keys()?
+                        } else {
+                            held.account_keys(LOOKUP_ACCOUNTS)?
+                        };
                         Ok::<_, String>((held, keys))
                     },
                     move |d, call, r| match r {
                         Ok((held, accounts)) => {
                             let (fingerprint, passphrase) =
                                 (held.fingerprint.clone(), held.passphrase);
+                            let kind = held.secrets.electrum;
                             let seed = d.hold(held);
                             let body = format!(
                                 "Key file unlocked.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
@@ -2943,6 +3141,7 @@ private keys.",
                                     fingerprint,
                                     passphrase,
                                     accounts,
+                                    electrum: kind.map(|t| t.name().to_string()),
                                 },
                                 Some(result(true, &body)),
                             )
@@ -3820,12 +4019,17 @@ private keys.",
                     let secp = bitcoin::secp256k1::Secp256k1::new();
                     let mut v = Vec::new();
                     if let Some(m) = &s.master {
-                        v.push((m.fingerprint(&secp).to_string(), s.mnemonic.as_ref().map(|w| w.to_string())));
+                        v.push((
+                            m.fingerprint(&secp).to_string(),
+                            s.mnemonic.as_ref().map(|w| w.to_string()),
+                            s.electrum.map(|t| t.label().to_string()),
+                        ));
                     }
                     for m in &s.more {
                         v.push((
                             m.master.fingerprint(&secp).to_string(),
                             m.mnemonic.as_ref().map(|w| w.to_string()),
+                            m.electrum.map(|t| t.label().to_string()),
                         ));
                     }
                     if v.is_empty() {
@@ -3843,7 +4047,7 @@ private keys.",
                     "Make sure nobody can see the screen.\nWrite each word down on paper.",
                 ))];
                 let several = seeds.len() > 1;
-                for (k, (fp, words)) in seeds.iter().enumerate() {
+                for (k, (fp, words, kind)) in seeds.iter().enumerate() {
                     let which = if several {
                         format!("SEED {} [{fp}] · ", k + 1)
                     } else {
@@ -3857,6 +4061,13 @@ private keys.",
                         ));
                         continue;
                     };
+                    if let Some(label) = kind {
+                        pages.push(text(
+                            &format!("{which}ELECTRUM"),
+                            label,
+                            "Restore it in Electrum, or in\nGallium as an Electrum seed:\nas BIP39 the same words\ngive other keys.",
+                        ));
+                    }
                     let words: Zeroizing<Vec<String>> =
                         Zeroizing::new(words.split_whitespace().map(String::from).collect());
                     let n = words.len();
@@ -3905,6 +4116,9 @@ private keys.",
             move |d, call| {
                 let r = (|| {
                     let secrets = d.secrets(wallet)?;
+                    if let Some(t) = secrets.electrum {
+                        return Err(format!("an {} has one account, as in Electrum", t.label()));
+                    }
                     let w = d.wallets.get_mut(wallet)?;
                     let mut wallet = w.wallet()?;
                     let kc = match path {
@@ -5150,6 +5364,7 @@ private keys.",
                 fingerprint,
                 passphrase: false,
                 accounts: keys,
+                electrum: None,
             },
             Some(result(true, &body)),
         )

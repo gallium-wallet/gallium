@@ -343,7 +343,8 @@ export component WalletWizard inherits Window {
     in property <int> keys: 0;
     in-out property <int> new-words: 0;
     in-out property <bool> passphrase;
-    // Seed words: format (0 BIP39, 1 SLIP-39 shares) and length; a
+    // Seed words: format (0 BIP39, 1 SLIP-39 shares, 2 a key file, 3 an
+    // Electrum seed) and length; a
     // share's length (0: 20 words, 1: 33); one key of a multisig.
     in-out property <int> seed-format: 0;
     // Key files the signer found (for this network), the one picked, and
@@ -354,6 +355,10 @@ export component WalletWizard inherits Window {
     out property <bool> from-key-file: root.source == 1 && root.seed-format == 2;
     in-out property <int> words: 0;
     in-out property <int> share-words: 0;
+    // An Electrum seed's length (12, 13, 24 or 25 words), and whether the
+    // seed the signer keeps is one (its wallet has its one account).
+    in-out property <int> electrum-words: 0;
+    in property <bool> electrum-seed;
     // Multisig: script (0 P2WSH, 1 P2SH-P2WSH), the keys, whether they
     // make a valid wallet, and its descriptor.
     in-out property <int> ms-script: 0;
@@ -605,7 +610,7 @@ export component WalletWizard inherits Window {
                         FieldLabel { text: "Kind"; width: 120px; }
                         ComboBox {
                             width: 360px;
-                            model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file"];
+                            model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file", "Electrum seed (Electrum's own format)"];
                             current-index <=> root.seed-format;
                         }
                         Rectangle { }
@@ -619,6 +624,20 @@ export component WalletWizard inherits Window {
                             current-index <=> root.words;
                         }
                         Rectangle { }
+                    }
+                    if root.seed-format == 3: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Words"; width: 120px; }
+                        ComboBox {
+                            width: 220px;
+                            model: ["12 words", "13 words", "24 words", "25 words"];
+                            current-index <=> root.electrum-words;
+                        }
+                        Rectangle { }
+                    }
+                    if root.seed-format == 3: Note {
+                        title: "Electrum seeds";
+                        text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard or segwit; 2FA and old 1.x seeds are not supported yet), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
                     }
                     if root.seed-format == 1: HorizontalLayout {
                         spacing: Theme.s3;
@@ -657,7 +676,7 @@ export component WalletWizard inherits Window {
                         text: "A key file holds one seed under its own password, apart from any wallet file. Gallium Signer looks in its own keys folder and in a folder named “Gallium Keys” at the top of each connected drive. The new wallet signs with this key file wherever it is then; the seed is not copied into the wallet file.";
                     }
                     if root.seed-format != 2: CheckBox {
-                        text: "The wallet uses a passphrase (\"25th word\")";
+                        text: root.seed-format == 3 ? "The seed has an extension (Electrum's passphrase)" : "The wallet uses a passphrase (\"25th word\")";
                         checked <=> root.passphrase;
                     }
                 }
@@ -1310,7 +1329,8 @@ export component WalletWizard inherits Window {
                 if root.page == 5: VerticalLayout {
                     spacing: Theme.s2;
                     SectionTitle { text: root.source == 3 ? "Addresses" : "Accounts"; }
-                    Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
+                    if root.electrum-seed: Muted { text: "An Electrum seed's wallet has the one account Electrum gives it; it was looked up on the server."; }
+                    if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                     Text {
                         text: root.scan-status;
                         color: root.scanning ? Theme.warning : Theme.muted;
@@ -1328,7 +1348,7 @@ export component WalletWizard inherits Window {
                             picked => { root.toggle-account(i); }
                         }
                     }
-                    if root.source != 3 && root.source != 2: HorizontalLayout {
+                    if root.source != 3 && root.source != 2 && !root.electrum-seed: HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Other path"; width: 120px; }
                         LineEdit {
@@ -1338,7 +1358,7 @@ export component WalletWizard inherits Window {
                             edited => { root.other-path-edited(); }
                         }
                     }
-                    if root.source != 3 && root.source != 2: Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
+                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
                 }
 
                 // ---- finish
@@ -1369,7 +1389,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.source == 1 && !root.multisig: SummaryRow {
                         key: "Seed";
-                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : root.seed-format == 3 ? ["12", "13", "24", "25"][root.electrum-words] + " words, Electrum" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
                     }
                     if (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: HorizontalLayout {
                         spacing: Theme.s3;

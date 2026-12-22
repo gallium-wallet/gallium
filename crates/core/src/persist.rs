@@ -693,6 +693,7 @@ pub fn legacy_secrets(d: &WalletData) -> Option<SecretsData> {
     }
     Some(SecretsData {
         mnemonic: d.mnemonic.clone(),
+        electrum: None,
         master: d.master.clone(),
         imported: d.keychains.iter().filter_map(|k| k.wif.clone()).collect(),
         more: Vec::new(),

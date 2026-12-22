@@ -48,6 +48,21 @@ fn list() -> &'static [&'static str] {
     Language::English.word_list()
 }
 
+/// BIP39's English words and Electrum's old ones, sorted, each once.
+fn electrum_list() -> &'static [&'static str] {
+    static L: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        let mut v: Vec<&'static str> = list()
+            .iter()
+            .chain(gallium_core::electrum::old_words())
+            .copied()
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    })
+}
+
 /// Word-list words starting with `prefix` (none for an empty prefix).
 #[cfg(test)]
 pub fn suggestions(prefix: &str) -> Vec<&'static str> {
@@ -104,6 +119,12 @@ impl SeedEntry {
             _ => "ENTER SHARE",
         };
         SeedEntry::new_in(count, crate::slip39::words(), label)
+    }
+
+    /// The same for an Electrum seed: words of BIP39's list (2.x seeds)
+    /// or of Electrum's old one (1.x).
+    pub fn electrum(count: usize) -> SeedEntry {
+        SeedEntry::new_in(count, electrum_list(), "ENTER ELECTRUM SEED")
     }
 
     fn new_in(count: usize, list: &'static [&'static str], label: &'static str) -> SeedEntry {
@@ -321,6 +342,24 @@ mod tests {
         assert_eq!(asked, 3);
         assert!(q.current().is_none() && q.mnemonic().is_none());
         assert!(SeedEntry::quiz(&["notaword"], 1).is_none());
+    }
+
+    #[test]
+    fn electrum_words() {
+        // An old seed's words, some not in BIP39's list.
+        let old =
+            "powerful random nobody notice nothing important anyway look away hidden message over";
+        let words: Vec<&str> = old.split(' ').collect();
+        let mut e = SeedEntry::electrum(12);
+        while let Some(p) = e.current().cloned() {
+            match p {
+                Prompt::Word(i) => e.enter(words[i]).unwrap(),
+                Prompt::Decoy(d) => e.enter(d).unwrap(),
+            }
+        }
+        assert_eq!(e.words().unwrap().join(" "), old);
+        assert!(e.mnemonic().is_none());
+        assert!(words.iter().any(|w| !list().contains(w)));
     }
 
     #[test]

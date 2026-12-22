@@ -54,6 +54,21 @@ SegWit.
   *Create*: `CreateFromSeed` → the signer shows each account's first
   receive address, asks for the file's password and writes the wallet.
   Gap limit per wallet (default 20).
+- **Electrum seed** (pipe 20, `EnterSeed` with `electrum`): Import →
+  Seed words → Kind "Electrum seed", 12, 13, 24 or 25 words, typed on the
+  signer like BIP39 words (completion from BIP39's list and Electrum's
+  old 1626-word list). The type is found from the words
+  (`core::electrum`, Electrum's normalization and seed-version prefixes);
+  a phrase that is valid BIP39 too is asked about on the signer ("electrum"
+  or "bip39", clicked or typed); BIP39-only words go on as a BIP39 seed.
+  Standard (P2PKH at `m/0/*`, change `m/1/*`) and segwit (P2WPKH at
+  `m/0'/0/*`, change `m/0'/1/*`) seeds are restored, with the extension
+  (Electrum's passphrase) if ticked; 2FA and old (1.x) seeds are refused
+  as not supported yet. `SeedReady` names the type and has its one
+  account, which is looked up and is the wallet's only one; the signer
+  refuses other accounts for it, on creation and with Add account. The
+  type is kept with the words (wallet file or key file); Show seed names
+  it before the words.
 - **SLIP-39 shares** (pipe 6, `EnterShares`): each share typed like seed
   words (its own 1024-word list); the signer shows what is missing (shares
   per group, groups) and combines them (Shamir over GF(256), RS1024,

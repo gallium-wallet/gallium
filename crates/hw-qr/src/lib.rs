@@ -33,7 +33,9 @@ pub const PASSPORT: Profile = Profile {
     // `flows/connect_wallet_flow.py`: after the key, Passport asks for the
     // setup at once (Sparrow, Nunchuk and Keeper alike).
     multisig_export: "Manage Account\n→ Connect Wallet → Sparrow\n→ Multisig → QR Code.",
-    multisig_import: "Import from QR\n(or Settings → Multisig\n→ Import).",
+    // Or later, on its own: Settings → Bitcoin → Multisig → Import from
+    // QR (`menus.py`, `ImportMultisigWalletFromQRFlow`; UR codes only).
+    multisig_import: "scan it where Connect\nWallet asks, or Settings\n→ Bitcoin → Multisig\n→ Import from QR.",
 };
 
 pub const PROFILES: &[&Profile] = &[&PASSPORT];

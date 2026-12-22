@@ -6,6 +6,18 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
+## Device and feature switches (asked 2026-12-22: now)
+
+- The signer's Devices section says that what is off keeps its code in
+  the program but never runs it, so it cannot be reached: a smaller
+  attack surface.
+- Passport off is refused on every path, QR signing of transactions and
+  messages included (fixes `SECURITY.md` S13).
+- Camera as its own switch: off, the camera is never opened or listed.
+- NFC as a switch that does nothing yet (NFC comes later).
+- The app's Settings (Privacy and security) gets a row that opens the
+  signer's Devices settings.
+
 ## Passport multisig (agreed 2026-12-22: next)
 
 Passport imports a multisig as a setup (script type, threshold, every

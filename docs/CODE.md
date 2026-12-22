@@ -35,6 +35,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Process & Error Handling
 
+### C14 — A panic in a device worker leaves the signer waiting silently
+- **Source**: `crates/signer/src/device.rs` (`Device::on_worker`: `std::thread::spawn(move || { … job(&ui) … })`).
+- **Found by**: Claude (2026-12-22, while answering the author about the NFC crash).
+- **Finding**: A driver call runs on a plain thread; if the driver (or a vendor library it calls) panics, the thread ends without sending a result, and the signer keeps showing the device's last page ("Talking to …", "Hold … on the reader") until the user presses ✕, which answers the app "rejected on the signer". Nothing says that the driver failed. (A crash in foreign code, such as Apple's PCSC framework, ends the whole signer instead; the app then fails the call with "the signer closed (the signer exited)" and starts a new signer.)
+- **Defensive Improvement**: Run `job` under `std::panic::catch_unwind` and turn a panic into `gallium_hw::Error::Device("… failed unexpectedly")`, so the call ends with that message; the result goes back through `invoke_from_event_loop` as now.
+
 ### C11 — macOS child state: any `waitpid` error counts as exited; no `Drop`
 - **Source**: `crates/harden/src/spawn.rs` (`Process::exited`, `Process::kill`, `Inner::Raw`).
 - **Found by**: Muse (§2.3), Gemini (§1.4).

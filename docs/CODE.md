@@ -33,6 +33,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: The length scan `(0..).take_while(|&i| unsafe { *p.add(i) } != 0)` has no upper limit; it relies on `SHGetKnownFolderPath` returning a NUL-terminated string on success (it runs only when `hr >= 0`).
 - **Defensive Improvement**: Return early on `hr < 0` (still freeing `p`), then cap the scan (32 768 UTF-16 units, the longest Windows path).
 
+### C13 — Waiting for a card makes and drops PC/SC contexts every 200 ms
+- **Source**: `crates/nfc/src/lib.rs` (`find`, `Context::new`, `Drop for Context`).
+- **Found by**: Claude, from three crash reports of the author's run on 2026-12-22.
+- **Finding**: While the smart card service refuses (`SCardEstablishContext` failing with "no service", or listing readers failing), `find` establishes a new context on every 200 ms poll, and drops (releases) the context after a failed listing. In that run the sandboxed signer, then without the smartcard entitlement (fixed in 2d72b49), crashed each time inside the PCSC framework's XPC callback (`__transact_block_invoke_3` → `object_getClass`, `EXC_BREAKPOINT`, after `_dispatch_mach_cancel_invoke`), right after starting to wait. Whether the churn or a single call triggers it was not isolated: one unsandboxed-style call under `sandbox-exec` (`--nfc`) returned "no NFC reader" without crashing.
+- **Defensive Improvement**: Keep one context for the whole wait and back off (e.g. 2 s) after the service refuses, instead of establishing and releasing at the polling rate; never release a context while a call on it may still be running.
+
 ## Process & Error Handling
 
 ### C11 — macOS child state: any `waitpid` error counts as exited; no `Drop`

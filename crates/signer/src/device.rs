@@ -436,7 +436,7 @@ struct SeedStep {
     chain: Chain,
     shuffled: bool,
     /// A new seed whose words are being asked back (a quiz).
-    new_seed: Option<bip39::Mnemonic>,
+    new_seed: Option<Words>,
     /// SLIP-39 shares being typed: the ones in so far.
     shares: Option<Box<Shares>>,
     /// An Electrum seed (its type is found from the words).
@@ -468,6 +468,8 @@ struct EntropyStep {
     words: u32,
     passphrase: bool,
     chain: Chain,
+    /// An Electrum seed of this type (standard or segwit), not BIP39.
+    electrum: Option<electrum::SeedType>,
 }
 
 struct Flow {
@@ -1018,7 +1020,8 @@ impl Device {
                 words,
                 passphrase,
                 network,
-            } => self.new_seed(id, words, passphrase, &network),
+                electrum,
+            } => self.new_seed(id, words, passphrase, &network, electrum.as_deref()),
             Request::CreateFromSeed {
                 seed,
                 name,
@@ -1374,7 +1377,7 @@ impl Device {
         }
         if let Some(m) = new_seed {
             // Every word asked back was right.
-            return self.after_words(call, Words::Bip39(m), passphrase, chain, false);
+            return self.after_words(call, m, passphrase, chain, false);
         }
         if electrum {
             return self.electrum_complete(call, entry, passphrase, chain);
@@ -1503,8 +1506,11 @@ impl Device {
         error: Option<&str>,
     ) {
         let body = match (&m, typed) {
-            (Words::Electrum(_), _) => {
+            (Words::Electrum(_), true) => {
                 "Type the seed's extension (Electrum's passphrase). A different one opens a different, empty wallet."
+            }
+            (Words::Electrum(_), false) => {
+                "Choose the seed's extension (Electrum's passphrase). Without it the words open a different, empty wallet: store it apart from them."
             }
             (_, true) => {
                 "Type the seed's passphrase. A different one opens a different, empty wallet."
@@ -1571,8 +1577,12 @@ impl Device {
                     let kind = held.secrets.electrum;
                     let seed = d.hold(held);
                     let body = match (kind, typed) {
-                        (Some(t), _) => format!(
+                        (Some(t), true) => format!(
                             "{} checked.\nfingerprint {fingerprint}\n\nGallium looks up\nits account now.",
+                            t.label()
+                        ),
+                        (Some(t), false) => format!(
+                            "New {} ready.\nfingerprint {fingerprint}\n\nName the wallet\nin Gallium.",
                             t.label()
                         ),
                         (None, true) => format!(
@@ -1609,15 +1619,27 @@ impl Device {
         words: u32,
         passphrase: bool,
         network: &str,
+        electrum: Option<&str>,
     ) -> Result<(), String> {
-        if ![12, 15, 18, 21, 24].contains(&words) {
+        let electrum = electrum
+            .map(|t| {
+                electrum::SeedType::parse(t)
+                    .filter(|t| electrum::account(*t).is_some())
+                    .ok_or_else(|| format!("{t}: a new Electrum seed is standard or segwit"))
+            })
+            .transpose()?;
+        if electrum.is_none() && ![12, 15, 18, 21, 24].contains(&words) {
             return Err(format!("{words} words: a seed has 12, 15, 18, 21 or 24"));
         }
         let chain = Chain::parse(network).ok_or_else(|| format!("unknown network {network}"))?;
         self.room_to_hold()?;
+        let what = match electrum {
+            Some(t) => t.label().to_string(),
+            None => format!("{words} words"),
+        };
         let intro = text(
             "NEW SEED",
-            &format!("{words} words"),
+            &what,
             "First, some randomness from you:\nmove the mouse over the pad\nand type random keys.\n\nIt is mixed with the computer's\nown randomness.",
         );
         self.bring_to_front();
@@ -1629,6 +1651,7 @@ impl Device {
                     words,
                     passphrase,
                     chain,
+                    electrum,
                 })),
             });
             d.ui.set_layout(seed_entry::layout_model(false));
@@ -1707,10 +1730,23 @@ impl Device {
             words,
             passphrase,
             chain,
+            electrum,
         } = *e;
-        let m = pool
-            .entropy(words as usize * 4 / 3)
-            .and_then(|bytes| bip39::Mnemonic::from_entropy(&bytes).map_err(|e| e.to_string()));
+        let m = match electrum {
+            // Electrum's way: counting up from 132 random bits to the
+            // first phrase of the type; drawn from the mixed key.
+            Some(t) => pool.entropy(32).and_then(|key| {
+                let mut fill = entropy::stream(key);
+                electrum::make_seed(t, &mut fill)
+                    .map(Words::Electrum)
+                    .ok_or_else(|| format!("{}: cannot be made", t.label()))
+            }),
+            None => pool.entropy(words as usize * 4 / 3).and_then(|bytes| {
+                bip39::Mnemonic::from_entropy(&bytes)
+                    .map(Words::Bip39)
+                    .map_err(|e| e.to_string())
+            }),
+        };
         match m {
             Ok(m) => self.show_new_words(call, m, passphrase, chain),
             Err(e) => self.finish(call, failed(e), None),
@@ -1718,14 +1754,26 @@ impl Device {
     }
 
     /// A new seed's words, one per page; then some are asked back.
-    fn show_new_words(&mut self, call: u64, m: bip39::Mnemonic, passphrase: bool, chain: Chain) {
-        let words: Zeroizing<Vec<String>> = Zeroizing::new(m.words().map(String::from).collect());
+    fn show_new_words(&mut self, call: u64, m: Words, passphrase: bool, chain: Chain) {
+        let words: Zeroizing<Vec<String>> = Zeroizing::new(match &m {
+            Words::Bip39(m) => m.words().map(String::from).collect(),
+            Words::Electrum(phrase) => phrase.split(' ').map(String::from).collect(),
+        });
         let n = words.len();
         let mut pages = vec![warn(text(
             "BACKUP",
             "Write the words down",
             "On paper, in order, and check\nevery letter. No photos.\nMake sure nobody can see\nthe screen.",
         ))];
+        if let Words::Electrum(phrase) = &m
+            && let Some(t) = electrum::seed_type(phrase)
+        {
+            pages.push(warn(text(
+                "ELECTRUM",
+                t.label(),
+                "Write \"Electrum seed\" next to\nthe words: restored as BIP39\nthey give other keys.",
+            )));
+        }
         for (i, w) in words.iter().enumerate() {
             pages.push(Page {
                 big: w.as_str().into(),

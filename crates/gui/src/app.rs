@@ -5075,6 +5075,16 @@ impl App {
                 words: if d.get_new_words() == 1 { 24 } else { 12 },
                 passphrase,
                 network,
+                // Electrum's seed types: segwit (Native SegWit) or
+                // standard (Legacy); the page allows no other kind.
+                electrum: (d.get_new_format() == 1).then(|| {
+                    if d.get_kind() == 3 {
+                        "standard"
+                    } else {
+                        "segwit"
+                    }
+                    .to_string()
+                }),
             }
         };
         self.wizard_reset_seed();
@@ -5403,6 +5413,11 @@ impl App {
             .into(),
         );
         if !typed {
+            // A new Electrum seed's one account (nothing to look up).
+            if self.wiz_electrum {
+                self.found = lookup::found(accounts);
+                lookup::skip_all(&mut self.found);
+            }
             return;
         }
         self.found = lookup::found(accounts);
@@ -5580,14 +5595,6 @@ impl App {
     /// wizards.slint: 0 new seed, 1 seed words).
     fn wizard_accounts(&self, d: &WalletWizard) -> Vec<AccountSpec> {
         let other = d.get_custom_path().trim().to_string();
-        if d.get_source() == 0 {
-            let t = ScriptType::ALL[d.get_kind().clamp(0, 3) as usize];
-            return vec![AccountSpec {
-                script_type: t.short().into(),
-                account: d.get_account().max(0) as u32,
-                path: (!other.is_empty()).then_some(other),
-            }];
-        }
         if self.wiz_electrum {
             // The seed's one account, at its own path.
             return self
@@ -5598,6 +5605,14 @@ impl App {
                     ..f.spec()
                 })
                 .collect();
+        }
+        if d.get_source() == 0 {
+            let t = ScriptType::ALL[d.get_kind().clamp(0, 3) as usize];
+            return vec![AccountSpec {
+                script_type: t.short().into(),
+                account: d.get_account().max(0) as u32,
+                path: (!other.is_empty()).then_some(other),
+            }];
         }
         let mut v: Vec<AccountSpec> = self
             .found
@@ -5945,6 +5960,7 @@ impl App {
                 words: if d.get_new_words() == 1 { 24 } else { 12 },
                 passphrase,
                 network,
+                electrum: None,
             }
         } else {
             Request::EnterSeed {
@@ -7407,7 +7423,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 30] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 31] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -7438,6 +7454,7 @@ impl App {
         ("new-ms-key-files", false, 1, 1),
         ("import-electrum", true, 0, 1),
         ("import-electrum-accounts", true, 0, 3),
+        ("new-3-electrum", false, 0, 2),
     ];
 
     /// Key files as the signer would list them, for screenshots.
@@ -7607,6 +7624,7 @@ impl App {
                 d.set_seed_format(2);
                 self.shot_key_files();
             }
+            "new-3-electrum" => d.set_new_format(1),
             "import-electrum" => {
                 d.set_seed_format(3);
                 d.set_passphrase(true);

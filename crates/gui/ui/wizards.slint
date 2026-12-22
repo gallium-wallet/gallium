@@ -342,6 +342,10 @@ export component WalletWizard inherits Window {
     // Multisig: the number of keys (the rows').
     in property <int> keys: 0;
     in-out property <int> new-words: 0;
+    // A new seed's format: 0 BIP39, 1 Electrum (only Native SegWit or
+    // Legacy at the standard place: Electrum's segwit and standard seeds).
+    in-out property <int> new-format: 0;
+    out property <bool> electrum-kind-ok: (root.kind == 0 || root.kind == 3) && root.account == 0 && root.custom-path == "";
     in-out property <bool> passphrase;
     // Seed words: format (0 BIP39, 1 SLIP-39 shares, 2 a key file, 3 an
     // Electrum seed) and length; a
@@ -395,6 +399,8 @@ export component WalletWizard inherits Window {
     changed network => { root.seed-changed(); root.refresh-key-files(); }
     changed words => { root.seed-changed(); }
     changed new-words => { root.seed-changed(); }
+    changed new-format => { root.seed-changed(); }
+    changed kind => { if root.new-format == 1 { root.seed-changed(); } }
     changed passphrase => { root.seed-changed(); }
     changed seed-format => { root.seed-changed(); }
     changed key-file => { root.seed-changed(); }
@@ -1036,7 +1042,26 @@ export component WalletWizard inherits Window {
                 if root.page == 4 && root.source == 0: VerticalLayout {
                     spacing: Theme.s3;
                     SectionTitle { text: "Your seed words"; }
-                    HorizontalLayout {
+                    if !root.multisig: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Format"; width: 120px; }
+                        ComboBox {
+                            width: 320px;
+                            model: ["BIP39 (most wallets)", "Electrum seed (Electrum's own format)"];
+                            current-index <=> root.new-format;
+                        }
+                        Rectangle { }
+                    }
+                    if root.new-format == 1 && !root.multisig && !root.electrum-kind-ok: Note {
+                        tint: Theme.warning;
+                        title: "Not an Electrum kind";
+                        text: "Electrum seeds are Native SegWit or Legacy, each with the one account Electrum gives it: go back and pick one of those, without another account or path.";
+                    }
+                    if root.new-format == 1 && !root.multisig: Note {
+                        title: "Electrum seed";
+                        text: "12 or 13 words, made the way Electrum makes them, so Electrum restores this wallet from the words alone. Other wallets mostly take only BIP39: as BIP39 the same words give other keys, so write \"Electrum seed\" next to them.";
+                    }
+                    if root.new-format == 0 || root.multisig: HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Length"; width: 120px; }
                         ComboBox {
@@ -1050,7 +1075,7 @@ export component WalletWizard inherits Window {
                         }
                     }
                     CheckBox {
-                        text: "Add a passphrase (\"25th word\")";
+                        text: root.new-format == 1 && !root.multisig ? "Add an extension (Electrum's passphrase)" : "Add a passphrase (\"25th word\")";
                         checked <=> root.passphrase;
                     }
                     if root.passphrase: Note {
@@ -1067,7 +1092,7 @@ export component WalletWizard inherits Window {
                         Button {
                             text: root.seed-ok ? "Make another seed" : "Make the seed on the signer";
                             primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
+                            enabled: !root.seed-busy && (root.new-format == 0 || root.electrum-kind-ok);
                             clicked => { root.make-seed(); }
                         }
                         Text {
@@ -1381,11 +1406,11 @@ export component WalletWizard inherits Window {
                     }
                     if root.source == 0 && !root.multisig: SummaryRow {
                         key: "Type";
-                        value: Kinds.names[root.kind] + (root.multisig ? " · " + root.threshold + " of " + root.keys : "") + " · " + root.path;
+                        value: root.new-format == 1 ? Kinds.names[root.kind] + " · Electrum " + (root.kind == 3 ? "m/" : "m/0'") : Kinds.names[root.kind] + (root.multisig ? " · " + root.threshold + " of " + root.keys : "") + " · " + root.path;
                     }
                     if root.source == 0 && !root.multisig: SummaryRow {
                         key: "Seed";
-                        value: (root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        value: (root.new-format == 1 ? "Electrum seed" : root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? (root.new-format == 1 ? " + extension" : " + passphrase") : "") + (root.seed-ok ? " · " + root.seed-status : "");
                     }
                     if root.source == 1 && !root.multisig: SummaryRow {
                         key: "Seed";

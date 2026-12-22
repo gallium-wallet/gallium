@@ -133,9 +133,48 @@ impl Pool {
     }
 }
 
+/// Random bytes on demand from a 32-byte `key` (from
+/// [`Pool::entropy`]): SHA-256(key ‖ counter) blocks, for makers that
+/// may draw more than once (Electrum's new seeds).
+pub fn stream(key: Zeroizing<Vec<u8>>) -> impl FnMut(&mut [u8]) {
+    let mut counter = 0u64;
+    let mut block = Zeroizing::new([0u8; 32]);
+    let mut left = 0usize;
+    move |out: &mut [u8]| {
+        for b in out.iter_mut() {
+            if left == 0 {
+                let mut e = sha256::Hash::engine();
+                e.input(&key);
+                e.input(&counter.to_be_bytes());
+                *block = sha256::Hash::from_engine(e).to_byte_array();
+                counter += 1;
+                left = 32;
+            }
+            *b = block[32 - left];
+            left -= 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_is_keyed_and_continues() {
+        let mut a = stream(Zeroizing::new(vec![1u8; 32]));
+        let mut b = stream(Zeroizing::new(vec![2u8; 32]));
+        let (mut x, mut y, mut z) = ([0u8; 40], [0u8; 40], [0u8; 40]);
+        a(&mut x);
+        a(&mut y);
+        b(&mut z);
+        assert_ne!(x, y);
+        assert_ne!(x, z);
+        let mut whole = [0u8; 80];
+        stream(Zeroizing::new(vec![1u8; 32]))(&mut whole);
+        assert_eq!(&whole[..40], &x);
+        assert_eq!(&whole[40..], &y);
+    }
 
     fn fill(p: &mut Pool) {
         for i in 0..MOUSE_GOAL {

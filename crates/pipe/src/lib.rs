@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 21;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -198,6 +198,11 @@ pub enum Request {
         words: u32,
         passphrase: bool,
         network: String,
+        /// An Electrum seed of this type (`standard` or `segwit`, as
+        /// Electrum names them), made as Electrum makes them (12 or 13
+        /// words); then `words` is not used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        electrum: Option<String>,
     },
     /// *Device*: a new wallet from the seed the signer keeps, with these
     /// accounts. The device shows each account's first address, then

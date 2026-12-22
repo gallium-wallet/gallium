@@ -29,10 +29,6 @@ Checked against Electrum's own test vectors.
   random order). The type is found from the words, not chosen; a phrase
   that is also valid BIP39 asks which one is meant. Lookup and ticks as
   for BIP39.
-- **New**: Import and New both offer Electrum format. New makes standard
-  or segwit seeds the way Electrum does (entropy, then the first phrase
-  with the right prefix that is neither an old seed nor valid BIP39).
-  2FA seeds cannot be made: that needs TrustedCoin's server.
 - **2FA wallets**: restored as a 2-of-3 multisig wallet holding both of
   the seed's keys, so they spend without TrustedCoin (Electrum's "disable
   2FA" restore). The TrustedCoin key is the third, watch-only.

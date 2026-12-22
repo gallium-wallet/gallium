@@ -68,7 +68,17 @@ SegWit.
   account, which is looked up and is the wallet's only one; the signer
   refuses other accounts for it, on creation and with Add account. The
   type is kept with the words (wallet file or key file); Show seed names
-  it before the words.
+  it before the words. *New* (pipe 21, `NewSeed` with `electrum`): the
+  seed page's Format "Electrum seed", for Native SegWit (a segwit seed)
+  or Legacy (a standard seed) at account 0 without another path (else
+  the page refuses to make it). The randomness is collected and mixed as
+  for BIP39 (32 bytes) and drawn as SHA-256(key ‖ counter) blocks; the
+  seed is made as Electrum's `make_seed` does (132 bits as 12 words, the
+  last not zero, counted up to the first phrase of the type that is
+  neither an old seed nor valid BIP39: 12 or 13 words). A page before
+  the words says to mark them as an Electrum seed; three are asked back;
+  the extension is asked twice if ticked. The wallet gets the seed's one
+  account.
 - **SLIP-39 shares** (pipe 6, `EnterShares`): each share typed like seed
   words (its own 1024-word list); the signer shows what is missing (shares
   per group, groups) and combines them (Shamir over GF(256), RS1024,

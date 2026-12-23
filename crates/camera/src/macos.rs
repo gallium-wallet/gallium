@@ -252,6 +252,32 @@ impl Sink {
     }
 }
 
+/// A pixel buffer locked for reading or writing its memory; unlocked when
+/// dropped.
+pub(crate) struct Locked {
+    pb: *mut c_void,
+    flags: u64,
+}
+
+impl Locked {
+    /// Locks `pb`; `None` if it is null or CoreVideo refuses.
+    ///
+    /// # Safety
+    /// `pb` is null or a valid `CVPixelBufferRef` that outlives the guard.
+    pub(crate) unsafe fn new(pb: *mut c_void, flags: u64) -> Option<Locked> {
+        // SAFETY: a valid pixel buffer, as the caller promises.
+        let locked = !pb.is_null() && unsafe { CVPixelBufferLockBaseAddress(pb, flags) } == 0;
+        locked.then(|| Locked { pb, flags })
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // SAFETY: still valid (see `new`) and locked once with these flags.
+        unsafe { CVPixelBufferUnlockBaseAddress(self.pb, self.flags) };
+    }
+}
+
 /// The luma plane of a sample buffer, row padding removed.
 fn luma(sample: *mut c_void) -> Option<Frame> {
     if sample.is_null() {
@@ -262,36 +288,30 @@ fn luma(sample: *mut c_void) -> Option<Frame> {
     // plane is read, and every read stays inside height × bytes-per-row.
     unsafe {
         let pb = CMSampleBufferGetImageBuffer(sample);
-        if pb.is_null() || CVPixelBufferLockBaseAddress(pb, LOCK_READ_ONLY) != 0 {
+        let _locked = Locked::new(pb, LOCK_READ_ONLY)?;
+        if CVPixelBufferGetPlaneCount(pb) < 1 {
             return None;
         }
-        let frame = (|| {
-            if CVPixelBufferGetPlaneCount(pb) < 1 {
-                return None;
-            }
-            let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) as *const u8;
-            let (w, h) = (
-                CVPixelBufferGetWidthOfPlane(pb, 0),
-                CVPixelBufferGetHeightOfPlane(pb, 0),
-            );
-            let stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
-            if base.is_null() || w == 0 || h == 0 || stride < w || w > 8192 || h > 8192 {
-                return None;
-            }
-            let mut out = Vec::with_capacity(w * h);
-            for y in 0..h {
-                let row = base.add(y.checked_mul(stride)?);
-                out.extend_from_slice(std::slice::from_raw_parts(row, w));
-            }
-            Some(Frame {
-                width: w as u32,
-                height: h as u32,
-                luma: out,
-                seq: 0,
-            })
-        })();
-        CVPixelBufferUnlockBaseAddress(pb, LOCK_READ_ONLY);
-        frame
+        let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) as *const u8;
+        let (w, h) = (
+            CVPixelBufferGetWidthOfPlane(pb, 0),
+            CVPixelBufferGetHeightOfPlane(pb, 0),
+        );
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
+        if base.is_null() || w == 0 || h == 0 || stride < w || w > 8192 || h > 8192 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let row = base.add(y.checked_mul(stride)?);
+            out.extend_from_slice(std::slice::from_raw_parts(row, w));
+        }
+        Some(Frame {
+            width: w as u32,
+            height: h as u32,
+            luma: out,
+            seq: 0,
+        })
     }
 }
 

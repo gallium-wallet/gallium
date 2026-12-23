@@ -13,7 +13,7 @@ use objc2::runtime::{AnyObject, Bool};
 use objc2_foundation::{NSArray, NSDictionary, NSString};
 
 use crate::Frame;
-use crate::macos::{catching, class};
+use crate::macos::{Locked, catching, class};
 
 /// `CVPixelBufferRef`'s target, so messages are encoded as Vision declares
 /// them.
@@ -42,8 +42,6 @@ unsafe extern "C" {
         attributes: *const c_void,
         out: *mut *mut c_void,
     ) -> i32;
-    fn CVPixelBufferLockBaseAddress(pb: *mut c_void, flags: u64) -> i32;
-    fn CVPixelBufferUnlockBaseAddress(pb: *mut c_void, flags: u64) -> i32;
     fn CVPixelBufferGetBaseAddress(pb: *mut c_void) -> *mut c_void;
     fn CVPixelBufferGetBytesPerRow(pb: *mut c_void) -> usize;
     fn CVPixelBufferGetWidth(pb: *mut c_void) -> usize;
@@ -81,9 +79,7 @@ impl Pixels {
         // SAFETY: the buffer is locked while written; every write stays
         // inside its height × bytes-per-row, checked against the frame.
         unsafe {
-            if CVPixelBufferLockBaseAddress(pb, 0) != 0 {
-                return None;
-            }
+            let locked = Locked::new(pb, 0)?;
             let base = CVPixelBufferGetBaseAddress(pb) as *mut u8;
             let stride = CVPixelBufferGetBytesPerRow(pb);
             // The last row's offset fits, so every row's does.
@@ -92,14 +88,16 @@ impl Pixels {
                 && (h - 1).checked_mul(stride).is_some()
                 && CVPixelBufferGetWidth(pb) == w
                 && CVPixelBufferGetHeight(pb) == h;
-            if ok {
-                for (y, row) in f.luma.chunks_exact(w).take(h).enumerate() {
-                    std::ptr::copy_nonoverlapping(row.as_ptr(), base.add(y * stride), w);
-                }
+            if !ok {
+                // `locked` goes before `px`: unlocked, then released.
+                return None;
             }
-            CVPixelBufferUnlockBaseAddress(pb, 0);
-            ok.then_some(px)
+            for (y, row) in f.luma.chunks_exact(w).take(h).enumerate() {
+                std::ptr::copy_nonoverlapping(row.as_ptr(), base.add(y * stride), w);
+            }
+            drop(locked);
         }
+        Some(px)
     }
 }
 

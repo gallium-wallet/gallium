@@ -15,12 +15,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## FFI & Unsafe Code
 
-### C9 — `CVPixelBuffer` lock and unlock are paired by hand
-- **Source**: `crates/camera/src/macos.rs` (`luma`), `crates/camera/src/vision.rs` (`Pixels::of`).
-- **Found by**: Gemini (§1.2).
-- **Finding**: `CVPixelBufferLockBaseAddress` and `CVPixelBufferUnlockBaseAddress` are separate calls; `luma` gets the pairing right by putting its early returns inside a closure, `Pixels::of` by having none. A later edit that adds a return between them leaves the buffer locked.
-- **Defensive Improvement**: A guard type whose `Drop` unlocks.
-
 ### C10 — Windows AppData path: scan bounded only by the API's NUL
 - **Source**: `crates/harden/src/windows.rs` (`roaming_app_data`).
 - **Found by**: Muse (§2.4), Gemini (§1.6).

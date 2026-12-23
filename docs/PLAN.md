@@ -8,4 +8,16 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-The fixes are in; left: run the app on Windows.
+Left:
+
+- C19: memory wiped when freed, in the signer and the main app; its cost
+  measured. Removed from `CODE.md` in the fixing commit.
+- Run the app on Windows.
+
+## Multisig keys from existing wallets (agreed 2026-12-23)
+
+The Multisig vault wizard also offers the user's existing wallets as
+keys: one with a seed (unlocked on the signer, which derives the multisig
+key), in a key file, or of a hardware wallet (the device gives the key).
+Not offered: multisig, watch-only and private-key wallets, old Electrum
+seeds. The warning about several signer seeds in one place covers them.

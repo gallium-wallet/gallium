@@ -58,9 +58,6 @@ and removed here; a dropped one is deleted.
 - **Multisig**: unsorted `multi`, Taproot / miniscript, Electrum import
   (keys without origins), BSMS export, adding a device key to an existing
   multisig.
-- **Multisig keys from existing wallets** (2026-12-23): the Multisig
-  vault wizard also offers the user's existing wallets as keys, next to
-  new and imported seeds and hardware wallets; not multisig wallets.
 - **Multisig set up on a hardware wallet** (2026-12-21): many devices
   have their own multisig setup. Is it compatible with ours: does a
   multisig made in Gallium give the same wallet as one made on the

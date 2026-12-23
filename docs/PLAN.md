@@ -9,3 +9,9 @@ here.
 ## Code hardening (agreed 2026-12-21)
 
 The fixes are in; left: run the app on Windows.
+
+## Sign / verify message: Close clears it (agreed 2026-12-23)
+
+Closing the window (its button or the system's) drops its address,
+message, signature and result; a signature that comes after that is not
+shown in the next one.

@@ -78,7 +78,10 @@ pub enum Purpose {
         compartment: u32,
         label: String,
     },
-    Message,
+    /// For the message window `no` (`App::message_no`).
+    Message {
+        no: u64,
+    },
     Address,
     Psbt {
         file: String,

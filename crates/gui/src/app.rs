@@ -674,6 +674,9 @@ pub struct App {
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
     message: Option<MessageDialog>,
+    /// Counts the message windows closed: an answer for one of them is not
+    /// shown in the next.
+    message_no: u64,
     info: Option<WalletInfoDialog>,
     /// The drives the Information window offers for the setup file.
     info_drives: Vec<std::path::PathBuf>,
@@ -811,6 +814,7 @@ pub fn start(
             tx_dialogs: Vec::new(),
             addr_txs: None,
             message: None,
+            message_no: 0,
             info: None,
             info_drives: Vec::new(),
             import: None,
@@ -1988,8 +1992,10 @@ impl App {
                 "The signer shows {count} private key{} in its own window.",
                 if count == 1 { "" } else { "s" }
             )),
-            (Purpose::Message, Response::MessageSigned { signature }) => {
-                if let Some(d) = &self.message {
+            (Purpose::Message { no }, Response::MessageSigned { signature }) => {
+                if let Some(d) = &self.message
+                    && no == self.message_no
+                {
                     d.set_signature(signature.into());
                     d.set_result("Signed.".into());
                     d.set_ok(true);
@@ -2074,8 +2080,10 @@ impl App {
                             d.set_ok(false);
                         }
                     }
-                    Purpose::Message => {
-                        if let Some(d) = &self.message {
+                    Purpose::Message { no } => {
+                        if let Some(d) = &self.message
+                            && no == self.message_no
+                        {
                             d.set_result(e.into());
                             d.set_ok(false);
                         }
@@ -4392,11 +4400,15 @@ impl App {
                     d.set_cannot_sign(why.into());
                 }
             }));
-            let weak = d.as_weak();
-            d.on_dismiss(move || {
-                if let Some(d) = weak.upgrade() {
-                    let _ = d.hide();
+            d.on_dismiss(with_app!(self.me, |a| a.close_message()));
+            let me = self.me.clone();
+            d.window().on_close_requested(move || {
+                if let Some(a) = me.upgrade()
+                    && let Ok(mut a) = a.try_borrow_mut()
+                {
+                    a.close_message();
                 }
+                slint::CloseRequestResponse::HideWindow
             });
             self.message = Some(d);
         }
@@ -4409,6 +4421,18 @@ impl App {
         let why = self.message_cannot_sign(&d.get_address());
         d.set_cannot_sign(why.into());
         let _ = d.show();
+    }
+
+    /// Closes the message window and drops what was in it.
+    fn close_message(&mut self) {
+        self.message_no += 1;
+        if let Some(d) = self.message.take() {
+            d.set_address("".into());
+            d.set_message("".into());
+            d.set_signature("".into());
+            d.set_result("".into());
+            let _ = d.hide();
+        }
     }
 
     /// Why the active wallet cannot sign a message with `address` (""
@@ -4455,6 +4479,7 @@ impl App {
         d.set_signature("".into());
         d.set_result("Confirm on the signer…".into());
         d.set_ok(true);
+        let no = self.message_no;
         self.wallet_call(
             self.active,
             move |wallet| Request::SignMessage {
@@ -4462,7 +4487,7 @@ impl App {
                 address,
                 message,
             },
-            |_| Purpose::Message,
+            move |_| Purpose::Message { no },
         );
     }
 

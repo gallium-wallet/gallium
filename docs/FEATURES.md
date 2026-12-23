@@ -753,7 +753,8 @@ Hardware wallet → Tangem, multisig key "Tangem (NFC)".
 
 ## Message signing
 
-Sign / verify message (Tools), on the signer: legacy "Bitcoin Signed
+Sign / verify message (Tools; Close clears the window, and a signature
+coming later is not shown), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
 the software signer, Passport, BitBox02, Trezor, Ledger, TAPSIGNER and Tangem (no taproot without BIP-322).

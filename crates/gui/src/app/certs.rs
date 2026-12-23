@@ -194,7 +194,7 @@ impl App {
             None => {
                 let d = CertViewDialog::new().expect("dialog");
                 let weak = d.as_weak();
-                d.on_close(move || {
+                d.on_dismiss(move || {
                     if let Some(d) = weak.upgrade() {
                         let _ = d.hide();
                     }

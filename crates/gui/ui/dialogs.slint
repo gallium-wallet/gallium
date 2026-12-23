@@ -1232,7 +1232,7 @@ export component CertViewDialog inherits Window {
     // Empty when only the fingerprint is known (a pin from before).
     in property <bool> has-pem;
     callback copy-pem();
-    callback close();
+    callback dismiss();
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
@@ -1276,7 +1276,7 @@ export component CertViewDialog inherits Window {
             }
             Button {
                 text: "Close";
-                clicked => { root.close(); }
+                clicked => { root.dismiss(); }
             }
         }
     }

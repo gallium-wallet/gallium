@@ -146,7 +146,7 @@ fn multisig_review() -> Vec<Page> {
     let p = testing::policy(words, net, gallium_core::types::ScriptType::P2wshMulti);
     let psbt = testing::psbt(&p, net);
     let mut s = gallium_core::secrets::Secrets::empty();
-    s.master = Some(testing::master(words, net));
+    s.master = Some(Box::new(testing::master(words, net)));
     match gallium_core::device::review_with(&psbt, &s, net, std::slice::from_ref(&p)) {
         Ok(r) => device::review_pages(&r),
         Err(_) => Vec::new(),

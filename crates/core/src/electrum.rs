@@ -381,7 +381,7 @@ fn hex_bytes(s: &str) -> Option<Vec<u8>> {
 /// An old seed's secret: the stretched key and its master public key,
 /// on a network (for its keys' WIF).
 pub struct OldKeys {
-    secret: SecretKey,
+    secret: Box<SecretKey>,
     pub mpk: OldMpk,
     network: NetworkKind,
 }
@@ -416,7 +416,7 @@ impl OldKeys {
         let mut mpk = [0u8; 64];
         mpk.copy_from_slice(&full[1..]);
         OldKeys {
-            secret,
+            secret: Box::new(secret),
             mpk: OldMpk(mpk),
             network,
         }
@@ -425,7 +425,7 @@ impl OldKeys {
     /// The same keys again; both are wiped when dropped.
     pub(crate) fn duplicate(&self) -> OldKeys {
         OldKeys {
-            secret: self.secret,
+            secret: self.secret.clone(),
             mpk: self.mpk,
             network: self.network,
         }
@@ -436,7 +436,7 @@ impl OldKeys {
         let mut k = bitcoin::PrivateKey {
             compressed: false,
             network: self.network,
-            inner: self.secret,
+            inner: *self.secret,
         };
         let wif = Zeroizing::new(k.to_wif());
         k.inner.non_secure_erase();
@@ -530,7 +530,7 @@ pub fn bip32_seed(phrase: &str, passphrase: &str) -> Zeroizing<[u8; 64]> {
 
 /// A BIP32 key from the seed: its master and the account path under it.
 pub struct HdKey {
-    pub master: Xpriv,
+    pub master: Box<Xpriv>,
     pub path: DerivationPath,
 }
 
@@ -1193,7 +1193,7 @@ mod tests {
             back.private_key(true, 7).unwrap(),
             k.private_key(true, 7).unwrap()
         );
-        let compressed = bitcoin::PrivateKey::new(back.secret, Network::Bitcoin).to_wif();
+        let compressed = bitcoin::PrivateKey::new(*back.secret, Network::Bitcoin).to_wif();
         assert!(OldKeys::from_wif(&secp, &compressed).is_err());
     }
 

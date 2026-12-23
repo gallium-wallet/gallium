@@ -775,7 +775,7 @@ fn hardware_review_from_public_keys_and_signatures_back() {
         .unwrap();
     let s = sec();
     let secp = bitcoin::secp256k1::Secp256k1::new();
-    let master = *s.master.as_ref().unwrap();
+    let master = *s.master.as_deref().unwrap();
     let accounts: Vec<AccountXpub> = ["m/84'/0'/0'", "m/86'/0'/0'"]
         .iter()
         .map(|p| {
@@ -1006,7 +1006,7 @@ fn slip132_prefixes_pick_the_script_type() {
 fn private_keys_are_refused_without_echo() {
     use crate::watch::{WatchError, parse_item};
     let (_, secrets) = test_wallet_full();
-    let xprv = secrets.master.unwrap().to_string();
+    let xprv = secrets.master.as_ref().unwrap().to_string();
     let e = parse_item(&xprv, Chain::Mainnet).unwrap_err();
     assert_eq!(e, WatchError::Private);
     assert!(!e.to_string().contains(&xprv[4..20]));
@@ -1231,7 +1231,7 @@ fn multisig_spend_with_partial_signatures() {
             .iter()
             .map(|words| {
                 let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).unwrap();
-                let master = *s.master.as_ref().unwrap();
+                let master = *s.master.as_deref().unwrap();
                 let path = bip48_path(0, 0, st).unwrap();
                 let x = master.derive_priv(&secp, &path).unwrap();
                 secrets.push(s);

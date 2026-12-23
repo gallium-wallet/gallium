@@ -51,7 +51,7 @@ pub fn multisig() -> (Policy, Secrets) {
     let mut keys = Vec::new();
     for (i, w) in SEEDS.iter().enumerate() {
         let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, w, "", &[]).expect("seed");
-        let master = s.master.expect("master");
+        let master = *s.master.as_deref().expect("master");
         let path = bip48_path(0, 0, ScriptType::P2wshMulti).expect("path");
         let x = master.derive_priv(&secp, &path).expect("derive");
         keys.push(MultiKey {

@@ -7491,7 +7491,7 @@ impl App {
     fn sample_ms_key(words: &str) -> String {
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).expect("seed");
-        let master = s.master.expect("master");
+        let master = *s.master.as_deref().expect("master");
         let path = gallium_core::multisig::bip48_path(0, 0, ScriptType::P2wshMulti).expect("path");
         let x = master.derive_priv(&secp, &path).expect("derive");
         gallium_core::multisig::MultiKey {

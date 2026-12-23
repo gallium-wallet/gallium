@@ -395,8 +395,7 @@ impl Wallet {
             DEFAULT_COMPARTMENT,
         )
         .expect("fresh key");
-        secrets.imported.push(k1);
-        secrets.imported.push(k2);
+        secrets.add_keys(&[k1, k2]);
         w.recompute();
         (w, secrets)
     }
@@ -497,7 +496,7 @@ impl Wallet {
         key.network = self.chain.network().into();
         let pk = key.public_key(&self.secp);
         let id = self.import_pubkey(pk, types, compartment)?;
-        secrets.imported.push(key);
+        secrets.add_keys(&[key]);
         self.recompute();
         Ok(id)
     }

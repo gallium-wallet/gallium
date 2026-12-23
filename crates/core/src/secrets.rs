@@ -26,15 +26,18 @@ fn seed_type(s: Option<&str>) -> Result<Option<SeedType>, String> {
         .transpose()
 }
 
+/// Extended and stretched keys are boxed: moving a `Secrets` then copies a
+/// pointer, not the key, onto each caller's stack.
 pub struct Secrets {
     pub mnemonic: Option<Zeroizing<String>>,
     /// The words are an Electrum seed of this type (else BIP39).
     pub electrum: Option<SeedType>,
-    pub master: Option<Xpriv>,
+    pub master: Option<Box<Xpriv>>,
     /// An old Electrum seed's keys (legacy, not BIP32): then the words
     /// are that seed and there is no `master`.
     pub old: Option<OldKeys>,
-    /// Imported keys; matched to keychains by public key.
+    /// Imported keys; matched to keychains by public key. Add with
+    /// [`Secrets::add_keys`].
     pub imported: Vec<PrivateKey>,
     /// More seeds, for multisig wallets holding several of their keys
     /// (matched to keys by master fingerprint).
@@ -47,7 +50,7 @@ pub struct MoreSeed {
     pub mnemonic: Option<Zeroizing<String>>,
     /// The words are an Electrum seed of this type.
     pub electrum: Option<SeedType>,
-    pub master: Xpriv,
+    pub master: Box<Xpriv>,
 }
 
 /// Clears an extended key, chain code included, with writes the compiler
@@ -95,8 +98,8 @@ pub fn derive_key<C: Signing>(
 }
 
 /// BIP32's master key of `seed`; the caller wipes it (as [`Secrets`] do).
-pub fn master_key(network: Network, seed: &[u8]) -> Result<Xpriv, bip32::Error> {
-    let m = Xpriv::new_master(network, seed);
+pub fn master_key(network: Network, seed: &[u8]) -> Result<Box<Xpriv>, bip32::Error> {
+    let m = Xpriv::new_master(network, seed).map(Box::new);
     scrub_stack();
     m
 }
@@ -201,8 +204,9 @@ impl Secrets {
     /// Every master key: the first seed's and the further ones'.
     pub fn masters(&self) -> impl Iterator<Item = &Xpriv> {
         self.master
-            .iter()
-            .chain(self.more.iter().map(|m| &m.master))
+            .as_deref()
+            .into_iter()
+            .chain(self.more.iter().map(|m| &*m.master))
     }
 
     /// Adds `other`'s seed(s) and keys to these (a multisig wallet made
@@ -219,7 +223,7 @@ impl Secrets {
             self.mnemonic = other.mnemonic.take();
             self.electrum = other.electrum.take();
         }
-        if let Some(master) = other.master {
+        if let Some(master) = other.master.clone() {
             if !self.has_seed() {
                 self.master = Some(master);
                 self.mnemonic = other.mnemonic.take();
@@ -236,10 +240,25 @@ impl Secrets {
             self.more.push(MoreSeed {
                 mnemonic: m.mnemonic.take(),
                 electrum: m.electrum,
-                master: m.master,
+                master: m.master.clone(),
             });
         }
-        self.imported.extend_from_slice(&other.imported);
+        self.add_keys(&other.imported);
+    }
+
+    /// Adds imported keys. A list that has to grow is copied and the old
+    /// one wiped, which `Vec` would not do.
+    pub fn add_keys(&mut self, keys: &[PrivateKey]) {
+        let len = self.imported.len() + keys.len();
+        if len > self.imported.capacity() {
+            let mut grown = Vec::with_capacity(len.max(2 * self.imported.len()));
+            grown.extend_from_slice(&self.imported);
+            for k in &mut self.imported {
+                k.inner.non_secure_erase();
+            }
+            self.imported = grown;
+        }
+        self.imported.extend_from_slice(keys);
     }
 
     pub fn to_data(&self, network: Network) -> SecretsData {
@@ -253,7 +272,7 @@ impl Secrets {
         SecretsData {
             mnemonic: self.mnemonic.as_ref().map(|m| m.to_string()),
             electrum: self.electrum.map(|t| t.name().to_string()),
-            master: self.master.map(|m| m.to_string()),
+            master: self.master.as_ref().map(|m| m.to_string()),
             old: self.old.as_ref().map(|o| o.to_wif().to_string()),
             imported: self
                 .imported
@@ -299,6 +318,10 @@ impl Secrets {
         {
             return Err("an old Electrum seed needs its key and no master key".into());
         }
+        let mut imported = Vec::with_capacity(d.imported.len());
+        for w in &d.imported {
+            imported.push(PrivateKey::from_wif(w).map_err(|e| format!("imported key: {e}"))?);
+        }
         Ok(Secrets {
             mnemonic: d.mnemonic.clone().map(Zeroizing::new),
             electrum,
@@ -306,14 +329,10 @@ impl Secrets {
             master: d
                 .master
                 .as_deref()
-                .map(Xpriv::from_str)
+                .map(|m| Xpriv::from_str(m).map(Box::new))
                 .transpose()
                 .map_err(|e| format!("master key: {e}"))?,
-            imported: d
-                .imported
-                .iter()
-                .map(|w| PrivateKey::from_wif(w).map_err(|e| format!("imported key: {e}")))
-                .collect::<Result<_, _>>()?,
+            imported,
             more: d
                 .more
                 .iter()
@@ -322,6 +341,7 @@ impl Secrets {
                         mnemonic: m.mnemonic.clone().map(Zeroizing::new),
                         electrum: seed_type(m.electrum.as_deref())?,
                         master: Xpriv::from_str(&m.master)
+                            .map(Box::new)
                             .map_err(|e| format!("master key: {e}"))?,
                     })
                 })
@@ -335,7 +355,7 @@ mod tests {
     use super::*;
     use std::str::FromStr;
 
-    fn master(n: u8) -> Xpriv {
+    fn master(n: u8) -> Box<Xpriv> {
         master_key(Network::Bitcoin, &[n; 32]).unwrap()
     }
 
@@ -357,7 +377,7 @@ mod tests {
         let key = |n| PrivateKey::new(master(n).private_key, Network::Bitcoin);
         let words = |w: &str| Some(Zeroizing::new(w.to_string()));
         let mut a = Secrets::empty();
-        a.imported.push(key(1));
+        a.add_keys(&[key(1)]);
         let mut b = Secrets::empty();
         (b.master, b.mnemonic) = (Some(master(2)), words("two"));
         b.more.push(MoreSeed {
@@ -365,12 +385,12 @@ mod tests {
             electrum: None,
             master: master(3),
         });
-        b.imported.push(key(4));
+        b.add_keys(&[key(4)]);
         let mut c = Secrets::empty();
         (c.master, c.mnemonic) = (Some(master(5)), words("five"));
         a.absorb(b);
         a.absorb(c);
-        assert!(a.masters().eq([&master(2), &master(3), &master(5)]));
+        assert!(a.masters().eq([&*master(2), &*master(3), &*master(5)]));
         assert_eq!(a.imported, [key(1), key(4)]);
         let more: Vec<_> = a
             .more

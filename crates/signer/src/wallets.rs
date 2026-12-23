@@ -508,7 +508,7 @@ impl HeldSeed {
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let (master, old) =
             match electrum::keys(&secp, phrase, passphrase, chain.network()).map_err(err)? {
-                Keys::Standard(k) | Keys::Segwit(k) => (Some(k.master), None),
+                Keys::Standard(k) | Keys::Segwit(k) => (Some(k.master.clone()), None),
                 Keys::Old(k) => (None, Some(k)),
                 Keys::TwoFa(_) => return Err(format!("{}: not supported yet", t.label())),
             };

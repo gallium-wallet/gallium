@@ -183,7 +183,7 @@ pub fn psbt(p: &Policy, network: Network) -> Psbt {
 /// as another cosigner would), then finalizes.
 pub fn cosign(psbt: &mut Psbt, words: &str, network: Network) -> bool {
     let mut s = gallium_core::secrets::Secrets::empty();
-    s.master = Some(master(words, network));
+    s.master = Some(Box::new(master(words, network)));
     gallium_core::device::sign(psbt, &s, network).expect("cosign");
     gallium_core::device::finalize(psbt)
 }

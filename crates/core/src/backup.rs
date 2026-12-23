@@ -220,7 +220,7 @@ mod tests {
         .iter()
         .map(|words| {
             let (_, s) = Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[]).unwrap();
-            let m = s.master.unwrap();
+            let m = *s.master.as_deref().unwrap();
             let path = crate::multisig::bip48_path(0, 0, ScriptType::P2wshMulti).unwrap();
             crate::multisig::MultiKey {
                 fingerprint: m.fingerprint(&secp),

@@ -8,5 +8,4 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-The fixes are in; left: run the camera on a Mac and the app on Windows
-(`HARDWARE.md`).
+The fixes are in; left: run the app on Windows.

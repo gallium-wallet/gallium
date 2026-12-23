@@ -103,3 +103,5 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 |---|---|---|---|
 | 2026-12-22 | 0071637 | A new Electrum segwit seed made in Gallium (no extension), restored in Electrum: the same addresses | works |
 | 2026-12-23 | efee0a3 | Linux, shown through xpra: the power button's icon in the signer window | draws properly |
+| 2026-12-23 | eb3fc11 | macOS: the main app closed, the signer closes too | works |
+| 2026-12-23 | eb3fc11 | An old Electrum seed typed as hex digits (32 times `a`, a seed others have used): asked on the hex keyboard, imported, its old transactions found | works |

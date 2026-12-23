@@ -28,6 +28,11 @@ and removed here; a dropped one is deleted.
 - **Windows signer network block**: an AppContainer, with file access to
   the wallets folder only. Windows same-user isolation is the weakest
   (other programs can read memory; the self-check says so).
+- **Windows signer memory** (agreed 2026-12-23): deny the user's other
+  programs access to the signer's process, and let Windows hold the key
+  that encrypts open wallets' secrets in memory (`CryptProtectMemory`).
+  Malware running as the user and written for Gallium can still get
+  around both.
 - **One Argon2 run on open**: the file envelope and the vault slot each
   run Argon2id; derive both from one run. The file envelope is still
   password-only: unlockers other than a password need it on slots too.

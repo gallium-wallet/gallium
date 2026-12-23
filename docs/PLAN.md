@@ -8,4 +8,5 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-The fixes are in; left: run the app on Windows.
+Left: `CODE.md` C15 and C18 (added 2026-12-23), each removed from
+`CODE.md` in its fixing commit; run the app on Windows.

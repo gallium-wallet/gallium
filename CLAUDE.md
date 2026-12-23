@@ -98,3 +98,16 @@ statement untrue, fix it in the same commit. When code changes fix, add or
 change a security issue, update `SECURITY.md` and `THREATS.md` in the same
 commit; when they fix, add or change a code quality issue, update `CODE.md`
 in the same commit.
+
+A device feature that can receive coins (a device's accounts, its key in
+a multisig, a new key path or script type on it) is not released as
+working until the author has received and spent with it on the real
+device, logged in `HARDWARE.md`; an emulator or a mock is not enough.
+Before a release, compare what changed for devices since the last tag
+with `HARDWARE.md` and tell the author what has no such run. Never say a
+device feature works on the strength of its tests alone.
+
+A mock or simulated device has the limits measured on the real one
+(path depth, sizes, counts, refusals). What it assumes without a
+measurement is listed in `TESTS.md` §5; when a real device shows a new
+limit, the mock gets it in the fixing commit, with a test that hits it.

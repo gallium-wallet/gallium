@@ -15,12 +15,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Process & Error Handling
 
-### C16 — A panic in the signer's own background work leaves it waiting
-- **Source**: `crates/signer/src/device.rs` (`Device::work`, `Device::reopen_quietly`: `std::thread::spawn`; `Device::rejected`).
-- **Found by**: Claude (2026-12-23, while fixing the same in `Device::on_worker`).
-- **Finding**: Key derivation, unlocking and other slow jobs run on a plain thread; if one panics, no result is sent. `work` then stays on "WORKING", and ✕ does not end it (`rejected` keeps a working flow, as a derivation cannot be stopped), so the signer has to be switched off; `reopen_quietly` never answers the app's `OpenWallet` call. No input known to cause such a panic.
-- **Defensive Improvement**: Run the job under `std::panic::catch_unwind`; on a panic, `work` ends its call with `finish(call, failed(…), None)` instead of calling `done`, and `reopen_quietly` replies with `failed(…)`.
-
 ### C6 — Worker results reach the current flow by kind, not by call
 - **Source**: `crates/signer/src/device.rs` (`Device::work`, `Device::on_device`).
 - **Found by**: Muse (`docs/ANALYSIS-2026-12-21-muse.md` §3.1), Gemini (`docs/ANALYSIS-2026-12-21-gemini.md` §2.3); the call-matching gap, Claude while checking them.

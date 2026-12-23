@@ -100,14 +100,22 @@ fn warn(p: Page) -> Page {
     Page { tone: 2, ..p }
 }
 
+/// A background `job`; `None` if it panicked. Nothing the job used may be
+/// used again then: it owns all of it.
+fn caught<T>(job: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
+}
+
+/// What a call is told when the signer's own background job panicked.
+const JOB_FAILED: &str = "the signer's work failed unexpectedly";
+
 /// A device's `job`, a panic in it (or in a library it calls) turned into
-/// an error, so the call ends and says so. Nothing the job used is used
-/// again after a panic.
+/// an error, so the call ends and says so.
 fn no_panic<T>(
     name: &str,
     job: impl FnOnce() -> Result<T, gallium_hw::Error>,
 ) -> Result<T, gallium_hw::Error> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| {
+    caught(job).unwrap_or_else(|| {
         Err(gallium_hw::Error::Device(format!(
             "{name}: its driver failed unexpectedly"
         )))
@@ -888,7 +896,8 @@ impl Device {
         self.bring_to_front();
     }
 
-    /// Runs `job` on a worker thread, then `done` with its result here.
+    /// Runs `job` on a worker thread, then `done` with its result here. If
+    /// `job` panics, the call ends with an error instead.
     fn work<T: Send + 'static>(
         &mut self,
         call: u64,
@@ -905,13 +914,16 @@ impl Device {
             })),
         });
         std::thread::spawn(move || {
-            let r: Box<dyn Any + Send> = Box::new(job());
+            let r = caught(job).map(|r| Box::new(r) as Box<dyn Any + Send>);
             let _ = slint::invoke_from_event_loop(move || {
                 with_device(|d| match d.flow.take() {
                     Some(Flow {
                         call,
                         step: Step::Working(f),
-                    }) => f(d, call, r),
+                    }) => match r {
+                        Some(r) => f(d, call, r),
+                        None => d.finish(call, failed(JOB_FAILED), None),
+                    },
                     other => d.flow = other,
                 })
             });
@@ -3552,7 +3564,8 @@ private keys.",
         }
         let (kdf, file) = (self.wallets.kdf(), file.to_string());
         std::thread::spawn(move || {
-            let r = wallets::open(&path, &file, None, kdf);
+            let r = caught(|| wallets::open(&path, &file, None, kdf))
+                .unwrap_or_else(|| Err(JOB_FAILED.into()));
             let _ = slint::invoke_from_event_loop(move || {
                 with_device(|d| match r {
                     // Opened meanwhile by another call: answer as that did.
@@ -6574,7 +6587,9 @@ mod tests {
     }
 
     #[test]
-    fn a_driver_panic_is_an_error() {
+    fn a_background_panic_is_an_error() {
+        assert_eq!(caught(|| 7), Some(7));
+        assert_eq!(caught(|| -> i32 { panic!("in a job") }), None);
         assert!(matches!(no_panic("Trezor", || Ok(7)), Ok(7)));
         let r = no_panic::<()>("Trezor", || panic!("in a driver"));
         assert_eq!(

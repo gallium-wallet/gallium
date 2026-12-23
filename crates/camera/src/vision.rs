@@ -86,8 +86,10 @@ impl Pixels {
             }
             let base = CVPixelBufferGetBaseAddress(pb) as *mut u8;
             let stride = CVPixelBufferGetBytesPerRow(pb);
+            // The last row's offset fits, so every row's does.
             let ok = !base.is_null()
                 && stride >= w
+                && (h - 1).checked_mul(stride).is_some()
                 && CVPixelBufferGetWidth(pb) == w
                 && CVPixelBufferGetHeight(pb) == h;
             if ok {

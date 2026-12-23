@@ -15,12 +15,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## FFI & Unsafe Code
 
-### C8 — Camera row offsets are unchecked arithmetic in `unsafe`
-- **Source**: `crates/camera/src/macos.rs` (`luma`), `crates/camera/src/vision.rs` (`Pixels::of`).
-- **Found by**: Muse (§2.1), Gemini (§1.1).
-- **Finding**: Each row is reached with `base.add(y * stride)`, `stride` being CoreVideo's bytes-per-row. That it stays inside the buffer rests on CoreVideo's layout (`y < h`, buffer at least `h × stride`); the code checks `stride >= w` and `w, h <= 8192` but neither bounds `stride` nor checks the multiplication.
-- **Defensive Improvement**: Compute each offset with `y.checked_mul(stride)` and return `None` on overflow; keep one slice per row (a single `stride × h` slice over the plane would assume a padded last row, which nothing guarantees).
-
 ### C9 — `CVPixelBuffer` lock and unlock are paired by hand
 - **Source**: `crates/camera/src/macos.rs` (`luma`), `crates/camera/src/vision.rs` (`Pixels::of`).
 - **Found by**: Gemini (§1.2).

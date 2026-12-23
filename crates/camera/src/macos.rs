@@ -280,7 +280,8 @@ fn luma(sample: *mut c_void) -> Option<Frame> {
             }
             let mut out = Vec::with_capacity(w * h);
             for y in 0..h {
-                out.extend_from_slice(std::slice::from_raw_parts(base.add(y * stride), w));
+                let row = base.add(y.checked_mul(stride)?);
+                out.extend_from_slice(std::slice::from_raw_parts(row, w));
             }
             Some(Frame {
                 width: w as u32,

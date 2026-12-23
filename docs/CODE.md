@@ -15,6 +15,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Process & Error Handling
 
+### C17 — A stopped wallet writer goes unnoticed; success is shown before the write
+- **Source**: `crates/signer/src/device.rs` (`spawn_writer`; the `let _ = d.writer.send(…)` calls after a password change and after importing or making keys).
+- **Found by**: Claude (2026-12-23, while fixing C16).
+- **Finding**: Wallet files are written by one thread for the whole session. If a write panicked, that thread would end: its call would get no answer, and later writes would fail to be queued. An ordinary save reports that ("writer stopped"), but these calls ignore it, so the app waits without an answer. They also show their result page (such as "Password set.") when the write is queued, not when it is done: a write that fails is told to the app only. No input known to cause such a panic.
+- **Defensive Improvement**: Run each write under `caught` and answer a panic with `failed(…)`, so the thread lives on; end the call with an error when `send` fails; show the result page once the write has succeeded.
+
 ### C6 — Worker results reach the current flow by kind, not by call
 - **Source**: `crates/signer/src/device.rs` (`Device::work`, `Device::on_device`).
 - **Found by**: Muse (`docs/ANALYSIS-2026-12-21-muse.md` §3.1), Gemini (`docs/ANALYSIS-2026-12-21-gemini.md` §2.3); the call-matching gap, Claude while checking them.

@@ -203,6 +203,9 @@ pub fn run(dir: &str) {
     if let Some(w) = ws.get(before + 3) {
         save(w, (400, 400), &dir.join("about.png"));
     }
+    if let Some(w) = ws.get(before + 4) {
+        save(w, (640, 440), &dir.join("signing-test.png"));
+    }
     drop(ws);
     app.borrow_mut().shot_start();
     save(&main(), main_size, &dir.join("start.png"));

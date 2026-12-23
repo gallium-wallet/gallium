@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -360,6 +360,15 @@ pub enum Request {
     WalletSeed {
         wallet: WalletId,
     },
+    /// *Device*: an open wallet's hardware wallet (`key`: the one holding
+    /// this multisig key, by fingerprint) signs for made-up coins at the
+    /// wallet's first addresses; the signer checks the signatures and
+    /// answers [`Response::SigningTested`]. They stay on the signer.
+    TestSigning {
+        wallet: WalletId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
     /// *Device*: reviews and signs a PSBT with kept keys (a brain wallet
     /// sweep). Outputs paying the open wallet `to` are shown as going there.
     SignHeld {
@@ -657,6 +666,8 @@ pub enum Response {
         psbt: String,
     },
     AddressShown,
+    /// The device can sign for the wallet ([`Request::TestSigning`]).
+    SigningTested,
     /// How many private keys the signer's window lists.
     KeysExported {
         count: u32,

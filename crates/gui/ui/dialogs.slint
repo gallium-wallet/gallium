@@ -629,6 +629,70 @@ export component MessageDialog inherits Window {
     }
 }
 
+// A device in the signing test window. `state`: 0 not tested, 1 on the
+// signer now, 2 passed, 3 not passed.
+export struct TestRow {
+    device: string,
+    key: string,
+    state: int,
+    status: string,
+}
+
+export component SigningTestDialog inherits Window {
+    title: "Signing test";
+    preferred-width: 640px;
+    preferred-height: 420px;
+    in property <string> wallet;
+    // Opened right after the wallet was made.
+    in property <bool> fresh;
+    in property <[TestRow]> rows;
+    in property <bool> busy;
+    callback test(int);
+    callback dismiss();
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
+        Text {
+            text: "This checks that your hardware wallet can really spend from this wallet, before you send coins to it.";
+            wrap: word-wrap;
+        }
+        Text {
+            text: "It is asked to sign a made-up payment from this wallet's first address back to this same wallet. That coin does not exist, so the payment can never be sent and no money moves. Gallium Signer checks the signature and throws it away.";
+            wrap: word-wrap;
+        }
+        Text {
+            text: "A device with a screen shows it like a real payment: 0.00099 BTC to yourself and a fee of 0.00001 BTC, once for each account. If it shows anything else, decline.";
+            wrap: word-wrap;
+        }
+        for r[i] in root.rows: HorizontalLayout {
+            spacing: Theme.s3;
+            Button {
+                text: (r.state == 0 ? "Test " : "Test again: ") + r.device;
+                enabled: !root.busy;
+                clicked => { root.test(i); }
+            }
+            Text {
+                text: r.status != "" ? r.status : "[" + r.key + "]";
+                color: r.state == 2 ? Theme.positive : r.state == 3 ? Theme.negative : Theme.muted;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Muted { text: "Any time later: Wallet → Signing test…"; }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: root.fresh ? "Skip" : "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
 export component WalletInfoDialog inherits Window {
     in property <string> window-title: "Wallet information";
     title: root.window-title;

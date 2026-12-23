@@ -32,7 +32,7 @@ messages.
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
 | 2026-12-23 | Tangem card | Gallium (23db104): coins received at a nested segwit (`3…`) address of a Tangem wallet, then sent together with a coin at a native segwit (`bc1…`) address to a third address of the wallet | works |
-| 2026-12-23 | Foundation Passport | Gallium (409b730, its signing test after the address check; the test has since been removed for Passport): a new wallet made with it | works |
+| 2026-12-23 | Foundation Passport | Gallium (409b730, its signing test after the address check, still part of making the wallet then): a new wallet made with it | works |
 | 2026-12-23 | Foundation Passport | Gallium (23db104): a new wallet: Envoy export read with the Mac's camera; the signer then shows its signing test while Passport's Connect Wallet asks for a receive address | **wrong order** |
 | 2026-12-23 | Tangem card | Gallium (23db104, with the signing test): a new Tangem wallet and a new multisig of it and a signer wallet made, the same addresses as before; a message signed with a nested segwit (`3…`) address. No coins sent | works |
 | 2026-12-23 | Tangem card | Gallium (2e8f5f0): a multisig made with Tangem and an existing wallet; a message signed with the Tangem wallet, a wrong access code refused | works |

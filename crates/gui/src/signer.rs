@@ -131,6 +131,11 @@ pub enum Purpose {
         row: usize,
         device: i32,
     },
+    /// The signing test of a device (row `row` of its window).
+    TestSigning {
+        file: String,
+        row: usize,
+    },
     /// A brain wallet sweep, signed by the signer.
     SweepSign,
     /// More to watch in an open wallet.

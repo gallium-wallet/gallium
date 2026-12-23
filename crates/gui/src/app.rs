@@ -29,8 +29,8 @@ use crate::{
     BumpDialog, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow,
     CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    SignStep, SwitchRow, TxDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
-    WalletWizard, WatchDialog, lookup, qr,
+    SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, WalletFileRow, WalletInfoDialog,
+    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, WalletFile, WalletId};
@@ -653,6 +653,20 @@ fn parse_tx_text(text: &str) -> Result<bitcoin::Psbt, String> {
     Ok(psbt)
 }
 
+/// The hardware wallets holding keys of `w`: name, fingerprint.
+fn device_keys(w: &Wallet) -> Vec<(String, String)> {
+    let name = |d: &str| gallium_core::types::device_name(d).to_string();
+    if let Some(d) = w.hardware() {
+        let fp = w.device_accounts().first().map(|a| a.fingerprint);
+        return fp.map(|f| (name(d), f.to_string())).into_iter().collect();
+    }
+    w.key_devices
+        .iter()
+        .filter(|(_, d)| gallium_core::types::is_hardware(d))
+        .map(|(fp, d)| (name(d), fp.clone()))
+        .collect()
+}
+
 /// The review dialog's button for a key holder's label.
 fn sign_button(label: &str) -> String {
     if label.starts_with("key file") {
@@ -713,6 +727,8 @@ pub struct App {
     /// shown in the next.
     message_no: u64,
     info: Option<WalletInfoDialog>,
+    /// The signing test window and its wallet's file.
+    signing_test: Option<(String, SigningTestDialog)>,
     /// The drives the Information window offers for the setup file.
     info_drives: Vec<std::path::PathBuf>,
     import: Option<ImportKeysDialog>,
@@ -851,6 +867,7 @@ pub fn start(
             message: None,
             message_no: 0,
             info: None,
+            signing_test: None,
             info_drives: Vec::new(),
             import: None,
             watch: None,
@@ -1158,6 +1175,9 @@ impl App {
         ];
         if let Some(s) = self.session() {
             let w = s.wallet.borrow();
+            if !device_keys(&w).is_empty() {
+                wallet.push(item("Signing test…", "signing-test", true));
+            }
             for (i, fp) in wallet_key_files(&w).iter().enumerate() {
                 wallet.push(item(
                     &format!("Password of key file [{fp}]…"),
@@ -1240,6 +1260,7 @@ impl App {
                 let _ = slint::quit_event_loop();
             }
             "info" => self.open_info(),
+            "signing-test" => self.open_signing_test(false),
             "import" => {
                 if self
                     .session()
@@ -2017,9 +2038,13 @@ impl App {
                 // The signer forgot the seed: it is in the wallet now.
                 self.wiz_seed = None;
                 self.close_wizard();
-                if let Err(e) = self.add_opened(wallet, file, encrypted, &data) {
-                    self.set_note(format!("Could not open the new wallet: {e}"));
+                match self.add_opened(wallet, file, encrypted, &data) {
+                    Ok(_) => self.open_signing_test(true),
+                    Err(e) => self.set_note(format!("Could not open the new wallet: {e}")),
                 }
+            }
+            (Purpose::TestSigning { file, row }, Response::SigningTested) => {
+                self.signing_tested(&file, row, 2, "It can sign for this wallet.".into())
             }
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
                 self.watched(&file, &keychains, errors)
@@ -2056,6 +2081,9 @@ impl App {
                     Purpose::Switches | Purpose::SetSwitch => {}
                     Purpose::KeyFilePassword => self.set_note(format!("Signer: {e}")),
                     Purpose::Address => self.set_note(format!("Signer: {e}")),
+                    Purpose::TestSigning { file, row } => {
+                        self.signing_tested(&file, row, 3, format!("Not passed: {e}"))
+                    }
                     Purpose::CreateWatch | Purpose::Watch { .. } => {
                         if let Some(d) = &self.watch {
                             d.set_busy(false);
@@ -4556,6 +4584,95 @@ impl App {
         };
         d.set_result(text.into());
         d.set_ok(ok);
+    }
+
+    /// The signing test window for the current wallet, if a hardware
+    /// wallet holds a key of it. `fresh`: the wallet was just made.
+    fn open_signing_test(&mut self, fresh: bool) {
+        let Some((file, name, keys)) = self.session().map(|s| {
+            let w = s.wallet.borrow();
+            (s.file.clone(), w.name.clone(), device_keys(&w))
+        }) else {
+            return;
+        };
+        if keys.is_empty() {
+            return;
+        }
+        if let Some((_, d)) = self.signing_test.take() {
+            let _ = d.hide();
+        }
+        let d = SigningTestDialog::new().expect("dialog");
+        d.set_wallet(name.into());
+        d.set_fresh(fresh);
+        d.set_rows(vm(keys
+            .into_iter()
+            .map(|(device, key)| TestRow {
+                device: device.into(),
+                key: key.into(),
+                state: 0,
+                status: "".into(),
+            })
+            .collect()));
+        d.on_test(with_app!(self.me, |a, i: i32| a.run_signing_test(i as usize)));
+        d.on_dismiss(with_app!(self.me, |a| {
+            if let Some((_, d)) = a.signing_test.take() {
+                let _ = d.hide();
+            }
+        }));
+        let _ = d.show();
+        self.signing_test = Some((file, d));
+    }
+
+    fn run_signing_test(&mut self, row: usize) {
+        let Some((file, d)) = &self.signing_test else {
+            return;
+        };
+        let file = file.clone();
+        let rows = d.get_rows();
+        let Some(r) = rows.row_data(row) else { return };
+        let Some(idx) = self.sessions.iter().position(|s| s.file == file) else {
+            return self.signing_tested(&file, row, 3, "The wallet is closed.".into());
+        };
+        // A multisig key by its fingerprint; else the wallet's one device.
+        let key = self.sessions[idx]
+            .wallet
+            .borrow()
+            .hardware()
+            .is_none()
+            .then(|| r.key.to_string());
+        d.set_busy(true);
+        rows.set_row_data(
+            row,
+            TestRow {
+                state: 1,
+                status: "Continue on the signer…".into(),
+                ..r
+            },
+        );
+        self.wallet_call(
+            idx,
+            move |wallet| Request::TestSigning { wallet, key },
+            move |file| Purpose::TestSigning { file, row },
+        );
+    }
+
+    fn signing_tested(&mut self, file: &str, row: usize, state: i32, status: String) {
+        if let Some((f, d)) = &self.signing_test
+            && f == file
+        {
+            d.set_busy(false);
+            let rows = d.get_rows();
+            if let Some(r) = rows.row_data(row) {
+                rows.set_row_data(
+                    row,
+                    TestRow {
+                        state,
+                        status: status.into(),
+                        ..r
+                    },
+                );
+            }
+        }
     }
 
     fn open_info(&mut self) {
@@ -8166,6 +8283,22 @@ impl App {
         self.open_message(None);
         self.open_import();
         self.menu("about");
+        // As for a multisig just made with two devices, one tested.
+        let d = SigningTestDialog::new().expect("dialog");
+        d.set_wallet("Family vault".into());
+        d.set_fresh(true);
+        let row = |device: &str, key: &str, state, status: &str| TestRow {
+            device: device.into(),
+            key: key.into(),
+            state,
+            status: status.into(),
+        };
+        d.set_rows(vm(vec![
+            row("Tangem", "73c5da0a", 2, "It can sign for this wallet."),
+            row("Passport", "b8688df1", 0, ""),
+        ]));
+        let _ = d.show();
+        self.signing_test = Some((String::new(), d));
     }
 }
 

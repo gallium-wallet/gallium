@@ -37,19 +37,21 @@ seed). A hardware wallet's accounts are found, not chosen: all standard
 types are looked up, those with history ticked, a fresh one gets Native
 SegWit.
 
-- **Signing test** (`gallium_hw::proof`, the same code for every USB and
-  NFC device and for keys on the signer): before a new wallet's first address is
-  shown, each key at hand signs a transaction that spends a made-up coin
-  at that address (each account's; the multisig's, each key alone) back
-  to the wallet. It is a PSBT as in a real send, with the keys' real
-  paths, signed by the same driver call; the coin is on no chain, so it
-  can never be sent. The signature is checked against the address's key.
-  Without a valid one no wallet is made: for a device the reason is shown
-  and the test can be tried again, for keys on the signer the wizard gets
-  the error. A device with a screen signs once per account, a card for
-  all accounts at once. Passport is not tested. Multisig keys elsewhere
-  are listed as not tested. An account added to a wallet with its seed on
-  the signer is tested too; watch-only wallets are not.
+- **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
+  optional step for every wallet with keys on a hardware wallet, Passport
+  included. Its window explains the test and has a button per device; it
+  opens once after such a wallet is made (Skip closes it) and any time
+  with Wallet → Signing test…. The signer comes up only when a button is
+  clicked: the device signs a transaction that spends a made-up coin at
+  the wallet's first address (each account's; the multisig's) back to the
+  wallet, a PSBT as in a real send, by the same driver call (Passport: by
+  QR codes). The coin is on no chain, so it can never be sent. The signer
+  checks the signature against the address's key and tells the app only
+  whether it passed. A device with a screen signs once per account, a
+  card for all accounts at once. Keys on the signer itself (seeds,
+  private keys, each of a multisig's seeds) are tested without asking
+  when the wallet is made or an account is added; if that fails, nothing
+  is made.
 - **BIP39 seed** (pipe 5). *Import*: `EnterSeed` → seed words typed only
   on the signer (random order, decoy words, its own shuffleable keyboard,
   completion from the word list), optional passphrase. The signer keeps
@@ -64,9 +66,8 @@ SegWit.
   event with its nanosecond time hashed into a pool) and mixes it with 32
   OS bytes (SHA-256(tag ‖ OS ‖ pool), so never weaker than either); words
   one per page, three asked back, the passphrase twice if chosen.
-  *Create*: `CreateFromSeed` → the signing test (below), then the signer
-  shows each account's first receive address, asks for the file's
-  password and writes the wallet.
+  *Create*: `CreateFromSeed` → the signer shows each account's first
+  receive address, asks for the file's password and writes the wallet.
   Gap limit per wallet (default 20).
 - **Electrum seed** (pipe 20, `EnterSeed` with `electrum`): Import →
   Seed words → Kind "Electrum seed", 12, 13, 24 or 25 words, typed on the

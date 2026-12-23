@@ -21,12 +21,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: A driver call runs on a plain thread; if the driver (or a vendor library it calls) panics, the thread ends without sending a result, and the signer keeps showing the device's last page ("Talking to …", "Hold … on the reader") until the user presses ✕, which answers the app "rejected on the signer". Nothing says that the driver failed. (A crash in foreign code, such as Apple's PCSC framework, ends the whole signer instead; the app then fails the call with "the signer closed (the signer exited)" and starts a new signer.)
 - **Defensive Improvement**: Run `job` under `std::panic::catch_unwind` and turn a panic into `gallium_hw::Error::Device("… failed unexpectedly")`, so the call ends with that message; the result goes back through `invoke_from_event_loop` as now.
 
-### C12 — `fcntl` results ignored when making the signer's pipes
-- **Source**: `crates/harden/src/spawn.rs` (`pipe`, macOS).
-- **Found by**: Muse (§2.4), Gemini (§1.5).
-- **Finding**: Both `fcntl(F_SETFD, FD_CLOEXEC)` return values are discarded. It cannot fail on a pipe just opened, and the signer itself is started with `POSIX_SPAWN_CLOEXEC_DEFAULT`, but the code does not say so by checking.
-- **Defensive Improvement**: Check both results and return `io::Error::last_os_error()` on failure.
-
 ### C6 — Worker results reach the current flow by kind, not by call
 - **Source**: `crates/signer/src/device.rs` (`Device::work`, `Device::on_device`).
 - **Found by**: Muse (`docs/ANALYSIS-2026-12-21-muse.md` §3.1), Gemini (`docs/ANALYSIS-2026-12-21-gemini.md` §2.3); the call-matching gap, Claude while checking them.

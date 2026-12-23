@@ -194,12 +194,16 @@ mod macos {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: both were just opened by pipe() and are owned by nobody
-        // else. Close-on-exec: other children must not inherit them.
-        unsafe {
-            libc::fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(fds[1], libc::F_SETFD, libc::FD_CLOEXEC);
-            Ok((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])))
+        // else.
+        let ends = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        // Close-on-exec: other children must not inherit them.
+        for fd in fds {
+            // SAFETY: a descriptor open in `ends`; F_SETFD takes an int.
+            if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
+        Ok(ends)
     }
 
     pub fn spawn(exe: &Path, args: &[&str]) -> io::Result<(Process, Pipes)> {

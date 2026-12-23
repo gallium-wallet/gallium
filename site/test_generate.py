@@ -136,6 +136,27 @@ class Site(unittest.TestCase):
             self.assertEqual(s.download()[1], "download/Gallium-1.0.0.dmg")
             self.assertEqual(len(s.copies), 1)
 
+    def test_readme_from_the_same_data(self):
+        s = self.site(
+            site={"title": "G", "url": "https://w.example", "repository": "https://example.org/r"},
+            features=[{"area": "Wallets", "title": "A, b", "text": "", "source": "FEATURES.md#Wallets", "since": "1.0.0"},
+                      {"area": "Wallets", "title": "C", "text": "", "source": "FEATURES.md#Wallets", "since": "next"}],
+            hardware=[{"name": "Dev", "transport": "USB", "match": ["Dev"], "emulator": "",
+                       "source": "FEATURES.md#Wallets", "since": "1.0.0"},
+                      {"name": "Other", "transport": "NFC", "match": ["Other"], "emulator": "",
+                       "source": "FEATURES.md#Wallets", "since": "1.0.0"}])
+        s.docs["HARDWARE.md"] = ("| Date | Device | What | Result |\n|---|---|---|---|\n"
+                                 "| 2026-12-19 | Dev 2 | all | works |\n| 2026-12-19 | Other | all | fails |\n")
+        s.docs["SECURITY.md"] = "## A\n### S1 — x (high)\n### S2 — y (low)\n"
+        md = s.readme()
+        self.assertEqual(s.problems, [])
+        self.assertIn("- **Wallets**: A, b · C\n", md)
+        self.assertIn("| Dev | USB | yes (2026-12-19) | — |", md)
+        self.assertIn("| Other | NFC | not yet | — |", md)
+        self.assertIn("2 open (1 high, 1 low)", md)
+        self.assertIn("https://w.example", md)
+        self.assertIn("git clone https://example.org/r.git", md)
+
     def test_the_real_data_file_parses(self):
         data = json.loads((g.REPO / "docs/site.json").read_text())
         for key in ("site", "why", "features", "hardware", "screenshots", "protections"):

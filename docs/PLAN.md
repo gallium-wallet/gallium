@@ -16,9 +16,3 @@ entry takes only words, so it cannot be typed yet.
 
 Fix `CODE.md` C8–C12, each removed from `CODE.md` in its fixing commit.
 Then run the camera on a Mac and the app on Windows (`HARDWARE.md`).
-
-## README from the website's data (agreed 2026-12-23)
-
-`make site` also writes the repository's `README.md` from `docs/site.json`
-and the docs it reads: a link to the website, a short list of features and
-protections, the hardware wallets with their test status, how to build.

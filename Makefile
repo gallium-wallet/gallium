@@ -60,6 +60,7 @@
 #                         dist/shots (make shots first) and the release tags,
 #                         written to OUT (outside this tree; python3 on the
 #                         host, standard library only: site/generate.py)
+#                         and README.md here from the same data
 #   make all              check, then every platform
 #   make shell            a shell in the build container
 #

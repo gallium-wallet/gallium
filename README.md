@@ -1,0 +1,82 @@
+<!-- Written by `make site` (site/generate.py) from docs/site.json and the docs it reads: edit those, not this file. -->
+
+# Gallium
+
+**A Bitcoin wallet whose keys live in a separate signer that never touches the network.**
+
+Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A network-facing app shows your history and builds transactions; a separate signer, drawn like a hardware device, holds the keys, checks every transaction itself and signs only when you hold ✓. Coins are kept in compartments that never mix by accident, and the Electrum server is never trusted.
+
+**Website: [https://gallium-wallet.github.io](https://gallium-wallet.github.io)**
+
+![Gallium's history view](https://gallium-wallet.github.io/img/history.png)
+
+## Features
+
+- **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
+- **Coin control**: Compartments · Coin control by default · Change split and dust freezing
+- **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21
+- **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
+- **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
+- **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
+- **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD
+- **Hardware wallets**: TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
+- **Builds**: Reproducible builds · One command for every platform
+- **Everyday**: Message signing · Settings, redesigned
+
+Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
+
+## Security
+
+- **Signer sandbox**: On macOS (Seatbelt) and Linux (seccomp) the signer cannot open internet sockets or start programs; no debugging and no core dumps. Windows does not enforce it yet (see the open issues below).
+- **Every server claim checked**: txids computed locally, amounts from verified parents, unconfirmed spends of your coins must be validly signed by your key, amounts above 21 M BTC refused.
+- **Every device signature checked**: Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.
+- **Hostile input parsed as hostile**: Server answers, PSBTs, frames between the two processes, camera codes and NFC cards' replies are treated as hostile; the parsers are fuzzed.
+- **A strict pipe between app and signer**: Length-prefixed JSON frames of one expected type, unknown fields refused; any rule break ends the session.
+- **Reproducible builds**: One commit builds to the same bytes on any machine, so anyone can check that a copy of Gallium was built from the published source: `make verify` compares a build with your own, code signatures left out.
+- **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
+
+Known security issues: 8 open (4 high, 1 medium, 3 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
+
+## Hardware wallets
+
+| Device | Connection | Run on a real device | Emulator suite |
+|---|---|---|---|
+| Foundation Passport | Animated QR codes both ways, read with the Mac's camera | yes (2026-12-22) | — |
+| BitBox02 | USB | yes (by 2026-12-20) | yes |
+| Trezor Model One | USB | yes (2026-12-19) | yes |
+| Trezor Model T | USB | yes (2026-12-19) | yes |
+| Trezor Safe 3 | USB | yes (2026-12-19) | yes |
+| Trezor Safe 5 | USB | yes (2026-12-19) | yes |
+| Trezor Safe 7 | USB (THP) | not yet | yes |
+| Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
+| TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
+| SATSCARD (sweep) | NFC on a USB PC/SC reader | not yet | yes |
+| Tangem cards and rings (firmware 4.39 to before 8.59) | NFC on a USB PC/SC reader | yes (2026-12-22) | — |
+
+Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).
+
+## Platforms
+
+- **macOS**: Apple Silicon, built from source: signed ad hoc for your own Mac, or with a Developer ID of your own for any Mac. The signer runs in a Seatbelt sandbox.
+- **Linux**: x86-64 and aarch64, built from source. The signer runs under seccomp. NFC readers need pcscd.
+- **Windows**: x86-64 and aarch64, built from source. The signer's network and program sandbox is not enforced on Windows yet.
+
+## Build
+
+Everything builds in Docker: the host needs only Docker, make and git.
+
+```sh
+git clone https://github.com/gallium-wallet/gallium.git
+cd gallium
+make            # every platform: all three below
+make macos      # dist/Gallium.app, signed ad hoc for this Mac
+make linux      # dist/linux-x86_64/ and dist/linux-aarch64/
+make windows    # dist/windows-x86_64/ and dist/windows-aarch64/
+make check      # formatting, clippy and the tests
+```
+
+Builds are reproducible: `make verify BUILD=<app, dmg or folder>` compares a build with your own of the same commit. More on the [website](https://gallium-wallet.github.io#install).
+
+## License
+
+Free software under the GPL-3.0-only license ([LICENSE](LICENSE)). The user interface is made with [Slint](https://slint.dev).

@@ -2,7 +2,8 @@
 """The Gallium website: python3 site/generate.py OUT (make site OUT=dir).
 
 Writes a static site to OUT from docs/site.json, the docs it cites, the
-screenshots in dist/ (make shots) and the release tags. Page layout and
+screenshots in dist/ (make shots) and the release tags, and the
+repository's README.md from the same data. Page layout and
 pieces are in site/templates/, styles and script in site/assets/.
 Nothing is written if a cited heading, screenshot or version is wrong.
 Standard library only.
@@ -310,43 +311,53 @@ class Site:
         return "".join(render("feature-area.html", area=a, id=slug(a), cards="".join(c))
                        for a, c in areas.items())
 
-    def hardware(self):
+    def devices(self):
+        """Each hardware item with its last real-device run (HARDWARE.md,
+        results that start with "works") and its emulator suite (TESTS.md §2)."""
         runs = [r for r in hardware_runs(self.docs["HARDWARE.md"])
                 if r["result"].lower().startswith("works")]
         suites = emulator_suites(self.docs["TESTS.md"])
         out = []
         for i, d in enumerate(self.items("hardware")):
             what = f"hardware[{i}]"
-            name = self.need(d, "name", what)
-            since = self.since(d, what)
-            link = self.source(d, what)
             matches = d.get("match") or []
             if not matches:
                 self.problems.append(f'{what}: no "match"')
             mine = [r for r in runs if any(m in r["device"] for m in matches)]
+            emu = d.get("emulator", "")
+            if emu and emu not in suites:
+                self.problems.append(f"{what}: TESTS.md §2 has no suite {emu!r} (has {suites})")
+                emu = ""
+            out.append(dict(
+                name=self.need(d, "name", what),
+                transport=self.need(d, "transport", what),
+                since=self.since(d, what),
+                link=self.source(d, what),
+                run=max(mine, key=lambda r: r["date"].replace("by ", "")) if mine else None,
+                emulator=emu))
+        return out
+
+    def hardware(self):
+        out = []
+        for d in self.devices():
             status = []
-            if mine:
-                last = max(mine, key=lambda r: r["date"].replace("by ", ""))
+            if d["run"]:
                 status.append(render(
                     "status.html", kind="real",
                     text="Tested on a real device",
-                    title=f"{last['device']}: {last['what']}",
+                    title=f"{d['run']['device']}: {d['run']['what']}",
                     href=self.doc_link("HARDWARE.md")))
             else:
                 status.append(render("status.html", kind="none",
                                      text="Not yet run on a real device", title="",
                                      href=self.doc_link("HARDWARE.md", "Not yet run on a real device")))
-            emu = d.get("emulator", "")
-            if emu and emu not in suites:
-                self.problems.append(f"{what}: TESTS.md §2 has no suite {emu!r} (has {suites})")
-            elif emu:
+            if d["emulator"]:
                 status.append(render("status.html", kind="emu", text="Emulator suite",
-                                     title=f"TESTS.md §2: {emu}",
+                                     title=f"TESTS.md §2: {d['emulator']}",
                                      href=self.doc_link("TESTS.md", "2. Hardware simulators and emulators")))
-            out.append(render("device.html", name=name,
-                              transport=self.need(d, "transport", what),
-                              status="".join(status), badge=self.badge(since),
-                              source=self.source_link(link)))
+            out.append(render("device.html", name=d["name"], transport=d["transport"],
+                              status="".join(status), badge=self.badge(d["since"]),
+                              source=self.source_link(d["link"])))
         return "".join(out)
 
     def protections(self):
@@ -482,6 +493,53 @@ class Site:
         )
         return render("index.html", **values)
 
+    def readme(self):
+        """The repository's README.md: the same facts as the page, in Markdown."""
+        def md(s):  # one line of Markdown, as site.json writes it
+            return " ".join(str(s).split())
+
+        areas = {}
+        for f in self.items("features"):
+            areas.setdefault(f.get("area", ""), []).append(f.get("title", ""))
+        features = "\n".join(f"- **{md(a)}**: {md(' · '.join(t))}" for a, t in areas.items())
+        protections = "\n".join(f"- **{md(p.get('title', ''))}**: {md(p.get('text', ''))}"
+                                 for p in self.items("protections"))
+        rows = []
+        for d in self.devices():
+            real = f"yes ({d['run']['date']})" if d["run"] else "not yet"
+            rows.append(f"| {md(d['name'])} | {md(d['transport'])} | {real} | "
+                        f"{'yes' if d['emulator'] else '—'} |")
+        platforms = "\n".join(f"- **{md(p.get('name', ''))}**: {md(p.get('text', ''))}"
+                               for p in self.items("platforms"))
+        issues = security_issues(self.docs["SECURITY.md"])
+        counts = {}
+        for i in issues:
+            counts[i["severity"]] = counts.get(i["severity"], 0) + 1
+        open_issues = (f"{len(issues)} open ({', '.join(f'{n} {k}' for k, n in counts.items())})"
+                       if issues else "none open")
+        repo = self.site("repository")
+        return render(
+            "README.md",
+            title=self.site("title"),
+            tagline=md(self.site("tagline")),
+            lead=md(self.site("lead")),
+            url=self.site("url"),
+            screenshot=f"{self.site('url')}/img/history.png",  # the page's hero
+            features=features,
+            protections=protections,
+            hardware="\n".join(rows),
+            platforms=platforms,
+            issues=open_issues,
+            clone=f"git clone {repo}.git" if repo else "git clone <repository>",
+            license=self.site("license"),
+            features_link=self.doc_link("FEATURES.md"),
+            architecture_link=self.doc_link("ARCHITECTURE.md"),
+            security_link=self.doc_link("SECURITY.md"),
+            threats_link=self.doc_link("THREATS.md"),
+            hardware_link=self.doc_link("HARDWARE.md"),
+            tests_link=self.doc_link("TESTS.md"),
+        )
+
     def hero(self, file):
         if not (self.repo / "dist" / file).is_file():
             self.problems.append(f"hero: dist/{file} is missing (make shots)")
@@ -496,6 +554,7 @@ def build(repo, out):
     site = Site(repo, data, docs, release_tags(repo))
     try:
         index = site.page()
+        readme = site.readme()
     except Problems as p:
         site.problems += p.args[0]
     if site.problems:
@@ -511,6 +570,7 @@ def build(repo, out):
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, out / dest)
     (out / "index.html").write_text(index)
+    (repo / "README.md").write_text(readme)
     (out / ".nojekyll").write_text("")  # GitHub Pages: no Jekyll
     (out / MARK).write_text("Made by `make site` in the Gallium repository; "
                             "everything here but .git, CNAME and README.md is replaced on each run.\n")
@@ -546,7 +606,7 @@ def main(argv):
             print(f"site: {line}", file=sys.stderr)
         print("site: nothing written", file=sys.stderr)
         return 1
-    print(f"site: written to {out}")
+    print(f"site: written to {out}; README.md written")
     return 0
 
 

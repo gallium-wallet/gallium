@@ -823,3 +823,9 @@ site with its SHA-256 (or linked from `download_url`). Nothing is written if a c
 screenshot or version is missing; OUT must lie outside the repository
 and is replaced except `.git`, `.github`, `CNAME`, `README.md` and
 `LICENSE`, and only if it is empty or made by `make site` before.
+The same run writes the repository's `README.md` from the same data
+(template `site/templates/README.md`): the website's address and its
+history screenshot, the features by area, the protections, the count of
+open security issues by severity, the hardware wallets with their last
+real-device run and emulator suite, the platforms, the build commands and
+the license.

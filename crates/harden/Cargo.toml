@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Locks down Gallium's processes at start (OS sandbox, no debugging, no core dumps) and reports what the OS actually enforces."
 
 # The only crate besides the OS bindings that needs `unsafe`: every block is
-# one documented OS call. Nothing else in Gallium may use it.
+# one documented OS call, or part of the wiping allocator. Nothing else in Gallium may use it.
 
 [features]
 # The signer's one network exception, a loopback port for the Ledger

@@ -8,11 +8,7 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-Left:
-
-- C19: memory wiped when freed, in the signer and the main app; its cost
-  measured. Removed from `CODE.md` in the fixing commit.
-- Run the app on Windows.
+The fixes are in; left: run the app on Windows.
 
 ## Multisig keys from existing wallets (agreed 2026-12-23)
 

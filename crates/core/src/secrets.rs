@@ -9,8 +9,10 @@
 //! [`master_key`]: what they return is wiped by its owner, and the stack
 //! they used is cleared ([`scrub_stack`]).
 //!
-//! Wiping is best effort: it clears these values, but copies made by the
-//! allocator, the OS (swap) or the GUI toolkit are out of our control.
+//! Freed memory is wiped by the processes' allocator
+//! (`gallium_harden::Wiping`), copies made by libraries included. Copies on
+//! the stack elsewhere, in the OS (swap, its own libraries) or in memory
+//! still in use are out of our control.
 
 use bitcoin::bip32::{self, ChildNumber, Xpriv};
 use bitcoin::secp256k1::{Secp256k1, Signing};

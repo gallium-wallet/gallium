@@ -19,8 +19,12 @@
 //! folder from the OS account, not from environment variables the parent
 //! process could set.
 //!
-//! This is the only Gallium crate with `unsafe` code: each block is one
-//! OS call with its arguments checked here.
+//! [`Wiping`], the allocator of both processes, zeroes memory when it is
+//! freed.
+//!
+//! Besides the OS bindings (`camera`, `nfc`), this is the only Gallium crate
+//! with `unsafe` code: each block is one OS call with its arguments checked here, or part of
+//! the allocator.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -34,6 +38,9 @@ pub mod spawn;
 mod unix;
 #[cfg(windows)]
 mod windows;
+mod wipe;
+
+pub use wipe::Wiping;
 
 /// Which process is being locked down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

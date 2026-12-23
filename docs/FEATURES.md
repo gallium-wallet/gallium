@@ -433,6 +433,7 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
 - Decrypted secrets stay in the signer's memory session-encrypted until
   the wallet is locked or closed, and are zeroized. A seed or keys kept
   for the wizard are session-encrypted too, until the wallet is made.
+- The signer and the main app zero the memory their Rust code frees.
 
 ## Multisig
 

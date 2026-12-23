@@ -13,6 +13,10 @@ mod settings;
 mod shot;
 mod signer;
 
+/// Memory is zeroed when it is freed, whoever allocated it.
+#[global_allocator]
+static ALLOC: gallium_harden::Wiping = gallium_harden::Wiping::new();
+
 #[cfg(feature = "demo")]
 const USAGE: &str = "\
 Gallium — Bitcoin wallet (milestone 0)

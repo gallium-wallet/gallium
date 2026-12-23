@@ -30,6 +30,10 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+/// Memory is zeroed when it is freed, whoever allocated it.
+#[global_allocator]
+static ALLOC: gallium_harden::Wiping = gallium_harden::Wiping::new();
+
 const USAGE: &str = "\
 Gallium Signer — offline signing device for Gallium
 

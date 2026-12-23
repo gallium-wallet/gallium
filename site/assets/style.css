@@ -37,6 +37,8 @@ h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.01em; }
 .links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
 .links a { color: #c9cbd3; font-size: 0.93rem; }
 .links a:hover { color: #fff; text-decoration: none; }
+.links .github { display: flex; color: #c9cbd3; }
+.links .github:hover { color: #fff; }
 
 /* Buttons */
 .button { display: inline-block; padding: 12px 22px; border-radius: 999px; font-weight: 600; border: 1px solid transparent; transition: transform .08s ease, background .15s ease; }

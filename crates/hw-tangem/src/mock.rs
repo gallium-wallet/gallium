@@ -24,6 +24,8 @@ pub struct Mock {
     /// `NeedPause` answers before each `Sign`.
     pub pauses: u32,
     pub room: u8,
+    /// Most steps of a path taken; deeper ones answer 6A88.
+    pub deepest: usize,
     /// Wallets by index (secp256k1 master keys).
     pub wallets: Vec<(u8, Xpriv)>,
     /// Wallets listed per reply.
@@ -46,6 +48,7 @@ impl Mock {
             needs: 0,
             pauses: 0,
             room: 20,
+            deepest: usize::MAX,
             wallets: vec![(0, x(1)), (3, x(2))],
             page: 1,
             card_key: SecretKey::from_slice(&[9; 32]).unwrap(),
@@ -134,6 +137,9 @@ impl Mock {
                         return Err(0x6A88);
                     }
                     let path = path(t.get(0x6A).unwrap_or_default());
+                    if path.len() > self.deepest {
+                        return Err(0x6A88);
+                    }
                     put(&mut out, 0x01, &self.id);
                     put(&mut out, 0x68, &self.wallet(i, &path));
                 }

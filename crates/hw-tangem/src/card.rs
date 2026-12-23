@@ -602,6 +602,19 @@ impl<'p, L: Link> Session<'p, L> {
         }
     }
 
+    /// What the card says to deriving at `path`, for `inspect`; no key.
+    fn probe(&mut self, index: u8, path: &str) -> String {
+        use bitcoin::bip32::DerivationPath;
+        let Ok(p) = path.parse::<DerivationPath>() else {
+            return "not a path".into();
+        };
+        let steps: Vec<u32> = p.into_iter().map(|c| u32::from(*c)).collect();
+        match self.derive(index, &steps) {
+            Ok(_) => "derived".into(),
+            Err(e) => format!("refused: {e}"),
+        }
+    }
+
     fn hd_path(&self, path: &[u32]) -> Result<(), Error> {
         if path.len() > MAX_PATH {
             return Err(Error::Unsupported("the path is too deep".into()));
@@ -741,9 +754,25 @@ pub fn identify(link: &mut dyn Link) -> Option<String> {
     })
 }
 
+/// Paths `inspect` has the card derive: how deep it goes, and whether the
+/// hardened steps matter.
+const PROBED: [&str; 11] = [
+    "m/84'/0'/0'/0",
+    "m/84'/0'/0'/0/0",
+    "m/84'/0'/0'/0/0/0",
+    "m/48'/0'/0'/2'",
+    "m/48'/0'/0'/2'/0",
+    "m/48'/0'/0'/2'/0/0",
+    "m/48'/0'/2'/0/0",
+    "m/48'/0'/0'/2'/0'",
+    "m/48'/0'/0'/2'/0'/0'",
+    "m/45'/0/0",
+    "m/0/0/0/0/0/0",
+];
+
 /// A card read more closely (`gallium-signer --tangem`): the card's key
 /// proven, each wallet, and its first Native SegWit account key derived
-/// on the card. The access code, if one is set, comes from `ask` (none:
+/// on the card, and which of [`PROBED`] it derives. The access code, if one is set, comes from `ask` (none:
 /// the card only as `READ` gives it). Nothing on the card changes.
 /// `None` if it is not a Tangem card.
 pub fn inspect(
@@ -816,6 +845,9 @@ pub fn inspect(
                 Ok((k, _)) => format!("  m/84'/0'/0' key {k}"),
                 Err(e) => format!("  m/84'/0'/0': {e}"),
             });
+            for path in PROBED {
+                out.push(format!("  {path}: {}", s.probe(w.index, path)));
+            }
         }
     }
     Some(out)

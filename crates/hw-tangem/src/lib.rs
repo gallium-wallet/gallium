@@ -458,7 +458,26 @@ impl Driver for Tangem {
             return Err(Error::Device(format!("{path} is not a hardened path")));
         }
         let (mut s, w) = self.open(ui)?;
-        let xpub = Self::xpub_at(&mut s, &w, &steps(path)?)?;
+        let mut at = steps(path)?;
+        let xpub = Self::xpub_at(&mut s, &w, &at)?;
+        // The multisig signs with keys two steps below. A card that gives
+        // this key but not those (seen on 6.33r) would leave coins that it
+        // cannot spend: have it derive the first one now.
+        at.extend([0, 0]);
+        let first = [ChildNumber::Normal { index: 0 }; 2];
+        let want = xpub
+            .derive_pub(&Secp256k1::verification_only(), &first)
+            .map_err(|e| Error::Device(e.to_string()))?
+            .public_key;
+        match s.derive(w.index, &at) {
+            Ok((k, _)) if k == want => {}
+            Err(e @ card::Error::Link(_)) => return Err(err(e)),
+            _ => {
+                return Err(Error::Device(format!(
+                    "this card gives the key at {path}, but cannot sign with the keys below it: it cannot be a key of this multisig"
+                )));
+            }
+        }
         Ok(MultiKey {
             fingerprint: w.fp,
             path: path.clone(),
@@ -751,5 +770,13 @@ mod tests {
                 .key(Network::Bitcoin, &path, &script(&[]))
                 .is_err()
         );
+        // A card that derives five steps gives the account's key but could
+        // not sign with the addresses' keys: refused.
+        let mut shallow = mock::Mock::new();
+        shallow.deepest = 5;
+        let e = with(shallow)
+            .key(Network::Bitcoin, &ms, &script(&[]))
+            .unwrap_err();
+        assert!(e.to_string().contains("cannot sign"), "{e}");
     }
 }

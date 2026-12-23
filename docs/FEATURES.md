@@ -431,7 +431,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   Coldcard-style setup file (`Derivation: m/…` per key; reads back with
   `parse_import`). Public data only.
 - Decrypted secrets stay in the signer's memory session-encrypted until
-  the wallet is locked or closed, and are zeroized.
+  the wallet is locked or closed, and are zeroized. A seed or keys kept
+  for the wizard are session-encrypted too, until the wallet is made.
 
 ## Multisig
 

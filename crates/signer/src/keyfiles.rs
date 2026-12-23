@@ -4,11 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use gallium_core::secrets::{Secrets, SecretsData};
+use gallium_core::secrets::Secrets;
 use gallium_core::types::Chain;
 use gallium_pipe::KeyFileInfo;
 use gallium_store::{KdfParams, KeyFile, KeyHeader};
 use zeroize::Zeroizing;
+
+use crate::wallets::Sealed;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -18,7 +20,7 @@ fn err(e: impl std::fmt::Display) -> String {
 /// at the wallet's password leaves no file behind).
 pub struct PendingKeyFile {
     pub header: KeyHeader,
-    pub secrets: SecretsData,
+    pub secrets: Sealed,
     pub password: Zeroizing<String>,
 }
 
@@ -27,12 +29,12 @@ impl PendingKeyFile {
         chain: Chain,
         fingerprint: &str,
         label: &str,
-        secrets: &Secrets,
+        secrets: Sealed,
         password: Zeroizing<String>,
     ) -> Result<PendingKeyFile, String> {
         Ok(PendingKeyFile {
             header: KeyHeader::new(chain.name(), fingerprint, label).map_err(err)?,
-            secrets: secrets.to_data(chain.network()),
+            secrets,
             password,
         })
     }
@@ -44,9 +46,13 @@ impl PendingKeyFile {
 
     /// *Slow*: seals and writes it into `dir`; returns its path.
     pub fn write(&self, dir: &Path, kdf: KdfParams) -> Result<PathBuf, String> {
-        let (vault, _) =
-            gallium_store::new_vault(&self.secrets, &self.password, kdf, &self.header.context())
-                .map_err(err)?;
+        let (vault, _) = gallium_store::new_vault(
+            &self.secrets.data()?,
+            &self.password,
+            kdf,
+            &self.header.context(),
+        )
+        .map_err(err)?;
         let path = dir.join(self.header.file_name());
         if path.exists() {
             return Err("a key file of that name exists".into());
@@ -151,7 +157,7 @@ mod tests {
             Chain::Mainnet,
             &fp,
             "Cold",
-            &secrets,
+            Sealed::new(&secrets, bitcoin::Network::Bitcoin).unwrap(),
             Zeroizing::new("pw".into()),
         )
         .unwrap();

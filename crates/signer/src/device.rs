@@ -268,7 +268,7 @@ enum NewKind {
     /// A kept seed's accounts (a copy of its secrets).
     Seed {
         chain: Chain,
-        secrets: gallium_core::secrets::Secrets,
+        secrets: wallets::Sealed,
         accounts: Vec<AccountSpec>,
         seed: SeedId,
     },
@@ -281,11 +281,21 @@ enum NewKind {
     /// secrets; `seeds` are forgotten once it is written.
     Built {
         wallet: Box<gallium_core::wallet::Wallet>,
-        secrets: gallium_core::secrets::Secrets,
+        secrets: wallets::Sealed,
         seeds: Vec<SeedId>,
         /// New key files of seeds kept apart, written with the wallet.
         key_files: Vec<crate::keyfiles::PendingKeyFile>,
     },
+}
+
+/// Private keys to keep for the wizard, and their public keys for the app.
+fn kept_keys(
+    keys: Vec<bitcoin::PrivateKey>,
+    chain: Chain,
+) -> Result<(HeldSeed, Vec<gallium_pipe::HeldKey>), String> {
+    let held = HeldSeed::from_keys(keys, chain)?;
+    let list = held.held_keys()?;
+    Ok((held, list))
 }
 
 /// Parses watch items; returns them and per-item errors (never echoing
@@ -1754,7 +1764,7 @@ impl Device {
                         HeldSeed::electrum(phrase, passphrase.as_str(), chain)?
                     }
                 };
-                let keys = if held.secrets.electrum.is_some() {
+                let keys = if held.seed_type.is_some() {
                     held.electrum_account_keys()?
                 } else if typed {
                     held.account_keys(LOOKUP_ACCOUNTS)?
@@ -1766,7 +1776,7 @@ impl Device {
             move |d, call, r| match r {
                 Ok((held, accounts)) => {
                     let (fingerprint, passphrase) = (held.fingerprint.clone(), held.passphrase);
-                    let kind = held.secrets.electrum;
+                    let kind = held.seed_type;
                     let seed = d.hold(held);
                     let body = match (kind, typed) {
                         (Some(t), true) => format!(
@@ -2255,8 +2265,10 @@ impl Device {
 
     fn keys_done(&mut self, call: u64, chain: Chain, keys: Vec<bitcoin::PrivateKey>) {
         let n = keys.len();
-        let held = HeldSeed::from_keys(keys, chain);
-        let list = held.held_keys();
+        let (held, list) = match kept_keys(keys, chain) {
+            Ok(k) => k,
+            Err(e) => return self.finish(call, failed(e), None),
+        };
         let seed = self.hold(held);
         self.finish(
             call,
@@ -2309,8 +2321,10 @@ impl Device {
             let compressed = bitcoin::PrivateKey::new(sk, net);
             let mut uncompressed = compressed;
             uncompressed.compressed = false;
-            let held = HeldSeed::from_keys(vec![compressed, uncompressed], chain);
-            let list = held.held_keys();
+            let (held, list) = match kept_keys(vec![compressed, uncompressed], chain) {
+                Ok(k) => k,
+                Err(e) => return d.finish(call, failed(e), None),
+            };
             let seed = d.hold(held);
             d.finish(
                 call,
@@ -2534,13 +2548,14 @@ impl Device {
                     Ok(keys) => {
                         let net = chain.network();
                         let n = keys.len();
-                        let held = HeldSeed::from_keys(
-                            keys.iter()
-                                .map(|(_, k)| bitcoin::PrivateKey::new(k.key(), net))
-                                .collect(),
-                            chain,
-                        );
-                        let list = held.held_keys();
+                        let keys = keys
+                            .iter()
+                            .map(|(_, k)| bitcoin::PrivateKey::new(k.key(), net))
+                            .collect();
+                        let (held, list) = match kept_keys(keys, chain) {
+                            Ok(k) => k,
+                            Err(e) => return d.finish(call, failed(e), None),
+                        };
                         let seed = d.hold(held);
                         d.finish(
                             call,
@@ -2582,7 +2597,7 @@ impl Device {
         dust: u64,
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
-        let preview = wallets::keys_wallet(&name, held.chain, &held.secrets, &keys)?;
+        let preview = wallets::keys_wallet(&name, held.chain, &held.secrets()?, &keys)?;
         let n = keys.len();
         let mut pages = vec![text(
             "NEW WALLET",
@@ -2626,7 +2641,7 @@ impl Device {
                 false,
             ));
         }
-        let secrets = held.secrets()?;
+        let secrets = held.sealed()?;
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
             d.new_password(
@@ -2677,7 +2692,7 @@ private keys.",
                 dust,
                 NewKind::Built {
                     wallet: Box::new(preview),
-                    secrets: gallium_core::secrets::Secrets::empty(),
+                    secrets: wallets::Sealed::none(),
                     seeds: Vec::new(),
                     key_files: Vec::new(),
                 },
@@ -2727,6 +2742,7 @@ private keys.",
         }
         let here: Vec<String> = in_file.iter().map(|h| h.fingerprint.clone()).collect();
         let (mut wallet, secrets) = wallets::multisig_wallet(&name, chain, &descriptor, &in_file)?;
+        let secrets = wallets::Sealed::new(&secrets, chain.network())?;
         let p = wallet.keychains()[0]
             .policy()
             .ok_or("not multisig")?
@@ -2734,7 +2750,7 @@ private keys.",
         let mut all_devices = devices.clone();
         // Existing key files go in now; new ones get their ids once their
         // passwords are set.
-        let mut to_write: Vec<(String, String, gallium_core::secrets::Secrets)> = Vec::new();
+        let mut to_write: Vec<(String, String, wallets::Sealed)> = Vec::new();
         for (_, h) in &apart {
             if h.chain != chain {
                 return Err("a seed for another network".into());
@@ -2758,7 +2774,7 @@ private keys.",
                 None => to_write.push((
                     format!("{name} [{}]", h.fingerprint),
                     h.fingerprint.clone(),
-                    h.secrets()?,
+                    h.sealed()?,
                 )),
             }
         }
@@ -2921,7 +2937,7 @@ private keys.",
         &mut self,
         call: u64,
         chain: Chain,
-        mut todo: Vec<(String, String, gallium_core::secrets::Secrets)>,
+        mut todo: Vec<(String, String, wallets::Sealed)>,
         mut done: Vec<crate::keyfiles::PendingKeyFile>,
         then: KeyFilesDone,
     ) {
@@ -2930,7 +2946,7 @@ private keys.",
         }
         let (label, fp, secrets) = todo.remove(0);
         self.new_key_file_password(call, label.clone(), fp.clone(), None, move |d, call, pw| {
-            match crate::keyfiles::PendingKeyFile::new(chain, &fp, &label, &secrets, pw) {
+            match crate::keyfiles::PendingKeyFile::new(chain, &fp, &label, secrets, pw) {
                 Ok(k) => {
                     done.push(k);
                     d.key_file_passwords(call, chain, todo, done, then)
@@ -3119,8 +3135,8 @@ private keys.",
         let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
         let held = self.held_seed(seed)?;
         let net = held.chain.network();
-        let mut r =
-            gallium_core::device::review(&psbt, &held.secrets, net).map_err(|e| e.to_string())?;
+        let mut r = gallium_core::device::review(&psbt, &held.secrets()?, net)
+            .map_err(|e| e.to_string())?;
         if r.inputs.iter().any(|i| i.ours.is_none()) {
             return Err("an input that is not from the kept keys".into());
         }
@@ -3147,7 +3163,7 @@ private keys.",
         self.pages(call, pages, move |d, call| {
             let mut psbt = psbt;
             let r = d.held_seed(seed).and_then(|h| {
-                gallium_core::device::sign(&mut psbt, &h.secrets, net).map_err(|e| e.to_string())
+                gallium_core::device::sign(&mut psbt, &h.secrets()?, net).map_err(|e| e.to_string())
             });
             match r {
                 Ok(_) => d.finish(
@@ -3203,7 +3219,7 @@ private keys.",
                     dust,
                     NewKind::Built {
                         wallet: Box::new(w),
-                        secrets: gallium_core::secrets::Secrets::empty(),
+                        secrets: wallets::Sealed::none(),
                         seeds: vec![seed],
                         key_files: Vec::new(),
                     },
@@ -3212,7 +3228,7 @@ private keys.",
             });
             return Ok(());
         }
-        let preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
+        let preview = wallets::seed_wallet(&name, held.chain, &held.secrets()?, &accounts)?;
         let n = preview.keychains().len();
         let mut pages = vec![text(
             "NEW WALLET",
@@ -3226,7 +3242,7 @@ private keys.",
             ),
         )];
         pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
-        let (chain, secrets) = (held.chain, held.secrets()?);
+        let (chain, secrets) = (held.chain, held.sealed()?);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
             d.new_password(
@@ -3257,10 +3273,10 @@ private keys.",
         dust: u64,
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
-        if !held.secrets.has_seed() {
+        if !held.secrets()?.has_seed() {
             return Err("only a seed can go in a key file".into());
         }
-        let mut preview = wallets::seed_wallet(&name, held.chain, &held.secrets, &accounts)?;
+        let mut preview = wallets::seed_wallet(&name, held.chain, &held.secrets()?, &accounts)?;
         let n = preview.keychains().len();
         let existing = held.key_file.clone();
         let mut pages = vec![text(
@@ -3283,7 +3299,7 @@ private keys.",
             pages.push(key_file_page(1));
         }
         pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
-        let (chain, fp, secrets) = (held.chain, held.fingerprint.clone(), held.secrets()?);
+        let (chain, fp, secrets) = (held.chain, held.fingerprint.clone(), held.sealed()?);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
             let todo = match &existing {
@@ -3309,7 +3325,7 @@ private keys.",
                         dust,
                         NewKind::Built {
                             wallet: Box::new(preview),
-                            secrets: gallium_core::secrets::Secrets::empty(),
+                            secrets: wallets::Sealed::none(),
                             seeds: vec![seed],
                             key_files: pending,
                         },
@@ -3358,7 +3374,7 @@ private keys.",
                     move || {
                         let secrets = crate::keyfiles::unlock(&f2, &pw)?;
                         let held = HeldSeed::from_key_file(secrets, chain, &f2.header)?;
-                        let keys = if held.secrets.electrum.is_some() {
+                        let keys = if held.seed_type.is_some() {
                             held.electrum_account_keys()?
                         } else {
                             held.account_keys(LOOKUP_ACCOUNTS)?
@@ -3369,7 +3385,7 @@ private keys.",
                         Ok((held, accounts)) => {
                             let (fingerprint, passphrase) =
                                 (held.fingerprint.clone(), held.passphrase);
-                            let kind = held.secrets.electrum;
+                            let kind = held.seed_type;
                             let seed = d.hold(held);
                             let body = format!(
                                 "Key file unlocked.\nfingerprint {fingerprint}\n\nGallium looks up\nits accounts now."
@@ -3535,8 +3551,7 @@ private keys.",
             password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
                 let watch = matches!(kind, NewKind::Watch { .. })
-                    || matches!(&kind, NewKind::Built { secrets, .. }
-                        if !secrets.has_seed() && secrets.more.is_empty() && secrets.imported.is_empty());
+                    || matches!(&kind, NewKind::Built { secrets, .. } if secrets.is_empty());
                 let body = format!("Repeat the password for\n{name}");
                 d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
                 if pw1 != pw2 {
@@ -3559,7 +3574,7 @@ private keys.",
                                     accounts,
                                     seed,
                                 } => wallets::create_from_seed(
-                                    &dir, kdf, &name, chain, &secrets, &accounts, dust, pw,
+                                    &dir, kdf, &name, chain, &secrets.open()?, &accounts, dust, pw,
                                 )
                                 .map(|w| (w, vec![seed])),
                                 NewKind::Watch {
@@ -3583,7 +3598,7 @@ private keys.",
                                     seeds,
                                     key_files,
                                 } => wallets::write_with_key_files(
-                                    &dir, kdf, *wallet, &secrets, &key_files, dust, pw,
+                                    &dir, kdf, *wallet, &secrets.open()?, &key_files, dust, pw,
                                 )
                                 .map(|w| (w, seeds)),
                             }

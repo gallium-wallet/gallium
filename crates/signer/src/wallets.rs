@@ -454,9 +454,50 @@ pub fn create_watch_only(
     Ok(ow)
 }
 
+/// Secrets the wizard holds between steps, encrypted in memory like an
+/// open wallet's ([`gallium_store::SessionVault`]).
+pub struct Sealed(Option<gallium_store::SessionVault>);
+
+impl Sealed {
+    pub fn none() -> Sealed {
+        Sealed(None)
+    }
+
+    pub fn new(s: &Secrets, network: bitcoin::Network) -> Result<Sealed, String> {
+        if !s.has_seed() && s.more.is_empty() && s.imported.is_empty() {
+            return Ok(Sealed::none());
+        }
+        gallium_store::SessionVault::new(&s.to_data(network))
+            .map(|v| Sealed(Some(v)))
+            .map_err(err)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The secrets, for one operation; dropped (wiped) right after.
+    pub fn open(&self) -> Result<Secrets, String> {
+        match &self.0 {
+            Some(v) => v.unlock().map_err(err),
+            None => Ok(Secrets::empty()),
+        }
+    }
+
+    /// The same in the form a file is written from.
+    pub fn data(&self) -> Result<gallium_core::secrets::SecretsData, String> {
+        match &self.0 {
+            Some(v) => v.data().map_err(err),
+            None => Ok(Default::default()),
+        }
+    }
+}
+
 /// A seed kept between entering (or making) it and creating its wallet.
 pub struct HeldSeed {
-    pub secrets: Secrets,
+    sealed: Sealed,
+    /// The words are an Electrum seed of this type.
+    pub seed_type: Option<gallium_core::electrum::SeedType>,
     pub chain: Chain,
     pub fingerprint: String,
     pub passphrase: bool,
@@ -483,16 +524,19 @@ impl HeldSeed {
         let seed = zeroize::Zeroizing::new(m.to_seed(passphrase));
         let master = master_key(chain.network(), &seed[..]).map_err(err)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
+        let fingerprint = master.fingerprint(&secp).to_string();
+        let secrets = Secrets {
+            mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
+            electrum: None,
+            master: Some(master),
+            old: None,
+            imported: Vec::new(),
+            more: Vec::new(),
+        };
         Ok(HeldSeed {
-            fingerprint: master.fingerprint(&secp).to_string(),
-            secrets: Secrets {
-                mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
-                electrum: None,
-                master: Some(master),
-                old: None,
-                imported: Vec::new(),
-                more: Vec::new(),
-            },
+            fingerprint,
+            sealed: Sealed::new(&secrets, chain.network())?,
+            seed_type: secrets.electrum,
             chain,
             passphrase: !passphrase.is_empty(),
             device: None,
@@ -517,18 +561,20 @@ impl HeldSeed {
             (_, Some(o)) => o.mpk.fingerprint(),
             _ => unreachable!("one of the two"),
         };
+        let secrets = Secrets {
+            mnemonic: Some(zeroize::Zeroizing::new(
+                electrum::normalize(phrase).to_string(),
+            )),
+            electrum: Some(t),
+            master,
+            old,
+            imported: Vec::new(),
+            more: Vec::new(),
+        };
         Ok(HeldSeed {
             fingerprint: fingerprint.to_string(),
-            secrets: Secrets {
-                mnemonic: Some(zeroize::Zeroizing::new(
-                    electrum::normalize(phrase).to_string(),
-                )),
-                electrum: Some(t),
-                master,
-                old,
-                imported: Vec::new(),
-                more: Vec::new(),
-            },
+            sealed: Sealed::new(&secrets, chain.network())?,
+            seed_type: secrets.electrum,
             chain,
             passphrase: !passphrase.is_empty(),
             device: None,
@@ -545,16 +591,19 @@ impl HeldSeed {
     ) -> Result<HeldSeed, String> {
         let master = master_key(chain.network(), secret).map_err(err)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
+        let fingerprint = master.fingerprint(&secp).to_string();
+        let secrets = Secrets {
+            mnemonic: None,
+            electrum: None,
+            master: Some(master),
+            old: None,
+            imported: Vec::new(),
+            more: Vec::new(),
+        };
         Ok(HeldSeed {
-            fingerprint: master.fingerprint(&secp).to_string(),
-            secrets: Secrets {
-                mnemonic: None,
-                electrum: None,
-                master: Some(master),
-                old: None,
-                imported: Vec::new(),
-                more: Vec::new(),
-            },
+            fingerprint,
+            sealed: Sealed::new(&secrets, chain.network())?,
+            seed_type: secrets.electrum,
             chain,
             passphrase,
             device: None,
@@ -576,7 +625,8 @@ impl HeldSeed {
         }
         Ok(HeldSeed {
             fingerprint: header.fingerprint.clone(),
-            secrets,
+            sealed: Sealed::new(&secrets, chain.network())?,
+            seed_type: secrets.electrum,
             chain,
             passphrase: false,
             device: None,
@@ -585,22 +635,18 @@ impl HeldSeed {
     }
 
     /// Single private keys (no seed).
-    pub fn from_keys(keys: Vec<bitcoin::PrivateKey>, chain: Chain) -> HeldSeed {
-        HeldSeed {
+    pub fn from_keys(keys: Vec<bitcoin::PrivateKey>, chain: Chain) -> Result<HeldSeed, String> {
+        let mut secrets = Secrets::empty();
+        secrets.imported = keys;
+        Ok(HeldSeed {
             fingerprint: String::new(),
-            secrets: Secrets {
-                mnemonic: None,
-                electrum: None,
-                master: None,
-                old: None,
-                imported: keys,
-                more: Vec::new(),
-            },
+            sealed: Sealed::new(&secrets, chain.network())?,
+            seed_type: None,
             chain,
             passphrase: false,
             device: None,
             key_file: None,
-        }
+        })
     }
 
     /// A hardware wallet's accounts (no secrets: the device keeps them).
@@ -615,7 +661,8 @@ impl HeldSeed {
             .map(|a| a.key.fingerprint.to_string())
             .unwrap_or_default();
         HeldSeed {
-            secrets: Secrets::empty(),
+            sealed: Sealed::none(),
+            seed_type: None,
             chain,
             fingerprint,
             passphrase: false,
@@ -681,9 +728,10 @@ impl HeldSeed {
     }
 
     /// The public keys of kept private keys.
-    pub fn held_keys(&self) -> Vec<gallium_pipe::HeldKey> {
+    pub fn held_keys(&self) -> Result<Vec<gallium_pipe::HeldKey>, String> {
         let secp = bitcoin::secp256k1::Secp256k1::new();
-        self.secrets
+        Ok(self
+            .secrets()?
             .imported
             .iter()
             .map(|k| {
@@ -693,18 +741,19 @@ impl HeldSeed {
                     compressed: pk.compressed,
                 }
             })
-            .collect()
+            .collect())
     }
 
     /// `[fingerprint/path]xpub` at `path` (a multisig key).
     pub fn key_at(&self, path: &str) -> Result<String, String> {
-        if self.secrets.old.is_some() {
+        let secrets = self.secrets()?;
+        if secrets.old.is_some() {
             return Err(format!(
                 "an {} is not BIP32: it cannot be a multisig key",
                 gallium_core::electrum::SeedType::Old.label()
             ));
         }
-        let master = self.secrets.master.as_ref().ok_or("no seed")?;
+        let master = secrets.master.as_ref().ok_or("no seed")?;
         let (_, dp) = parse_path(path)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let x = derive_key(&secp, master, &dp).map_err(err)?;
@@ -719,7 +768,10 @@ impl HeldSeed {
 
     /// Whether this seed derives one of `p`'s keys.
     pub fn holds_key_of(&self, p: &gallium_core::multisig::Policy) -> bool {
-        let Some(master) = self.secrets.master.as_ref() else {
+        let Ok(secrets) = self.secrets() else {
+            return false;
+        };
+        let Some(master) = secrets.master.as_ref() else {
             return false;
         };
         let secp = bitcoin::secp256k1::Secp256k1::new();
@@ -732,15 +784,21 @@ impl HeldSeed {
         })
     }
 
-    /// A copy of the secrets (they are not `Clone`, on purpose).
+    /// The secrets, for one operation.
     pub fn secrets(&self) -> Result<Secrets, String> {
-        Secrets::from_data(&self.secrets.to_data(self.chain.network()))
+        self.sealed.open()
+    }
+
+    /// A sealed copy, for the steps that make the wallet.
+    pub fn sealed(&self) -> Result<Sealed, String> {
+        Sealed::new(&self.secrets()?, self.chain.network())
     }
 
     /// An Electrum seed's one account, for the main app to look up: an
     /// old seed's by its master public key.
     pub fn electrum_account_keys(&self) -> Result<Vec<gallium_pipe::AccountKey>, String> {
-        if let Some(old) = &self.secrets.old {
+        let secrets = self.secrets()?;
+        if let Some(old) = &secrets.old {
             return Ok(vec![gallium_pipe::AccountKey {
                 script_type: ScriptType::P2pkh.short().into(),
                 account: 0,
@@ -750,12 +808,11 @@ impl HeldSeed {
                 old_mpk: Some(old.mpk.to_hex()),
             }]);
         }
-        let (path, t) = self
-            .secrets
+        let (path, t) = secrets
             .electrum
             .and_then(gallium_core::electrum::account)
             .ok_or("not an Electrum seed of one account")?;
-        let master = self.secrets.master.as_ref().ok_or("no master key")?;
+        let master = secrets.master.as_ref().ok_or("no master key")?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let xprv = derive_key(&secp, master, &path).map_err(err)?;
         let xpub = bitcoin::bip32::Xpub::from_priv(&secp, &xprv);
@@ -773,7 +830,8 @@ impl HeldSeed {
     /// main app to look up on the server.
     pub fn account_keys(&self, per_type: u32) -> Result<Vec<gallium_pipe::AccountKey>, String> {
         use bitcoin::bip32::{ChildNumber, DerivationPath, Xpub};
-        let master = self.secrets.master.as_ref().ok_or("no master key")?;
+        let secrets = self.secrets()?;
+        let master = secrets.master.as_ref().ok_or("no master key")?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let h = |i| ChildNumber::from_hardened_idx(i).map_err(err);
         let mut out = Vec::new();
@@ -951,7 +1009,7 @@ pub fn write_with_key_files(
     }
     let r = write_wallet(dir, kdf, &mut w, secrets, dust, password).and_then(|mut ow| {
         for k in key_files {
-            let s = Secrets::from_data(&k.secrets)?;
+            let s = k.secrets.open()?;
             ow.keep_key_file(&k.header.id, &s)?;
         }
         Ok(ow)
@@ -1206,6 +1264,23 @@ mod tests {
     /// A wallet whose seed is in a key file of its own: the wallet file
     /// holds no keys; reopened, it signs only once the key file is
     /// unlocked; locking forgets it again.
+    /// What the wizard keeps comes back whole, sealed or copied.
+    #[test]
+    fn held_secrets_are_sealed() {
+        let m = bip39::Mnemonic::from_entropy(&[9; 16]).unwrap();
+        let held = HeldSeed::new(&m, "", Chain::Mainnet).unwrap();
+        let copy = held.sealed().unwrap();
+        for s in [held.secrets().unwrap(), copy.open().unwrap()] {
+            let words = s.mnemonic.as_ref().map(|w| w.to_string());
+            assert_eq!(words, Some(m.to_string()));
+            assert_eq!(s.fingerprint().unwrap().to_string(), held.fingerprint);
+        }
+        assert_eq!(copy.data().unwrap().mnemonic, Some(m.to_string()));
+        let none = Sealed::new(&Secrets::empty(), bitcoin::Network::Bitcoin).unwrap();
+        assert!(none.is_empty() && !copy.is_empty());
+        assert!(!none.open().unwrap().has_seed());
+    }
+
     #[test]
     fn seed_in_a_key_file() {
         let base = tmp();
@@ -1219,12 +1294,13 @@ mod tests {
             account: 0,
             path: None,
         }];
-        let mut w = seed_wallet("Cold", Chain::Mainnet, &held.secrets, &accounts).unwrap();
+        let mut w =
+            seed_wallet("Cold", Chain::Mainnet, &held.secrets().unwrap(), &accounts).unwrap();
         let pending = crate::keyfiles::PendingKeyFile::new(
             Chain::Mainnet,
             &held.fingerprint,
             "Cold",
-            &held.secrets,
+            held.sealed().unwrap(),
             zeroize::Zeroizing::new("kpw".into()),
         )
         .unwrap();
@@ -1306,13 +1382,19 @@ mod tests {
             };
             // Only its own account.
             assert!(
-                seed_wallet("E", Chain::Mainnet, &held.secrets, &[spec(script, None)]).is_err()
+                seed_wallet(
+                    "E",
+                    Chain::Mainnet,
+                    &held.secrets().unwrap(),
+                    &[spec(script, None)]
+                )
+                .is_err()
             );
             assert!(
                 seed_wallet(
                     "E",
                     Chain::Mainnet,
-                    &held.secrets,
+                    &held.secrets().unwrap(),
                     &[spec("segwit", Some("84'/0'/0'"))]
                 )
                 .is_err()
@@ -1320,7 +1402,7 @@ mod tests {
             let w = seed_wallet(
                 "E",
                 Chain::Mainnet,
-                &held.secrets,
+                &held.secrets().unwrap(),
                 &[spec(script, Some(path))],
             )
             .unwrap();
@@ -1337,8 +1419,16 @@ mod tests {
                 (recv.to_string(), change.to_string())
             );
 
-            let ow = write_with_key_files(&dir, ws.kdf(), w, &held.secrets, &[], 546, Some("pw"))
-                .unwrap();
+            let ow = write_with_key_files(
+                &dir,
+                ws.kdf(),
+                w,
+                &held.secrets().unwrap(),
+                &[],
+                546,
+                Some("pw"),
+            )
+            .unwrap();
             let (path, file) = (ow.path.clone(), ow.file.clone());
             drop(ow);
             let back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
@@ -1366,7 +1456,7 @@ mod tests {
         let words = "early given garden bond decay curtain companion random storm chair learn lust";
         assert!(HeldSeed::electrum(words, "x", Chain::Mainnet).is_err());
         let held = HeldSeed::electrum(words, "", Chain::Mainnet).unwrap();
-        assert!(held.secrets.master.is_none() && held.secrets.old.is_some());
+        assert!(held.secrets().unwrap().master.is_none() && held.secrets().unwrap().old.is_some());
         let keys = held.electrum_account_keys().unwrap();
         assert_eq!(keys.len(), 1);
         assert_eq!(
@@ -1387,12 +1477,12 @@ mod tests {
             path: path.map(String::from),
         };
         for wrong in [spec("segwit", None), spec("legacy", Some("44'/0'/0'"))] {
-            assert!(seed_wallet("O", Chain::Mainnet, &held.secrets, &[wrong]).is_err());
+            assert!(seed_wallet("O", Chain::Mainnet, &held.secrets().unwrap(), &[wrong]).is_err());
         }
         let w = seed_wallet(
             "O",
             Chain::Mainnet,
-            &held.secrets,
+            &held.secrets().unwrap(),
             &[spec("legacy", Some(""))],
         )
         .unwrap();
@@ -1413,8 +1503,16 @@ mod tests {
             )
         );
 
-        let ow =
-            write_with_key_files(&dir, ws.kdf(), w, &held.secrets, &[], 546, Some("pw")).unwrap();
+        let ow = write_with_key_files(
+            &dir,
+            ws.kdf(),
+            w,
+            &held.secrets().unwrap(),
+            &[],
+            546,
+            Some("pw"),
+        )
+        .unwrap();
         let (path, file) = (ow.path.clone(), ow.file.clone());
         drop(ow);
         let back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
@@ -1753,8 +1851,8 @@ mod tests {
                 .unwrap();
         let mut k2 = k1;
         k2.compressed = false;
-        let h = HeldSeed::from_keys(vec![k1, k2], Chain::Testnet4);
-        let list = h.held_keys();
+        let h = HeldSeed::from_keys(vec![k1, k2], Chain::Testnet4).unwrap();
+        let list = h.held_keys().unwrap();
         assert!(list[0].compressed && !list[1].compressed);
         let spec = |i: usize, t: &[&str]| gallium_pipe::KeySpec {
             pubkey: list[i].pubkey.clone(),
@@ -1763,19 +1861,27 @@ mod tests {
         let w = keys_wallet(
             "Keys",
             Chain::Testnet4,
-            &h.secrets,
+            &h.secrets().unwrap(),
             &[spec(0, &["segwit", "legacy"]), spec(1, &["legacy"])],
         )
         .unwrap();
         assert_eq!(w.addresses().len(), 3);
         // Uncompressed keys only as legacy; unknown keys refused.
-        assert!(keys_wallet("Keys", Chain::Testnet4, &h.secrets, &[spec(1, &["segwit"])]).is_err());
-        let other = HeldSeed::from_keys(vec![], Chain::Testnet4);
         assert!(
             keys_wallet(
                 "Keys",
                 Chain::Testnet4,
-                &other.secrets,
+                &h.secrets().unwrap(),
+                &[spec(1, &["segwit"])]
+            )
+            .is_err()
+        );
+        let other = HeldSeed::from_keys(vec![], Chain::Testnet4).unwrap();
+        assert!(
+            keys_wallet(
+                "Keys",
+                Chain::Testnet4,
+                &other.secrets().unwrap(),
                 &[spec(0, &["segwit"])]
             )
             .is_err()

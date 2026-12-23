@@ -23,12 +23,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Secrets in Memory
 
-### C18 — A seed in the wallet wizard is held in memory unencrypted
-- **Source**: `crates/signer/src/wallets.rs` (`HeldSeed`: `secrets: Secrets`), `crates/signer/src/device.rs` (`Device::hold`, `held`).
-- **Found by**: Claude (2026-12-23, while answering the author about programs that read memory).
-- **Finding**: An open wallet's secrets are kept encrypted between uses (`gallium_store::SessionVault`), so a simple search of the memory does not find them. A seed (or keys) typed, made or read for the wizard is kept as plain `Secrets` instead, from its entry until the wallet is made, it has swept or `ForgetSeed`: minutes, for up to 16 seeds. It is wiped when dropped.
-- **Defensive Improvement**: Keep a `SessionVault` in `HeldSeed` and unlock it for each use, as an open wallet does.
-
 ## Tooling & Compiler Settings
 
 ### C7 — Release profile omits overflow checks

@@ -48,7 +48,8 @@ impl Mock {
             needs: 0,
             pauses: 0,
             room: 20,
-            deepest: usize::MAX,
+            // As the author's card (6.33r).
+            deepest: 5,
             wallets: vec![(0, x(1)), (3, x(2))],
             page: 1,
             card_key: SecretKey::from_slice(&[9; 32]).unwrap(),

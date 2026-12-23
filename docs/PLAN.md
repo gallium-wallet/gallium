@@ -9,9 +9,3 @@ here.
 ## Code hardening (agreed 2026-12-21)
 
 The fixes are in; left: run the app on Windows.
-
-## Tangem as a multisig key it can sign with (agreed 2026-12-23)
-
-The card derives at most five steps, BIP48 keys sign at six. Tangem's
-multisig key is taken at m/48'/coin'/script' instead (vault number 0
-only); other keys stay at BIP48 paths.

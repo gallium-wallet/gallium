@@ -87,6 +87,25 @@ pub fn bip48_path(coin: u32, account: u32, st: ScriptType) -> Option<DerivationP
     ]))
 }
 
+/// Where device `device` gives its key for a new multisig: the BIP48 path,
+/// but for Tangem m/48'/coin'/script' (account 0 only). Its cards derive at
+/// most five steps, and the addresses' keys are two below.
+pub fn device_path(
+    device: &str,
+    coin: u32,
+    account: u32,
+    st: ScriptType,
+) -> Result<DerivationPath, String> {
+    let p = bip48_path(coin, account, st).ok_or("not a multisig type")?;
+    if device != "tangem" {
+        return Ok(p);
+    }
+    if account != 0 {
+        return Err("Tangem can only be a key of vault number 0".into());
+    }
+    Ok(DerivationPath::from(vec![p[0], p[1], p[3]]))
+}
+
 fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
     Some([
         ChildNumber::from_normal_idx(change as u32).ok()?,

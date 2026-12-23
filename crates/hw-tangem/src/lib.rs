@@ -256,7 +256,15 @@ impl Tangem {
         want: &PublicKey,
         digests: &[[u8; 32]],
     ) -> Result<Vec<bitcoin::secp256k1::ecdsa::Signature>, Error> {
-        let (key, _) = s.derive(w.index, path).map_err(err)?;
+        let (key, _) = s.derive(w.index, path).map_err(|e| match e {
+            // The wallet is there (it was just listed): the path is too
+            // deep for the card.
+            card::Error::WalletNotFound => Error::Device(format!(
+                "this card cannot sign with a key {} steps deep: it takes five at most, so it cannot sign for this wallet",
+                path.len()
+            )),
+            e => err(e),
+        })?;
         if key != *want {
             return Err(Error::Device(
                 "the card's key is not the one the transaction names".into(),
@@ -517,6 +525,7 @@ mod tests {
     use bitcoin::bip32::Xpriv;
     use bitcoin::transaction::Version;
     use bitcoin::{Amount, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid};
+    use gallium_core::multisig::{bip48_path, device_path};
     use std::str::FromStr;
     use std::sync::Mutex;
 
@@ -756,7 +765,9 @@ mod tests {
                 .private_key
                 .public_key(&secp)
         );
-        let ms = DerivationPath::from_str("m/48'/0'/0'/2'").unwrap();
+        let st = ScriptType::P2wshMulti;
+        let ms = device_path(ID, 0, 0, st).unwrap();
+        assert_eq!(ms, DerivationPath::from_str("m/48'/0'/2'").unwrap());
         let key = with(mock::Mock::new())
             .key(Network::Bitcoin, &ms, &script(&[]))
             .unwrap();
@@ -770,13 +781,56 @@ mod tests {
                 .key(Network::Bitcoin, &path, &script(&[]))
                 .is_err()
         );
-        // A card that derives five steps gives the account's key but could
-        // not sign with the addresses' keys: refused.
-        let mut shallow = mock::Mock::new();
-        shallow.deepest = 5;
-        let e = with(shallow)
-            .key(Network::Bitcoin, &ms, &script(&[]))
+        // The card derives five steps: it gives a BIP48 key but could not
+        // sign with the addresses' keys, so that one is refused.
+        let bip48 = bip48_path(0, 0, st).unwrap();
+        let e = with(mock::Mock::new())
+            .key(Network::Bitcoin, &bip48, &script(&[]))
             .unwrap_err();
         assert!(e.to_string().contains("cannot sign"), "{e}");
+    }
+
+    /// Spends a 2-of-3 with the key the card gives for a multisig, native
+    /// and nested; a multisig with its BIP48 key says why it cannot.
+    #[test]
+    fn signs_for_a_multisig() {
+        use gallium_hw::testing;
+        let net = Network::Bitcoin;
+        for st in [ScriptType::P2wshMulti, ScriptType::P2shP2wshMulti] {
+            let path = device_path(ID, 0, 0, st).unwrap();
+            let key = with(mock::Mock::new())
+                .key(net, &path, &script(&[]))
+                .unwrap();
+            let policy = testing::policy_with(key, net, st);
+            let mut p = testing::psbt(&policy, net);
+            with(mock::Mock::new())
+                .sign_multisig(
+                    &mut p,
+                    net,
+                    Multisig {
+                        name: "Vault",
+                        policy: &policy,
+                    },
+                    &script(&[]),
+                )
+                .unwrap();
+            assert!(p.inputs.iter().all(|i| i.partial_sigs.len() == 1));
+            gallium_hw::check_signatures(&p).unwrap();
+
+            let old = testing::policy_with(testing::key_of(&master(), net, st), net, st);
+            let mut p = testing::psbt(&old, net);
+            let e = with(mock::Mock::new())
+                .sign_multisig(
+                    &mut p,
+                    net,
+                    Multisig {
+                        name: "Vault",
+                        policy: &old,
+                    },
+                    &script(&[]),
+                )
+                .unwrap_err();
+            assert!(e.to_string().contains("6 steps deep"), "{e}");
+        }
     }
 }

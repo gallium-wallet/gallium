@@ -116,7 +116,7 @@
 
     { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
-    { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys; any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "1.0.1" },
+    { "area": "Hardware wallets", "title": "Tangem cards and rings", "text": "Accounts, signing, messages and multisig keys (at a path short enough for the card to sign with); any card of a backup set opens the same wallet. An optional genuineness check, over Tor if you like.", "source": "FEATURES.md#Tangem", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
 
     { "area": "Builds", "title": "Reproducible builds", "text": "Two builds of one commit are the same, byte for byte, on any machine. `make verify` checks an app, a .dmg or a build folder against your own build; `make repro-check` builds a commit twice from nothing and compares every file.", "source": "FEATURES.md#Build and release", "since": "next" },

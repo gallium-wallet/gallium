@@ -5731,15 +5731,12 @@ impl App {
         let path = Self::ms_path(&d);
         for (row, r) in self.ms.iter_mut().enumerate() {
             // A device's key was read at the old path: read it again.
+            let want = Self::ms_device_path(&d, r.device);
             let at = |k: &str| {
-                let want = bitcoin::bip32::DerivationPath::from_str(&format!(
-                    "m/{}",
-                    path.trim_start_matches("m/")
-                ));
                 gallium_core::multisig::parse_key(k)
                     .ok()
-                    .zip(want.ok())
-                    .is_some_and(|(k, w)| k.path == w)
+                    .zip(want.as_ref().ok())
+                    .is_some_and(|(k, w)| k.path == *w)
             };
             if r.expected.is_some() {
                 continue;
@@ -5826,14 +5823,32 @@ impl App {
         self.ms_refresh();
     }
 
+    /// The path hardware wallet `device` ([`MS_DEVICES`]) gives its key at.
+    fn ms_device_path(
+        d: &WalletWizard,
+        device: i32,
+    ) -> Result<bitcoin::bip32::DerivationPath, String> {
+        gallium_core::multisig::device_path(
+            MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize],
+            Self::wizard_chain(d).coin_type(),
+            d.get_account().max(0) as u32,
+            Self::ms_script(d),
+        )
+    }
+
     /// The path row `r`'s key is read at: an imported key's own, else the
-    /// wizard's BIP48 path.
-    fn ms_row_path(d: &WalletWizard, r: &MsRow) -> String {
-        r.expected
+    /// device's or the wizard's BIP48 path.
+    fn ms_row_path(d: &WalletWizard, r: &MsRow) -> Result<String, String> {
+        let own = r
+            .expected
             .as_deref()
             .and_then(|k| gallium_core::multisig::parse_key(k).ok())
-            .map(|k| k.path.to_string())
-            .unwrap_or_else(|| Self::ms_path(d))
+            .map(|k| k.path.to_string());
+        match own {
+            Some(p) => Ok(p),
+            None if r.source == 3 => Self::ms_device_path(d, r.device).map(|p| p.to_string()),
+            None => Ok(Self::ms_path(d)),
+        }
     }
 
     /// Adds a key of kind `source` (see [`MsRow`]); a seed on the signer
@@ -6087,10 +6102,17 @@ impl App {
         let chain = Self::wizard_chain(&d);
         if r.source == 3 {
             r.key = None;
+            let device = r.device;
+            let path = match Self::ms_row_path(&d, r) {
+                Ok(p) => p,
+                Err(e) => {
+                    r.status = e;
+                    self.ms_refresh();
+                    return;
+                }
+            };
             r.busy = true;
             r.status = String::new();
-            let device = r.device;
-            let path = Self::ms_row_path(&d, r);
             let req = Request::DeviceKey {
                 device: MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize].into(),
                 network: chain.name().into(),
@@ -6179,7 +6201,7 @@ impl App {
         let _ = chain;
         r.seed = Some(seed);
         r.status = format!("[{fingerprint}] reading its key…");
-        let path = Self::ms_row_path(&d, r);
+        let path = Self::ms_row_path(&d, r).unwrap_or_else(|_| Self::ms_path(&d));
         self.signer.call(
             Request::SeedKey { seed, path },
             Purpose::MsKey { row, seed },

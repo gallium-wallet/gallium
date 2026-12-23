@@ -715,9 +715,11 @@ Hardware wallet → Tangem, multisig key "Tangem (NFC)".
   opens the same wallet.
 - **Accounts**: native and nested segwit and legacy (taproot is left
   out: the card's ECDSA wallet is used), each account key and its parent
-  derived on the card. A multisig key: any hardened path, if the card also
-  derives the first address key two steps below it, which it signs with
-  (else refused).
+  derived on the card. A multisig key: at
+  m/48'/coin'/2' (nested: 1'), one step short of BIP48, as the cards
+  derive at most five steps and sign two below the key; vault number 0
+  only (`multisig::device_path`). Whatever the path, the card must also
+  derive the first address key below it, or the key is refused.
 - **Signing**: for each input with a `bip32_derivation` of the wallet's
   fingerprint, the sighash its script needs; inputs are grouped by key,
   the card derives the key at the input's path, which must be the key

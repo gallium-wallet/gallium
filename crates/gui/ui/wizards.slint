@@ -1041,7 +1041,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.advanced: VerticalLayout {
                         spacing: Theme.s2;
-                        Muted { text: "Leave these as they are unless the vault must match an existing one. They decide which key each seed and device gives: new keys are taken at " + root.ms-key-path + " (imported keys keep their own). Changing them after keys were added reads those keys again."; }
+                        Muted { text: "Leave these as they are unless the vault must match an existing one. They decide which key each seed and device gives: new keys are taken at " + root.ms-key-path + " (Tangem's one step shorter, imported keys at their own). Changing them after keys were added reads those keys again."; }
                         HorizontalLayout {
                             spacing: Theme.s3;
                             FieldLabel { text: "Address type"; width: 120px; }

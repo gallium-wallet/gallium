@@ -23,6 +23,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Secrets in Memory
 
+### C19 — Reading a saved key leaves copies in freed heap memory
+- **Source**: `crates/core/src/secrets.rs` (`Secrets::from_data`: `Xpriv::from_str`, `PrivateKey::from_wif`); `base58ck`, used by `bitcoin` 0.32 for both.
+- **Found by**: Claude (2026-12-23, while fixing C15).
+- **Finding**: Decoding an `xprv` puts the raw key in heap buffers that are freed without being wiped: measured with an allocator that looks at each freed block, two blocks per decode still held the master key. It happens each time a wallet's secrets are opened, so also for each use of the session-encrypted form. The blocks keep the key until the allocator hands them out again. Other libraries that handle secrets as plain strings (the GUI toolkit's text fields) free them the same way.
+- **Defensive Improvement**: In the signer, a global allocator that wipes every block when it is freed (or moved by `realloc`), which covers the libraries too; it needs a few lines of `unsafe`, in `crates/harden`. Its cost has to be measured.
+
 ## Tooling & Compiler Settings
 
 ### C7 — Release profile omits overflow checks

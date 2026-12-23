@@ -1284,10 +1284,16 @@ component Device inherits Rectangle {
         background: power-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
         border-width: 1px;
         border-color: root.skin.button-edge;
-        Text {
-            text: "⏻";
-            color: root.skin.button-ink;
-            font-size: 11px;
+        // ⏻, drawn: not every system has a font with it (and Slint draws
+        // a box rather than falling back to another font).
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: "M 2.56 2.69 A 3.8 3.8 0 1 0 7.44 2.69 M 5 0.6 L 5 5.2";
+            stroke: root.skin.button-ink;
+            stroke-width: 1.3px;
         }
         power-ta := TouchArea {
             mouse-cursor: pointer;

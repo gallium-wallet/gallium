@@ -422,6 +422,15 @@ impl OldKeys {
         }
     }
 
+    /// The same keys again; both are wiped when dropped.
+    pub(crate) fn duplicate(&self) -> OldKeys {
+        OldKeys {
+            secret: self.secret,
+            mpk: self.mpk,
+            network: self.network,
+        }
+    }
+
     /// The stretched key as saved: an uncompressed WIF.
     pub fn to_wif(&self) -> Zeroizing<String> {
         let mut k = bitcoin::PrivateKey {
@@ -527,14 +536,13 @@ pub struct HdKey {
 
 impl Drop for HdKey {
     fn drop(&mut self) {
-        self.master.private_key.non_secure_erase();
-        self.master.chain_code = ChainCode::from([0u8; 32]);
+        crate::secrets::wipe(&mut self.master);
     }
 }
 
 impl HdKey {
     fn new(seed: &[u8], path: &[ChildNumber], network: Network) -> Result<HdKey, Error> {
-        let master = Xpriv::new_master(network, seed).map_err(|_| Error::Derivation)?;
+        let master = crate::secrets::master_key(network, seed).map_err(|_| Error::Derivation)?;
         Ok(HdKey {
             master,
             path: DerivationPath::from(path.to_vec()),
@@ -547,13 +555,9 @@ impl HdKey {
 
     /// The account key's xpub (the master's for an empty path).
     pub fn xpub<C: Signing>(&self, secp: &Secp256k1<C>) -> Result<Xpub, Error> {
-        let mut x = self
-            .master
-            .derive_priv(secp, &self.path)
+        let x = crate::secrets::derive_key(secp, &self.master, &self.path)
             .map_err(|_| Error::Derivation)?;
-        let xpub = Xpub::from_priv(secp, &x);
-        x.private_key.non_secure_erase();
-        Ok(xpub)
+        Ok(Xpub::from_priv(secp, &x))
     }
 }
 

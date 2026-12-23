@@ -6,7 +6,7 @@ use bitcoin::secp256k1::{All, Secp256k1};
 use bitcoin::{Address, PrivateKey, PublicKey};
 
 use crate::electrum::OldMpk;
-use crate::secrets::Secrets;
+use crate::secrets::{Secrets, derive_key};
 use crate::types::ScriptType;
 
 pub type KeychainId = u32;
@@ -211,10 +211,8 @@ impl Keychain {
         match (&self.kind, path) {
             (KeychainKind::Account { .. }, AddrPath::Derived { .. }) => {
                 let (_, full) = self.full_path(path)?;
-                let mut x = secrets.master.as_ref()?.derive_priv(secp, &full).ok()?;
-                let k = x.to_priv();
-                x.private_key.non_secure_erase();
-                Some(k)
+                let x = derive_key(secp, secrets.master.as_ref()?, &full).ok()?;
+                Some(x.to_priv())
             }
             (KeychainKind::Imported { pubkey, .. }, AddrPath::Imported) => secrets
                 .imported

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use gallium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
 use gallium_core::policy::SignerRecord;
-use gallium_core::secrets::Secrets;
+use gallium_core::secrets::{Secrets, derive_key, master_key};
 use gallium_core::types::{Chain, ScriptType};
 use gallium_core::wallet::Wallet;
 use gallium_core::watch::WatchItem;
@@ -481,7 +481,7 @@ impl HeldSeed {
     /// *Slow* (PBKDF2): the seed of `m` with `passphrase` on `chain`.
     pub fn new(m: &bip39::Mnemonic, passphrase: &str, chain: Chain) -> Result<HeldSeed, String> {
         let seed = zeroize::Zeroizing::new(m.to_seed(passphrase));
-        let master = bitcoin::bip32::Xpriv::new_master(chain.network(), &seed[..]).map_err(err)?;
+        let master = master_key(chain.network(), &seed[..]).map_err(err)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         Ok(HeldSeed {
             fingerprint: master.fingerprint(&secp).to_string(),
@@ -543,7 +543,7 @@ impl HeldSeed {
         passphrase: bool,
         chain: Chain,
     ) -> Result<HeldSeed, String> {
-        let master = bitcoin::bip32::Xpriv::new_master(chain.network(), secret).map_err(err)?;
+        let master = master_key(chain.network(), secret).map_err(err)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         Ok(HeldSeed {
             fingerprint: master.fingerprint(&secp).to_string(),
@@ -707,9 +707,8 @@ impl HeldSeed {
         let master = self.secrets.master.as_ref().ok_or("no seed")?;
         let (_, dp) = parse_path(path)?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
-        let mut x = master.derive_priv(&secp, &dp).map_err(err)?;
+        let x = derive_key(&secp, master, &dp).map_err(err)?;
         let xpub = bitcoin::bip32::Xpub::from_priv(&secp, &x);
-        x.private_key.non_secure_erase();
         Ok(gallium_core::multisig::MultiKey {
             fingerprint: master.fingerprint(&secp),
             path: dp,
@@ -727,11 +726,8 @@ impl HeldSeed {
         let fp = master.fingerprint(&secp);
         p.keys.iter().any(|k| {
             k.fingerprint == fp
-                && master.derive_priv(&secp, &k.path).is_ok_and(|mut x| {
-                    let ok =
-                        bitcoin::bip32::Xpub::from_priv(&secp, &x).public_key == k.xpub.public_key;
-                    x.private_key.non_secure_erase();
-                    ok
+                && derive_key(&secp, master, &k.path).is_ok_and(|x| {
+                    bitcoin::bip32::Xpub::from_priv(&secp, &x).public_key == k.xpub.public_key
                 })
         })
     }
@@ -761,9 +757,8 @@ impl HeldSeed {
             .ok_or("not an Electrum seed of one account")?;
         let master = self.secrets.master.as_ref().ok_or("no master key")?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
-        let mut xprv = master.derive_priv(&secp, &path).map_err(err)?;
+        let xprv = derive_key(&secp, master, &path).map_err(err)?;
         let xpub = bitcoin::bip32::Xpub::from_priv(&secp, &xprv);
-        xprv.private_key.non_secure_erase();
         Ok(vec![gallium_pipe::AccountKey {
             script_type: t.short().into(),
             account: 0,
@@ -789,9 +784,8 @@ impl HeldSeed {
                     h(self.chain.coin_type())?,
                     h(account)?,
                 ]);
-                let mut xprv = master.derive_priv(&secp, &path).map_err(err)?;
+                let xprv = derive_key(&secp, master, &path).map_err(err)?;
                 let xpub = Xpub::from_priv(&secp, &xprv);
-                xprv.private_key.non_secure_erase();
                 out.push(gallium_pipe::AccountKey {
                     script_type: t.short().into(),
                     account,

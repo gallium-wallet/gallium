@@ -33,7 +33,7 @@ use bitcoin::{
 };
 
 use crate::multisig;
-use crate::secrets::Secrets;
+use crate::secrets::{Secrets, derive_key};
 use crate::types::ScriptType;
 
 #[derive(Debug, thiserror::Error)]
@@ -249,10 +249,7 @@ fn derive(
         return s.old.as_ref()?.private_key(change, index);
     }
     let master = s.masters().find(|m| m.fingerprint(secp) == fp)?;
-    let mut x = master.derive_priv(secp, path).ok()?;
-    let k = x.to_priv();
-    x.private_key.non_secure_erase();
-    Some(k)
+    Some(derive_key(secp, master, path).ok()?.to_priv())
 }
 
 fn script_of(

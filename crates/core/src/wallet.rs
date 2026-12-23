@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpriv, Xpub};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::secp256k1::rand::RngCore;
 use bitcoin::secp256k1::{All, Secp256k1, rand};
 use bitcoin::{
@@ -319,7 +319,7 @@ impl Wallet {
         let m = bip39::Mnemonic::parse_normalized(words)
             .map_err(|e| WalletError::Mnemonic(e.to_string()))?;
         let seed = zeroize::Zeroizing::new(m.to_seed_normalized(passphrase));
-        let master = Xpriv::new_master(chain.network(), seed.as_ref())
+        let master = crate::secrets::master_key(chain.network(), seed.as_ref())
             .map_err(|e| WalletError::Derivation(e.to_string()))?;
         let secrets = Secrets {
             mnemonic: Some(zeroize::Zeroizing::new(m.to_string())),
@@ -433,11 +433,9 @@ impl Wallet {
             return Err(WalletError::Key("multisig needs all its keys".into()));
         }
         let master = secrets.master.as_ref().ok_or(WalletError::NoMaster)?;
-        let mut account = master
-            .derive_priv(&self.secp, &path)
+        let account = crate::secrets::derive_key(&self.secp, master, &path)
             .map_err(|e| WalletError::Derivation(e.to_string()))?;
         let xpub = Xpub::from_priv(&self.secp, &account);
-        account.private_key.non_secure_erase();
         let fp = master.fingerprint(&self.secp);
         Ok(self.add_account_xpub(name, xpub, path, fp, script_type))
     }

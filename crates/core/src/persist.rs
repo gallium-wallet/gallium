@@ -345,10 +345,12 @@ impl Wallet {
                         let master = legacy
                             .and_then(|s| s.master.as_ref())
                             .ok_or_else(|| corrupt("account without xpub"))?;
-                        let mut acct = master.derive_priv(&self.secp, &path).map_err(corrupt)?;
-                        let x = Xpub::from_priv(&self.secp, &acct);
-                        acct.private_key.non_secure_erase();
-                        (x, master.fingerprint(&self.secp))
+                        let acct = crate::secrets::derive_key(&self.secp, master, &path)
+                            .map_err(corrupt)?;
+                        (
+                            Xpub::from_priv(&self.secp, &acct),
+                            master.fingerprint(&self.secp),
+                        )
                     }
                 };
                 if xpub.network != NetworkKind::from(self.network()) {

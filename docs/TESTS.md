@@ -102,3 +102,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | Date | Build | What | Result |
 |---|---|---|---|
 | 2026-12-22 | 0071637 | A new Electrum segwit seed made in Gallium (no extension), restored in Electrum: the same addresses | works |
+| 2026-12-23 | efee0a3 | Linux, shown through xpra: the power button's icon in the signer window | draws properly |

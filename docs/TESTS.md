@@ -108,3 +108,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-23 | 4636243 | macOS: a message signed, the signature back in the app | works |
 | 2026-12-23 | 4636243 | macOS: a wallet's password set and changed, new keys added, the wallet closed and opened again a few times: everything stays | works |
 | 2026-12-23 | 4636243 | macOS: a new key in a wallet of private keys, its address listed | works |
+| 2026-12-23 | 30f9ac3 | macOS: a wallet made from a new seed; a seed imported and a message signed with its wallet; a wallet with its seed in a key file closed, opened and signed with; a multisig of the same seeds made; each closed and opened several times | works |

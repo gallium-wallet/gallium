@@ -8,10 +8,14 @@
 //!   keystrokes at all), whose layout can be shuffled; completions from
 //!   the word list can be clicked too.
 //!
+//! An old Electrum seed written as hex digits is asked the same way, four
+//! digits at a time.
+//!
 //! Used by the device's "enter seed" request and the preview.
 
 use bip39::Language;
 use slint::{ModelRc, SharedString, VecModel};
+use zeroize::Zeroizing;
 
 use crate::{Page, page};
 use bitcoin::secp256k1::rand::Rng;
@@ -19,6 +23,9 @@ use bitcoin::secp256k1::rand::seq::SliceRandom;
 
 /// The seed word entry page kind (see `Page` in signer.slint).
 pub const ENTRY: i32 = 8;
+
+/// Hex digits asked at a time.
+const GROUP: usize = 4;
 
 /// Completions shown at most.
 const SUGGESTIONS: usize = 4;
@@ -29,17 +36,25 @@ pub enum Prompt {
     Word(usize),
     /// A decoy: this word must be typed, and is thrown away.
     Decoy(&'static str),
+    /// The hex digits of this group (0-based).
+    Digits(usize),
+    /// Decoy digits, thrown away like a decoy word.
+    DecoyDigits(u16),
 }
 
 pub struct SeedEntry {
-    /// The word list: BIP39 English, or SLIP-39's.
+    /// The word list: BIP39 English, SLIP-39's or Electrum's (empty for
+    /// hex digits).
     list: &'static [&'static str],
     /// Title of the entry screens.
     label: &'static str,
+    /// Words, or groups of hex digits.
     count: usize,
     prompts: Vec<Prompt>,
     at: usize,
     words: Vec<Option<&'static str>>,
+    /// A hex seed's groups of digits, instead of `words`.
+    digits: Option<Zeroizing<Vec<Option<u16>>>>,
     /// A quiz on a new seed's words: what each position must be.
     expected: Option<Vec<&'static str>>,
 }
@@ -102,6 +117,34 @@ fn resolve_in(list: &'static [&'static str], typed: &str) -> Option<&'static str
     }
 }
 
+/// `count` real prompts in a random order, with a third to a half as many
+/// decoys at random places.
+fn prompts(
+    count: usize,
+    real: impl Fn(usize) -> Prompt,
+    decoy: impl Fn(&mut bitcoin::secp256k1::rand::rngs::ThreadRng) -> Prompt,
+) -> Vec<Prompt> {
+    let mut rng = bitcoin::secp256k1::rand::thread_rng();
+    let mut prompts: Vec<Prompt> = (0..count).map(real).collect();
+    prompts.shuffle(&mut rng);
+    for _ in 0..rng.gen_range(count / 3..=count / 2) {
+        let d = decoy(&mut rng);
+        let at = rng.gen_range(0..=prompts.len());
+        prompts.insert(at, d);
+    }
+    prompts
+}
+
+/// Four hex digits as typed, in either case; nothing else (no sign, no
+/// `0x`).
+fn parse_group(typed: &str) -> Option<u16> {
+    let t = typed.trim();
+    if t.len() != GROUP || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u16::from_str_radix(t, 16).ok()
+}
+
 impl SeedEntry {
     /// `count` real words in a random order, with a third to a half as
     /// many decoys at random places.
@@ -127,23 +170,35 @@ impl SeedEntry {
         SeedEntry::new_in(count, electrum_list(), "ENTER ELECTRUM SEED")
     }
 
-    fn new_in(count: usize, list: &'static [&'static str], label: &'static str) -> SeedEntry {
-        let mut rng = bitcoin::secp256k1::rand::thread_rng();
-        let mut prompts: Vec<Prompt> = (0..count).map(Prompt::Word).collect();
-        prompts.shuffle(&mut rng);
-        let decoys = rng.gen_range(count / 3..=count / 2);
-        for _ in 0..decoys {
-            let w = list[rng.gen_range(0..list.len())];
-            let at = rng.gen_range(0..=prompts.len());
-            prompts.insert(at, Prompt::Decoy(w));
+    /// An old Electrum seed's `digits` hex digits (32 or 64), four at a
+    /// time.
+    pub fn hex(digits: usize) -> SeedEntry {
+        let count = digits / GROUP;
+        SeedEntry {
+            list: &[],
+            label: "ENTER ELECTRUM SEED",
+            count,
+            prompts: prompts(count, Prompt::Digits, |rng| {
+                Prompt::DecoyDigits(rng.r#gen())
+            }),
+            at: 0,
+            words: Vec::new(),
+            digits: Some(Zeroizing::new(vec![None; count])),
+            expected: None,
         }
+    }
+
+    fn new_in(count: usize, list: &'static [&'static str], label: &'static str) -> SeedEntry {
         SeedEntry {
             list,
             label,
             count,
-            prompts,
+            prompts: prompts(count, Prompt::Word, |rng| {
+                Prompt::Decoy(list[rng.gen_range(0..list.len())])
+            }),
             at: 0,
             words: vec![None; count],
+            digits: None,
             expected: None,
         }
     }
@@ -164,6 +219,7 @@ impl SeedEntry {
             prompts: positions.into_iter().map(Prompt::Word).collect(),
             at: 0,
             words: vec![None; expected.len()],
+            digits: None,
             expected: Some(expected),
         })
     }
@@ -180,9 +236,21 @@ impl SeedEntry {
         self.prompts.get(self.at)
     }
 
-    /// Real words entered so far.
+    /// Real words (or groups of digits) entered so far.
     pub fn entered(&self) -> usize {
-        self.words.iter().filter(|w| w.is_some()).count()
+        match &self.digits {
+            Some(d) => d.iter().filter(|g| g.is_some()).count(),
+            None => self.words.iter().filter(|w| w.is_some()).count(),
+        }
+    }
+
+    /// The signer's keyboard for this entry: letters, or hex digits.
+    pub fn layout(&self, shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
+        if self.digits.is_some() {
+            model(rows("1234567890abcdef", &[10, 6], shuffled))
+        } else {
+            layout_model(shuffled)
+        }
     }
 
     /// Takes what was typed for the current prompt; an error says why not.
@@ -190,6 +258,16 @@ impl SeedEntry {
         let Some(p) = self.current().cloned() else {
             return Err("all words are in");
         };
+        if let Some(digits) = &mut self.digits {
+            let g = parse_group(typed).ok_or("four digits: 0 to 9, a to f")?;
+            match p {
+                Prompt::Digits(i) => digits[i] = Some(g),
+                Prompt::DecoyDigits(d) if d != g => return Err("type the digits shown"),
+                _ => {}
+            }
+            self.at += 1;
+            return Ok(());
+        }
         let w = resolve_in(self.list, typed).ok_or("not a word of the list")?;
         match p {
             Prompt::Decoy(d) if d != w => return Err("type the word shown"),
@@ -202,6 +280,8 @@ impl SeedEntry {
                 }
                 self.words[i] = Some(w)
             }
+            // Only in a hex entry, answered above.
+            Prompt::Digits(_) | Prompt::DecoyDigits(_) => {}
         }
         self.at += 1;
         Ok(())
@@ -237,6 +317,28 @@ impl SeedEntry {
                 tone: 2,
                 ..page(ENTRY, self.label)
             },
+            Prompt::Digits(i) => Page {
+                big: format!(
+                    "Digits {}–{} of {}",
+                    i * GROUP + 1,
+                    (i + 1) * GROUP,
+                    self.count * GROUP
+                )
+                .into(),
+                body: format!(
+                    "four hex digits · {} of {} groups in",
+                    self.entered(),
+                    self.count
+                )
+                .into(),
+                ..page(ENTRY, self.label)
+            },
+            Prompt::DecoyDigits(d) => Page {
+                big: format!("Type: {d:04x}").into(),
+                body: "a decoy for keyloggers: type it as shown, it is not kept".into(),
+                tone: 2,
+                ..page(ENTRY, self.label)
+            },
         };
         Some(Page {
             groups: ModelRc::new(VecModel::from(
@@ -250,9 +352,20 @@ impl SeedEntry {
         })
     }
 
-    /// The words in order, once all are in (never for a quiz).
+    /// A hex seed's digits in order, lower case, once all are in.
+    pub fn hex_digits(&self) -> Option<Zeroizing<String>> {
+        use std::fmt::Write;
+        let digits = self.digits.as_ref()?;
+        let mut out = Zeroizing::new(String::with_capacity(digits.len() * GROUP));
+        for g in digits.iter() {
+            write!(out, "{:04x}", (*g)?).ok()?;
+        }
+        Some(out)
+    }
+
+    /// The words in order, once all are in (never for a quiz or hex).
     pub fn words(&self) -> Option<Vec<&'static str>> {
-        if self.is_quiz() {
+        if self.is_quiz() || self.digits.is_some() {
             return None;
         }
         self.words.iter().copied().collect()
@@ -268,9 +381,13 @@ impl SeedEntry {
     }
 }
 
-/// The keyboard rows as the UI takes them.
+/// The letters' keyboard rows as the UI takes them.
 pub fn layout_model(shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
-    let rows: Vec<ModelRc<SharedString>> = layout(shuffled)
+    model(layout(shuffled))
+}
+
+fn model(rows: Vec<Vec<String>>) -> ModelRc<ModelRc<SharedString>> {
+    let rows: Vec<ModelRc<SharedString>> = rows
         .into_iter()
         .map(|r| {
             ModelRc::new(VecModel::from(
@@ -283,20 +400,19 @@ pub fn layout_model(shuffled: bool) -> ModelRc<ModelRc<SharedString>> {
 
 /// Letters for the signer's keyboard: QWERTY, or shuffled.
 pub fn layout(shuffled: bool) -> Vec<Vec<String>> {
-    let mut letters: Vec<char> = "qwertyuiopasdfghjklzxcvbnm".chars().collect();
+    rows("qwertyuiopasdfghjklzxcvbnm", &[10, 9, 7], shuffled)
+}
+
+/// `keys` in rows of these lengths, shuffled or as given.
+fn rows(keys: &str, lengths: &[usize], shuffled: bool) -> Vec<Vec<String>> {
+    let mut keys: Vec<char> = keys.chars().collect();
     if shuffled {
-        letters.shuffle(&mut bitcoin::secp256k1::rand::thread_rng());
+        keys.shuffle(&mut bitcoin::secp256k1::rand::thread_rng());
     }
-    [10, 9, 7]
+    let mut keys = keys.into_iter().map(String::from);
+    lengths
         .iter()
-        .scan(0, |at, n| {
-            let row = letters[*at..*at + n]
-                .iter()
-                .map(|c| c.to_string())
-                .collect();
-            *at += n;
-            Some(row)
-        })
+        .map(|n| keys.by_ref().take(*n).collect())
         .collect()
 }
 
@@ -320,6 +436,7 @@ mod tests {
                     assert_eq!(e.enter(other), Err("type the word shown"));
                     e.enter(d).unwrap();
                 }
+                p => panic!("{p:?} in a word entry"),
             }
         }
         assert!((4..=6).contains(&decoys), "{decoys}");
@@ -355,11 +472,61 @@ mod tests {
             match p {
                 Prompt::Word(i) => e.enter(words[i]).unwrap(),
                 Prompt::Decoy(d) => e.enter(d).unwrap(),
+                p => panic!("{p:?} in a word entry"),
             }
         }
         assert_eq!(e.words().unwrap().join(" "), old);
         assert!(e.mnemonic().is_none());
         assert!(words.iter().any(|w| !list().contains(w)));
+    }
+
+    /// An old seed's hex digits, in either length: decoys thrown away, the
+    /// digits in their places, and Electrum's words for them.
+    #[test]
+    fn electrum_hex() {
+        use gallium_core::electrum;
+        let short = "acb740e454c3134901d7c8f16497cc1c";
+        let long = format!("{short}00000000ffffffff0123456789abcdef");
+        for hex in [short, long.as_str()] {
+            let mut e = SeedEntry::hex(hex.len());
+            let groups = hex.len() / 4;
+            assert_eq!(e.count(), groups);
+            let mut decoys = 0;
+            while let Some(p) = e.current().cloned() {
+                for wrong in ["", "abc", "abcde", "+abc", "0x1a", "abcg", "ab c", "äbc"] {
+                    assert_eq!(e.enter(wrong), Err("four digits: 0 to 9, a to f"));
+                }
+                match p {
+                    Prompt::Digits(i) => {
+                        let g = hex[4 * i..4 * i + 4].to_uppercase();
+                        e.enter(&format!(" {g} ")).unwrap();
+                    }
+                    Prompt::DecoyDigits(d) => {
+                        decoys += 1;
+                        let other = format!("{:04x}", d ^ 1);
+                        assert_eq!(e.enter(&other), Err("type the digits shown"));
+                        e.enter(&format!("{d:04x}")).unwrap();
+                    }
+                    p => panic!("{p:?} in a hex entry"),
+                }
+            }
+            assert!((groups / 3..=groups / 2).contains(&decoys), "{decoys}");
+            assert_eq!(e.entered(), groups);
+            assert!(e.words().is_none() && e.mnemonic().is_none());
+            let typed = e.hex_digits().unwrap();
+            assert_eq!(typed.as_str(), hex);
+            let words = electrum::mn_encode(&typed).unwrap().join(" ");
+            assert_eq!(words.split(' ').count(), hex.len() * 3 / 8);
+            assert_eq!(electrum::seed_type(&words), Some(electrum::SeedType::Old));
+            assert_eq!(electrum::old_hex(&words).unwrap().as_str(), hex);
+        }
+        assert_eq!(
+            electrum::mn_encode(short).unwrap().join(" "),
+            "powerful random nobody notice nothing important anyway look away hidden message over"
+        );
+        let mut all = rows("1234567890abcdef", &[10, 6], true).concat();
+        all.sort();
+        assert_eq!(all.concat(), "0123456789abcdef");
     }
 
     #[test]

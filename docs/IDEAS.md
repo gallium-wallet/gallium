@@ -40,8 +40,7 @@ and removed here; a dropped one is deleted.
   wallet).
 - **`bitcoin:` links from the OS**: macOS URL events, Windows registry,
   Linux `.desktop` MIME type.
-- **Seeds**: BIP38 paper wallets; discovery scan of more paths
-  (Electrum seeds: see `PLAN.md`).
+- **Seeds**: BIP38 paper wallets; discovery scan of more paths.
 - **Electrum 2FA seeds** (agreed 2026-12-20, postponed 2026-12-22: the
   author has none at hand and does not trust TrustedCoin, to be read up
   on first): prefixes `101` (2-of-3 P2SH) and `102` (P2WSH), two keys

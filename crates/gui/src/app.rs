@@ -5061,10 +5061,13 @@ impl App {
             }
         } else if typed && d.get_seed_format() == 3 {
             Request::EnterSeed {
-                words: [12, 13, 24, 25][d.get_electrum_words().clamp(0, 3) as usize],
-                passphrase,
+                // The last two: 32 or 64 hex digits, as many as 12 or 24
+                // words hold.
+                words: [12, 13, 24, 25, 12, 24][d.get_electrum_words().clamp(0, 5) as usize],
+                passphrase: passphrase && !d.get_electrum_hex(),
                 network,
                 electrum: true,
+                hex: d.get_electrum_hex(),
             }
         } else if typed {
             Request::EnterSeed {
@@ -5072,6 +5075,7 @@ impl App {
                 passphrase,
                 network,
                 electrum: false,
+                hex: false,
             }
         } else {
             Request::NewSeed {
@@ -5971,6 +5975,7 @@ impl App {
                 passphrase,
                 network,
                 electrum: false,
+                hex: false,
             }
         };
         if let Some(seed) = old {
@@ -7426,7 +7431,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 31] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 32] = [
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),
@@ -7456,6 +7461,7 @@ impl App {
         ("import-key-file", true, 0, 1),
         ("new-ms-key-files", false, 1, 1),
         ("import-electrum", true, 0, 1),
+        ("import-electrum-hex", true, 0, 1),
         ("import-electrum-accounts", true, 0, 3),
         ("new-3-electrum", false, 0, 2),
     ];
@@ -7632,6 +7638,10 @@ impl App {
             "import-electrum" => {
                 d.set_seed_format(3);
                 d.set_passphrase(true);
+            }
+            "import-electrum-hex" => {
+                d.set_seed_format(3);
+                d.set_electrum_words(4);
             }
             "import-electrum-accounts" => {
                 d.set_seed_format(3);

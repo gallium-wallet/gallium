@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -194,6 +194,10 @@ pub enum Request {
         /// about on the signer.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         electrum: bool,
+        /// An old Electrum seed (12 or 24 words) typed as its 32 or 64
+        /// hex digits instead of words; it has no passphrase.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hex: bool,
     },
     /// *Device*: a new random seed. The signer collects randomness from
     /// the user (mouse moves and keys) and mixes it with the computer's,

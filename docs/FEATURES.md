@@ -70,8 +70,13 @@ SegWit.
   with the words (wallet file or key file); Show seed names it before
   the words.
 - **Old Electrum seed (1.x), legacy** (pipe 22): the same entry, 12 or 24
-  words of Electrum's old list (a hex seed cannot be typed there); no
-  extension (one ticked is refused). Marked as legacy throughout: its
+  words of Electrum's old list, or (pipe 23, `EnterSeed` with `hex`) the
+  same seed as 32 or 64 hex digits: asked four at a time in a random
+  order with decoy digits, on a keyboard of the 16 digits that can be
+  shuffled. Hex has no checksum, so the signer shows the digits to
+  compare with the paper, then says the seed is kept as its 12 or 24 old
+  words (`core::electrum::mn_encode`), which Show seed shows. No
+  extension (one ticked is refused; not offered for hex). Marked as legacy throughout: its
   type is "Electrum old seed (1.x, legacy)"; before it is kept the signer
   shows a LEGACY SEED warning page (not BIP32, legacy addresses of
   uncompressed keys, higher fees, only Electrum and Gallium read it,

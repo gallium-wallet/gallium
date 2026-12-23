@@ -6,12 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## Electrum seeds (agreed 2026-12-20: must come soon, full support)
-
-Built but for one form: an old (1.x) seed written as 32 (or 64) hex
-digits instead of words. `core::electrum` reads it; the signer's seed
-entry takes only words, so it cannot be typed yet.
-
 ## Code hardening (agreed 2026-12-21)
 
 Fix `CODE.md` C8–C12, each removed from `CODE.md` in its fixing commit.

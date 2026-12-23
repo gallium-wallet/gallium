@@ -362,6 +362,8 @@ export component WalletWizard inherits Window {
     // An Electrum seed's length (12, 13, 24 or 25 words), and whether the
     // seed the signer keeps is one (its wallet has its one account).
     in-out property <int> electrum-words: 0;
+    // An old Electrum seed typed as hex digits (the list's last two).
+    out property <bool> electrum-hex: root.seed-format == 3 && root.electrum-words >= 4;
     in property <bool> electrum-seed;
     // Multisig: script (0 P2WSH, 1 P2SH-P2WSH), the keys, whether they
     // make a valid wallet, and its descriptor.
@@ -404,6 +406,7 @@ export component WalletWizard inherits Window {
     changed passphrase => { root.seed-changed(); }
     changed seed-format => { root.seed-changed(); }
     changed key-file => { root.seed-changed(); }
+    changed electrum-words => { root.seed-changed(); }
     changed share-words => { root.seed-changed(); }
     changed threshold => { root.ms-changed(); }
     changed ms-script => { root.ms-changed(); }
@@ -633,15 +636,19 @@ export component WalletWizard inherits Window {
                     }
                     if root.seed-format == 3: HorizontalLayout {
                         spacing: Theme.s3;
-                        FieldLabel { text: "Words"; width: 120px; }
+                        FieldLabel { text: "Length"; width: 120px; }
                         ComboBox {
                             width: 220px;
-                            model: ["12 words", "13 words", "24 words", "25 words"];
+                            model: ["12 words", "13 words", "24 words", "25 words", "32 hex digits (1.x)", "64 hex digits (1.x)"];
                             current-index <=> root.electrum-words;
                         }
                         Rectangle { }
                     }
-                    if root.seed-format == 3: Note {
+                    if root.electrum-hex: Note {
+                        title: "Old Electrum seed (1.x) in hex";
+                        text: "The digits 0 to 9 and a to f that Electrum 1.x also showed its seeds as. They have no checksum: the signer shows them again to compare with your paper. It keeps the seed as Electrum's old words for the same digits. Legacy: uncompressed keys, not BIP32, and no extension.";
+                    }
+                    if root.seed-format == 3 && !root.electrum-hex: Note {
                         title: "Electrum seeds";
                         text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard, segwit, or an old 1.x seed: legacy, uncompressed keys, not BIP32; 2FA seeds are not supported), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
                     }
@@ -681,7 +688,7 @@ export component WalletWizard inherits Window {
                         title: "Key files";
                         text: "A key file holds one seed under its own password, apart from any wallet file. Gallium Signer looks in its own keys folder and in a folder named “Gallium Keys” at the top of each connected drive. The new wallet signs with this key file wherever it is then; the seed is not copied into the wallet file.";
                     }
-                    if root.seed-format != 2: CheckBox {
+                    if root.seed-format != 2 && !root.electrum-hex: CheckBox {
                         text: root.seed-format == 3 ? "The seed has an extension (Electrum's passphrase)" : "The wallet uses a passphrase (\"25th word\")";
                         checked <=> root.passphrase;
                     }
@@ -1414,7 +1421,7 @@ export component WalletWizard inherits Window {
                     }
                     if root.source == 1 && !root.multisig: SummaryRow {
                         key: "Seed";
-                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : root.seed-format == 3 ? ["12", "13", "24", "25"][root.electrum-words] + " words, Electrum" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : root.seed-format == 3 ? ["12 words", "13 words", "24 words", "25 words", "32 hex digits", "64 hex digits"][root.electrum-words] + ", Electrum" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase && !root.electrum-hex ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
                     }
                     if (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: HorizontalLayout {
                         spacing: Theme.s3;

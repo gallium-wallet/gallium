@@ -387,6 +387,16 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ),
         // Filled in live by `Preview` (a quiz on the sample words).
         ("Check backup", 1, vec![page(8, "CHECK BACKUP")]),
+        // Filled in live: an old Electrum seed's hex digits.
+        ("Electrum hex", 1, vec![page(8, "ENTER ELECTRUM SEED")]),
+        (
+            "Electrum hex check",
+            1,
+            device::hex_pages(
+                "acb740e454c3134901d7c8f16497cc1cacb740e454c3134901d7c8f16497cc1c",
+                24,
+            ),
+        ),
         // Filled in live: a Shamir share's words.
         ("Shamir share", 1, vec![page(8, "ENTER SHARE 1")]),
         // As `device::share_complete` shows it.
@@ -655,6 +665,7 @@ impl Preview {
             self.ui.set_idle(*name == "Ready");
             *self.entry.borrow_mut() = match *name {
                 "Seed entry" => Some(seed_entry::SeedEntry::new(12)),
+                "Electrum hex" => Some(seed_entry::SeedEntry::hex(32)),
                 "Shamir share" => Some(seed_entry::SeedEntry::share(20, 1)),
                 "Check backup" => seed_entry::SeedEntry::quiz(
                     &[
@@ -679,10 +690,21 @@ impl Preview {
                 c.set_scenario(i as i32);
             }
             self.ui.set_word("".into());
+            self.shuffled.set(false);
+            self.set_entry_layout();
             if self.entry.borrow().is_some() {
                 self.show_entry("", "");
             }
         }
+    }
+
+    /// The signer's keyboard for what is being entered.
+    fn set_entry_layout(&self) {
+        let shuffled = self.shuffled.get();
+        self.ui.set_layout(match &*self.entry.borrow() {
+            Some(e) => e.layout(shuffled),
+            None => seed_entry::layout_model(shuffled),
+        });
     }
 
     /// Whether the seed entry screen asks for a decoy now.
@@ -692,7 +714,7 @@ impl Preview {
                 .borrow()
                 .as_ref()
                 .and_then(|e| e.current().cloned()),
-            Some(seed_entry::Prompt::Decoy(_))
+            Some(seed_entry::Prompt::Decoy(_) | seed_entry::Prompt::DecoyDigits(_))
         )
     }
 
@@ -706,12 +728,15 @@ impl Preview {
         let entry = self.entry.borrow();
         let Some(e) = entry.as_ref() else { return };
         let page = e.page(typed, error).unwrap_or_else(|| {
-            let ok = e.is_quiz() || e.mnemonic().is_some();
+            let hex = e.hex_digits().is_some();
+            let ok = e.is_quiz() || hex || e.mnemonic().is_some();
             Page {
                 big: if ok { "✓" } else { "✕" }.into(),
                 body: if ok {
                     if e.is_quiz() {
                         "Backup checked.\n(Preview: nothing is saved.)".to_string()
+                    } else if hex {
+                        "All digits in.\n(Preview: nothing is saved.)".to_string()
                     } else {
                         format!(
                             "{} words, checksum correct.\n(Preview: nothing is saved.)",
@@ -750,8 +775,7 @@ impl Preview {
         match k {
             "⇄" => {
                 self.shuffled.set(!self.shuffled.get());
-                self.ui
-                    .set_layout(seed_entry::layout_model(self.shuffled.get()));
+                self.set_entry_layout();
                 return;
             }
             "⌫" => {

@@ -109,6 +109,39 @@ fn legacy_page() -> Page {
     ))
 }
 
+/// Hex digits of an old Electrum seed of `words` words (three words are
+/// eight digits).
+fn hex_digits(words: u32) -> usize {
+    words as usize / 3 * 8
+}
+
+/// An old Electrum seed typed as hex digits: to compare with the paper,
+/// and what it is kept as.
+pub fn hex_pages(hex: &str, words: usize) -> Vec<Page> {
+    let mut shown = Zeroizing::new(String::with_capacity(hex.len() * 2));
+    for (i, c) in hex.chars().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            shown.push(if i % 16 == 0 { '\n' } else { ' ' });
+        }
+        shown.push(c);
+    }
+    vec![
+        warn(text(
+            "COMPARE",
+            "No checksum",
+            &Zeroizing::new(format!(
+                "{}\n\nSame as your paper? A wrong\ndigit opens another, empty\nwallet. ✕ to cancel.",
+                shown.as_str()
+            )),
+        )),
+        text(
+            "KEPT AS WORDS",
+            &format!("{words} words"),
+            "Electrum's old words for\nthese digits: the same seed.\nShow seed shows the words,\nnot the digits.",
+        ),
+    ]
+}
+
 /// Before setting the passwords of `n` new key files.
 pub fn key_file_page(n: usize) -> Page {
     let (seed, it) = if n == 1 {
@@ -1037,7 +1070,8 @@ impl Device {
                 passphrase,
                 network,
                 electrum,
-            } => self.enter_seed(id, words, passphrase, &network, electrum),
+                hex,
+            } => self.enter_seed(id, words, passphrase, &network, electrum, hex),
             Request::NewSeed {
                 words,
                 passphrase,
@@ -1208,7 +1242,14 @@ impl Device {
         passphrase: bool,
         network: &str,
         electrum: bool,
+        hex: bool,
     ) -> Result<(), String> {
+        if hex && !(electrum && matches!(words, 12 | 24)) {
+            return Err("hex digits are for an old Electrum seed of 12 or 24 words".into());
+        }
+        if hex && passphrase {
+            return Err("an old Electrum seed has no passphrase (seed extension)".into());
+        }
         if electrum && !ELECTRUM_WORDS.contains(&words) {
             return Err(format!(
                 "{words} words: an Electrum seed has 12 or 13 (2.x), 12 or 24 (1.x), or 24 or 25 (2FA before 2.7)"
@@ -1225,19 +1266,31 @@ impl Device {
             } else {
                 "IMPORT SEED"
             },
-            &format!("{words} words"),
-            "Asked in a random order, with decoy words mixed in. Type them, or click them in on the keyboard below.",
+            &if hex {
+                format!("{} hex digits", hex_digits(words))
+            } else {
+                format!("{words} words")
+            },
+            if hex {
+                "Asked four at a time in a random order, with decoys mixed in. Type them, or click them in on the keyboard below."
+            } else {
+                "Asked in a random order, with decoy words mixed in. Type them, or click them in on the keyboard below."
+            },
         );
         self.bring_to_front();
         self.pages(call, vec![intro], move |d, call| {
+            let entry = if hex {
+                SeedEntry::hex(hex_digits(words))
+            } else if electrum {
+                SeedEntry::electrum(words as usize)
+            } else {
+                SeedEntry::new(words as usize)
+            };
+            d.ui.set_layout(entry.layout(false));
             d.flow = Some(Flow {
                 call,
                 step: Step::Seed(Box::new(SeedStep {
-                    entry: if electrum {
-                        SeedEntry::electrum(words as usize)
-                    } else {
-                        SeedEntry::new(words as usize)
-                    },
+                    entry,
                     passphrase,
                     chain,
                     shuffled: false,
@@ -1246,7 +1299,6 @@ impl Device {
                     electrum,
                 })),
             });
-            d.ui.set_layout(seed_entry::layout_model(false));
             d.show_seed_entry("", "");
         });
         Ok(())
@@ -1358,7 +1410,7 @@ impl Device {
                 }) = &mut self.flow
                 {
                     s.shuffled = !s.shuffled;
-                    self.ui.set_layout(seed_entry::layout_model(s.shuffled));
+                    self.ui.set_layout(s.entry.layout(s.shuffled));
                 }
                 return true;
             }
@@ -1400,6 +1452,9 @@ impl Device {
         if let Some(m) = new_seed {
             // Every word asked back was right.
             return self.after_words(call, m, passphrase, chain, false);
+        }
+        if let Some(hex) = entry.hex_digits() {
+            return self.hex_complete(call, &hex, chain);
         }
         if electrum {
             return self.electrum_complete(call, entry, passphrase, chain);
@@ -1456,6 +1511,19 @@ impl Device {
                 });
             }
         }
+    }
+
+    /// An old Electrum seed's hex digits are in. Hex has no checksum, so
+    /// they are shown to compare; then the seed goes on as its words.
+    fn hex_complete(&mut self, call: u64, hex: &str, chain: Chain) {
+        let Some(words) = electrum::mn_encode(hex) else {
+            return self.finish(call, failed("not an old Electrum seed"), None);
+        };
+        let n = words.len();
+        let phrase = Zeroizing::new(words.join(" "));
+        self.pages(call, hex_pages(hex, n), move |d, call| {
+            d.electrum_words(call, phrase, electrum::SeedType::Old, false, chain)
+        });
     }
 
     fn electrum_words(

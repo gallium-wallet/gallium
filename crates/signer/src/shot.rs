@@ -117,6 +117,21 @@ pub fn run(dir: &str) {
         save(&window, &dir.join("signer-seed-decoy.png"));
         p.entry_key("⇄");
     }
+    // An old Electrum seed's hex digits: a group being typed, then what
+    // was typed to compare, and the words it is kept as.
+    if let Some(i) = p.scenario_index("Electrum hex") {
+        p.set_scenario(i);
+        for k in ["a", "c", "b"] {
+            p.entry_key(k);
+        }
+        save(&window, &dir.join("signer-electrum-hex.png"));
+    }
+    if let Some(i) = p.scenario_index("Electrum hex check") {
+        p.set_scenario(i);
+        save(&window, &dir.join("signer-electrum-hex-check.png"));
+        p.ui.set_page(1);
+        save(&window, &dir.join("signer-electrum-hex-words.png"));
+    }
     // Hardware devices: the Trezor One PIN grid (3 positions clicked) and
     // waiting for a device.
     if let Some(i) = p.scenario_index("Trezor PIN") {

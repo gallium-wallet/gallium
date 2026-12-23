@@ -32,6 +32,7 @@ messages.
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
 | 2026-12-23 | Tangem card | Gallium (2e8f5f0): a multisig made with Tangem and an existing wallet; a message signed with the Tangem wallet, a wrong access code refused | works |
+| 2026-12-23 | Tangem card | Gallium (e12794d): sending from a multisig of a signer seed and Tangem (its key read with "+ Hardware wallet" or "+ Existing wallet", the same addresses): signed on the signer, then on Tangem after its access code "the card has no such wallet" | **does not work** |
 
 ## Not yet run on a real device
 

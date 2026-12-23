@@ -1056,6 +1056,7 @@ impl Device {
                 | Request::ShowAddress { .. }
                 | Request::ExportKeys { .. }
                 | Request::DeviceKey { .. }
+                | Request::WalletSeed { .. }
                 | Request::SetSwitch { on: true, .. }
         );
         let is_lock = matches!(call.req, Request::LockWallet { .. });
@@ -1101,7 +1102,8 @@ impl Device {
                 | Request::SignMessage { wallet, .. }
                 | Request::SignPsbt { wallet, .. }
                 | Request::ShowAddress { wallet, .. }
-                | Request::ExportKeys { wallet, .. } => self
+                | Request::ExportKeys { wallet, .. }
+                | Request::WalletSeed { wallet } => self
                     .wallets
                     .get(*wallet)
                     .map(|w| w.name().to_string())
@@ -1156,6 +1158,7 @@ impl Device {
             }
             Request::SaveWallet { wallet, data } => self.save(id, wallet, *data),
             Request::CloseWallet { wallet } => self.wallets.close(wallet).map(|()| {
+                self.held.retain(|(_, h)| h.wallet != Some(wallet));
                 self.reply(id, Response::Closed);
                 if self.flow.is_none() && !self.phrase_intro {
                     self.idle();
@@ -1163,6 +1166,7 @@ impl Device {
             }),
             Request::LockWallet { wallet } => self.wallets.get_mut(wallet).map(|w| {
                 w.lock();
+                self.held.retain(|(_, h)| h.wallet != Some(wallet));
             }),
             Request::ListKeyFiles => {
                 let files = crate::keyfiles::list(&self.wallets.key_dirs(), None);
@@ -1241,6 +1245,7 @@ impl Device {
                 network,
                 path,
             } => self.device_key(id, &device, &network, &path),
+            Request::WalletSeed { wallet } => self.wallet_seed(id, wallet),
             Request::SignHeld { seed, psbt, to } => self.sign_held(id, seed, psbt, to),
             Request::ForgetSeed { seed } => {
                 self.held.retain(|(id, _)| *id != seed);
@@ -2039,6 +2044,61 @@ impl Device {
             .find(|(id, _)| *id == seed)
             .map(|(_, h)| h)
             .ok_or_else(|| "the signer no longer has this seed: enter it again".into())
+    }
+
+    /// A kept seed that may be used for anything: not one of an open
+    /// wallet, kept for a multisig only (that wallet's limits and log
+    /// would not see what it signs).
+    fn free_seed(&self, seed: SeedId) -> Result<&HeldSeed, String> {
+        let h = self.held_seed(seed)?;
+        if h.wallet.is_some() {
+            return Err("this seed was kept for a multisig only".into());
+        }
+        Ok(h)
+    }
+
+    /// Keeps an open wallet's seed as a key for a new multisig.
+    fn wallet_seed(&mut self, call: u64, wallet: WalletId) -> Result<(), String> {
+        self.room_to_hold()?;
+        let w = self.wallets.get(wallet)?;
+        HeldSeed::check_wallet(&w.wallet()?)?;
+        let page = text(
+            "MULTISIG KEY",
+            w.name(),
+            "Gallium asks to use this\nwallet's seed as a key of\na new multisig.\nThe wallet stays as it is.",
+        );
+        self.bring_to_front();
+        self.pages(call, vec![page], move |d, call| {
+            let r = d.unlocked(call, wallet, "Unlock to use the seed of", move |d, call| {
+                let held = d
+                    .wallets
+                    .get(wallet)
+                    .and_then(|w| HeldSeed::from_wallet(wallet, w));
+                match held {
+                    Ok(held) => {
+                        let fingerprint = held.fingerprint.clone();
+                        let body = format!("Key [{fingerprint}] is ready\nfor the multisig.");
+                        let seed = d.hold(held);
+                        d.finish(
+                            call,
+                            Response::SeedReady {
+                                seed,
+                                fingerprint,
+                                passphrase: false,
+                                accounts: Vec::new(),
+                                electrum: None,
+                            },
+                            Some(result(true, &body)),
+                        )
+                    }
+                    Err(e) => d.finish(call, failed(e), None),
+                }
+            });
+            if let Err(e) = r {
+                d.finish(call, failed(e), None);
+            }
+        });
+        Ok(())
     }
 
     // ---- SLIP-39 shares
@@ -3133,7 +3193,7 @@ private keys.",
         to: Option<WalletId>,
     ) -> Result<(), String> {
         let psbt = Psbt::from_str(psbt.trim()).map_err(|e| format!("PSBT: {e}"))?;
-        let held = self.held_seed(seed)?;
+        let held = self.free_seed(seed)?;
         let net = held.chain.network();
         let mut r = gallium_core::device::review(&psbt, &held.secrets()?, net)
             .map_err(|e| e.to_string())?;
@@ -3190,7 +3250,7 @@ private keys.",
         dust: u64,
         key_file: bool,
     ) -> Result<(), String> {
-        let held = self.held_seed(seed)?;
+        let held = self.free_seed(seed)?;
         if (key_file || held.key_file.is_some()) && held.device.is_none() {
             return self.create_with_key_file(call, seed, name, accounts, dust);
         }

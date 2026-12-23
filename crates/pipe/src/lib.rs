@@ -32,7 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -351,6 +351,14 @@ pub enum Request {
     OpenKeyFile {
         id: String,
         network: String,
+    },
+    /// *Device*: keeps the seed of an open wallet (unlocked first; not a
+    /// multisig, a hardware wallet's or an Electrum seed) as a key for a
+    /// new multisig, answered with [`Response::SeedReady`] without
+    /// accounts. Only [`Request::SeedKey`] and [`Request::CreateMultisig`]
+    /// take it, and it is forgotten when the wallet is locked or closed.
+    WalletSeed {
+        wallet: WalletId,
     },
     /// *Device*: reviews and signs a PSBT with kept keys (a brain wallet
     /// sweep). Outputs paying the open wallet `to` are shown as going there.

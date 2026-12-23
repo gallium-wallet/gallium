@@ -97,6 +97,41 @@ struct MsRow {
     expected: Option<String>,
     status: String,
     busy: bool,
+    /// The key of one of the open wallets: a seed on the signer (1), in a
+    /// key file (4) or on a hardware wallet (3).
+    wallet: Option<MsWallet>,
+}
+
+/// An open wallet as a multisig key.
+#[derive(Clone, Debug)]
+struct MsWallet {
+    file: String,
+    name: String,
+    /// The master fingerprints of its accounts: a device must be one of
+    /// them.
+    fps: Vec<String>,
+}
+
+/// How `w` can give a multisig key: the row's source and device. None for
+/// multisig, watch-only and private-key wallets and old Electrum seeds.
+fn ms_wallet_kind(w: &Wallet) -> Option<(i32, i32)> {
+    use gallium_core::keys::KeychainKind;
+    if w.keychains().iter().any(|k| {
+        matches!(
+            k.kind,
+            KeychainKind::Multisig(_) | KeychainKind::ElectrumOld { .. }
+        )
+    }) {
+        return None;
+    }
+    if let Some(d) = w.hardware() {
+        let i = MS_DEVICES.iter().position(|m| *m == d)?;
+        return Some((3, i as i32));
+    }
+    if w.key_file().is_some() {
+        return Some((4, 0));
+    }
+    w.has_seed().then_some((1, 0))
 }
 
 /// The hardware wallets a multisig key row can read (`MsKey.device`; the
@@ -1404,6 +1439,7 @@ impl App {
         // Opened or just created: the start tab makes way for it.
         self.leave_start_tab(true);
         self.add_session(w, file, Some(wallet), encrypted);
+        self.ms_list_wallets();
         if data.demo && self.demo_mode && empty {
             self.fund_demo(self.sessions.len() - 1);
         }
@@ -2256,6 +2292,7 @@ impl App {
                 .call(Request::CloseWallet { wallet }, Purpose::Ignore);
         }
         self.sessions.remove(i);
+        self.ms_list_wallets();
         if self.sessions.is_empty() {
             // The start screen is all there is now: no separate tab.
             self.ui.set_start_tab(false);
@@ -4898,6 +4935,7 @@ impl App {
         d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
         d.on_ms_add(with_app!(self.me, |a, v: i32| a.ms_add(v)));
+        d.on_ms_add_wallet(with_app!(self.me, |a, v: i32| a.ms_add_wallet(v)));
         d.on_ms_place(with_app!(self.me, |a, i: i32, v: i32| a.ms_place(i, v)));
         d.on_ms_paste_clipboard(with_app!(self.me, |a| {
             let text = a
@@ -4926,7 +4964,10 @@ impl App {
         d.on_ms_device(with_app!(self.me, |a, i: i32, v: i32| a.ms_device(i, v)));
         d.on_ms_own_file(with_app!(self.me, |a, i: i32, v: bool| a.ms_own_file(i, v)));
         d.on_ms_file(with_app!(self.me, |a, i: i32, v: i32| a.ms_file(i, v)));
-        d.on_refresh_key_files(with_app!(self.me, |a| a.list_key_files()));
+        d.on_refresh_key_files(with_app!(self.me, |a| {
+            a.list_key_files();
+            a.ms_list_wallets();
+        }));
         d.on_ms_paste(with_app!(self.me, |a, t: SharedString| a.ms_paste(&t)));
         d.on_copy_descriptor(with_app!(self.me, |a| {
             if let Some(t) = a.wizard.as_ref().map(|d| d.get_ms_descriptor().to_string())
@@ -4951,6 +4992,7 @@ impl App {
         self.wizard = Some(d);
         self.ms_changed();
         self.list_key_files();
+        self.ms_list_wallets();
     }
 
     /// Asks the signer which key files it finds now.
@@ -5817,6 +5859,108 @@ impl App {
         }
     }
 
+    /// The open wallets on the wizard's network that can give a key, in
+    /// the order offered.
+    fn ms_wallets(&self, d: &WalletWizard) -> Vec<(MsWallet, (i32, i32))> {
+        let chain = Self::wizard_chain(d);
+        self.sessions
+            .iter()
+            .filter_map(|s| {
+                let w = s.wallet.borrow();
+                let kind = ms_wallet_kind(&w).filter(|_| w.chain == chain)?;
+                let fps = w
+                    .keychains()
+                    .iter()
+                    .filter_map(|k| match &k.kind {
+                        gallium_core::keys::KeychainKind::Account {
+                            master_fingerprint, ..
+                        } => Some(master_fingerprint.to_string()),
+                        _ => None,
+                    })
+                    .collect();
+                let wallet = MsWallet {
+                    file: s.file.clone(),
+                    name: w.name.clone(),
+                    fps,
+                };
+                Some((wallet, kind))
+            })
+            .collect()
+    }
+
+    /// Fills the wizard's list of them.
+    fn ms_list_wallets(&self) {
+        let Some(d) = &self.wizard else { return };
+        let names: Vec<SharedString> = self
+            .ms_wallets(d)
+            .into_iter()
+            .map(|(w, (source, device))| match source {
+                3 => format!(
+                    "{} · {}",
+                    w.name,
+                    gallium_core::types::device_name(MS_DEVICES[device as usize])
+                )
+                .into(),
+                4 => format!("{} · key file", w.name).into(),
+                _ => w.name.into(),
+            })
+            .collect();
+        if d.get_ms_wallet() >= names.len() as i32 {
+            d.set_ms_wallet(0);
+        }
+        d.set_ms_wallets(vm(names));
+    }
+
+    /// Adds open wallet `v` (of the wizard's list) as a key, and asks the
+    /// signer or its device for it right away.
+    fn ms_add_wallet(&mut self, v: i32) {
+        if self.ms.len() >= gallium_core::multisig::MAX_KEYS || self.ms.iter().any(|r| r.busy) {
+            return;
+        }
+        let picked = self.wizard.as_ref().and_then(|d| {
+            let i = usize::try_from(v).ok()?;
+            self.ms_wallets(d).into_iter().nth(i)
+        });
+        let Some((wallet, (source, device))) = picked else {
+            return;
+        };
+        self.ms.push(MsRow {
+            source,
+            device,
+            wallet: Some(wallet),
+            ..Default::default()
+        });
+        self.ms_seed(self.ms.len() as i32 - 1);
+    }
+
+    /// Asks the signer for the seed of row `row`'s wallet.
+    fn ms_wallet_seed(&mut self, row: usize, chain: Chain) {
+        let Some(r) = self.ms.get_mut(row) else {
+            return;
+        };
+        let Some(w) = r.wallet.clone() else { return };
+        let old = r.seed.take();
+        r.key = None;
+        r.busy = true;
+        r.status = String::new();
+        if let Some(seed) = old {
+            self.forget_seed(seed);
+        }
+        let asked = match self.sessions.iter().position(|s| s.file == w.file) {
+            Some(i) => self.wallet_call(
+                i,
+                |wallet| Request::WalletSeed { wallet },
+                move |_| Purpose::MsSeed { row, chain },
+            ),
+            None => false,
+        };
+        if !asked && let Some(r) = self.ms.get_mut(row) {
+            r.busy = false;
+            r.status = format!("Open the wallet {} again, then Use", w.name);
+        }
+        self.ms_refresh();
+    }
+
     /// Removes key `i` (the signer forgets its seed). Not while a key is
     /// being made or read: answers find their row by position.
     fn ms_remove(&mut self, i: i32) {
@@ -5891,6 +6035,16 @@ impl App {
             self.ms_refresh();
             return;
         }
+        if let Some(w) = &r.wallet
+            && !w.fps.contains(&fp)
+        {
+            r.status = format!(
+                "This {name} is [{fp}], not the one of {}: another device or passphrase?",
+                w.name
+            );
+            self.ms_refresh();
+            return;
+        }
         r.status = format!("Read · {name} [{fp}]");
         r.key = Some(key);
         self.ms_refresh();
@@ -5945,6 +6099,9 @@ impl App {
             self.signer.call(req, Purpose::MsDevKey { row, device });
             self.ms_refresh();
             return;
+        }
+        if r.wallet.is_some() {
+            return self.ms_wallet_seed(row, chain);
         }
         if r.source == 4 {
             let files = self.wizard_key_files(&d);
@@ -6053,7 +6210,11 @@ impl App {
         } else {
             format!(
                 "{} · seed [{fp}] on the signer",
-                if r.source == 0 { "Made" } else { "Imported" }
+                match (r.source, &r.wallet) {
+                    (0, _) => "Made",
+                    (_, Some(_)) => "Ready",
+                    _ => "Imported",
+                }
             )
         };
         r.key = Some(key);
@@ -6189,6 +6350,12 @@ impl App {
                 status: r.status.as_str().into(),
                 ok: r.key.is_some(),
                 busy: r.busy,
+                wallet: r
+                    .wallet
+                    .as_ref()
+                    .map(|w| w.name.as_str())
+                    .unwrap_or_default()
+                    .into(),
             })
             .collect();
         d.set_ms_rows(ModelRc::new(VecModel::from(rows)));
@@ -7728,6 +7895,11 @@ impl App {
                 self.ms.push(MsRow {
                     source: 3,
                     device: 1,
+                    wallet: Some(MsWallet {
+                        file: String::new(),
+                        name: "Savings on Trezor".into(),
+                        fps: Vec::new(),
+                    }),
                     ..Default::default()
                 });
                 self.ms_refresh();

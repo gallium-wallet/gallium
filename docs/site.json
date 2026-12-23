@@ -112,6 +112,7 @@
     { "area": "Multisig", "title": "Import from other wallets", "text": "Descriptors, Coldcard-style setup files and BSMS 1.0 records, the first address checked.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
     { "area": "Multisig", "title": "Passport as a multisig key", "text": "The key read with the camera, the setup shown as QR codes for Passport, signing by QR.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
     { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
+    { "area": "Multisig", "title": "Existing wallets as keys", "text": "An open wallet's seed, key file or hardware wallet can give a key to a new multisig vault; the wallet itself stays as it is.", "source": "FEATURES.md#Multisig", "since": "next" },
 
     { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },

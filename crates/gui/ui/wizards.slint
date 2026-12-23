@@ -48,6 +48,8 @@ export struct MsKey {
     status: string,
     ok: bool,
     busy: bool,
+    // The key of this open wallet (its name).
+    wallet: string,
 }
 
 /// Removes a row: a trash can, red while hovered.
@@ -444,6 +446,10 @@ export component WalletWizard inherits Window {
     callback ms-seed(int);
     callback ms-device(int, int);
     callback ms-add(int);
+    // One of `ms-wallets`, the open wallets that can give a key.
+    in property <[string]> ms-wallets;
+    in-out property <int> ms-wallet;
+    callback ms-add-wallet(int);
     callback ms-place(int, int);
     callback ms-paste-clipboard();
     // The threshold was set by hand: it no longer follows the keys.
@@ -842,7 +848,13 @@ export component WalletWizard inherits Window {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
-                        if !k.pasted && (k.source == 0 || k.source == 1): Text {
+                        if k.wallet != "": Text {
+                            width: k.source == 1 ? 150px : 230px;
+                            text: "Wallet " + k.wallet;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        if !k.pasted && k.wallet == "" && (k.source == 0 || k.source == 1): Text {
                             width: 150px;
                             text: k.source == 0 ? "New seed" : "Imported seed";
                             vertical-alignment: center;
@@ -854,14 +866,14 @@ export component WalletWizard inherits Window {
                             enabled: !k.busy;
                             selected => { root.ms-own-file(i, self.current-index == 1); }
                         }
-                        if !k.pasted && k.source == 4: ComboBox {
+                        if !k.pasted && k.wallet == "" && k.source == 4: ComboBox {
                             width: 370px;
                             model: root.key-files;
                             current-index: k.file;
                             enabled: !k.busy && root.key-files.length > 0;
                             selected => { root.ms-file(i, self.current-index); }
                         }
-                        if !k.pasted && k.source == 3: ComboBox {
+                        if !k.pasted && k.wallet == "" && k.source == 3: ComboBox {
                             width: 230px;
                             model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
                             current-index: k.device;
@@ -875,7 +887,7 @@ export component WalletWizard inherits Window {
                             edited(t) => { root.ms-text(i, t); }
                         }
                         if k.source != 2: Button {
-                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
+                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.wallet != "" ? (k.ok ? "Again" : "Use") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
                             enabled: !k.busy;
                             clicked => { root.ms-seed(i); }
                         }
@@ -944,7 +956,23 @@ export component WalletWizard inherits Window {
                         }
                         Rectangle { }
                     }
-                    Muted { text: "New and imported seeds are kept by Gallium Signer: in the wallet file, or each in a key file of its own with its own password (it can then live apart, say on a USB stick in a folder named “Gallium Keys”). A key file already made here can be a key too. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        Rectangle { width: 60px; }
+                        Button {
+                            text: "+ Existing wallet";
+                            enabled: !root.ms-busy && root.ms-rows.length < 15 && root.ms-wallets.length > 0;
+                            clicked => { root.ms-add-wallet(root.ms-wallet); }
+                        }
+                        ComboBox {
+                            width: 260px;
+                            model: root.ms-wallets.length > 0 ? root.ms-wallets : ["(open a wallet first)"];
+                            current-index <=> root.ms-wallet;
+                            enabled: !root.ms-busy && root.ms-wallets.length > 0;
+                        }
+                        Rectangle { }
+                    }
+                    Muted { text: "New and imported seeds are kept by Gallium Signer: in the wallet file, or each in a key file of its own with its own password (it can then live apart, say on a USB stick in a folder named “Gallium Keys”). A key file already made here can be a key too, and so can an open wallet: its seed or hardware wallet gives a separate key, and the wallet stays as it is. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Spending needs"; width: 120px; }

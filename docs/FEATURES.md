@@ -441,9 +441,20 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
   Trezor, Ledger, Passport; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
-  file", or a pasted descriptor. The threshold follows the keys as a
+  file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file.
+- **Existing wallets as keys** (pipe 24, `WalletSeed`): the open wallets
+  on the vault's network that can give a key are listed. One with a seed
+  (its own or in a key file) is confirmed and unlocked on the signer,
+  which gives the BIP48 key of that seed; the seed is copied into the
+  vault's file or a new key file as chosen, one already in a key file
+  stays there. A hardware wallet's is read from the device, refused if
+  its fingerprint is not the wallet's. The wallet itself does not change.
+  Not offered: multisig, watch-only and private-key wallets, old Electrum
+  seeds; the signer refuses the other Electrum seeds too. A seed kept
+  this way can only become a multisig's key and is forgotten when its
+  wallet is locked or closed.
 - **Import** (`multisig::parse_import`): descriptors (Sparrow, Specter,
   Nunchuk, Bitcoin Core; `/**` too), Coldcard-style setup files (Coldcard,
   Passport, Keystone) and BSMS 1.0 records (first address checked). Each

@@ -506,6 +506,8 @@ pub struct HeldSeed {
     /// Read from this key file (its id): a wallet made from it signs with
     /// that file, and the seed is not copied into the wallet file.
     pub key_file: Option<String>,
+    /// The seed of this open wallet, for a multisig only.
+    pub wallet: Option<gallium_pipe::WalletId>,
 }
 
 /// A hardware wallet's accounts, as its export gave them.
@@ -541,6 +543,7 @@ impl HeldSeed {
             passphrase: !passphrase.is_empty(),
             device: None,
             key_file: None,
+            wallet: None,
         })
     }
 
@@ -579,6 +582,7 @@ impl HeldSeed {
             passphrase: !passphrase.is_empty(),
             device: None,
             key_file: None,
+            wallet: None,
         })
     }
 
@@ -608,6 +612,7 @@ impl HeldSeed {
             passphrase,
             device: None,
             key_file: None,
+            wallet: None,
         })
     }
 
@@ -631,6 +636,56 @@ impl HeldSeed {
             passphrase: false,
             device: None,
             key_file: Some(header.id.clone()),
+            wallet: None,
+        })
+    }
+
+    /// Why the seed of `w` cannot be a multisig's key, if it cannot.
+    pub fn check_wallet(w: &Wallet) -> Result<(), String> {
+        use gallium_core::keys::KeychainKind;
+        if let Some(d) = w.hardware() {
+            return Err(format!(
+                "its keys are on {}: read the key from there",
+                gallium_core::types::device_name(d)
+            ));
+        }
+        let kinds = || w.keychains().iter().map(|k| &k.kind);
+        if kinds().any(|k| matches!(k, KeychainKind::Multisig(_))) {
+            return Err("a multisig wallet has no single key to give".into());
+        }
+        if kinds().any(|k| matches!(k, KeychainKind::ElectrumOld { .. })) {
+            return Err("an old Electrum seed cannot be a multisig key".into());
+        }
+        if !w.has_seed() && w.key_file().is_none() {
+            return Err("this wallet has no seed".into());
+        }
+        Ok(())
+    }
+
+    /// The seed of an open, unlocked wallet, as a key for a multisig. Its
+    /// single private keys stay behind; a seed in a key file stays there.
+    pub fn from_wallet(id: gallium_pipe::WalletId, ow: &OpenWallet) -> Result<HeldSeed, String> {
+        let w = ow.wallet()?;
+        Self::check_wallet(&w)?;
+        let mut all = ow.secrets().ok_or("the keys are locked")??;
+        // Its words alone would not bring the multisig key back: the
+        // wizard reads BIP39 words.
+        if all.electrum.is_some() {
+            return Err("an Electrum seed cannot be a multisig key here".into());
+        }
+        let mut seed = Secrets::empty();
+        seed.mnemonic = all.mnemonic.take();
+        seed.master = all.master.clone();
+        let fingerprint = seed.fingerprint().ok_or("this wallet has no seed")?;
+        Ok(HeldSeed {
+            fingerprint: fingerprint.to_string(),
+            sealed: Sealed::new(&seed, w.network())?,
+            seed_type: None,
+            chain: w.chain,
+            passphrase: false,
+            device: None,
+            key_file: w.key_file().map(str::to_string),
+            wallet: Some(id),
         })
     }
 
@@ -646,6 +701,7 @@ impl HeldSeed {
             passphrase: false,
             device: None,
             key_file: None,
+            wallet: None,
         })
     }
 
@@ -672,6 +728,7 @@ impl HeldSeed {
                 emulator,
             }),
             key_file: None,
+            wallet: None,
         }
     }
 
@@ -1261,9 +1318,6 @@ mod tests {
         d
     }
 
-    /// A wallet whose seed is in a key file of its own: the wallet file
-    /// holds no keys; reopened, it signs only once the key file is
-    /// unlocked; locking forgets it again.
     /// What the wizard keeps comes back whole, sealed or copied.
     #[test]
     fn held_secrets_are_sealed() {
@@ -1281,6 +1335,54 @@ mod tests {
         assert!(!none.open().unwrap().has_seed());
     }
 
+    /// A wallet's seed kept for a multisig: the seed only, giving the same
+    /// key as the words; refused when locked, and for wallets without a
+    /// seed of that kind.
+    #[test]
+    fn multisig_key_from_a_wallet() {
+        let base = tmp();
+        let dir = base.join("wallets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, secrets) = Wallet::demo(Chain::Mainnet);
+        assert!(!secrets.imported.is_empty());
+        let mut ow = write_new(&dir, KdfParams::TEST, w, &secrets, 0, Some("pw")).unwrap();
+        let held = HeldSeed::from_wallet(7, &ow).unwrap();
+        assert_eq!((held.wallet, &held.key_file), (Some(7), &None));
+        let s = held.secrets().unwrap();
+        assert!(s.imported.is_empty() && s.mnemonic == secrets.mnemonic);
+        let words = secrets.mnemonic.as_ref().unwrap();
+        let m = bip39::Mnemonic::parse(words.as_str()).unwrap();
+        let typed = HeldSeed::new(&m, "", Chain::Mainnet).unwrap();
+        let path = "48'/0'/0'/2'";
+        let key = held.key_at(path).unwrap();
+        assert_eq!(key, typed.key_at(path).unwrap());
+        ow.lock();
+        assert!(HeldSeed::from_wallet(7, &ow).is_err());
+
+        // Not a multisig's, a hardware wallet's or a watch-only one's.
+        let m2 = bip39::Mnemonic::from_entropy(&[3; 16]).unwrap();
+        let other = HeldSeed::new(&m2, "", Chain::Mainnet).unwrap();
+        let desc = format!(
+            "wsh(sortedmulti(2,{key}/<0;1>/*,{}/<0;1>/*))",
+            other.key_at(path).unwrap()
+        );
+        let (ms, _) = multisig_wallet("Vault", Chain::Mainnet, &desc, &[&held, &other]).unwrap();
+        assert!(
+            HeldSeed::check_wallet(&ms)
+                .unwrap_err()
+                .contains("multisig")
+        );
+        let (mut hw, _) = Wallet::demo(Chain::Mainnet);
+        hw.device = Some("trezor".into());
+        assert!(HeldSeed::check_wallet(&hw).unwrap_err().contains("Trezor"));
+        let watch = Wallet::watch_only("w", Chain::Mainnet);
+        assert!(HeldSeed::check_wallet(&watch).is_err());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// A wallet whose seed is in a key file of its own: the wallet file
+    /// holds no keys; reopened, it signs only once the key file is
+    /// unlocked; locking forgets it again.
     #[test]
     fn seed_in_a_key_file() {
         let base = tmp();
@@ -1339,6 +1441,9 @@ mod tests {
         let all = back.secrets().unwrap().unwrap();
         assert_eq!(all.mnemonic.as_deref().map(|w| w.as_str()), Some(words));
         assert!(back.key_file_secrets(&id).is_some());
+        // As a multisig key it stays in its key file.
+        let held = HeldSeed::from_wallet(1, &back).unwrap();
+        assert_eq!(held.key_file.as_ref(), Some(&id));
         back.lock();
         assert!(back.key_files.is_empty());
         let _ = std::fs::remove_dir_all(base);

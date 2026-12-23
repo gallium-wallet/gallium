@@ -29,6 +29,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: `SecretKey::non_secure_erase` (`secp256k1` 0.29) overwrites the key with a fixed valid key by `ptr::write_volatile` followed by a `SeqCst` compiler fence, so that write is not optimized away. But it reaches only the value it is called on. `derive_priv` copies the master (`let mut sk: Xpriv = *self`) and overwrites `sk` with each child in turn (`sk = sk.ckd_priv(…)`), so the master's copy and every ancestor, including the hardened account key, are dropped without being wiped. Callers wipe only the leaf's `private_key` and leave its chain code. `wipe` clears `chain_code` with a plain assignment just before the `Secrets` are dropped, a dead store the compiler may remove (`electrum.rs` does the same to `self.master`). `Secrets::absorb` moves keys out of `other` without wiping where they were: `other.master.take()` leaves the key's bytes in place (only the `Option` becomes `None`, so `other`'s `Drop` skips it), and `append` copies `more` and `imported` into `self`'s buffers and frees `other`'s unwiped.
 - **Defensive Improvement**: One helper in `secrets.rs` that derives step by step with `ckd_priv`, wiping each parent (`non_secure_erase` and the chain code) once its child exists, used in place of `derive_priv` wherever a private key is derived; in `absorb`, wipe `other`'s keys after moving them (copy each key out, wipe it in place with `wipe` or `non_secure_erase`, then set `None` or clear the vector); and clear chain codes with `zeroize` (or `ptr::write_volatile`) instead of a plain assignment. Copies the compiler makes in registers or on the stack stay out of reach, as `secrets.rs` says.
 
+### C18 — A seed in the wallet wizard is held in memory unencrypted
+- **Source**: `crates/signer/src/wallets.rs` (`HeldSeed`: `secrets: Secrets`), `crates/signer/src/device.rs` (`Device::hold`, `held`).
+- **Found by**: Claude (2026-12-23, while answering the author about programs that read memory).
+- **Finding**: An open wallet's secrets are kept encrypted between uses (`gallium_store::SessionVault`), so a simple search of the memory does not find them. A seed (or keys) typed, made or read for the wizard is kept as plain `Secrets` instead, from its entry until the wallet is made, it has swept or `ForgetSeed`: minutes, for up to 16 seeds. It is wiped when dropped.
+- **Defensive Improvement**: Keep a `SessionVault` in `HeldSeed` and unlock it for each use, as an open wallet does.
+
 ## Tooling & Compiler Settings
 
 ### C7 — Release profile omits overflow checks

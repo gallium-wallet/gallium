@@ -8,5 +8,5 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-Fix `CODE.md` C8–C12 and C14 (added 2026-12-23), each removed from `CODE.md` in its fixing commit.
-Then run the camera on a Mac and the app on Windows (`HARDWARE.md`).
+The fixes are in; left: run the camera on a Mac and the app on Windows
+(`HARDWARE.md`).

@@ -100,6 +100,20 @@ fn warn(p: Page) -> Page {
     Page { tone: 2, ..p }
 }
 
+/// A device's `job`, a panic in it (or in a library it calls) turned into
+/// an error, so the call ends and says so. Nothing the job used is used
+/// again after a panic.
+fn no_panic<T>(
+    name: &str,
+    job: impl FnOnce() -> Result<T, gallium_hw::Error>,
+) -> Result<T, gallium_hw::Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| {
+        Err(gallium_hw::Error::Device(format!(
+            "{name}: its driver failed unexpectedly"
+        )))
+    })
+}
+
 /// Before an old Electrum seed (1.x) is kept: what legacy means.
 fn legacy_page() -> Page {
     warn(text(
@@ -5859,7 +5873,7 @@ private keys.",
         self.bring_to_front();
         std::thread::spawn(move || {
             let ui = crate::hw::Relay { call, cancel };
-            let r: Box<dyn Any + Send> = Box::new(job(&ui));
+            let r: Box<dyn Any + Send> = Box::new(no_panic(name, || job(&ui)));
             let _ = slint::invoke_from_event_loop(move || {
                 with_device(|d| match d.flow.take() {
                     Some(Flow {
@@ -6557,6 +6571,16 @@ mod tests {
             .iter()
             .map(|p| p.title.to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_driver_panic_is_an_error() {
+        assert!(matches!(no_panic("Trezor", || Ok(7)), Ok(7)));
+        let r = no_panic::<()>("Trezor", || panic!("in a driver"));
+        assert_eq!(
+            r.unwrap_err().to_string(),
+            "Trezor: its driver failed unexpectedly"
+        );
     }
 
     #[test]

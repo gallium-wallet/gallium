@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-/// A started child process.
+/// A started child process, killed when dropped if still running.
 #[derive(Debug)]
 pub struct Process {
     inner: Inner,
@@ -89,7 +89,11 @@ impl Process {
                     let mut status = 0;
                     // SAFETY: waitpid on our own child, WNOHANG: never blocks.
                     let r = unsafe { libc::waitpid(*pid, &mut status, libc::WNOHANG) };
-                    *done = r == *pid || r < 0;
+                    // ECHILD: no such child any more. Any other error says
+                    // nothing about it.
+                    *done = r == *pid
+                        || (r < 0
+                            && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD));
                 }
                 *done
             }
@@ -117,6 +121,12 @@ impl Process {
                 }
             }
         }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.kill();
     }
 }
 
@@ -260,5 +270,41 @@ mod macos {
                 stdout: File::from(out_read),
             },
         ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Whether this process still has the child `pid` (running or not yet
+    /// reaped).
+    fn is_child(pid: u32) -> bool {
+        let mut status = 0;
+        // SAFETY: WNOHANG: never blocks; `status` is a valid out-pointer.
+        unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) >= 0 }
+    }
+
+    #[test]
+    fn a_child_ends_with_its_input_or_when_dropped() {
+        let cat = Path::new("/bin/cat");
+        // Its input closed, it ends by itself and is reaped once.
+        let (mut p, pipes) = Process::spawn_own(cat, &[]).unwrap();
+        assert!(!p.exited());
+        drop(pipes);
+        let until = Instant::now() + Duration::from_secs(10);
+        while !p.exited() {
+            assert!(Instant::now() < until, "still running");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(p.exited() && !is_child(p.id()));
+        p.kill();
+        // Dropped while running: killed and reaped.
+        let (mut p, _pipes) = Process::spawn_own(cat, &[]).unwrap();
+        let pid = p.id();
+        assert!(!p.exited() && is_child(pid));
+        drop(p);
+        assert!(!is_child(pid));
     }
 }

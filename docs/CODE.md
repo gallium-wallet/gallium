@@ -21,12 +21,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: A driver call runs on a plain thread; if the driver (or a vendor library it calls) panics, the thread ends without sending a result, and the signer keeps showing the device's last page ("Talking to …", "Hold … on the reader") until the user presses ✕, which answers the app "rejected on the signer". Nothing says that the driver failed. (A crash in foreign code, such as Apple's PCSC framework, ends the whole signer instead; the app then fails the call with "the signer closed (the signer exited)" and starts a new signer.)
 - **Defensive Improvement**: Run `job` under `std::panic::catch_unwind` and turn a panic into `gallium_hw::Error::Device("… failed unexpectedly")`, so the call ends with that message; the result goes back through `invoke_from_event_loop` as now.
 
-### C11 — macOS child state: any `waitpid` error counts as exited; no `Drop`
-- **Source**: `crates/harden/src/spawn.rs` (`Process::exited`, `Process::kill`, `Inner::Raw`).
-- **Found by**: Muse (§2.3), Gemini (§1.4).
-- **Finding**: `exited` sets `done = r == *pid || r < 0`, so any error from `waitpid` marks the child gone, which is right only for `ECHILD` (the only error a valid `WNOHANG` call on our own child gives). `Process` has no `Drop`; that the child is killed and reaped rests on its one caller, `SignerProcess`'s `Drop` (`crates/pipe/src/lib.rs`).
-- **Defensive Improvement**: Set `done` on `r == *pid` or `ECHILD` only; give `Process` a `Drop` that calls `kill`.
-
 ### C12 — `fcntl` results ignored when making the signer's pipes
 - **Source**: `crates/harden/src/spawn.rs` (`pipe`, macOS).
 - **Found by**: Muse (§2.4), Gemini (§1.5).

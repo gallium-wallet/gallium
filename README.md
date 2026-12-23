@@ -13,13 +13,13 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
+- **Hardware wallets**: Optional signing test · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Existing wallets as keys
-- **Hardware wallets**: TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Builds**: Reproducible builds · One command for every platform
 - **Everyday**: Message signing · Settings, redesigned
 
@@ -41,7 +41,7 @@ Known security issues: 8 open (4 high, 1 medium, 3 low), each with its source in
 
 | Device | Connection | Run on a real device | Emulator suite |
 |---|---|---|---|
-| Foundation Passport | Animated QR codes both ways, read with the Mac's camera | yes (2026-12-22) | — |
+| Foundation Passport | Animated QR codes both ways, read with the Mac's camera | yes (2026-12-23) | — |
 | BitBox02 | USB | yes (by 2026-12-20) | yes |
 | Trezor Model One | USB | yes (2026-12-19) | yes |
 | Trezor Model T | USB | yes (2026-12-19) | yes |

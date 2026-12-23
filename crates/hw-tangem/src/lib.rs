@@ -767,7 +767,7 @@ mod tests {
         );
         let st = ScriptType::P2wshMulti;
         let ms = device_path(ID, 0, 0, st).unwrap();
-        assert_eq!(ms, DerivationPath::from_str("m/48'/0'/2'").unwrap());
+        assert_eq!(ms, DerivationPath::from_str("m/87'/0'/0'").unwrap());
         let key = with(mock::Mock::new())
             .key(Network::Bitcoin, &ms, &script(&[]))
             .unwrap();

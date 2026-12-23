@@ -756,7 +756,8 @@ pub fn identify(link: &mut dyn Link) -> Option<String> {
 
 /// Paths `inspect` has the card derive: how deep it goes, and whether the
 /// hardened steps matter.
-const PROBED: [&str; 11] = [
+const PROBED: [&str; 12] = [
+    "m/87'/0'/0'/0/0",
     "m/84'/0'/0'/0",
     "m/84'/0'/0'/0/0",
     "m/84'/0'/0'/0/0/0",

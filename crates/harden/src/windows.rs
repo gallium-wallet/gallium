@@ -85,6 +85,9 @@ pub fn debug_check(name: &'static str) -> Check {
     }
 }
 
+/// Longest Windows path, in UTF-16 units with its NUL.
+const MAX_WIDE_PATH: usize = 32_768;
+
 pub fn roaming_app_data() -> Option<PathBuf> {
     let mut p: *mut u16 = std::ptr::null_mut();
     // SAFETY: a known-folder id, default flags, no token, and a valid
@@ -94,12 +97,18 @@ pub fn roaming_app_data() -> Option<PathBuf> {
     if p.is_null() {
         return None;
     }
-    let path = (hr >= 0).then(|| {
-        // SAFETY: on success `p` is a NUL-terminated UTF-16 string.
-        let len = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
-        let wide = unsafe { std::slice::from_raw_parts(p, len) };
-        PathBuf::from(OsString::from_wide(wide))
-    });
+    let path = if hr < 0 {
+        None
+    } else {
+        // SAFETY: on success `p` is a NUL-terminated UTF-16 string: nothing
+        // after its NUL is read, nor past the longest path without one.
+        let len = (0..MAX_WIDE_PATH).find(|&i| unsafe { *p.add(i) } == 0);
+        len.map(|len| {
+            // SAFETY: the `len` units before the NUL were just read.
+            let wide = unsafe { std::slice::from_raw_parts(p, len) };
+            PathBuf::from(OsString::from_wide(wide))
+        })
+    };
     // SAFETY: `p` came from SHGetKnownFolderPath and is freed once.
     unsafe { CoTaskMemFree(p as *const c_void) };
     path.filter(|p| p.is_absolute())

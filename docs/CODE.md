@@ -13,14 +13,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ---
 
-## FFI & Unsafe Code
-
-### C10 — Windows AppData path: scan bounded only by the API's NUL
-- **Source**: `crates/harden/src/windows.rs` (`roaming_app_data`).
-- **Found by**: Muse (§2.4), Gemini (§1.6).
-- **Finding**: The length scan `(0..).take_while(|&i| unsafe { *p.add(i) } != 0)` has no upper limit; it relies on `SHGetKnownFolderPath` returning a NUL-terminated string on success (it runs only when `hr >= 0`).
-- **Defensive Improvement**: Return early on `hr < 0` (still freeing `p`), then cap the scan (32 768 UTF-16 units, the longest Windows path).
-
 ## Process & Error Handling
 
 ### C14 — A panic in a device worker leaves the signer waiting silently

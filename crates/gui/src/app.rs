@@ -7893,11 +7893,14 @@ impl App {
                     ..Default::default()
                 });
                 self.ms.push(MsRow {
-                    source: 3,
-                    device: 1,
+                    source: 1,
+                    status: "Ready · seed [28645006] on the signer".into(),
+                    key: Some(Self::sample_ms_key(
+                        "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+                    )),
                     wallet: Some(MsWallet {
                         file: String::new(),
-                        name: "Savings on Trezor".into(),
+                        name: "Savings".into(),
                         fps: Vec::new(),
                     }),
                     ..Default::default()

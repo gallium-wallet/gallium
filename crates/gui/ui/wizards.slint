@@ -319,7 +319,8 @@ global Starts {
 
 export component WalletWizard inherits Window {
     title: root.sweep-only ? "Sweep" : root.importing ? "Import wallet" : "New wallet";
-    preferred-width: 720px;
+    // Wide enough for a multisig key's row on one line.
+    preferred-width: 920px;
     preferred-height: 620px;
 
     in property <bool> importing;
@@ -835,12 +836,15 @@ export component WalletWizard inherits Window {
                             font-family: Theme.mono;
                             vertical-alignment: center;
                         }
-                        if k.pasted: ComboBox {
-                            width: 230px;
-                            model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Key file here"];
-                            current-index: k.place;
-                            enabled: !k.busy;
-                            selected => { root.ms-place(i, self.current-index); }
+                        if k.pasted: VerticalLayout {
+                            alignment: center;
+                            ComboBox {
+                                width: 230px;
+                                model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Key file here"];
+                                current-index: k.place;
+                                enabled: !k.busy;
+                                selected => { root.ms-place(i, self.current-index); }
+                            }
                         }
                         if k.pasted && k.source == 2: Text {
                             text: "imported · signs elsewhere";
@@ -859,37 +863,52 @@ export component WalletWizard inherits Window {
                             text: k.source == 0 ? "New seed" : "Imported seed";
                             vertical-alignment: center;
                         }
-                        if k.source == 0 || k.source == 1: ComboBox {
-                            width: k.pasted ? 140px : 220px;
-                            model: ["in the wallet file", "in its own key file"];
-                            current-index: k.own-file ? 1 : 0;
-                            enabled: !k.busy;
-                            selected => { root.ms-own-file(i, self.current-index == 1); }
+                        if k.source == 0 || k.source == 1: VerticalLayout {
+                            alignment: center;
+                            ComboBox {
+                                width: k.pasted ? 140px : 220px;
+                                model: ["in the wallet file", "in its own key file"];
+                                current-index: k.own-file ? 1 : 0;
+                                enabled: !k.busy;
+                                selected => { root.ms-own-file(i, self.current-index == 1); }
+                            }
                         }
-                        if !k.pasted && k.wallet == "" && k.source == 4: ComboBox {
-                            width: 370px;
-                            model: root.key-files;
-                            current-index: k.file;
-                            enabled: !k.busy && root.key-files.length > 0;
-                            selected => { root.ms-file(i, self.current-index); }
+                        if !k.pasted && k.wallet == "" && k.source == 4: VerticalLayout {
+                            alignment: center;
+                            ComboBox {
+                                width: 370px;
+                                model: root.key-files;
+                                current-index: k.file;
+                                enabled: !k.busy && root.key-files.length > 0;
+                                selected => { root.ms-file(i, self.current-index); }
+                            }
                         }
-                        if !k.pasted && k.wallet == "" && k.source == 3: ComboBox {
-                            width: 230px;
-                            model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
-                            current-index: k.device;
-                            enabled: !k.busy;
-                            selected => { root.ms-device(i, self.current-index); }
+                        if !k.pasted && k.wallet == "" && k.source == 3: VerticalLayout {
+                            alignment: center;
+                            ComboBox {
+                                width: 230px;
+                                model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
+                                current-index: k.device;
+                                enabled: !k.busy;
+                                selected => { root.ms-device(i, self.current-index); }
+                            }
                         }
-                        if !k.pasted && k.source == 2: LineEdit {
-                            placeholder-text: "[fingerprint/48h/0h/0h/2h]xpub…";
-                            text: k.text;
-                            font-family: Theme.mono;
-                            edited(t) => { root.ms-text(i, t); }
+                        if !k.pasted && k.source == 2: VerticalLayout {
+                            alignment: center;
+                            LineEdit {
+                                placeholder-text: "[fingerprint/48h/0h/0h/2h]xpub…";
+                                text: k.text;
+                                font-family: Theme.mono;
+                                edited(t) => { root.ms-text(i, t); }
+                            }
                         }
-                        if k.source != 2: Button {
-                            text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.wallet != "" ? (k.ok ? "Again" : "Use") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
-                            enabled: !k.busy;
-                            clicked => { root.ms-seed(i); }
+                        if k.source != 2: VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: k.source == 3 ? (k.ok ? "Read again" : "Read key") : k.wallet != "" ? (k.ok ? "Again" : "Use") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
+                                enabled: !k.busy;
+                                clicked => { root.ms-seed(i); }
+                            }
                         }
                         if k.source != 2: Text {
                             text: k.busy ? (k.source == 3 ? "Continue on the signer and the device…" : "Continue on the signer…") : k.status;
@@ -898,13 +917,19 @@ export component WalletWizard inherits Window {
                             horizontal-stretch: 1;
                             wrap: word-wrap;
                         }
-                        if !k.pasted && k.ok && k.source != 2: Button {
-                            text: "Copy key";
-                            clicked => { root.ms-copy(i); }
+                        if !k.pasted && k.ok && k.source != 2: VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: "Copy key";
+                                clicked => { root.ms-copy(i); }
+                            }
                         }
-                        TrashButton {
-                            enabled: !root.ms-busy;
-                            clicked => { root.ms-remove(i); }
+                        VerticalLayout {
+                            alignment: center;
+                            TrashButton {
+                                enabled: !root.ms-busy;
+                                clicked => { root.ms-remove(i); }
+                            }
                         }
                     }
                     if root.ms-rows.length == 0: Muted { text: "No keys yet: add the first one below, or paste a whole descriptor."; }

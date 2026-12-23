@@ -173,9 +173,9 @@ pub fn run(dir: &str) {
         if let Some(w) = windows.borrow().get(before) {
             // The multisig import page is long: shown whole.
             let size = if *name == "import-ms-keys" {
-                (720, 1000)
+                (920, 1000)
             } else {
-                (720, 600)
+                (920, 600)
             };
             save(w, size, &dir.join(format!("{name}.png")));
         }

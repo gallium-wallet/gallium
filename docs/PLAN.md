@@ -9,3 +9,10 @@ here.
 ## Code hardening (agreed 2026-12-21)
 
 The fixes are in; left: run the app on Windows.
+
+## The signing test as an optional step (agreed 2026-12-23)
+
+- Making a wallet asks nothing of a device beyond reading its keys.
+- The signing test is a separate, optional step in the app for every
+  hardware wallet (Passport too), with an explanation of what it does.
+  The signer opens again only if the user chooses to run it.

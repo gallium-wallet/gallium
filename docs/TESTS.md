@@ -91,7 +91,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 6. **User interface (`crates/gui`, `crates/signer`)**: no tests drive the windows. `make shots` (`packaging/build/shots.sh`) renders every window headlessly to `dist/shots` and `dist/signer-shots`; nothing asserts on the images.
 7. **Live network**: `lookup::tests::real_server` and `settings::tests::default_servers_answer` are `#[ignore]`d.
 8. **Passport**: no emulator. The signer's QR flows (accounts, multisig key, setup shown, signing, Verify Address) are not run by any test; only the parsers and UR parts in `crates/hw-qr` are.
-9. **Tangem**: no emulator; `crates/hw-tangem` runs against `mock.rs` only (§1), which follows the same reading of Tangem's SDK as the code, so the byte layouts themselves are checked only on a real card.
+9. **Tangem**: no emulator; `crates/hw-tangem` runs against `mock.rs` only (§1), which follows the same reading of Tangem's SDK as the code, so the byte layouts themselves are checked only on a real card. Measured on a card (6.33r) and in the mock: at most five path steps (6A88 beyond), `READ` answering with any access code and the next command refusing a wrong one (6AF1). Assumed from the SDK, not measured: ten digests in one `Sign`, the passcode (6AF2), security delays (`NeedPause`), Fast sessions, and that other firmware versions have the same limits.
 
 ---
 

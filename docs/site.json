@@ -81,7 +81,7 @@
     { "area": "Wallets", "title": "SLIP-39 shares", "text": "Restore from Shamir shares, groups included, with the passphrase.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Electrum seeds", "text": "Restore and create Electrum standard and segwit seeds, with their extension; the type is found from the words.", "source": "FEATURES.md#Wallets", "since": "1.0.1" },
     { "area": "Wallets", "title": "Old Electrum (1.x) seeds, marked legacy", "text": "Old Electrum seeds, as words or as hex digits, restore with a clear LEGACY warning before they are kept.", "source": "FEATURES.md#Wallets", "since": "1.0.1" },
-    { "area": "Hardware wallets", "title": "Optional signing test", "text": "Before you send coins to a new wallet, let its hardware wallet sign a made-up payment back to the wallet: it can never be sent, and shows that the device can spend from it. It is explained first, and runs only if you choose to.", "source": "FEATURES.md#Wallets", "since": "next" },
+    { "area": "Hardware wallets", "title": "Optional signing test", "text": "Before you send coins to a new wallet, let its hardware wallet sign a made-up payment back to the wallet: it can never be sent, and shows that the device can spend from it. It is explained first, and runs only if you choose to.", "source": "FEATURES.md#Wallets", "since": "1.0.3" },
     { "area": "Wallets", "title": "Private keys and sweeps", "text": "WIF keys pasted only on the signer; Wallet → Sweep… moves private keys, a brain wallet or a SATSCARD's coins into an open wallet.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Watch-only", "text": "xpub/ypub/zpub, descriptors and single addresses; watch-only wallets build unsigned PSBTs.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Mainnet, Testnet4, Signet", "text": "Each wallet's network is fixed when it is made and shown in the title bar; test networks come with public servers.", "source": "FEATURES.md#Status at a glance", "since": "1.0.0" },
@@ -127,7 +127,7 @@
   ],
 
   "fixes": [
-    { "text": "Nested segwit coins can be signed on TAPSIGNER and Tangem: the transaction now carries the script they need.", "source": "FEATURES.md#Hardware wallets", "since": "next" },
+    { "text": "Nested segwit coins can be signed on TAPSIGNER and Tangem: the transaction now carries the script they need.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.3" },
     { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "1.0.1" },
     { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "1.0.1" },
     { "text": "A merkle proof that keeps failing is reported as a false claim by the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" }

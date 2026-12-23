@@ -371,10 +371,9 @@ fn untested_page(keys: &[String]) -> Page {
     )
 }
 
-/// A new wallet's first address, for a QR device to find. It comes before
-/// the signing test: Passport's Connect Wallet asks for it right after
-/// the export (a multisig: after the setup) and is not left before
-/// (`flows/connect_wallet_flow.py`). No wallet is made until the test.
+/// A new wallet's first address, for a QR device to find: Passport's
+/// Connect Wallet asks for it right after the export (a multisig: after
+/// the setup; `flows/connect_wallet_flow.py`).
 fn verify_page(name: &str, first: &str) -> Page {
     Page {
         qr: crate::qr::image(first),
@@ -433,10 +432,17 @@ fn count_items(items: &[WatchItem]) -> String {
 /// their first receive address (compare it with the wallet the key came
 /// from), addresses themselves.
 fn watch_pages(w: &gallium_core::wallet::Wallet, from: usize) -> Vec<Page> {
-    keychain_pages(w, from, "WATCH ACCOUNT")
+    keychain_pages(w, from, "WATCH ACCOUNT", None)
 }
 
-fn keychain_pages(w: &gallium_core::wallet::Wallet, from: usize, account_title: &str) -> Vec<Page> {
+/// With `scan_on` (a QR device's name), each account's page is followed
+/// by its first address as a QR code, for the device to check.
+fn keychain_pages(
+    w: &gallium_core::wallet::Wallet,
+    from: usize,
+    account_title: &str,
+    scan_on: Option<&str>,
+) -> Vec<Page> {
     use gallium_core::keys::KeychainKind;
     let kcs = &w.keychains()[from.min(w.keychains().len())..];
     let mut pages = Vec::new();
@@ -463,6 +469,11 @@ fn keychain_pages(w: &gallium_core::wallet::Wallet, from: usize, account_title: 
                     ),
                     false,
                 ));
+                if let Some(dev) = scan_on
+                    && !first.is_empty()
+                {
+                    pages.push(verify_page(dev, &first));
+                }
             }
             KeychainKind::Watched { address: a } => {
                 let t = w
@@ -2942,8 +2953,10 @@ private keys.",
         for h in in_file.iter().copied().chain(apart.iter().map(|(_, h)| *h)) {
             test_here(&wallet, Some(&h.fingerprint), &h.secrets()?)?;
         }
+        // Not on QR devices: they show the test as a payment to approve.
         let tests = devices
             .iter()
+            .filter(|(_, dev)| gallium_hw_qr::profile(dev).is_none())
             .map(|(fp, dev)| KeyTest::new(&wallet, dev, fp, Some(fp)))
             .collect::<Result<Vec<_>, _>>()?;
         // QR devices learn the multisig from its setup file (USB ones are
@@ -3010,7 +3023,7 @@ private keys.",
         if !elsewhere.is_empty() {
             checked.push(untested_page(&elsewhere));
         }
-        checked.extend(keychain_pages(&wallet, 0, "MULTISIG"));
+        checked.extend(keychain_pages(&wallet, 0, "MULTISIG", None));
         checked.push(text(
             "BACKUP",
             "Keep the descriptor",
@@ -3047,15 +3060,14 @@ private keys.",
                     }),
                 )
             };
-            d.qr_setup(call, qr_keys, setup, first, move |d, call| {
-                d.test_devices(
-                    call,
-                    title,
-                    demo,
-                    tests,
-                    Box::new(move |d, call| d.pages(call, checked, rest)),
-                )
-            })
+            let setup = move |d: &mut Device, call| d.qr_setup(call, qr_keys, setup, first, rest);
+            d.test_devices(
+                call,
+                title,
+                demo,
+                tests,
+                Box::new(move |d, call| d.pages(call, checked, setup)),
+            )
         });
         Ok(())
     }
@@ -3127,9 +3139,6 @@ private keys.",
         then: Next,
     ) {
         self.pages(call, vec![page], move |d, call| {
-            if let Some(p) = gallium_hw_qr::profile(&t.device) {
-                return d.test_by_qr(call, name, demo, t, p, 0, then);
-            }
             let driver = match crate::hw::wallet_driver(&t.device, demo) {
                 Ok(Some(dr)) => dr,
                 Ok(None) => {
@@ -3150,53 +3159,6 @@ private keys.",
                         d.test_device(call, name, demo, t, test_failed_page(dev, &e), then)
                     }
                     Err(e) => d.finish(call, hw_failed(dev, e), None),
-                },
-            )
-        });
-    }
-
-    /// The signing test of a QR device, from its `i`th transaction on:
-    /// each is shown as codes and its signed one read with the camera.
-    #[allow(clippy::too_many_arguments)]
-    fn test_by_qr(
-        &mut self,
-        call: u64,
-        name: String,
-        demo: bool,
-        t: KeyTest,
-        p: &'static gallium_hw_qr::Profile,
-        i: usize,
-        then: Next,
-    ) {
-        let Some(proof) = t.proofs.get(i) else {
-            return then(self, call);
-        };
-        let codes = scan::psbt_images(&proof.psbt.serialize());
-        let n = match t.proofs.len() {
-            1 => String::new(),
-            all => format!(" ({} of {all})", i + 1),
-        };
-        let hint = format!(
-            "{}: {}\nA test{n}, never sent.\n✓ once it shows its own.",
-            p.name, p.sign
-        );
-        let title = format!("TEST ON {}", p.name.to_uppercase());
-        self.show_codes(call, &title, &hint, codes, move |d, call| {
-            d.scan(
-                call,
-                "READ SIGNED",
-                &format!("Hold up {}'s\nsigned QR code.", p.name),
-                move |d, call, kind, data| {
-                    let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")))
-                        .and_then(|signed| t.proofs[i].check(&signed));
-                    match r {
-                        Ok(()) => d.test_by_qr(call, name, demo, t, p, i + 1, then),
-                        Err(e) => {
-                            d.test_device(call, name, demo, t, test_failed_page(p.name, &e), then)
-                        }
-                    }
                 },
             )
         });
@@ -3472,7 +3434,7 @@ private keys.",
             let qr = gallium_hw_qr::profile(&dev.id).is_some();
             let id = dev.id.clone();
             let dev = gallium_core::types::device_name(&id).to_string();
-            let mut pages = vec![text(
+            let pages = vec![text(
                 "NEW WALLET",
                 &name,
                 &format!(
@@ -3481,7 +3443,7 @@ private keys.",
                     held.chain.name(),
                     if n == 1 { "" } else { "s" },
                     if qr {
-                        format!("Next {dev} scans each first\naddress, then a signing test.")
+                        format!("Scan each first address\nwith {dev} next.")
                     } else {
                         format!(
                             "A signing test next, then\ncompare each first address\nwith {dev}."
@@ -3489,14 +3451,12 @@ private keys.",
                     },
                 ),
             )];
-            let test = KeyTest::new(&w, &id, &held.fingerprint, None)?;
-            if qr {
-                pages.extend(w.keychains().iter().filter_map(|k| {
-                    let a = w.addr(w.peek_fresh(k.id, false)?);
-                    Some(verify_page(&dev, &a.address.to_string()))
-                }));
-            }
-            let addresses = keychain_pages(&w, 0, "ACCOUNT");
+            let tests = if qr {
+                Vec::new()
+            } else {
+                vec![KeyTest::new(&w, &id, &held.fingerprint, None)?]
+            };
+            let addresses = keychain_pages(&w, 0, "ACCOUNT", qr.then_some(dev.as_str()));
             self.bring_to_front();
             self.pages(call, pages, move |d, call| {
                 let demo = w.demo;
@@ -3518,7 +3478,7 @@ private keys.",
                     call,
                     String::new(),
                     demo,
-                    vec![test],
+                    tests,
                     Box::new(move |d, call| d.pages(call, addresses, built)),
                 )
             });
@@ -3538,7 +3498,7 @@ private keys.",
                 if n == 1 { "" } else { "s" },
             ),
         )];
-        pages.extend(keychain_pages(&preview, 0, "ACCOUNT"));
+        pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
         let (chain, secrets) = (held.chain, held.sealed()?);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
@@ -3596,7 +3556,7 @@ private keys.",
         if existing.is_none() {
             pages.push(key_file_page(1));
         }
-        pages.extend(keychain_pages(&preview, 0, "ACCOUNT"));
+        pages.extend(keychain_pages(&preview, 0, "ACCOUNT", None));
         let (chain, fp, secrets) = (held.chain, held.fingerprint.clone(), held.sealed()?);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {

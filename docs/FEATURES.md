@@ -37,19 +37,18 @@ seed). A hardware wallet's accounts are found, not chosen: all standard
 types are looked up, those with history ticked, a fresh one gets Native
 SegWit.
 
-- **Signing test** (`gallium_hw::proof`, the same code for every device
-  and for keys on the signer): before a new wallet's first address is
+- **Signing test** (`gallium_hw::proof`, the same code for every USB and
+  NFC device and for keys on the signer): before a new wallet's first address is
   shown, each key at hand signs a transaction that spends a made-up coin
   at that address (each account's; the multisig's, each key alone) back
   to the wallet. It is a PSBT as in a real send, with the keys' real
   paths, signed by the same driver call; the coin is on no chain, so it
   can never be sent. The signature is checked against the address's key.
-  Passport is shown the address before the test, because its Connect
-  Wallet asks for it first. Without a valid signature no wallet is made: for a device the reason is shown
+  Without a valid one no wallet is made: for a device the reason is shown
   and the test can be tried again, for keys on the signer the wizard gets
   the error. A device with a screen signs once per account, a card for
-  all accounts at once; Passport by QR codes. Multisig keys elsewhere are
-  listed as not tested. An account added to a wallet with its seed on
+  all accounts at once. Passport is not tested. Multisig keys elsewhere
+  are listed as not tested. An account added to a wallet with its seed on
   the signer is tested too; watch-only wallets are not.
 - **BIP39 seed** (pipe 5). *Import*: `EnterSeed` → seed words typed only
   on the signer (random order, decoy words, its own shuffleable keyboard,
@@ -499,9 +498,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   active account: a path other than the one asked for is shown as "OTHER
   ACCOUNT" and taken only on ✓. When the wallet is made, the signer shows
   the setup file (`Policy::setup_file`) as animated `bytes` codes for
-  Passport's Import from QR, then the first address as a code for
-  Passport to check, as its Connect Wallet asks next, then the signing
-  test. Signing: review as that key, PSBT out as animated
+  Passport's Import from QR, then the first address as a code for its
+  Verify Address. Signing: review as that key, PSBT out as animated
   `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
   as for USB devices. "Show on Passport [fp]": the address as a code for
   Verify Address. The PSBT carries no global xpubs.
@@ -591,10 +589,9 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   ways as `crypto-psbt`: 60-byte fragments, low error correction, 250 ms
   per code.
 - **Wizard**: Hardware → Passport → "Open camera on the signer"
-  (`DeviceAccounts`) → lookup and ticks → each account's first
-  address as a QR code, which Passport's Connect Wallet asks for next (or
-  its Verify Address) → the signing test, a pair of QR codes per account
-  → each account's first address to read →
+  (`DeviceAccounts`) → lookup and ticks → each account's first address,
+  then the same address as a QR code, which Passport's Connect Wallet
+  asks for next (or its Verify Address) →
   wallet with `device: "passport"`.
 - **Signing**: review from the accounts' public keys
   (`device::review_accounts`), PSBT out as animated QR, signed one read

@@ -1911,3 +1911,45 @@ fn electrum_old_seed_wallet() {
     not_old.electrum = Some("standard".into());
     assert!(Secrets::from_data(&not_old).is_err());
 }
+
+/// A nested segwit spend carries the redeem script on its input and its
+/// change: devices cannot sign or recognize them without it.
+#[test]
+fn nested_segwit_psbt_has_redeem_scripts() {
+    let mut w = test_wallet();
+    let a = w.addr(first_receive(&w, ScriptType::P2shP2wpkh)).clone();
+    let op = fund(&mut w, &a.spk, 100_000, 7);
+    let draft = w
+        .build(&SendRequest {
+            compartment: a.compartment,
+            coins: CoinChoice::Manual(vec![op]),
+            recipients: vec![Recipient {
+                address: w
+                    .addr(first_receive(&w, ScriptType::P2wpkh))
+                    .address
+                    .clone(),
+                amount: Some(Amount::from_sat(40_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let nested = |r: &Option<ScriptBuf>, spk: &ScriptBuf| {
+        r.as_ref()
+            .is_some_and(|r| r.is_p2wpkh() && ScriptBuf::new_p2sh(&r.script_hash()) == *spk)
+    };
+    assert!(nested(&draft.psbt.inputs[0].redeem_script, &a.spk));
+    let tx = &draft.psbt.unsigned_tx;
+    let change = tx.output.iter().position(|o| o.script_pubkey.is_p2sh());
+    let change = change.expect("nested change");
+    assert!(nested(
+        &draft.psbt.outputs[change].redeem_script,
+        &tx.output[change].script_pubkey
+    ));
+    // And one made elsewhere, filled in here.
+    let mut bare = bitcoin::Psbt::from_unsigned_tx(tx.clone()).unwrap();
+    w.fill_psbt(&mut bare);
+    assert!(nested(&bare.inputs[0].redeem_script, &a.spk));
+}

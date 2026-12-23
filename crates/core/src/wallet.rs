@@ -65,6 +65,16 @@ pub struct AddressInfo {
 }
 
 impl AddressInfo {
+    /// Nested segwit (single key): the script its P2SH address commits to,
+    /// which a PSBT must carry for others to sign.
+    pub fn redeem_script(&self) -> Option<ScriptBuf> {
+        if self.script_type != ScriptType::P2shP2wpkh {
+            return None;
+        }
+        let key = bitcoin::CompressedPublicKey::try_from(self.pubkey?).ok()?;
+        Some(ScriptBuf::new_p2wpkh(&key.wpubkey_hash()))
+    }
+
     pub fn is_change(&self) -> bool {
         matches!(self.path, AddrPath::Derived { change: true, .. })
     }

@@ -487,6 +487,7 @@ impl Wallet {
                 pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
                 continue;
             };
+            pin.redeem_script = a.redeem_script();
             if a.script_type != ScriptType::P2tr {
                 pin.non_witness_utxo = self.txs.get(&u.outpoint.txid).map(|t| t.tx.clone());
                 if let Some(origin) = origin {
@@ -501,39 +502,7 @@ impl Wallet {
             }
         }
 
-        // Every output paying this wallet (change, or a payment to one of
-        // our own addresses) carries its derivation path, so the signer can
-        // prove it is ours instead of calling it someone else's.
-        for (vout, txout) in psbt.unsigned_tx.output.clone().iter().enumerate() {
-            let Some(a) = self.addr_by_spk(&txout.script_pubkey) else {
-                continue;
-            };
-            if let Some((ws, keys)) = self.multisig_info(a.id) {
-                let pout = &mut psbt.outputs[vout];
-                if a.script_type == ScriptType::P2shP2wshMulti {
-                    pout.redeem_script = Some(ScriptBuf::new_p2wsh(&ws.wscript_hash()));
-                }
-                pout.witness_script = Some(ws);
-                for (pk, fp, path) in keys {
-                    pout.bip32_derivation.insert(pk.inner, (fp, path));
-                }
-                continue;
-            }
-            let (Some(origin), Some(pubkey)) = (
-                self.keychains[a.keychain as usize].full_path(a.path),
-                a.pubkey,
-            ) else {
-                continue;
-            };
-            let pout = &mut psbt.outputs[vout];
-            if a.script_type == ScriptType::P2tr {
-                let xonly = pubkey.inner.x_only_public_key().0;
-                pout.tap_internal_key = Some(xonly);
-                pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
-            } else {
-                pout.bip32_derivation.insert(pubkey.inner, origin);
-            }
-        }
+        self.describe_outputs(&mut psbt);
 
         // Flow for review.
         let net = self.network();
@@ -655,6 +624,43 @@ impl Wallet {
         })
     }
 
+    /// Every output paying this wallet (change, or a payment to one of our
+    /// own addresses) gets its derivation path (and scripts), so the signer
+    /// can prove it is ours instead of calling it someone else's.
+    pub fn describe_outputs(&self, psbt: &mut Psbt) {
+        for (vout, txout) in psbt.unsigned_tx.output.clone().iter().enumerate() {
+            let Some(a) = self.addr_by_spk(&txout.script_pubkey) else {
+                continue;
+            };
+            if let Some((ws, keys)) = self.multisig_info(a.id) {
+                let pout = &mut psbt.outputs[vout];
+                if a.script_type == ScriptType::P2shP2wshMulti {
+                    pout.redeem_script = Some(ScriptBuf::new_p2wsh(&ws.wscript_hash()));
+                }
+                pout.witness_script = Some(ws);
+                for (pk, fp, path) in keys {
+                    pout.bip32_derivation.insert(pk.inner, (fp, path));
+                }
+                continue;
+            }
+            let (Some(origin), Some(pubkey)) = (
+                self.keychains[a.keychain as usize].full_path(a.path),
+                a.pubkey,
+            ) else {
+                continue;
+            };
+            let pout = &mut psbt.outputs[vout];
+            if a.script_type == ScriptType::P2tr {
+                let xonly = pubkey.inner.x_only_public_key().0;
+                pout.tap_internal_key = Some(xonly);
+                pout.tap_key_origins.insert(xonly, (Vec::new(), origin));
+            } else {
+                pout.redeem_script = a.redeem_script();
+                pout.bip32_derivation.insert(pubkey.inner, origin);
+            }
+        }
+    }
+
     /// Adds what this wallet knows to a PSBT made elsewhere (or from a
     /// bare transaction): the amounts and parents of the coins it spends
     /// and the origins of its keys, where they are missing, so it can be
@@ -699,6 +705,9 @@ impl Wallet {
                     pin.bip32_derivation.entry(pk.inner).or_insert((fp, path));
                 }
                 continue;
+            }
+            if pin.redeem_script.is_none() {
+                pin.redeem_script = a.redeem_script();
             }
             let (Some(pubkey), Some(origin)) = (
                 a.pubkey,

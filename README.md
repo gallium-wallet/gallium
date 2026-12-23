@@ -18,7 +18,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
-- **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD
+- **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Existing wallets as keys
 - **Hardware wallets**: TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Builds**: Reproducible builds · One command for every platform
 - **Everyday**: Message signing · Settings, redesigned
@@ -51,7 +51,7 @@ Known security issues: 8 open (4 high, 1 medium, 3 low), each with its source in
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | not yet | yes |
-| Tangem cards and rings (firmware 4.39 to before 8.59) | NFC on a USB PC/SC reader | yes (2026-12-22) | — |
+| Tangem cards and rings (firmware 4.39 to before 8.59) | NFC on a USB PC/SC reader | yes (2026-12-23) | — |
 
 Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).
 

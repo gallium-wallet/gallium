@@ -31,6 +31,7 @@ messages.
 | 2026-12-22 | ACS ACR1252U reader, Tangem card (firmware 6.33r, 20 wallets, no access code) | `gallium-signer --nfc`: reader found, Tangem card named; a YubiKey on USB listed as a reader of its own | works |
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
+| 2026-12-23 | Tangem card | Gallium (23db104, with the signing test): a new Tangem wallet and a new multisig of it and a signer wallet made, the same addresses as before; a message signed with a nested segwit (`3…`) address. No coins sent | works |
 | 2026-12-23 | Tangem card | Gallium (2e8f5f0): a multisig made with Tangem and an existing wallet; a message signed with the Tangem wallet, a wrong access code refused | works |
 | 2026-12-23 | Tangem card (firmware 6.33r) | Gallium (737f8c5): a new multisig of a signer seed and Tangem (its key at the BIP87 path): coins received and sent back, signed on the signer and on Tangem; the key is the same with "+ Existing wallet" and "+ Hardware wallet" | works |
 | 2026-12-23 | Tangem card (firmware 6.33r) | `--tangem`: paths of up to five steps derived, hardened or not; those of six refused ("no such wallet") | five steps at most |

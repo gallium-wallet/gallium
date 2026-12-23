@@ -105,3 +105,6 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-23 | efee0a3 | Linux, shown through xpra: the power button's icon in the signer window | draws properly |
 | 2026-12-23 | eb3fc11 | macOS: the main app closed, the signer closes too | works |
 | 2026-12-23 | eb3fc11 | An old Electrum seed typed as hex digits (32 times `a`, a seed others have used): asked on the hex keyboard, imported, its old transactions found | works |
+| 2026-12-23 | 4636243 | macOS: a message signed, the signature back in the app | works |
+| 2026-12-23 | 4636243 | macOS: a wallet's password set and changed, new keys added, the wallet closed and opened again a few times: everything stays | works |
+| 2026-12-23 | 4636243 | macOS: a new key in a wallet of private keys, its address listed | works |

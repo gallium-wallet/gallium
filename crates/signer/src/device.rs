@@ -109,6 +109,20 @@ fn caught<T>(job: impl FnOnce() -> T) -> Option<T> {
 /// What a call is told when the signer's own background job panicked.
 const JOB_FAILED: &str = "the signer's work failed unexpectedly";
 
+/// A change to a wallet that did not reach its file.
+fn not_written(what_now: &str) -> Page {
+    result(
+        false,
+        &format!("The wallet file could\nnot be written.\n\n{what_now}"),
+    )
+}
+
+/// Keys added, but not written: the next save stores them, but the wallet
+/// lists their addresses only once they are imported again.
+const KEYS_NOT_WRITTEN: &str = "Do not use the keys yet:\nimport them again.";
+/// A password set or removed, but the file not written (or its `.bak` not removed).
+const PASSWORD_NOT_WRITTEN: &str = "Keep the old password too:\nthe next save tries again.";
+
 /// A device's `job`, a panic in it (or in a library it calls) turned into
 /// an error, so the call ends and says so.
 fn no_panic<T>(
@@ -562,6 +576,23 @@ struct SaveJob {
     data: Box<WalletData>,
     key: Option<gallium_store::Key32>,
     ok: Response,
+    /// The signer waits for this write (see [`Device::write_shown`]): the
+    /// result goes there, not straight to the app.
+    shown: bool,
+}
+
+/// The answer to a file write: `ok`, or why it failed (a panic included,
+/// so the writer lives on).
+fn written(
+    path: &std::path::Path,
+    ok: Response,
+    save: impl FnOnce() -> Result<(), gallium_store::StoreError>,
+) -> Response {
+    match caught(save) {
+        Some(Ok(())) => ok,
+        Some(Err(e)) => failed(format!("writing {}: {e}", path.display())),
+        None => failed(format!("writing {}: failed unexpectedly", path.display())),
+    }
 }
 
 fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
@@ -576,10 +607,23 @@ fn spawn_writer(out: Outbox<Reply>) -> Sender<SaveJob> {
                 } else {
                     gallium_store::save
                 };
-                let res = match save(&j.path, &j.data, j.key.as_ref()) {
-                    Ok(()) => j.ok,
-                    Err(e) => failed(format!("writing {}: {e}", j.path.display())),
-                };
+                let res = written(&j.path, j.ok, || save(&j.path, &j.data, j.key.as_ref()));
+                if j.shown {
+                    let call = j.call;
+                    let _ = slint::invoke_from_event_loop(move || {
+                        with_device(|d| match d.flow.take() {
+                            Some(Flow {
+                                call: c,
+                                step: Step::Working(f),
+                            }) if c == call => f(d, call, Box::new(res)),
+                            other => {
+                                d.flow = other;
+                                d.reply(call, res);
+                            }
+                        })
+                    });
+                    continue;
+                }
                 if j.call == 0 {
                     if let Response::Error { message, .. } = res {
                         eprintln!("gallium-signer: {message}");
@@ -930,6 +974,32 @@ impl Device {
         });
     }
 
+    /// Writes a wallet file for a device call, waits for it, then answers
+    /// and shows `done`. If the write fails, says so and
+    /// `what_now` (the change stays in memory for the next save).
+    fn write_shown(&mut self, job: SaveJob, done: Page, what_now: &'static str) {
+        let call = job.call;
+        self.show(
+            LED_WAITING,
+            vec![text("WORKING", "…", "Writing the wallet file…")],
+        );
+        self.flow = Some(Flow {
+            call,
+            step: Step::Working(Box::new(move |d, call, r| {
+                let res = *r.downcast::<Response>().expect("a write's answer");
+                let page = if matches!(res, Response::Error { .. }) {
+                    not_written(what_now)
+                } else {
+                    done
+                };
+                d.finish(call, res, Some(page));
+            })),
+        });
+        if self.writer.send(SaveJob { shown: true, ..job }).is_err() {
+            self.finish(call, failed("writer stopped"), Some(not_written(what_now)));
+        }
+    }
+
     // -------------------------------------------------------- calls
 
     pub fn handle(&mut self, call: Call) {
@@ -1235,6 +1305,7 @@ impl Device {
             data: Box::new(w.file_data()?),
             key: w.key.clone(),
             ok: Response::Saved,
+            shown: false,
         };
         self.writer
             .send(job)
@@ -4153,21 +4224,19 @@ private keys.",
                         ok: Response::PasswordChanged {
                             encrypted: w.encrypted(),
                         },
+                        shown: true,
                     })
                 });
                 match res {
                     Ok(job) => {
                         let encrypted =
                             matches!(job.ok, Response::PasswordChanged { encrypted: true });
-                        // The writer answers once the file is written.
-                        let _ = d.writer.send(job);
-                        d.flow = None;
                         let msg = if encrypted {
                             "Password set."
                         } else {
                             "Encryption removed."
                         };
-                        d.show(LED_IDLE, vec![result(true, msg)]);
+                        d.write_shown(job, result(true, msg), PASSWORD_NOT_WRITTEN);
                     }
                     Err(e) => d.finish(call, failed(e), None),
                 }
@@ -4431,16 +4500,13 @@ private keys.",
                 move |d, call| match d.do_import(wallet, std::slice::from_ref(&*wif), &[t]) {
                     Ok((list, job)) => {
                         let ok = list.iter().any(|k| k.pubkey.is_some());
-                        let _ = d.writer.send(SaveJob {
+                        let job = SaveJob {
                             call,
                             ok: Response::Imported { keys: list },
                             ..job
-                        });
-                        d.flow = None;
-                        d.show(
-                            LED_IDLE,
-                            vec![result(ok, if ok { "Key added." } else { "Not added." })],
-                        );
+                        };
+                        let msg = if ok { "Key added." } else { "Not added." };
+                        d.write_shown(job, result(ok, msg), KEYS_NOT_WRITTEN);
                     }
                     Err(e) => d.finish(call, failed(e), None),
                 },
@@ -4479,14 +4545,13 @@ private keys.",
                 move |d, call| match d.do_import(wallet, &keys, &types) {
                     Ok((list, job)) => {
                         let ok = list.iter().filter(|k| k.pubkey.is_some()).count();
-                        let _ = d.writer.send(SaveJob {
+                        let job = SaveJob {
                             call,
                             ok: Response::Imported { keys: list },
                             ..job
-                        });
-                        d.flow = None;
+                        };
                         let msg = format!("Imported {ok} of {} keys.", keys.len());
-                        d.show(LED_IDLE, vec![result(ok > 0, &msg)]);
+                        d.write_shown(job, result(ok > 0, &msg), KEYS_NOT_WRITTEN);
                     }
                     Err(e) => d.finish(call, failed(e), None),
                 },
@@ -4545,6 +4610,7 @@ private keys.",
             data: Box::new(data),
             key: w.key.clone(),
             ok: Response::Saved,
+            shown: false,
         };
         Ok((list, job))
     }
@@ -6109,17 +6175,11 @@ private keys.",
                 data: Box::new(w.file_data()?),
                 key: w.key.clone(),
                 ok: res,
+                shown: true,
             })
         });
-        match job.and_then(|j| {
-            self.writer
-                .send(j)
-                .map_err(|_| "writer stopped".to_string())
-        }) {
-            Ok(()) => {
-                self.flow = None;
-                self.show(LED_IDLE, vec![page]);
-            }
+        match job {
+            Ok(job) => self.write_shown(job, page, "The signature was not\ngiven to Gallium."),
             Err(e) => self.finish(call, failed(e), None),
         }
     }
@@ -6154,6 +6214,7 @@ impl Device {
             data: Box::new(w.file_data()?),
             key: w.key.clone(),
             ok: Response::Saved,
+            shown: false,
         };
         self.writer
             .send(job)
@@ -6584,6 +6645,22 @@ mod tests {
             .iter()
             .map(|p| p.title.to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_failed_write_is_an_error() {
+        let path = std::path::Path::new("w.gallium");
+        let message = |r| match r {
+            Response::Error { message, .. } => message,
+            _ => panic!("not an error"),
+        };
+        let ok = written(path, Response::Saved, || Ok(()));
+        assert!(matches!(ok, Response::Saved));
+        let full = || Err(std::io::Error::other("disk full").into());
+        let m = message(written(path, Response::Saved, full));
+        assert!(m.starts_with("writing w.gallium: ") && m.contains("disk full"));
+        let m = message(written(path, Response::Saved, || panic!("in a write")));
+        assert_eq!(m, "writing w.gallium: failed unexpectedly");
     }
 
     #[test]

@@ -8,5 +8,4 @@ here.
 
 ## Code hardening (agreed 2026-12-21)
 
-The fixes are in; left: run the app on Windows, and
-`CODE.md` C17 (added 2026-12-23).
+The fixes are in; left: run the app on Windows.

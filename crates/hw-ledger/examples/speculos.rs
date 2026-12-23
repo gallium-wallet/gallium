@@ -269,6 +269,7 @@ fn main() {
         );
         println!("multisig {} {shown} signed", st.short());
     }
+    gallium_hw::testing::signing_test(&ledger, NET, &wanted, &ui);
     println!("OK Ledger ({:.1}s)", t0.elapsed().as_secs_f32());
     std::process::exit(0);
 }

@@ -412,6 +412,10 @@ impl Driver for Tangem {
         Ok(out)
     }
 
+    fn blind(&self) -> bool {
+        true
+    }
+
     fn sign(&self, psbt: &mut Psbt, _network: Network, ui: &dyn Ui) -> Result<(), Error> {
         self.sign_inputs(psbt, ui)
     }
@@ -830,6 +834,61 @@ mod tests {
                     &script(&[]),
                 )
                 .unwrap_err();
+            assert!(e.to_string().contains("6 steps deep"), "{e}");
+        }
+    }
+
+    /// The signing test a new wallet goes through: a single-key wallet and
+    /// a multisig at the card's own path pass; a multisig at BIP48's path,
+    /// one step too deep for the card, is found out before it is made.
+    #[test]
+    fn signing_test() {
+        use gallium_core::types::Chain;
+        use gallium_core::wallet::Wallet;
+        use gallium_hw::proof::{Proof, on_device};
+        use gallium_hw::testing;
+        let net = Network::Bitcoin;
+        let fp = master().fingerprint(&Secp256k1::new());
+        let run = |w: &Wallet, holder| {
+            let card = with(mock::Mock::new());
+            let proofs = Proof::all(w, holder, card.blind()).unwrap();
+            assert_eq!(proofs.len(), 1);
+            on_device(&card, &proofs, "Vault", &script(&[]))
+        };
+
+        let accounts = with(mock::Mock::new())
+            .accounts(
+                net,
+                &[(ScriptType::P2wpkh, 0), (ScriptType::P2shP2wpkh, 0)],
+                &script(&[]),
+            )
+            .unwrap();
+        assert_eq!(accounts.len(), 2);
+        let mut w = Wallet::watch_only("Card", Chain::Mainnet);
+        for a in accounts {
+            w.add_account_xpub(
+                "a",
+                a.key.xpub,
+                a.key.path,
+                a.key.fingerprint,
+                a.script_type,
+            );
+        }
+        w.recompute();
+        run(&w, None).unwrap();
+
+        for st in ScriptType::MULTI {
+            let path = device_path(ID, 0, 0, st).unwrap();
+            let key = with(mock::Mock::new())
+                .key(net, &path, &script(&[]))
+                .unwrap();
+            let vault = |key| {
+                let mut w = Wallet::watch_only("Vault", Chain::Mainnet);
+                w.add_multisig(testing::policy_with(key, net, st)).unwrap();
+                w
+            };
+            run(&vault(key), Some(fp)).unwrap();
+            let e = run(&vault(testing::key_of(&master(), net, st)), Some(fp)).unwrap_err();
             assert!(e.to_string().contains("6 steps deep"), "{e}");
         }
     }

@@ -1511,6 +1511,7 @@ mod tests {
                 &[spec(script, Some(path))],
             )
             .unwrap();
+            crate::device::test_here(&w, None, &held.secrets().unwrap()).unwrap();
             assert_eq!(w.keychains().len(), 1);
             let kc = &w.keychains()[0];
             let addr = |c| {
@@ -1591,6 +1592,7 @@ mod tests {
             &[spec("legacy", Some(""))],
         )
         .unwrap();
+        crate::device::test_here(&w, None, &held.secrets().unwrap()).unwrap();
         assert_eq!(w.keychains().len(), 1);
         let kc = &w.keychains()[0];
         assert!(kc.is_electrum_old() && kc.name.contains("legacy"));
@@ -1931,6 +1933,14 @@ mod tests {
         let desc = format!("wsh(sortedmulti(2,{}))", keys.join(","));
         // Two of the seeds here; the third key elsewhere.
         let (w, secrets) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &b]).unwrap();
+        // The signing test, each key alone.
+        for (h, not) in [(&a, &b), (&b, &a)] {
+            let test = |s: &HeldSeed| {
+                crate::device::test_here(&w, Some(&h.fingerprint), &s.secrets().unwrap())
+            };
+            test(h).unwrap();
+            assert!(test(not).is_err());
+        }
         assert_eq!(secrets.masters().count(), 2);
         assert!(!w.is_watch_only());
         // A seed that is none of the keys is refused.
@@ -1971,6 +1981,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(w.addresses().len(), 3);
+        // The signing test: every address of both, and not without keys.
+        crate::device::test_here(&w, None, &h.secrets().unwrap()).unwrap();
+        assert!(crate::device::test_here(&w, None, &Secrets::empty()).is_err());
         // Uncompressed keys only as legacy; unknown keys refused.
         assert!(
             keys_wallet(

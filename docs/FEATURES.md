@@ -37,6 +37,19 @@ seed). A hardware wallet's accounts are found, not chosen: all standard
 types are looked up, those with history ticked, a fresh one gets Native
 SegWit.
 
+- **Signing test** (`gallium_hw::proof`, the same code for every device
+  and for keys on the signer): before a new wallet's first address is
+  shown, each key at hand signs a transaction that spends a made-up coin
+  at that address (each account's; the multisig's, each key alone) back
+  to the wallet. It is a PSBT as in a real send, with the keys' real
+  paths, signed by the same driver call; the coin is on no chain, so it
+  can never be sent. The signature is checked against the address's key.
+  Without a valid one no wallet is made: for a device the reason is shown
+  and the test can be tried again, for keys on the signer the wizard gets
+  the error. A device with a screen signs once per account, a card for
+  all accounts at once; Passport by QR codes. Multisig keys elsewhere are
+  listed as not tested. An account added to a wallet with its seed on
+  the signer is tested too; watch-only wallets are not.
 - **BIP39 seed** (pipe 5). *Import*: `EnterSeed` → seed words typed only
   on the signer (random order, decoy words, its own shuffleable keyboard,
   completion from the word list), optional passphrase. The signer keeps
@@ -51,8 +64,9 @@ SegWit.
   event with its nanosecond time hashed into a pool) and mixes it with 32
   OS bytes (SHA-256(tag ‖ OS ‖ pool), so never weaker than either); words
   one per page, three asked back, the passphrase twice if chosen.
-  *Create*: `CreateFromSeed` → the signer shows each account's first
-  receive address, asks for the file's password and writes the wallet.
+  *Create*: `CreateFromSeed` → the signing test (below), then the signer
+  shows each account's first receive address, asks for the file's
+  password and writes the wallet.
   Gap limit per wallet (default 20).
 - **Electrum seed** (pipe 20, `EnterSeed` with `electrum`): Import →
   Seed words → Kind "Electrum seed", 12, 13, 24 or 25 words, typed on the
@@ -484,8 +498,8 @@ Gallium runs as two processes (`ARCHITECTURE.md` §1):
   active account: a path other than the one asked for is shown as "OTHER
   ACCOUNT" and taken only on ✓. When the wallet is made, the signer shows
   the setup file (`Policy::setup_file`) as animated `bytes` codes for
-  Passport's Import from QR, then the first address as a code for its
-  Verify Address. Signing: review as that key, PSBT out as animated
+  Passport's Import from QR, then its signing test, then the first
+  address as a code for its Verify Address. Signing: review as that key, PSBT out as animated
   `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
   as for USB devices. "Show on Passport [fp]": the address as a code for
   Verify Address. The PSBT carries no global xpubs.
@@ -525,7 +539,8 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
 `TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
-  sign, show_address, key, multisig calls; `Prompt`s; `Ui::cancelled` lets
+  sign, show_address, key, multisig calls; the signing test on top of
+  them, see "Wallets"; `Prompt`s; `Ui::cancelled` lets
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
   `hidapi`, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
   on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device: only
@@ -574,7 +589,8 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   ways as `crypto-psbt`: 60-byte fragments, low error correction, 250 ms
   per code.
 - **Wizard**: Hardware → Passport → "Open camera on the signer"
-  (`DeviceAccounts`) → lookup and ticks → each account's first address,
+  (`DeviceAccounts`) → lookup and ticks → the signing test, a pair of
+  QR codes per account → each account's first address,
   then the same address as a QR code for Passport's Verify Address →
   wallet with `device: "passport"`.
 - **Signing**: review from the accounts' public keys

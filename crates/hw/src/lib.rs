@@ -21,6 +21,7 @@ use gallium_core::multisig::{MultiKey, Policy};
 use gallium_core::types::ScriptType;
 pub use zeroize::Zeroizing;
 
+pub mod proof;
 pub mod testing;
 
 /// A multisig wallet as a device sees it: its policy and the name it is
@@ -153,6 +154,11 @@ pub trait Driver: Send + Sync {
     /// Signs the inputs whose keys the device holds, after the user checks
     /// the transaction on the device's screen.
     fn sign(&self, psbt: &mut Psbt, network: Network, ui: &dyn Ui) -> Result<(), Error>;
+    /// Whether it signs without showing what (a card): then one
+    /// transaction can test all of a wallet's accounts (see [`proof`]).
+    fn blind(&self) -> bool {
+        false
+    }
     /// Shows the address at `path` (full path from the master) on the
     /// device's screen, and returns it as the device worked it out.
     fn show_address(

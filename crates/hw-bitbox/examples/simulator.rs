@@ -218,6 +218,8 @@ fn main() {
     assert_eq!(n, 1);
 
     multisig(&bb, &master, net);
+    println!("== signing test");
+    gallium_hw::testing::signing_test(&bb, net, &wanted, &Print);
     let _ = std::fs::remove_file(&pairing);
     println!("== all good");
 }

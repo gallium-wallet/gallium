@@ -288,6 +288,101 @@ enum NewKind {
     },
 }
 
+/// What follows a step of a call.
+type Next = Box<dyn FnOnce(&mut Device, u64)>;
+
+/// A device's part in a new wallet's signing test: what it must sign
+/// before the wallet's first address is shown (see `gallium_hw::proof`).
+struct KeyTest {
+    device: String,
+    fp: String,
+    proofs: Vec<gallium_hw::proof::Proof>,
+}
+
+impl KeyTest {
+    /// `holder`: the fingerprint of the multisig key it holds.
+    fn new(
+        w: &gallium_core::wallet::Wallet,
+        device: &str,
+        fp: &str,
+        holder: Option<&str>,
+    ) -> Result<KeyTest, String> {
+        let blind = crate::hw::driver(device).is_some_and(|d| d.blind());
+        Ok(KeyTest {
+            device: device.into(),
+            fp: fp.into(),
+            proofs: gallium_hw::proof::Proof::all(w, fingerprint(holder)?, blind)?,
+        })
+    }
+}
+
+fn fingerprint(fp: Option<&str>) -> Result<Option<bitcoin::bip32::Fingerprint>, String> {
+    fp.map(|f| bitcoin::bip32::Fingerprint::from_str(f).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+/// The signing test for keys the signer holds: `secrets` alone must sign
+/// for the first address of every account of `w` (`holder`: as the
+/// multisig key with this fingerprint).
+pub(crate) fn test_here(
+    w: &gallium_core::wallet::Wallet,
+    holder: Option<&str>,
+    secrets: &gallium_core::secrets::Secrets,
+) -> Result<(), String> {
+    let proofs = gallium_hw::proof::Proof::all(w, fingerprint(holder)?, true)?;
+    gallium_hw::proof::with_secrets(&proofs, secrets)
+        .map_err(|e| format!("signing test failed, no wallet made: {e}"))
+}
+
+/// Before a device's signing test.
+pub fn test_page(name: &str, fp: &str) -> Page {
+    text(
+        "SIGNING TEST",
+        name,
+        &format!(
+            "[{fp}] signs a made-up\npayment back to this\nwallet, never sent: proof\nthat it can spend what\nthe wallet receives.\n\n✓ starts."
+        ),
+    )
+}
+
+/// After one that did not pass.
+pub fn test_failed_page(name: &str, why: &str) -> Page {
+    warn(text(
+        "TEST FAILED",
+        name,
+        &format!("{why}\n\n✓ tries again.\n✕ stops: no wallet is made."),
+    ))
+}
+
+/// A multisig's keys (`[fingerprint]`) that are neither here nor on a
+/// device of this signer.
+fn untested_page(keys: &[String]) -> Page {
+    text(
+        "NOT TESTED",
+        &format!(
+            "{} key{} elsewhere",
+            keys.len(),
+            if keys.len() == 1 { "" } else { "s" }
+        ),
+        &format!(
+            "{}\n\nThe signing test covers\nonly keys on this signer\nand its devices.",
+            keys.join("\n")
+        ),
+    )
+}
+
+/// A multisig's first address, for a QR device to find.
+fn verify_page(name: &str, first: &str) -> Page {
+    Page {
+        qr: crate::qr::image(first),
+        body: format!(
+            "On {name}: Verify Address,\nthen scan this code.\nIt should find it in\nthis multisig."
+        )
+        .into(),
+        ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
+    }
+}
+
 /// Private keys to keep for the wizard, and their public keys for the app.
 fn kept_keys(
     keys: Vec<bitcoin::PrivateKey>,
@@ -2658,6 +2753,7 @@ impl Device {
     ) -> Result<(), String> {
         let held = self.held_seed(seed)?;
         let preview = wallets::keys_wallet(&name, held.chain, &held.secrets()?, &keys)?;
+        test_here(&preview, None, &held.secrets()?)?;
         let n = keys.len();
         let mut pages = vec![text(
             "NEW WALLET",
@@ -2854,6 +2950,16 @@ private keys.",
                 ));
             }
         }
+        // Every key at hand signs for the first address before it is
+        // shown: seeds now, one by one; devices once the user has seen
+        // what is being made.
+        for h in in_file.iter().copied().chain(apart.iter().map(|(_, h)| *h)) {
+            test_here(&wallet, Some(&h.fingerprint), &h.secrets()?)?;
+        }
+        let tests = devices
+            .iter()
+            .map(|(fp, dev)| KeyTest::new(&wallet, dev, fp, Some(fp)))
+            .collect::<Result<Vec<_>, _>>()?;
         // QR devices learn the multisig from its setup file (USB ones are
         // told by their drivers when they first sign or show an address).
         let qr_keys: Vec<(String, &'static gallium_hw_qr::Profile)> = devices
@@ -2906,12 +3012,30 @@ private keys.",
         if !to_write.is_empty() {
             pages.push(key_file_page(to_write.len()));
         }
-        pages.extend(keychain_pages(&wallet, 0, "MULTISIG", None));
-        pages.push(text(
+        // After the signing test.
+        let mut checked = Vec::new();
+        let elsewhere: Vec<String> = p
+            .keys
+            .iter()
+            .map(|k| k.fingerprint.to_string())
+            .filter(|f| !here.contains(f) && !new_files.contains(f) && !all_devices.contains_key(f))
+            .map(|f| format!("[{f}]"))
+            .collect();
+        if !elsewhere.is_empty() {
+            checked.push(untested_page(&elsewhere));
+        }
+        checked.extend(keychain_pages(&wallet, 0, "MULTISIG", None));
+        if let Some((_, p)) = qr_keys.first()
+            && !first.is_empty()
+        {
+            checked.push(verify_page(p.name, &first));
+        }
+        checked.push(text(
             "BACKUP",
             "Keep the descriptor",
             "Seed words alone cannot\nrestore a multisig: save\nthe descriptor Gallium\nshows (all public keys).",
         ));
+        let (title, demo) = (name.clone(), wallet.demo);
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
             let rest = move |d: &mut Device, call| {
@@ -2942,25 +3066,27 @@ private keys.",
                     }),
                 )
             };
-            if qr_keys.is_empty() {
-                rest(d, call)
-            } else {
-                d.qr_setup(call, qr_keys, setup, first, rest)
-            }
+            d.qr_setup(call, qr_keys, setup, move |d, call| {
+                d.test_devices(
+                    call,
+                    title,
+                    demo,
+                    tests,
+                    Box::new(move |d, call| d.pages(call, checked, rest)),
+                )
+            })
         });
         Ok(())
     }
 
     /// A new multisig's setup for the QR devices holding its keys
     /// (`keys`: fingerprint, device): the setup file as animated `bytes`
-    /// codes for their Import from QR, then its first address as a code
-    /// for their Verify Address; then `then`.
+    /// codes for their Import from QR; then `then`.
     fn qr_setup(
         &mut self,
         call: u64,
         keys: Vec<(String, &'static gallium_hw_qr::Profile)>,
         setup: String,
-        first: String,
         then: impl FnOnce(&mut Device, u64) + 'static,
     ) {
         let Some(p) = keys.first().map(|(_, p)| *p) else {
@@ -2974,19 +3100,117 @@ private keys.",
             fps.join(" "),
             p.multisig_import
         );
-        self.show_codes(call, "MULTISIG SETUP", &hint, codes, move |d, call| {
-            if first.is_empty() {
-                return then(d, call);
+        self.show_codes(call, "MULTISIG SETUP", &hint, codes, then);
+    }
+
+    /// The signing test (`gallium_hw::proof`) on each device in `todo`,
+    /// one after another; `then` runs only once all have passed. `name`
+    /// is the multisig's.
+    fn test_devices(
+        &mut self,
+        call: u64,
+        name: String,
+        demo: bool,
+        mut todo: Vec<KeyTest>,
+        then: Next,
+    ) {
+        if todo.is_empty() {
+            return then(self, call);
+        }
+        let t = todo.remove(0);
+        let intro = test_page(gallium_core::types::device_name(&t.device), &t.fp);
+        let next: Next = {
+            let name = name.clone();
+            Box::new(move |d, call| d.test_devices(call, name, demo, todo, then))
+        };
+        self.test_device(call, name, demo, t, intro, next)
+    }
+
+    /// One device's signing test, started from `page`. A failure (another
+    /// card on the reader, a device that cannot sign for this wallet) is
+    /// shown and can be tried again; there is no way on without passing.
+    fn test_device(
+        &mut self,
+        call: u64,
+        name: String,
+        demo: bool,
+        t: KeyTest,
+        page: Page,
+        then: Next,
+    ) {
+        self.pages(call, vec![page], move |d, call| {
+            if let Some(p) = gallium_hw_qr::profile(&t.device) {
+                return d.test_by_qr(call, name, demo, t, p, 0, then);
             }
-            let verify = Page {
-                qr: crate::qr::image(&first),
-                body: format!(
-                    "On {name}: Verify Address,\nthen scan this code.\nIt should find it in\nthis multisig."
-                )
-                .into(),
-                ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
+            let driver = match crate::hw::wallet_driver(&t.device, demo) {
+                Ok(Some(dr)) => dr,
+                Ok(None) => {
+                    return d.finish(call, failed("this signer cannot talk to that device"), None);
+                }
+                Err(e) => return d.finish(call, failed(e), None),
             };
-            d.pages(call, vec![verify], then)
+            let dev = driver.name();
+            let (proofs, ms) = (t.proofs.clone(), name.clone());
+            d.on_device(
+                call,
+                driver,
+                "A test payment back to\nthis wallet, never sent.\nConfirm there.".into(),
+                move |dr, ui| gallium_hw::proof::on_device(dr, &proofs, &ms, ui),
+                move |d, call, r| match r {
+                    Ok(()) => then(d, call),
+                    Err(gallium_hw::Error::Device(e)) => {
+                        d.test_device(call, name, demo, t, test_failed_page(dev, &e), then)
+                    }
+                    Err(e) => d.finish(call, hw_failed(dev, e), None),
+                },
+            )
+        });
+    }
+
+    /// The signing test of a QR device, from its `i`th transaction on:
+    /// each is shown as codes and its signed one read with the camera.
+    #[allow(clippy::too_many_arguments)]
+    fn test_by_qr(
+        &mut self,
+        call: u64,
+        name: String,
+        demo: bool,
+        t: KeyTest,
+        p: &'static gallium_hw_qr::Profile,
+        i: usize,
+        then: Next,
+    ) {
+        let Some(proof) = t.proofs.get(i) else {
+            return then(self, call);
+        };
+        let codes = scan::psbt_images(&proof.psbt.serialize());
+        let n = match t.proofs.len() {
+            1 => String::new(),
+            all => format!(" ({} of {all})", i + 1),
+        };
+        let hint = format!(
+            "{}: {}\nA test{n}, never sent.\n✓ once it shows its own.",
+            p.name, p.sign
+        );
+        let title = format!("TEST ON {}", p.name.to_uppercase());
+        self.show_codes(call, &title, &hint, codes, move |d, call| {
+            d.scan(
+                call,
+                "READ SIGNED",
+                &format!("Hold up {}'s\nsigned QR code.", p.name),
+                move |d, call, kind, data| {
+                    let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")))
+                        .and_then(|signed| t.proofs[i].check(&signed));
+                    match r {
+                        Ok(()) => d.test_by_qr(call, name, demo, t, p, i + 1, then),
+                        Err(e) => {
+                            d.test_device(call, name, demo, t, test_failed_page(p.name, &e), then)
+                        }
+                    }
+                },
+            )
         });
     }
 
@@ -3258,37 +3482,50 @@ private keys.",
             let w = held.device_wallet(&name, &accounts)?;
             let n = w.keychains().len();
             let qr = gallium_hw_qr::profile(&dev.id).is_some();
-            let dev = gallium_core::types::device_name(&dev.id).to_string();
-            let mut pages = vec![text(
+            let id = dev.id.clone();
+            let dev = gallium_core::types::device_name(&id).to_string();
+            let pages = vec![text(
                 "NEW WALLET",
                 &name,
                 &format!(
-                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\n{} each first address\nwith {dev} next.",
+                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\nA signing test next, then\n{} each first address\nwith {dev}.",
                     held.fingerprint,
                     held.chain.name(),
                     if n == 1 { "" } else { "s" },
-                    if qr { "Scan" } else { "Compare" },
+                    if qr { "scan" } else { "compare" },
                 ),
             )];
-            pages.extend(keychain_pages(&w, 0, "ACCOUNT", qr.then_some(dev.as_str())));
+            let test = KeyTest::new(&w, &id, &held.fingerprint, None)?;
+            let addresses = keychain_pages(&w, 0, "ACCOUNT", qr.then_some(dev.as_str()));
             self.bring_to_front();
             self.pages(call, pages, move |d, call| {
-                d.new_password(
+                let demo = w.demo;
+                let built = move |d: &mut Device, call| {
+                    d.new_password(
+                        call,
+                        name,
+                        dust,
+                        NewKind::Built {
+                            wallet: Box::new(w),
+                            secrets: wallets::Sealed::none(),
+                            seeds: vec![seed],
+                            key_files: Vec::new(),
+                        },
+                        None,
+                    )
+                };
+                d.test_devices(
                     call,
-                    name,
-                    dust,
-                    NewKind::Built {
-                        wallet: Box::new(w),
-                        secrets: wallets::Sealed::none(),
-                        seeds: vec![seed],
-                        key_files: Vec::new(),
-                    },
-                    None,
+                    String::new(),
+                    demo,
+                    vec![test],
+                    Box::new(move |d, call| d.pages(call, addresses, built)),
                 )
             });
             return Ok(());
         }
         let preview = wallets::seed_wallet(&name, held.chain, &held.secrets()?, &accounts)?;
+        test_here(&preview, None, &held.secrets()?)?;
         let n = preview.keychains().len();
         let mut pages = vec![text(
             "NEW WALLET",
@@ -3337,6 +3574,7 @@ private keys.",
             return Err("only a seed can go in a key file".into());
         }
         let mut preview = wallets::seed_wallet(&name, held.chain, &held.secrets()?, &accounts)?;
+        test_here(&preview, None, &held.secrets()?)?;
         let n = preview.keychains().len();
         let existing = held.key_file.clone();
         let mut pages = vec![text(
@@ -4448,6 +4686,9 @@ private keys.",
                         None => wallet.add_account(t, account, &secrets),
                     }
                     .map_err(|e| e.to_string())?;
+                    gallium_hw::proof::Proof::new(&wallet, &[kc], None)
+                        .and_then(|p| gallium_hw::proof::with_secrets(&[p], &secrets))
+                        .map_err(|e| format!("signing test: {e}"))?;
                     let snap = wallet.snapshot("signer");
                     let k = snap
                         .keychains

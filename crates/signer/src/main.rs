@@ -474,6 +474,19 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 "Check the amounts and\naddresses on its screen,\nthen confirm there.",
             )],
         ),
+        (
+            "Signing test",
+            1,
+            vec![device::test_page("Tangem", "73c5da0a")],
+        ),
+        (
+            "Signing test failed",
+            1,
+            vec![device::test_failed_page(
+                "Tangem",
+                "this card cannot sign with a key 6 steps deep: it takes five at most, so it cannot sign for this wallet",
+            )],
+        ),
         // As `device::ask_key` shows it.
         (
             "Private key",

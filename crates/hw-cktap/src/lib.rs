@@ -404,6 +404,10 @@ impl Driver for Tapsigner {
         Ok(out)
     }
 
+    fn blind(&self) -> bool {
+        true
+    }
+
     fn sign(&self, psbt: &mut Psbt, _network: Network, ui: &dyn Ui) -> Result<(), Error> {
         self.sign_inputs(psbt, ui)
     }

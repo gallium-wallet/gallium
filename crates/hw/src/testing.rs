@@ -188,6 +188,45 @@ pub fn cosign(psbt: &mut Psbt, words: &str, network: Network) -> bool {
     gallium_core::device::finalize(psbt)
 }
 
+/// The signing test new wallets go through ([`crate::proof`]), as the
+/// signer runs it: a wallet of the device's accounts `wanted`, and a
+/// 2-of-3 of each kind with its own key at the path Gallium asks for.
+pub fn signing_test(
+    driver: &dyn crate::Driver,
+    network: Network,
+    wanted: &[(ScriptType, u32)],
+    ui: &dyn crate::Ui,
+) {
+    use crate::proof::{Proof, on_device};
+    use gallium_core::types::Chain;
+    use gallium_core::wallet::Wallet;
+    let chain = match network {
+        Network::Bitcoin => Chain::Mainnet,
+        _ => Chain::Testnet4,
+    };
+    let coin = if network == Network::Bitcoin { 0 } else { 1 };
+    let mut w = Wallet::watch_only("Signing test", chain);
+    for a in driver.accounts(network, wanted, ui).expect("accounts") {
+        let k = a.key;
+        w.add_account_xpub("account", k.xpub, k.path, k.fingerprint, a.script_type);
+    }
+    w.recompute();
+    let proofs = Proof::all(&w, None, driver.blind()).expect("test transactions");
+    on_device(driver, &proofs, "", ui).expect("signing test");
+    println!("signing test: {} accounts", w.keychains().len());
+    for st in ScriptType::MULTI {
+        let path = gallium_core::multisig::device_path(driver.id(), coin, 0, st).expect("path");
+        let key = driver.key(network, &path, ui).expect("multisig key");
+        let fp = key.fingerprint;
+        let mut w = Wallet::watch_only("Signing test", chain);
+        w.add_multisig(policy_with(key, network, st))
+            .expect("multisig");
+        let proofs = Proof::all(&w, Some(fp), driver.blind()).expect("test transactions");
+        on_device(driver, &proofs, "Signing test", ui).expect("signing test");
+        println!("signing test: multisig {}", st.short());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

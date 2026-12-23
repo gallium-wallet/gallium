@@ -123,6 +123,14 @@ fn tapsigner(socket: std::path::PathBuf, root: PublicKey) {
         assert_ne!(a.key.xpub.parent_fingerprint, Default::default());
     }
 
+    println!("== signing test");
+    gallium_hw::testing::signing_test(
+        &ts,
+        net,
+        &[(ScriptType::P2wpkh, 0), (ScriptType::P2shP2wpkh, 0)],
+        &Codes::new(&[CODE; 6]),
+    );
+
     println!("== multisig key");
     let mk = ts
         .key(net, &path("m/48'/0'/0'/2'"), &Codes::new(&[CODE]))

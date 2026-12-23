@@ -117,6 +117,9 @@ impl Ui for TestUi {
                 );
                 format!("{:06}", info.code_entry_code.expect("code"))
             }
+            Ask::CardCode { .. } | Ask::AccessCode { .. } | Ask::Passcode { .. } => {
+                panic!("a Trezor has no {what:?}")
+            }
         }))
     }
 }
@@ -336,6 +339,7 @@ fn main() {
         println!("passphrase asked again after a refusal");
     }
     multisig(&trezor, &ui);
+    gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
     let _ = std::fs::remove_dir_all(dir);
     println!("OK {model} ({:.1}s)", t0.elapsed().as_secs_f32());
 }

@@ -60,6 +60,10 @@ and removed here; a dropped one is deleted.
   device? (Passport: see `PLAN.md`.)
 - **Seed randomness** (2026-12-21): show which randomness sources were
   used when generating a seed. Can it be proven?
+- **Dice seeds** (maybe, 2026-12-23): a new seed from rolls of physical
+  dice typed on the signer, so the words can be recomputed from the rolls
+  with another tool. The author's doubt: people would skip the dice and
+  make up numbers, which is worse than the computer's randomness.
 - **Test platforms** (2026-12-22): the author will provide a Windows VM
   and a Linux host, so the full test suite runs on macOS, Linux and
   Windows; then a `TESTS.md` that shows what was tested on which platform,

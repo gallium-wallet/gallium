@@ -62,6 +62,11 @@ impl Debug {
 
     /// Whether `what` is on the screen now.
     fn shows(&mut self, what: &str) -> bool {
+        self.screen().contains(what)
+    }
+
+    /// The screen, as JSON.
+    fn screen(&mut self) -> String {
         let s: proto::DebugLinkState = self.call(
             ty::DEBUG_GET_STATE,
             &proto::DebugLinkGetState {
@@ -69,7 +74,7 @@ impl Debug {
             },
             ty::DEBUG_STATE,
         );
-        s.tokens.concat().contains(what)
+        s.tokens.concat()
     }
 }
 
@@ -87,6 +92,21 @@ static DEAF: AtomicUsize = AtomicUsize::new(0);
 
 /// How many seconds the user takes to type the PIN on the Safe 7.
 static TYPING: AtomicUsize = AtomicUsize::new(0);
+/// PIN screens that were replaced by another while the user typed.
+static RESTARTED: AtomicUsize = AtomicUsize::new(0);
+
+/// The digits of a PIN screen in their scrambled order: another one for
+/// every screen.
+fn digits(screen: &str) -> String {
+    let at = screen
+        .find("digits_order")
+        .expect("the PIN screen's digits");
+    screen[at..]
+        .chars()
+        .filter(char::is_ascii_digit)
+        .take(10)
+        .collect()
+}
 
 /// The Trezor hears nothing over Bluetooth until then, as a real Safe 7
 /// while its user types the PIN.
@@ -375,12 +395,44 @@ fn main() {
     };
     let safe7 = model == "T3W1";
     std::thread::spawn(move || {
-        let mut pin_since = None;
+        let mut pin_since: Option<Instant> = None;
+        let mut order = String::new();
+        let mut locked_since: Option<Instant> = None;
         loop {
             std::thread::sleep(Duration::from_millis(500));
             // The Safe 7's PIN, typed when its screen has been there for
             // as long as the user takes.
-            if safe7 && presser.shows("PinKeyboard") {
+            let screen = if safe7 {
+                presser.screen()
+            } else {
+                String::new()
+            };
+            // Nobody asked: the user unlocks it after a few seconds.
+            if screen.contains("Homescreen") && screen.contains("\"Unlock\"") {
+                let since = *locked_since.get_or_insert_with(Instant::now);
+                if since.elapsed() > Duration::from_secs(5) {
+                    println!("  user taps to unlock");
+                    presser.send(
+                        ty::DEBUG_DECISION,
+                        &proto::DebugLinkDecision {
+                            button: Some(1),
+                            swipe: None,
+                            input: None,
+                        },
+                    );
+                    locked_since = None;
+                }
+                continue;
+            }
+            locked_since = None;
+            if screen.contains("PinKeyboard") {
+                let now = digits(&screen);
+                if pin_since.is_some() && now != order {
+                    println!("  PIN SCREEN STARTED OVER");
+                    RESTARTED.fetch_add(1, Ordering::Relaxed);
+                    pin_since = None;
+                }
+                order = now;
                 let since = *pin_since.get_or_insert_with(Instant::now);
                 if since.elapsed().as_secs() >= TYPING.load(Ordering::Relaxed) as u64 {
                     println!("  PIN typed after {:.1}s", since.elapsed().as_secs_f32());
@@ -616,6 +668,22 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     *QUIET.lock().unwrap() = None;
     println!("stopped while quiet ({:.1}s)", t.elapsed().as_secs_f32());
 
+    // Acknowledged and never answered, twice: asked again, on the same
+    // connection.
+    read("over Bluetooth, to keep a session");
+    let n = resumed();
+    ui.steps.lock().unwrap().clear();
+    thp::UNANSWERED.store(2, Ordering::Relaxed);
+    let t = Instant::now();
+    read("asked three times");
+    assert_eq!(thp::UNANSWERED.load(Ordering::Relaxed), 0);
+    assert_eq!(resumed(), n + 1, "the same channel");
+    assert!(!ui.steps.lock().unwrap().contains(&again), "one connection");
+    println!(
+        "not answered: asked again ({:.1}s)",
+        t.elapsed().as_secs_f32()
+    );
+
     // Connections that pass nothing on: the first gives up on the session
     // kept, the second on a new channel; the third works.
     trezor.emulator_unplugged(true);
@@ -675,16 +743,15 @@ fn locked(trezor: &Trezor, again: &Trezor, ui: &TestUi) {
                     }
                 }
                 ui.steps.lock().unwrap().clear();
+                RESTARTED.store(0, Ordering::Relaxed);
                 println!("-- locked: {case}");
                 let t0 = Instant::now();
                 let r = t.accounts(NET, &wanted, ui).map(drop);
                 let steps = ui.steps.lock().unwrap().clone();
                 println!("-- {r:?} ({:.1}s)", t0.elapsed().as_secs_f32());
-                // `again`'s own channel is gone by its second turn: said at
-                // once, before any PIN, and made anew.
-                let kept = what == "kept channel";
-                if r.is_err() || kept && steps.contains(&"No answer: connecting again") {
-                    bad.push(format!("{case}: {r:?} {steps:?}"));
+                let restarted = RESTARTED.load(Ordering::Relaxed);
+                if r.is_err() || restarted > 0 {
+                    bad.push(format!("{case}: {r:?}, restarted {restarted}: {steps:?}"));
                 }
             }
         }

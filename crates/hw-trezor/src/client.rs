@@ -45,21 +45,13 @@ impl Wire {
 
     /// The next message; ✕ sends Cancel and gives up.
     pub fn recv(&mut self, ui: &dyn Ui) -> Result<(u16, Vec<u8>), Error> {
-        let mut told = false;
         loop {
             if ui.cancelled() {
                 self.cancel();
                 return Err(Error::Cancelled);
             }
             if let Some(m) = self.poll(SLICE)? {
-                if told {
-                    ui.prompt(Prompt::Working);
-                }
                 return Ok(m);
-            }
-            if !told && matches!(self, Wire::Thp(c) if c.maybe_locked()) {
-                ui.prompt(Prompt::Unlock);
-                told = true;
             }
         }
     }
@@ -276,6 +268,8 @@ impl<'a> Client<'a> {
                     )?;
                 }
                 ty::FAILURE => return Err(failure(&decode(&data)?)),
+                // Asked for more than once, and answered late after all.
+                ty::FEATURES if !matches!(t, ty::GET_FEATURES | ty::INITIALIZE) => {}
                 _ => {
                     if self.prompted {
                         self.prompt(Prompt::Working);

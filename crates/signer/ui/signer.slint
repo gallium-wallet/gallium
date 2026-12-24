@@ -41,7 +41,13 @@ export struct Skin {
 // pad for the mouse and bars from `entropy-mouse` / `entropy-keys`),
 // 12 a large QR code for a device's camera (`qr`, animated by changing
 // it; `body`: one line), 13 the camera (`qr`: its picture, `big`:
-// progress, `unit`: what went wrong, `body`: what to do).
+// progress, `unit`: what went wrong, `body`: what to do), 14 one of
+// `choices` to pick (`big`: the question, `body`: a note below).
+export struct Choice {
+    title: string,
+    detail: string,
+}
+
 export struct Page {
     kind: int,
     title: string,
@@ -52,6 +58,7 @@ export struct Page {
     verified: bool,
     tone: int, // 0 normal, 1 good, 2 bad
     qr: image,
+    choices: [Choice],
 }
 
 global Mono {
@@ -67,6 +74,10 @@ component Screen inherits Rectangle {
     // A card on the NFC reader is being looked for or read: a green
     // light blinks on the title line, three times a second.
     in property <bool> reading;
+    // A device is used over Bluetooth: the light is blue.
+    in property <bool> bluetooth;
+    property <bool> blinking: root.reading || root.bluetooth;
+    property <color> light: root.reading ? #3dd68c : #3d8bfd;
     property <bool> blink-off;
     in property <int> index;
     in property <int> count;
@@ -82,6 +93,8 @@ component Screen inherits Rectangle {
     callback word-entered(string);
     // A position on the PIN grid, as the numpad digit Trezor expects.
     callback pin-position(string);
+    // One of the page's choices, by its place.
+    callback choose(int);
     // Randomness for a new seed: progress (0..1) and pointer moves.
     in property <float> entropy-mouse;
     in property <float> entropy-keys;
@@ -113,7 +126,7 @@ component Screen inherits Rectangle {
                 font-family: Mono.family;
                 font-size: 11px;
             }
-            if root.reading: Rectangle {
+            if root.blinking: Rectangle {
                 width: 14px;
                 Rectangle {
                     x: parent.width - self.width;
@@ -121,16 +134,16 @@ component Screen inherits Rectangle {
                     width: 8px;
                     height: 8px;
                     border-radius: 4px;
-                    background: #3dd68c;
+                    background: root.light;
                     opacity: root.blink-off ? 0.1 : 1;
                     drop-shadow-blur: 5px;
-                    drop-shadow-color: #3dd68c;
+                    drop-shadow-color: root.light;
                 }
             }
         }
         Timer {
             interval: 167ms;
-            running: root.reading;
+            running: root.blinking;
             triggered => { root.blink-off = !root.blink-off; }
         }
         Rectangle {
@@ -511,6 +524,69 @@ component Screen inherits Rectangle {
                 }
             }
 
+            // 14: one of several to pick; more than fit scroll.
+            if root.page.kind == 14: VerticalLayout {
+                spacing: 8px;
+                padding-top: 6px;
+                Text {
+                    text: root.page.big;
+                    color: root.skin.ink;
+                    font-family: Mono.family;
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        width: parent.width;
+                        alignment: start;
+                        spacing: 8px;
+                        for c[i] in root.page.choices: Rectangle {
+                            height: c.detail == "" ? 36px : 58px;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: choice-ta.has-hover ? root.skin.accent : root.skin.dim;
+                            background: choice-ta.pressed ? root.skin.accent.transparentize(0.6) : choice-ta.has-hover ? root.skin.accent.transparentize(0.88) : transparent;
+                            VerticalLayout {
+                                alignment: center;
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 3px;
+                                Text {
+                                    text: c.title;
+                                    color: root.skin.ink;
+                                    font-family: Mono.family;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    overflow: elide;
+                                }
+                                if c.detail != "": Text {
+                                    text: c.detail;
+                                    color: root.skin.dim;
+                                    font-family: Mono.family;
+                                    font-size: 10px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            choice-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.choose(i); }
+                            }
+                        }
+                    }
+                }
+                if root.page.body != "": Text {
+                    text: root.page.body;
+                    color: root.skin.dim;
+                    font-family: Mono.family;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
             // 10: waiting for a hardware device.
             if root.page.kind == 10: VerticalLayout {
                 alignment: center;
@@ -766,14 +842,14 @@ component Screen inherits Rectangle {
         HorizontalLayout {
             height: 14px;
             Text {
-                text: root.idle || root.page.kind == 6 ? "" : (root.index == 0 ? "✕ reject" : "✕ back");
+                text: root.idle || root.page.kind == 6 ? "" : (root.index > 0 ? "✕ back" : root.page.kind == 14 ? "✕ stop" : "✕ reject");
                 color: root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.idle ? "" : root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.idle || root.page.kind == 14 ? "" : root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
@@ -979,6 +1055,7 @@ component Device inherits Rectangle {
     in property <[Page]> pages;
     in-out property <int> page: 0;
     in property <int> led: 0; // 0 idle, 1 waiting for you, 2 locked/error, 3 reading a card (green; the screen's light blinks)
+    in property <bool> bluetooth;
     in-out property <string> password;
     in property <string> phrase;
     in property <string> wallet;
@@ -990,6 +1067,7 @@ component Device inherits Rectangle {
     callback word-entered(string);
     callback confirmed();
     callback rejected();
+    callback choose(int);
     callback submit-password(string);
     callback key(string);
     callback start-drag();
@@ -1045,7 +1123,7 @@ component Device inherits Rectangle {
     drop-shadow-color: #0000005a;
 
     function next() {
-        if root.idle || root.current.kind == 4 { return; }
+        if root.idle || root.current.kind == 4 || root.current.kind == 14 { return; }
         if root.current.kind == 5 || root.current.kind == 9 {
             root.submit-password(root.password);
             return;
@@ -1318,6 +1396,7 @@ component Device inherits Rectangle {
             page: root.current;
             idle: root.idle;
             reading: root.led == 3;
+            bluetooth: root.bluetooth;
             index: root.page;
             count: root.pages.length;
             hold: root.hold;
@@ -1330,6 +1409,7 @@ component Device inherits Rectangle {
             word-edited(w) => { root.word-edited(w); }
             word-entered(w) => { root.word-entered(w); }
             pin-position(p) => { root.key(p); }
+            choose(i) => { root.choose(i); }
             entropy-mouse: root.entropy-mouse;
             entropy-keys: root.entropy-keys;
             entropy-move(x, y) => { root.entropy-move(x, y); }
@@ -1431,6 +1511,8 @@ export component SignerWindow inherits Window {
     in property <[Page]> pages;
     in-out property <int> page;
     in property <int> led;
+    // A device is used over Bluetooth: a blue light blinks.
+    in property <bool> bluetooth;
     in-out property <string> password;
     in property <string> phrase;
     // The wallet the current request is about.
@@ -1443,6 +1525,7 @@ export component SignerWindow inherits Window {
     callback word-entered(string);
     callback confirmed();
     callback rejected();
+    callback choose(int);
     callback submit-password(string);
     callback key(string);
     callback start-drag();
@@ -1465,6 +1548,7 @@ export component SignerWindow inherits Window {
         pages: root.pages;
         page <=> root.page;
         led: root.led;
+        bluetooth: root.bluetooth;
         password <=> root.password;
         phrase: root.phrase;
         wallet: root.wallet;
@@ -1475,6 +1559,7 @@ export component SignerWindow inherits Window {
         word-entered(w) => { root.word-entered(w); }
         confirmed => { root.confirmed(); }
         rejected => { root.rejected(); }
+        choose(i) => { root.choose(i); }
         submit-password(p) => { root.submit-password(p); }
         key(k) => { root.key(k); }
         start-drag => { root.start-drag(); }

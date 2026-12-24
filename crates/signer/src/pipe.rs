@@ -124,6 +124,11 @@ pub fn run() {
     });
     ui.on_confirmed(|| with_device(|d| d.confirmed()));
     ui.on_rejected(|| with_device(|d| d.rejected()));
+    ui.on_choose(|i| {
+        if let Ok(i) = usize::try_from(i) {
+            with_device(|d| d.chosen(i));
+        }
+    });
     ui.on_submit_password(|pw| {
         let pw = Zeroizing::new(pw.to_string());
         with_device(move |d| d.submit_password(pw));

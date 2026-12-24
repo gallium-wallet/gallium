@@ -93,23 +93,20 @@ pub enum Prompt {
     Linking(String),
 }
 
-/// A question the driver has while it keeps looking (see [`Ui::offer`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Offer {
-    /// None plugged in: look for one over Bluetooth?
-    Look,
-    /// Use this one, nearby? `more`: there are others.
-    Nearby { name: String, more: bool },
+/// Something to choose from (see [`Ui::choose`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub title: String,
+    pub detail: String,
 }
 
-/// The answer to an [`Offer`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
-    Yes,
-    /// Not this one: the next (only if there are `more`).
-    Next,
-    /// Not answered: the question no longer stands.
-    Moot,
+/// A question with several answers, for the user to pick one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Question {
+    pub title: String,
+    pub choices: Vec<Choice>,
+    /// Below the choices.
+    pub note: String,
 }
 
 /// What a driver needs typed on the signer (see [`Ui::ask`]).
@@ -156,12 +153,25 @@ pub trait Ui: Send + Sync {
         let _ = what;
         Err(Error::Device("nothing can be typed here".into()))
     }
-    /// Asks the user `what` and waits for the answer, or until `moot`
-    /// (asked again and again) says it no longer matters.
-    /// [`Error::Cancelled`] when they give up.
-    fn offer(&self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+    /// Has the user pick one of the question's choices: its place. `None`
+    /// once `moot` (asked again and again) says the question no longer
+    /// stands; [`Error::Cancelled`] when they give up.
+    fn choose(
+        &self,
+        what: Question,
+        moot: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<usize>, Error> {
         let _ = (what, moot);
         Err(Error::Device("nothing can be chosen here".into()))
+    }
+    /// What the driver does from now on, in a few words, for the list
+    /// shown while it works; the one before is done.
+    fn step(&self, what: &'static str) {
+        let _ = what;
+    }
+    /// The device is used over Bluetooth from now on, or no longer.
+    fn bluetooth(&self, on: bool) {
+        let _ = on;
     }
 }
 

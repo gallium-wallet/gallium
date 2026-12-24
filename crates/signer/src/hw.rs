@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bitcoin::bip32::Fingerprint;
-use gallium_hw::{Answer, Ask, Driver, Error, Offer, Prompt, Ui, Zeroizing, radio};
+use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Zeroizing, radio};
 use gallium_pipe::radio::{Radio, RadioLink};
 
 type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
@@ -399,26 +399,43 @@ impl Ui for Relay {
         }
     }
 
-    fn offer(&self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+    fn choose(
+        &self,
+        what: Question,
+        moot: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<usize>, Error> {
         use std::sync::mpsc::RecvTimeoutError;
         let (tx, rx) = std::sync::mpsc::channel();
         let call = self.call;
         slint::invoke_from_event_loop(move || {
-            crate::device::with_device(|d| d.hw_offer(call, what, tx))
+            crate::device::with_device(|d| d.hw_choose(call, &what, tx))
         })
         .map_err(|_| Error::Cancelled)?;
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(true) => return Ok(Answer::Yes),
-                Ok(false) => return Ok(Answer::Next),
+                Ok(i) => return Ok(Some(i)),
                 Err(RecvTimeoutError::Timeout) if !self.cancelled() => {
                     if moot() {
-                        return Ok(Answer::Moot);
+                        return Ok(None);
                     }
                 }
                 Err(_) => return Err(Error::Cancelled),
             }
         }
+    }
+
+    fn step(&self, what: &'static str) {
+        let call = self.call;
+        let _ = slint::invoke_from_event_loop(move || {
+            crate::device::with_device(|d| d.hw_step(call, what))
+        });
+    }
+
+    fn bluetooth(&self, on: bool) {
+        let call = self.call;
+        let _ = slint::invoke_from_event_loop(move || {
+            crate::device::with_device(|d| d.hw_bluetooth(call, on))
+        });
     }
 }
 

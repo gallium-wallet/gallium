@@ -98,6 +98,7 @@ fn page(kind: i32, title: &str) -> Page {
         verified: false,
         tone: 0,
         qr: slint::Image::default(),
+        choices: ModelRc::default(),
     }
 }
 
@@ -469,19 +470,26 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             "Bluetooth",
             2,
             vec![
-                device::offer_page("Trezor", &gallium_hw::Offer::Look),
+                device::choice_page(&gallium_hw_trezor::air::ways()),
                 device::hw_page("Trezor", &gallium_hw::Prompt::Searching(None), ""),
-                device::offer_page(
-                    "Trezor",
-                    &gallium_hw::Offer::Nearby {
-                        name: "Trezor Safe 7 (4X2)".into(),
-                        more: true,
-                    },
-                ),
+                device::choice_page(&gallium_hw_trezor::air::which(&[
+                    "Trezor Safe 7 (4X2)".into(),
+                    "Trezor Safe 7 (0K9)".into(),
+                ])),
                 device::hw_page(
                     "Trezor",
                     &gallium_hw::Prompt::Linking("Trezor Safe 7 (4X2)".into()),
                     "",
+                ),
+                device::working_page(
+                    "Trezor",
+                    &[
+                        "Starting Bluetooth",
+                        "Looking for it nearby",
+                        "Connecting",
+                        "Resuming the encrypted channel",
+                        "Reading its accounts",
+                    ],
                 ),
                 device::hw_page(
                     "Trezor",

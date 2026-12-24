@@ -56,16 +56,8 @@ Steps:
    silent is made anew (tried with the emulator; the cause on the device is
    not known). To be run again.
 7. Asked by the author 2026-12-24, after that run:
-   - The way to connect is chosen outright, "Pair via cable (Model One, T,
-     Safe 3, Safe 5, Safe 7)" or "Pair via Bluetooth (Safe 7)", instead of
-     the signer turning to Bluetooth by itself; and no going through the
-     Trezors nearby with ✕, which is confusing.
    - The wizard's Details step says more for every kind of wallet: the
      connections there are, what is supported.
-   - "Talking to Trezor" says what is going on, step by step (starting the
-     Bluetooth program, the secure channel, …).
-   - A blinking blue light while Bluetooth is used, where the green one
-     blinks for NFC.
    - `gallium-bluetooth` gets a small window of its own: the signer's colors,
      style and width, about a fifth of its height; a small light for
      activity, the devices connected, and an X that closes every connection

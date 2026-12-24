@@ -22,7 +22,7 @@ use bitcoin::{
 };
 use gallium_core::types::ScriptType;
 use gallium_hw::radio::{Nearby, Radio, RadioLink, Search};
-use gallium_hw::{Answer, Ask, Driver, Error, Offer, Prompt, Ui, Zeroizing, account_path};
+use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Zeroizing, account_path};
 use gallium_hw_trezor::link::{Link, Udp};
 use gallium_hw_trezor::proto::{self, ty};
 use gallium_hw_trezor::{Trezor, thp, v1};
@@ -73,6 +73,7 @@ struct Air {
 static DEAF: AtomicUsize = AtomicUsize::new(0);
 
 const MINE: &str = "Trezor Safe 7";
+const AIR: &str = "Pair via Bluetooth";
 
 impl Air {
     /// `ble_event_t`: the type and a connection id, both 32 bits, a
@@ -157,8 +158,8 @@ impl Drop for AirLink {
 }
 
 struct TestUi {
-    /// What was offered over Bluetooth.
-    offers: Mutex<Vec<Offer>>,
+    /// What there was to choose from, each time.
+    choices: Mutex<Vec<Vec<String>>>,
     debug: Mutex<Debug>,
     hook: thp::PairingHook,
     model_one: bool,
@@ -186,16 +187,17 @@ impl Ui for TestUi {
         false
     }
 
-    fn offer(&self, what: Offer, _: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
-        println!("  offer: {what:?}");
-        self.offers.lock().unwrap().push(what.clone());
-        Ok(match what {
-            Offer::Nearby { name, more } if name != MINE => {
-                assert!(more);
-                Answer::Next
-            }
-            _ => Answer::Yes,
-        })
+    fn step(&self, what: &'static str) {
+        println!("  step: {what}");
+    }
+
+    fn choose(&self, what: Question, _: &mut dyn FnMut() -> bool) -> Result<Option<usize>, Error> {
+        let titles: Vec<String> = what.choices.into_iter().map(|c| c.title).collect();
+        println!("  choose: {titles:?}");
+        let mine = |t: &String| [MINE, AIR].contains(&t.as_str());
+        let picked = titles.iter().position(mine);
+        self.choices.lock().unwrap().push(titles);
+        Ok(picked)
     }
 
     fn wallet(&self) -> Option<Fingerprint> {
@@ -324,7 +326,7 @@ fn main() {
     let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr, radio);
     let model_one = model == "T1B1";
     let ui = TestUi {
-        offers: Mutex::default(),
+        choices: Mutex::default(),
         debug: Mutex::new(Debug {
             link: Udp::connect(&debug_addr).unwrap(),
             reader: v1::Reader::default(),
@@ -509,12 +511,8 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     let n = resumed();
     read("over Bluetooth");
     assert_eq!(resumed(), n, "no session carried over from USB");
-    let near = |name: &str, more| Offer::Nearby {
-        name: name.into(),
-        more,
-    };
-    let offers = [Offer::Look, near("Another Trezor", true), near(MINE, false)];
-    assert_eq!(*ui.offers.lock().unwrap(), offers);
+    let asked = [["Pair via cable", AIR], ["Another Trezor", MINE]];
+    assert_eq!(*ui.choices.lock().unwrap(), asked);
     read("over Bluetooth again");
     assert_eq!(resumed(), n + 1, "its session kept through disconnecting");
     let path = Keys::path(ScriptType::P2wpkh, "0/0");
@@ -528,7 +526,7 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     println!("signed over Bluetooth ({:.1}s)", t.elapsed().as_secs_f32());
     assert!(gallium_core::device::finalize(&mut psbt), "signed");
     assert_eq!(resumed(), n + 3, "one session throughout");
-    assert_eq!(*ui.offers.lock().unwrap(), offers, "asked once");
+    assert_eq!(*ui.choices.lock().unwrap(), asked, "asked once");
     trezor.emulator_unplugged(false);
     let n = resumed();
     read("over USB after Bluetooth");

@@ -1,14 +1,15 @@
 //! Finding a Trezor: plugged in, or (the Safe 7) nearby over Bluetooth.
 //!
-//! Bluetooth is only used once the user says so, or if a Trezor was used
+//! Bluetooth is only used once the user chooses it, or if a Trezor was used
 //! that way before (its name is in the pairing file): looking makes the
 //! system ask for permission the first time. A name proves nothing; what
 //! the device is, its encrypted channel (THP) shows.
 
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use gallium_hw::radio::{Radio, RadioLink, Search};
-use gallium_hw::{Answer, Error, Offer, Prompt, Ui};
+use gallium_hw::{Choice, Error, Prompt, Question, Ui};
 
 use crate::link::{Kind, Link};
 
@@ -18,6 +19,9 @@ const LOOK: Duration = Duration::from_millis(500);
 const KNOWN_FIRST: Duration = Duration::from_secs(4);
 /// How long a search goes on with a problem before it is started anew.
 const RETRY: Duration = Duration::from_secs(5);
+/// How long connecting to one used before may take before the signer says
+/// what may be needed (pairing it with the computer again).
+const SLOW: Duration = Duration::from_secs(4);
 
 /// The way to plugged in Trezors.
 pub trait Cable {
@@ -53,6 +57,43 @@ impl Link for Air {
     }
 }
 
+/// How the user connects it.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Ask,
+    Cable,
+    Air,
+}
+
+pub fn ways() -> Question {
+    let choice = |title: &str, detail: &str| Choice {
+        title: title.into(),
+        detail: detail.into(),
+    };
+    Question {
+        title: "Connect your Trezor".into(),
+        choices: vec![
+            choice("Pair via cable", "Model One, T, Safe 3, Safe 5, Safe 7"),
+            choice("Pair via Bluetooth", "Safe 7"),
+        ],
+        note: String::new(),
+    }
+}
+
+pub fn which(names: &[String]) -> Question {
+    Question {
+        title: "Which one is yours?".into(),
+        choices: names
+            .iter()
+            .map(|n| Choice {
+                title: n.clone(),
+                detail: String::new(),
+            })
+            .collect(),
+        note: "Not here? Start pairing in its menu.".into(),
+    }
+}
+
 /// The screen, told only what is new.
 struct Screen<'a> {
     ui: &'a dyn Ui,
@@ -67,21 +108,41 @@ impl Screen<'_> {
         }
     }
 
-    fn offer(&mut self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+    fn choose(
+        &mut self,
+        what: Question,
+        moot: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<usize>, Error> {
         self.shown = None;
-        self.ui.offer(what, moot)
+        self.ui.choose(what, moot)
     }
 
+    /// `known`: used before, so nothing should have to be done for it.
     fn connect(
         &mut self,
         search: Box<dyn Search>,
         device: u32,
         name: String,
+        known: bool,
     ) -> Result<Box<dyn Link>, Error> {
-        self.show(Prompt::Linking(name.clone()));
-        match search.connect(device, &|| self.ui.cancelled()) {
+        self.ui.step("Connecting");
+        self.shown = None;
+        if !known {
+            self.show(Prompt::Linking(name.clone()));
+        }
+        let start = Instant::now();
+        let ui = self.ui;
+        let screen = RefCell::new(&mut *self);
+        let cancelled = || {
+            if start.elapsed() > SLOW {
+                screen.borrow_mut().show(Prompt::Linking(name.clone()));
+            }
+            ui.cancelled()
+        };
+        let link = search.connect(device, &cancelled);
+        match link {
             Ok(link) => Ok(Box::new(Air { link, name })),
-            Err(_) if self.ui.cancelled() => Err(Error::Cancelled),
+            Err(_) if ui.cancelled() => Err(Error::Cancelled),
             Err(e) => Err(lost(e)),
         }
     }
@@ -108,31 +169,43 @@ pub fn find(
     ui: &dyn Ui,
 ) -> Result<Box<dyn Link>, Error> {
     let mut screen = Screen { ui, shown: None };
-    let mut agreed = !known.is_empty();
+    let mut way = if known.is_empty() { Way::Ask } else { Way::Air };
     // A known one is connected to without asking, once.
     let mut tried = known.is_empty();
     let mut search: Option<(Box<dyn Search>, Instant)> = None;
-    let mut passed: Vec<u32> = Vec::new();
     loop {
         if ui.cancelled() {
             return Err(Error::Cancelled);
         }
         if let Some(l) = cable.open()? {
+            ui.bluetooth(false);
             return Ok(l);
         }
-        let Some(radio) = radio.filter(|r| r.on()) else {
+        let radio = radio.filter(|r| r.on());
+        if radio.is_some() && way == Way::Ask {
+            way = match screen.choose(ways(), &mut plugged(cable))? {
+                Some(0) => Way::Cable,
+                Some(_) => Way::Air,
+                None => Way::Ask,
+            };
+            continue;
+        }
+        let Some(radio) = radio.filter(|_| way == Way::Air) else {
             search = None;
+            ui.bluetooth(false);
             screen.show(Prompt::Connect);
             std::thread::sleep(LOOK);
             continue;
         };
-        if !agreed {
-            agreed = screen.offer(Offer::Look, &mut plugged(cable))? == Answer::Yes;
-            continue;
-        }
         let Some((s, since)) = &search else {
-            passed.clear();
+            ui.bluetooth(true);
+            if !tried {
+                ui.step("Starting Bluetooth");
+            }
             search = Some((radio.look("trezor").map_err(lost)?, Instant::now()));
+            if !tried {
+                ui.step("Looking for it nearby");
+            }
             continue;
         };
         if let Some(why) = s.problem() {
@@ -150,19 +223,18 @@ pub fn find(
             let Some((s, _)) = search.take() else {
                 continue;
             };
-            match screen.connect(s, device, name) {
+            match screen.connect(s, device, name, true) {
                 // Out of reach by now, or not paired with this computer
                 // any more: the user chooses.
                 Err(Error::Device(_)) => continue,
                 r => return r,
             }
         }
-        let left: Vec<_> = found
-            .iter()
-            .filter(|d| !passed.contains(&d.device))
-            .collect();
-        let wait = !tried && since.elapsed() < KNOWN_FIRST;
-        let Some(d) = left.first().filter(|_| !wait) else {
+        if !tried && since.elapsed() < KNOWN_FIRST {
+            std::thread::sleep(LOOK / 2);
+            continue;
+        }
+        if found.is_empty() {
             // A problem shown stays until it is known to be over.
             let first = !matches!(screen.shown, Some(Prompt::Searching(Some(_))));
             if first || since.elapsed() > 2 * LOOK {
@@ -170,28 +242,16 @@ pub fn find(
             }
             std::thread::sleep(LOOK / 2);
             continue;
-        };
-        let offer = Offer::Nearby {
-            name: d.name.clone(),
-            more: left.len() > 1,
-        };
-        let device = d.device;
+        }
+        let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
         let mut plugged = plugged(cable);
-        // Asked anew when there is another to choose, or no radio.
-        let mut moot = || {
-            plugged()
-                || s.problem().is_some()
-                || s.found().iter().filter(|d| !found.contains(d)).count() > 0
-        };
-        match screen.offer(offer, &mut moot)? {
-            Answer::Yes => {
-                let name = d.name.clone();
-                if let Some((s, _)) = search.take() {
-                    return screen.connect(s, device, name);
-                }
-            }
-            Answer::Next => passed.push(device),
-            Answer::Moot => {}
+        // Asked anew when the list changes, or there is no radio.
+        let mut moot = || plugged() || s.problem().is_some() || s.found() != found;
+        let picked = screen.choose(which(&names), &mut moot)?;
+        if let Some(d) = picked.and_then(|i| found.get(i))
+            && let Some((s, _)) = search.take()
+        {
+            return screen.connect(s, d.device, d.name.clone(), false);
         }
     }
 }
@@ -277,11 +337,20 @@ mod tests {
         }
     }
 
-    /// Answers from a script (`None`: cancels); `on_prompt` acts when
-    /// something is shown.
+    #[derive(Clone, Copy)]
+    enum Pick {
+        Item(usize),
+        Moot,
+        Stop,
+    }
+    use Pick::*;
+
+    /// Answers from a script; `on_prompt` acts when something is shown.
     struct Script<'a> {
-        answers: Mutex<Vec<(Offer, Option<Answer>)>>,
-        cancelled: AtomicBool,
+        /// The choices expected, and the answer.
+        answers: Mutex<Vec<(Vec<&'static str>, Pick)>>,
+        steps: Mutex<Vec<&'static str>>,
+        bluetooth: AtomicBool,
         on_prompt: &'a (dyn Fn(&Prompt) + Sync),
     }
 
@@ -290,45 +359,59 @@ mod tests {
             (self.on_prompt)(&p);
         }
         fn cancelled(&self) -> bool {
-            self.cancelled.load(Relaxed)
+            false
         }
-        fn offer(&self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+        fn step(&self, what: &'static str) {
+            self.steps.lock().unwrap().push(what);
+        }
+        fn bluetooth(&self, on: bool) {
+            self.bluetooth.store(on, Relaxed);
+        }
+        fn choose(
+            &self,
+            what: Question,
+            moot: &mut dyn FnMut() -> bool,
+        ) -> Result<Option<usize>, Error> {
             let mut a = self.answers.lock().unwrap();
             assert!(!a.is_empty(), "not expected: {what:?}");
-            let (expected, answer) = a.remove(0);
-            assert_eq!(what, expected);
-            if answer == Some(Answer::Moot) {
-                while !moot() {
-                    std::thread::sleep(Duration::from_millis(5));
+            let (expected, pick) = a.remove(0);
+            let titles: Vec<_> = what.choices.iter().map(|c| c.title.as_str()).collect();
+            assert_eq!(titles, expected);
+            match pick {
+                Item(i) => Ok(Some(i)),
+                Stop => Err(Error::Cancelled),
+                Moot => {
+                    while !moot() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(None)
                 }
             }
-            answer.ok_or(Error::Cancelled)
         }
     }
 
-    fn nearby(name: &str, more: bool) -> Offer {
-        Offer::Nearby {
-            name: name.into(),
-            more,
-        }
-    }
+    const WAYS: [&str; 2] = ["Pair via cable", "Pair via Bluetooth"];
 
-    /// Runs `find`; the name connected to (none: by cable).
+    /// Runs `find`; the name connected to (none: by cable) and the steps.
     fn run(
         w: &W,
         known: &[&str],
-        answers: Vec<(Offer, Option<Answer>)>,
+        answers: Vec<(Vec<&'static str>, Pick)>,
         on_prompt: &(dyn Fn(&Prompt) + Sync),
-    ) -> Result<Option<String>, Error> {
+    ) -> Result<(Option<String>, Vec<&'static str>), Error> {
         let ui = Script {
             answers: Mutex::new(answers),
-            cancelled: AtomicBool::new(false),
+            steps: Mutex::default(),
+            bluetooth: AtomicBool::new(false),
             on_prompt,
         };
         let known: Vec<String> = known.iter().map(|s| s.to_string()).collect();
         let l = find(w, Some(w), &known, &ui).map(|l| l.name().map(str::to_string));
         assert!(ui.answers.lock().unwrap().is_empty(), "all asked");
-        l
+        if let Ok(name) = &l {
+            assert_eq!(ui.bluetooth.load(Relaxed), name.is_some());
+        }
+        l.map(|n| (n, ui.steps.into_inner().unwrap()))
     }
 
     fn world(nearby: &[&'static str]) -> W {
@@ -337,47 +420,77 @@ mod tests {
         W(Arc::new(w))
     }
 
-    use Answer::*;
+    /// Everything to choose fits its line on the signer.
+    #[test]
+    fn short_enough_for_the_signer() {
+        for c in ways().choices {
+            assert!(c.title.len() <= 28 && c.detail.len() <= 40, "{c:?}");
+        }
+    }
+
+    fn named(
+        name: &str,
+        steps: &[&'static str],
+    ) -> Result<(Option<String>, Vec<&'static str>), Error> {
+        Ok((Some(name.into()), steps.to_vec()))
+    }
 
     #[test]
     fn chosen_by_the_user() {
         let w = world(&["A", "B"]);
-        let got = run(
-            &w,
-            &[],
-            vec![
-                (Offer::Look, Some(Yes)),
-                (nearby("A", true), Some(Next)),
-                (nearby("B", false), Some(Yes)),
-            ],
-            &|_| {},
-        );
-        assert_eq!(got, Ok(Some("B".into())));
-        // Refused: nothing is looked for.
+        let ask = vec![(WAYS.to_vec(), Item(1)), (vec!["A", "B"], Item(1))];
+        assert_eq!(run(&w, &[], ask, &|_| {}), named("B", &["Connecting"]));
+        // Stopped, or by cable: nothing is looked for.
         let w = world(&["A"]);
-        let got = run(&w, &[], vec![(Offer::Look, None)], &|_| {});
+        let got = run(&w, &[], vec![(WAYS.to_vec(), Stop)], &|_| {});
         assert_eq!(got, Err(Error::Cancelled));
+        let got = run(&w, &[], vec![(WAYS.to_vec(), Item(0))], &|p| {
+            assert_eq!(*p, Prompt::Connect);
+            w.0.plugged.store(true, Relaxed);
+        });
+        assert_eq!(got, Ok((None, vec![])));
         assert_eq!(w.0.looks.load(Relaxed), 0);
+    }
+
+    /// One that shows up later is added to the list.
+    #[test]
+    fn the_list_follows_what_is_nearby() {
+        let w = world(&["A"]);
+        let w2 = w.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            w2.0.nearby.lock().unwrap().push("B");
+        });
+        let ask = vec![
+            (WAYS.to_vec(), Item(1)),
+            (vec!["A"], Moot),
+            (vec!["A", "B"], Item(1)),
+        ];
+        assert_eq!(run(&w, &[], ask, &|_| {}), named("B", &["Connecting"]));
+        t.join().unwrap();
     }
 
     #[test]
     fn a_known_one_is_not_asked_about() {
         let w = world(&["A", "B"]);
-        assert_eq!(run(&w, &["B"], vec![], &|_| {}), Ok(Some("B".into())));
+        let start = ["Starting Bluetooth", "Looking for it nearby"];
+        let direct = [start[0], start[1], "Connecting"];
+        assert_eq!(run(&w, &["B"], vec![], &|_| {}), named("B", &direct));
         // Unless it cannot be reached: then the user chooses.
         w.0.fails.store(true, Relaxed);
-        let ask = vec![(nearby("A", true), Some(Yes))];
-        assert_eq!(run(&w, &["B"], ask, &|_| {}), Ok(Some("A".into())));
+        let ask = vec![(vec!["A", "B"], Item(0))];
+        let steps = [start[0], start[1], "Connecting", "Connecting"];
+        assert_eq!(run(&w, &["B"], ask, &|_| {}), named("A", &steps));
         // Not there: others are offered after a while.
-        let ask = vec![(nearby("A", true), Some(Yes))];
-        assert_eq!(run(&w, &["C"], ask, &|_| {}), Ok(Some("A".into())));
+        let ask = vec![(vec!["A", "B"], Item(0))];
+        assert_eq!(run(&w, &["C"], ask, &|_| {}), named("A", &direct));
     }
 
     #[test]
     fn the_cable_goes_first() {
         let w = world(&["A"]);
         w.0.plugged.store(true, Relaxed);
-        assert_eq!(run(&w, &["A"], vec![], &|_| {}), Ok(None));
+        assert_eq!(run(&w, &["A"], vec![], &|_| {}), Ok((None, vec![])));
         assert_eq!(w.0.looks.load(Relaxed), 0);
         // Plugged in while the question is up.
         w.0.plugged.store(false, Relaxed);
@@ -386,8 +499,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
             w2.0.plugged.store(true, Relaxed);
         });
-        let ask = vec![(Offer::Look, Some(Moot))];
-        assert_eq!(run(&w, &[], ask, &|_| {}), Ok(None));
+        let ask = vec![(WAYS.to_vec(), Moot)];
+        assert_eq!(run(&w, &[], ask, &|_| {}), Ok((None, vec![])));
         t.join().unwrap();
     }
 
@@ -396,16 +509,12 @@ mod tests {
         let w = world(&["A"]);
         *w.0.problem.lock().unwrap() = Some("off".into());
         let shown = Mutex::new(Vec::new());
-        let got = run(
-            &w,
-            &[],
-            vec![(Offer::Look, Some(Yes)), (nearby("A", false), Some(Yes))],
-            &|p| {
-                shown.lock().unwrap().push(p.clone());
-                *w.0.problem.lock().unwrap() = None;
-            },
-        );
-        assert_eq!(got, Ok(Some("A".into())));
+        let ask = vec![(WAYS.to_vec(), Item(1)), (vec!["A"], Item(0))];
+        let got = run(&w, &[], ask, &|p| {
+            shown.lock().unwrap().push(p.clone());
+            *w.0.problem.lock().unwrap() = None;
+        });
+        assert_eq!(got, named("A", &["Connecting"]));
         assert_eq!(
             *shown.lock().unwrap(),
             [
@@ -419,6 +528,6 @@ mod tests {
             assert_eq!(*p, Prompt::Connect);
             w.0.plugged.store(true, Relaxed);
         });
-        assert_eq!(got, Ok(None));
+        assert_eq!(got, Ok((None, vec![])));
     }
 }

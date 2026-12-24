@@ -639,10 +639,12 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   forgets it; so does the Trezor turning off. Between calls the Safe 7 is
   let go, on either way of connecting: other programs can use it.
 - **Safe 7 over Bluetooth** (`air.rs`, macOS; `gallium-bluetooth`): with no
-  Trezor plugged in, the signer asks for the cable or, on ✓, looks for one
-  nearby; before that Bluetooth is not touched (macOS asks for permission at
-  the first search). It names each one found: ✓ uses it, ✕ goes to the next
-  or, at the last, stops. The first time, macOS and the Safe 7 ask to be
+  Trezor plugged in, the signer asks to choose: "Pair via cable" (Model
+  One, T, Safe 3, Safe 5, Safe 7) or "Pair via Bluetooth" (Safe 7); before
+  that Bluetooth is not touched (macOS asks for permission at the first
+  search). It then lists the Trezors nearby to click one, as they come and
+  go; ✕ stops. A blue light blinks at the right of the signer's page title
+  while Bluetooth is used, where NFC has its green one. The first time, macOS and the Safe 7 ask to be
   paired (the same code on both), then the 6 digits above are typed on the
   signer as over USB. Its name is kept with that pairing, and a Trezor of
   that name is connected to without asking from then on; others are offered
@@ -655,6 +657,10 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   more if that stays silent too, before it says so. If the Safe 7 has
   forgotten the Mac but not the other way round, the signer says to forget it
   in macOS's Bluetooth settings too.
+- **What it is doing**: while the signer talks to a Trezor it lists the
+  steps, ✓ those done and ▸ the one going on ("Starting Bluetooth",
+  "Resuming the encrypted channel", "Opening the wallet", "Reading its
+  accounts", …; the last seven).
 - **Firmware**: its version is read on every connection. Before 1.13.0
   (Model One) and 2.8.7 (the others) it cannot sort a multisig's keys
   (`pubkeys_order`), so the keys are sent already sorted for each address;

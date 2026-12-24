@@ -178,7 +178,6 @@ impl Trezor {
     /// `Client::root` is set) or in a new one.
     fn open<'a>(&self, ui: &'a dyn Ui) -> Result<Client<'a>, Error> {
         let link = self.link(ui)?;
-        ui.prompt(Prompt::Working);
         let pairings = store::Store(self.pairing.clone());
         let want = ui.wallet();
         let resumed = |c: &mut Client| {
@@ -196,11 +195,15 @@ impl Trezor {
             (channel, number, k.free_session(), id)
         };
         if let Some((channel, device)) = channel {
+            ui.step("Resuming the encrypted channel");
             match channel.resume(link, device, number.unwrap_or(0), ui) {
                 Ok(mut c) => {
                     match number {
                         Some(_) => resumed(&mut c),
-                        None => thp::new_session(&mut c, free)?,
+                        None => {
+                            ui.step("Opening the wallet");
+                            thp::new_session(&mut c, free)?;
+                        }
                     }
                     return Ok(c);
                 }
@@ -209,6 +212,7 @@ impl Trezor {
                 Err(_) => {}
             }
             self.kept().thp.clear();
+            ui.step("No answer: connecting again");
             return self.connect(self.link(ui)?, &pairings, ui, None);
         }
         self.kept().thp.clear();
@@ -229,8 +233,8 @@ impl Trezor {
     ) -> Result<Client<'a>, Error> {
         match connect(link, pairings, ui, self.hook(), true, id) {
             Err(e) if e == thp::silent() => {
+                ui.step("No answer: connecting again");
                 let link = self.link(ui)?;
-                ui.prompt(Prompt::Working);
                 connect(link, pairings, ui, self.hook(), true, id)
             }
             r => r,
@@ -243,6 +247,7 @@ impl Trezor {
         if c.root.is_some() {
             return Ok(());
         }
+        c.ui.step("Checking which wallet it is");
         let root = btc::root_fingerprint(c, Network::Bitcoin)?;
         c.root = Some(root);
         if let Some(want) = want.filter(|w| *w != root) {
@@ -429,11 +434,17 @@ impl Driver for Trezor {
         wanted: &[(ScriptType, u32)],
         ui: &dyn Ui,
     ) -> Result<Vec<Account>, Error> {
-        self.session(ui, |c| btc::accounts(c, network, wanted))
+        self.session(ui, |c| {
+            ui.step("Reading its accounts");
+            btc::accounts(c, network, wanted)
+        })
     }
 
     fn sign(&self, psbt: &mut Psbt, network: Network, ui: &dyn Ui) -> Result<(), Error> {
-        self.session(ui, |c| btc::sign(c, psbt, network, None))
+        self.session(ui, |c| {
+            ui.step("Sending it the transaction");
+            btc::sign(c, psbt, network, None)
+        })
     }
 
     fn show_address(
@@ -443,7 +454,10 @@ impl Driver for Trezor {
         path: &DerivationPath,
         ui: &dyn Ui,
     ) -> Result<String, Error> {
-        self.session(ui, |c| btc::show_address(c, network, script_type, path))
+        self.session(ui, |c| {
+            ui.step("Asking for the address");
+            btc::show_address(c, network, script_type, path)
+        })
     }
 
     fn sign_message(
@@ -455,12 +469,16 @@ impl Driver for Trezor {
         ui: &dyn Ui,
     ) -> Result<(u8, [u8; 64]), Error> {
         self.session(ui, |c| {
+            ui.step("Sending it the message");
             btc::sign_message(c, network, script_type, path, message)
         })
     }
 
     fn key(&self, network: Network, path: &DerivationPath, ui: &dyn Ui) -> Result<MultiKey, Error> {
-        self.session(ui, |c| btc::key(c, network, path))
+        self.session(ui, |c| {
+            ui.step("Reading its key");
+            btc::key(c, network, path)
+        })
     }
 
     fn sign_multisig(
@@ -470,7 +488,10 @@ impl Driver for Trezor {
         ms: Multisig,
         ui: &dyn Ui,
     ) -> Result<(), Error> {
-        self.session(ui, |c| btc::sign(c, psbt, network, Some(ms.policy)))
+        self.session(ui, |c| {
+            ui.step("Sending it the transaction");
+            btc::sign(c, psbt, network, Some(ms.policy))
+        })
     }
 
     fn show_multisig_address(
@@ -482,6 +503,7 @@ impl Driver for Trezor {
         ui: &dyn Ui,
     ) -> Result<String, Error> {
         self.session(ui, |c| {
+            ui.step("Asking for the address");
             btc::show_multisig_address(c, network, ms.policy, change, index)
         })
     }

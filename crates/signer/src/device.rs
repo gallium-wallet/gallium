@@ -60,6 +60,8 @@ const ENTROPY: i32 = 11;
 const BIG_QR: i32 = 12;
 /// The camera, reading a device's QR codes.
 const CAMERA: i32 = 13;
+/// Several things to pick one of.
+const CHOICE: i32 = 14;
 /// Longest plain-text code read as an answer (a signature is ~88).
 const MAX_TEXT_CODE: usize = 1024;
 /// Longest message sent to a QR device to sign: it has to fit one code.
@@ -505,18 +507,15 @@ struct HwStep {
     cancel: Arc<AtomicBool>,
     /// The driver waits for something typed here (see [`Device::hw_ask`]).
     answer: Option<std::sync::mpsc::Sender<Zeroizing<String>>>,
-    /// The driver waits for ✓ or ✕ (see [`Device::hw_offer`]).
-    offer: Option<Offered>,
+    /// The driver waits for one of its choices (see [`Device::hw_choose`]).
+    choice: Option<std::sync::mpsc::Sender<usize>>,
+    /// What it has done and, last, does now.
+    steps: Vec<&'static str>,
+    /// It is used over Bluetooth: a blue light blinks.
+    bluetooth: bool,
     /// A card on an NFC reader (it asked for one): working means reading.
     nfc: bool,
     done: OnWork,
-}
-
-/// A driver's question: ✓ sends true; ✕ sends false (the next one) if
-/// there are `more`, else it stops the call.
-struct Offered {
-    tx: std::sync::mpsc::Sender<bool>,
-    more: bool,
 }
 
 type OnScanned = Box<dyn FnOnce(&mut Device, u64, String, Vec<u8>)>;
@@ -797,6 +796,7 @@ impl Device {
         self.ui.set_page(0);
         self.ui.set_pages(ModelRc::new(VecModel::from(pages)));
         self.ui.set_led(led);
+        self.ui.set_bluetooth(false);
     }
 
     fn idle(&self) {
@@ -851,10 +851,6 @@ impl Device {
                 call,
                 step: Step::Entropy(e),
             }) => self.entropy_done(call, e),
-            Some(Flow {
-                call,
-                step: Step::Hardware(h),
-            }) if h.offer.is_some() => self.offered(call, h, true),
             Some(f) => self.flow = Some(f),
             None => {
                 self.phrase_intro = false;
@@ -863,26 +859,21 @@ impl Device {
         }
     }
 
-    /// ✓ or (with others to choose from) ✕ to a driver's question.
-    fn offered(&mut self, call: u64, mut h: Box<HwStep>, yes: bool) {
-        if let Some(o) = h.offer.take() {
-            let _ = o.tx.send(yes);
-        }
-        let page = hw_page(h.name, &gallium_hw::Prompt::Working, &h.confirm);
-        self.flow = Some(Flow {
-            call,
+    /// One of a driver's choices was picked.
+    pub fn chosen(&mut self, i: usize) {
+        if let Some(Flow {
             step: Step::Hardware(h),
-        });
-        self.show(LED_WAITING, vec![page]);
+            ..
+        }) = &mut self.flow
+            && let Some(tx) = h.choice.take()
+        {
+            let _ = tx.send(i);
+            self.hw_working();
+        }
     }
 
     pub fn rejected(&mut self) {
         match self.flow.take() {
-            // ✕ to one of several devices nearby: the next one.
-            Some(Flow {
-                call,
-                step: Step::Hardware(h),
-            }) if h.offer.as_ref().is_some_and(|o| o.more) => self.offered(call, h, false),
             Some(Flow {
                 step: Step::Working(f),
                 call,
@@ -6233,7 +6224,9 @@ private keys.",
                 confirm,
                 cancel: cancel.clone(),
                 answer: None,
-                offer: None,
+                choice: None,
+                steps: Vec::new(),
+                bluetooth: false,
                 nfc: false,
                 done: Box::new(move |d, call, r| {
                     let r = *r
@@ -6284,7 +6277,7 @@ private keys.",
             return;
         }
         let name = h.name;
-        h.offer = None;
+        h.choice = None;
         h.answer = Some(tx);
         let page = match what {
             Ask::PinGrid => Page {
@@ -6319,37 +6312,84 @@ private keys.",
         };
         self.ui.set_password(SharedString::new());
         self.show(LED_ALERT, vec![page]);
+        self.bluetooth_light();
         self.bring_to_front();
     }
 
-    /// A driver has a yes or no question: ✓ or ✕ goes to `tx` (dropped,
-    /// the driver gives up, if the call is no longer running).
-    pub fn hw_offer(
-        &mut self,
-        call: u64,
-        what: gallium_hw::Offer,
-        tx: std::sync::mpsc::Sender<bool>,
-    ) {
-        let page = match &mut self.flow {
+    /// The driver call `call`, if it is the one running.
+    fn hw_running(&mut self, call: u64) -> Option<&mut HwStep> {
+        match &mut self.flow {
             Some(Flow {
                 call: c,
                 step: Step::Hardware(h),
-            }) if *c == call => {
-                h.offer = Some(Offered {
-                    tx,
-                    more: matches!(what, gallium_hw::Offer::Nearby { more: true, .. }),
-                });
-                offer_page(h.name, &what)
-            }
-            _ => return,
+            }) if *c == call => Some(h),
+            _ => None,
+        }
+    }
+
+    /// A driver has the user pick one of several: its place goes to `tx`
+    /// (dropped, the driver gives up, if the call is no longer running).
+    pub fn hw_choose(
+        &mut self,
+        call: u64,
+        what: &gallium_hw::Question,
+        tx: std::sync::mpsc::Sender<usize>,
+    ) {
+        let Some(h) = self.hw_running(call) else {
+            return;
         };
-        self.show(LED_ALERT, vec![page]);
+        h.choice = Some(tx);
+        self.show(LED_ALERT, vec![choice_page(what)]);
+        self.bluetooth_light();
+    }
+
+    /// What a driver does now, added to the list shown while it works.
+    pub fn hw_step(&mut self, call: u64, what: &'static str) {
+        let Some(h) = self.hw_running(call) else {
+            return;
+        };
+        if h.steps.last() != Some(&what) {
+            h.steps.push(what);
+        }
+        h.choice = None;
+        self.hw_working();
+    }
+
+    pub fn hw_bluetooth(&mut self, call: u64, on: bool) {
+        if let Some(h) = self.hw_running(call) {
+            h.bluetooth = on;
+            self.bluetooth_light();
+        }
+    }
+
+    /// The page while the driver works.
+    fn hw_working(&mut self) {
+        let Some(Flow {
+            step: Step::Hardware(h),
+            ..
+        }) = &self.flow
+        else {
+            return;
+        };
+        let led = if h.nfc { LED_READING } else { LED_WAITING };
+        self.show(led, vec![working_page(h.name, &h.steps)]);
+        self.bluetooth_light();
+    }
+
+    /// The blue light, as the running driver call has it ([`Device::show`]
+    /// turns it off).
+    fn bluetooth_light(&self) {
+        let on = matches!(
+            &self.flow,
+            Some(Flow { step: Step::Hardware(h), .. }) if h.bluetooth
+        );
+        self.ui.set_bluetooth(on);
     }
 
     /// A driver's prompt, for the call it belongs to (if still running).
     pub fn hw_prompt(&mut self, call: u64, p: gallium_hw::Prompt) {
         use gallium_hw::Prompt;
-        let (page, nfc) = match &mut self.flow {
+        let page = match &mut self.flow {
             Some(Flow {
                 call: c,
                 step: Step::Hardware(h),
@@ -6360,8 +6400,11 @@ private keys.",
                 ) {
                     h.nfc = true;
                 }
-                h.offer = None;
-                (hw_page(h.name, &p, &h.confirm), h.nfc)
+                h.choice = None;
+                if p == Prompt::Working {
+                    return self.hw_working();
+                }
+                hw_page(h.name, &p, &h.confirm)
             }
             _ => return,
         };
@@ -6369,11 +6412,10 @@ private keys.",
             // Still looking for the right card after another one.
             Prompt::Tap | Prompt::Delay(_) | Prompt::WrongCard(_) => LED_READING,
             Prompt::Searching(None) => LED_WAITING,
-            Prompt::Working if nfc => LED_READING,
-            Prompt::Working => LED_WAITING,
             _ => LED_ALERT,
         };
         self.show(led, vec![page]);
+        self.bluetooth_light();
     }
 
     /// Shows an address of a USB-device wallet on the device, to compare.
@@ -6565,7 +6607,7 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
         Prompt::Searching(None) => text(
             "BLUETOOTH",
             &format!("Looking for {name}"),
-            "Turn on its Bluetooth.\nThe first time, start\npairing in its menu.\nA cable works too.\n✕ stops.",
+            "Unlock it. The first time,\nstart pairing in its menu.\n\nA cable works too.\n✕ stops.",
         ),
         Prompt::Searching(Some(why)) => warn(text(
             "BLUETOOTH",
@@ -6602,7 +6644,7 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
             "Pairing code",
             &format!("{code}\n\nThe same code on {name}?\nThen confirm there."),
         ),
-        Prompt::Working => text("DEVICE", "…", &format!("Talking to {name}…")),
+        Prompt::Working => working_page(name, &[]),
         Prompt::Confirm => text("CONFIRM", &format!("On {name}"), confirm),
         Prompt::NoReader => text(
             "NFC",
@@ -6632,24 +6674,49 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
     }
 }
 
-/// The screen for a driver's question (see [`gallium_hw::Offer`]).
-pub fn offer_page(name: &str, what: &gallium_hw::Offer) -> Page {
-    use gallium_hw::Offer;
-    match what {
-        Offer::Look => text(
-            "CONNECT",
-            &format!("Plug in {name}"),
-            "Connect it with its\nUSB cable.\n\n✓ looks for a Safe 7\nover Bluetooth. ✕ stops.",
-        ),
-        Offer::Nearby { name: device, more } => text(
-            "BLUETOOTH",
-            device,
-            if *more {
-                "is nearby. Is it yours?\n\n✓ uses it.\n✕ shows the next one."
-            } else {
-                "is nearby. Is it yours?\n\n✓ uses it.\n✕ stops."
-            },
-        ),
+/// Most steps listed at once, the last ones.
+const STEPS: usize = 7;
+
+/// The screen while a driver works: what it has done and does now.
+pub fn working_page(name: &str, steps: &[&str]) -> Page {
+    let from = steps.len().saturating_sub(STEPS);
+    let shown = &steps[from..];
+    // Lines of one width (no-break spaces), as the page centers them.
+    let width = shown.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+    let lines: Vec<String> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mark = if i + 1 == shown.len() { '▸' } else { '✓' };
+            let pad = "\u{a0}".repeat(width - s.chars().count());
+            format!("{mark} {s}{pad}")
+        })
+        .collect();
+    if lines.is_empty() {
+        return text("DEVICE", "…", &format!("Talking to {name}…"));
+    }
+    text(
+        "DEVICE",
+        &format!("Talking to {name}"),
+        &format!("\n{}", lines.join("\n")),
+    )
+}
+
+/// The screen for a driver's question.
+pub fn choice_page(q: &gallium_hw::Question) -> Page {
+    let choices: Vec<crate::Choice> = q
+        .choices
+        .iter()
+        .map(|c| crate::Choice {
+            title: c.title.as_str().into(),
+            detail: c.detail.as_str().into(),
+        })
+        .collect();
+    Page {
+        big: q.title.as_str().into(),
+        body: q.note.as_str().into(),
+        choices: ModelRc::new(VecModel::from(choices)),
+        ..page(CHOICE, "CHOOSE")
     }
 }
 

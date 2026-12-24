@@ -251,6 +251,7 @@ pub fn open<'a>(
         },
         ..Default::default()
     };
+    ui.step("Starting an encrypted channel");
     let kind = link.kind();
     let name = link.name().map(str::to_string);
     let mut lookup = Lookup {
@@ -302,6 +303,7 @@ pub fn open<'a>(
         // A credential was taken: the user confirms the connection.
         Some(true) if lookup.used.is_some() => {
             client.button = Prompt::Allow;
+            ui.step("Showing it our pairing");
             channel(&mut client).at_once(true);
             client.call::<proto::Empty>(
                 ty::THP_END_REQUEST,
@@ -350,6 +352,7 @@ fn pair(
         ));
     }
     client.button = Prompt::Allow;
+    client.ui.step("Asking it to pair");
     channel(client).at_once(true);
     client.call::<proto::Empty>(
         ty::THP_PAIRING_REQUEST,
@@ -395,6 +398,7 @@ fn pair(
         return Err(Error::Device("the pairing code has 6 digits".into()));
     }
     client.prompt(Prompt::Working);
+    client.ui.step("Checking the pairing code");
     let (host_public, shared) = cpace::cpace(code.as_bytes(), &hh, &trezor_public, &random32())
         .ok_or_else(|| Error::Device("Trezor: bad pairing key".into()))?;
     let secret: proto::ThpCodeEntrySecret = client.call(
@@ -419,6 +423,7 @@ fn pair(
         ));
     }
 
+    client.ui.step("Keeping the pairing");
     let issued: proto::ThpCredentialResponse = client.call(
         ty::THP_CREDENTIAL_REQUEST,
         &proto::ThpCredentialRequest {
@@ -445,6 +450,7 @@ fn pair(
 /// Reads the features (no seed needed) and opens a wallet session. Without `wallet`, a
 /// device with no seed stays in the seedless session.
 fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
+    client.ui.step("Reading its firmware version");
     channel(client).at_once(true);
     let features: proto::Features =
         client.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
@@ -453,6 +459,7 @@ fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
     if client.device.features.initialized != Some(true) {
         return Ok(());
     }
+    client.ui.step("Opening the wallet");
     new_session(client, 1)
 }
 

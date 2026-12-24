@@ -51,5 +51,18 @@ Steps:
    Bluetooth works without an entitlement when signed with Developer ID.
 6. The author's Safe 7: pair, reconnect, receive and spend, before a
    release.
-7. Then Linux and Windows (each with its own pairing code), and the
+   First run 2026-12-24 (`HARDWARE.md`): works, but the first try after a
+   new pairing with the Mac got stuck; to be found and fixed.
+7. Asked by the author 2026-12-24, after that run:
+   - The way to connect is chosen outright, "Pair via cable (Model One, T,
+     Safe 3, Safe 5, Safe 7)" or "Pair via Bluetooth (Safe 7)", instead of
+     the signer turning to Bluetooth by itself; and no going through the
+     Trezors nearby with ✕, which is confusing.
+   - The wizard's Details step says more for every kind of wallet: the
+     connections there are, what is supported.
+   - "Talking to Trezor" says what is going on, step by step (starting the
+     Bluetooth program, the secure channel, …).
+   - A blinking blue light while Bluetooth is used, where the green one
+     blinks for NFC.
+8. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

@@ -33,7 +33,7 @@ fn session() -> (Arc<Radio>, Client, Receiver<Incoming<Call>>) {
         m => drop(tx.send(m)),
     });
     let _ = outbox.set(out);
-    let mut client = Client::with_radio(ar, aw, || start(Path::new(EXE)));
+    let mut client = Client::with_radio(ar, aw, |w| start(Path::new(EXE), w));
     client.hello("test").unwrap();
     assert!(matches!(
         rx.recv_timeout(Duration::from_secs(5)),
@@ -83,6 +83,14 @@ fn locked_down() {
     assert!(text.contains("on       Network"), "{text}");
     assert!(text.contains("on       Other programs"), "{text}");
     // Anything else on the command line does not run it.
-    let out = std::process::Command::new(EXE).output().unwrap();
-    assert_eq!(out.status.code(), Some(2));
+    for bad in [
+        &[][..],
+        &["--pipe", "--window"],
+        &["--pipe", "Paper"],
+        &["--pipe", "--window", "Paper", "more"],
+        &["--window", "Paper"],
+    ] {
+        let out = std::process::Command::new(EXE).args(bad).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{bad:?}");
+    }
 }

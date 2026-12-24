@@ -136,6 +136,9 @@ pub enum ToRadio {
     Disconnect { link: u32 },
     /// Bluetooth is not needed any more: the app ends the program.
     Off,
+    /// For the app: from its next start `gallium-bluetooth` shows its small
+    /// window, in this skin of the signer's (by name), or none.
+    Window { skin: Option<Text> },
 }
 
 /// Whether the radio can be used.
@@ -182,6 +185,9 @@ pub enum FromRadio {
         link: u32,
         why: Text,
     },
+    /// The user closed everything in `gallium-bluetooth`'s window: it ends,
+    /// and is not wanted again until they start something new.
+    Closed,
     /// From the app: `gallium-bluetooth` could not be started, or ended.
     Gone {
         why: Text,
@@ -217,9 +223,13 @@ pub type Started = (
 );
 
 /// Starts `gallium-bluetooth` at `exe`, as a process of its own standing
-/// (see `gallium_harden::spawn`).
-pub fn start(exe: &Path) -> io::Result<Started> {
-    let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &["--pipe"])?;
+/// (see `gallium_harden::spawn`), with its window in skin `window`, if any.
+pub fn start(exe: &Path, window: Option<&str>) -> io::Result<Started> {
+    let mut args = vec!["--pipe"];
+    if let Some(skin) = window {
+        args.extend(["--window", skin]);
+    }
+    let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &args)?;
     Ok((
         Box::new(pipes.stdout),
         Box::new(pipes.stdin),
@@ -252,11 +262,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Starts the program, with its window in a skin or without.
+type Start = dyn FnMut(Option<&str>) -> io::Result<Started> + Send;
+
 /// The app's part: starts `gallium-bluetooth` when the signer first scans,
 /// passes messages both ways, ends it when the signer has no more use for
 /// it. It looks into no packet.
 pub struct Relay {
-    start: Box<dyn FnMut() -> io::Result<Started> + Send>,
+    start: Box<Start>,
+    /// The skin of its window, if it shows one.
+    window: Option<Text>,
     signer: Caller,
     slot: Slot,
 }
@@ -264,9 +279,10 @@ pub struct Relay {
 impl Relay {
     pub(crate) fn new(
         signer: Caller,
-        start: impl FnMut() -> io::Result<Started> + Send + 'static,
+        start: impl FnMut(Option<&str>) -> io::Result<Started> + Send + 'static,
     ) -> Relay {
         Relay {
+            window: None,
             start: Box::new(start),
             signer,
             slot: Slot::default(),
@@ -279,6 +295,10 @@ impl Relay {
 
     /// A message from the signer.
     pub(crate) fn handle(&mut self, msg: ToRadio) {
+        if let ToRadio::Window { skin } = msg {
+            self.window = skin;
+            return;
+        }
         if msg == ToRadio::Off {
             drop(lock(&self.slot).take());
             return;
@@ -308,7 +328,7 @@ impl Relay {
     }
 
     fn run(&mut self) -> io::Result<()> {
-        let (r, w, guard) = (self.start)()?;
+        let (r, w, guard) = (self.start)(self.window.as_ref().map(Text::as_str))?;
         // A slot of its own: what an earlier one still sends goes nowhere.
         let slot: Slot = Arc::new(Mutex::new(Some(Running {
             out: Some(spawn_writer(w)),
@@ -373,6 +393,11 @@ struct Inner {
     used: bool,
     status: Status,
     gone: Option<String>,
+    /// The user closed it in its window, in this scan.
+    closed: bool,
+    /// The skin of its window, if it is to show one, and as last told.
+    window: Option<Text>,
+    told: Option<Text>,
     scan: u32,
     found: Vec<Found>,
     link: Option<Connection>,
@@ -401,6 +426,7 @@ pub struct Radio {
     changed: Condvar,
 }
 
+const CLOSED: &str = "Bluetooth was closed in its window";
 const TURNED_OFF: &str = "Bluetooth is turned off in the signer's Settings (Devices)";
 
 impl Radio {
@@ -421,6 +447,18 @@ impl Radio {
             self.off();
         }
         lock(&self.inner).allowed = on;
+    }
+
+    /// Whether `gallium-bluetooth` shows its window from its next start, in
+    /// the signer's skin of this name.
+    pub fn window(&self, skin: Option<&str>) {
+        lock(&self.inner).window = skin.map(Text::tame);
+    }
+
+    /// Whether the user closed it in its window since the last
+    /// [`Radio::scan`]: it is not to be started again on its own.
+    pub fn closed(&self) -> bool {
+        lock(&self.inner).closed
     }
 
     /// Bluetooth is not needed any more: ends the connection and the
@@ -462,8 +500,14 @@ impl Radio {
         i.scan = i.scan.wrapping_add(1);
         i.found.clear();
         i.gone = None;
+        i.closed = false;
         i.used = true;
         let scan = i.scan;
+        if i.told != i.window {
+            i.told = i.window.clone();
+            let skin = i.window.clone();
+            (self.send)(ToRadio::Window { skin });
+        }
         if !(self.send)(ToRadio::Scan { scan }) {
             return Err("Gallium is closed".into());
         }
@@ -480,6 +524,9 @@ impl Radio {
         let i = lock(&self.inner);
         if !i.allowed {
             return Some(TURNED_OFF.into());
+        }
+        if i.closed {
+            return Some(CLOSED.into());
         }
         if let Some(why) = &i.gone {
             return Some(format!("Bluetooth does not work: {why}"));
@@ -608,6 +655,11 @@ impl Radio {
                 if i.current(link).is_some() {
                     i.end(why.as_str());
                 }
+            }
+            FromRadio::Closed => {
+                i.found.clear();
+                i.end(CLOSED);
+                i.closed = true;
             }
             FromRadio::Gone { why } => {
                 i.found.clear();

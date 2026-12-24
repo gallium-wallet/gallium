@@ -1,0 +1,160 @@
+// The window of gallium-bluetooth: the signer's look and width, a fifth of
+// its height. What is connected, a light for every packet, and an X that ends
+// it all.
+import { Skin } from "../../signer/ui/skin.slint";
+import "../../gui/ui/fonts/DejaVuSansMono.ttf";
+import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
+
+export { Skin }
+
+export component BluetoothWindow inherits Window {
+    title: "Gallium Bluetooth";
+    no-frame: true;
+    background: transparent;
+    always-on-top: true;
+    width: 340px;
+    height: 112px;
+    in property <Skin> skin;
+    // The devices connected, by the name they give themselves.
+    in property <[string]> devices;
+    // What goes on otherwise.
+    in property <string> status;
+    // One more with every packet, either way.
+    in property <int> packets;
+    // Looking or connecting: the light blinks by itself.
+    in property <bool> busy;
+    callback close-all();
+    callback start-drag();
+    property <bool> lit;
+    changed packets => { root.lit = true; }
+
+    Timer {
+        interval: root.busy ? 400ms : 90ms;
+        running: root.busy || root.lit;
+        triggered => { root.lit = root.busy && !root.lit; }
+    }
+
+    Rectangle {
+        border-radius: min(root.skin.radius, 24px);
+        background: @linear-gradient(180deg, root.skin.body-top 0%, root.skin.body-bottom 100%);
+        border-width: 1px;
+        border-color: root.skin.edge;
+
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.start-drag();
+                }
+            }
+        }
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            border-radius: parent.border-radius - 2px;
+            border-width: 1px;
+            border-color: root.skin.rim;
+        }
+
+        // The light.
+        Rectangle {
+            x: 26px;
+            y: 18px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            background: #3d8bfd;
+            opacity: root.lit ? 1 : root.devices.length > 0 ? 0.45 : 0.2;
+            drop-shadow-blur: root.lit ? 7px : 0px;
+            drop-shadow-color: #3d8bfd;
+        }
+        Text {
+            x: 44px;
+            y: 14px;
+            text: "BLUETOOTH";
+            color: root.skin.label;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 4px;
+        }
+
+        // Ends everything.
+        Rectangle {
+            x: parent.width - self.width - 20px;
+            y: 11px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: x-ta.pressed ? root.skin.button-bottom : x-ta.has-hover ? #e5484d : root.skin.button-top;
+            border-width: 1px;
+            border-color: root.skin.button-edge;
+            Path {
+                width: 8px;
+                height: 8px;
+                viewbox-width: 8;
+                viewbox-height: 8;
+                stroke: x-ta.has-hover ? white : root.skin.button-ink;
+                stroke-width: 1.6px;
+                commands: "M 1 1 L 7 7 M 7 1 L 1 7";
+            }
+            x-ta := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: "Close all Bluetooth connections";
+                clicked => { root.close-all(); }
+            }
+        }
+
+        // The screen.
+        Rectangle {
+            x: 18px;
+            y: 42px;
+            width: parent.width - 36px;
+            height: parent.height - 56px;
+            border-radius: 10px;
+            background: root.skin.bezel;
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                border-radius: 7px;
+                background: root.skin.screen;
+                clip: true;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: center;
+                    spacing: 3px;
+                    for d in root.devices: HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: d;
+                            color: root.skin.ink;
+                            font-family: "DejaVu Sans Mono";
+                            font-size: 13px;
+                            font-weight: 700;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: "connected";
+                            color: root.skin.accent;
+                            font-family: "DejaVu Sans Mono";
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.devices.length == 0: Text {
+                        text: root.status;
+                        color: root.skin.dim;
+                        font-family: "DejaVu Sans Mono";
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

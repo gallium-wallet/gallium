@@ -19,7 +19,9 @@ const SIGNER_PROFILE: &str = "\
 
 /// `gallium-bluetooth`: everything is denied but what CoreBluetooth needs
 /// (its daemon, and the one that asks the user) and what every process does
-/// (`system.sb`). No files of the user's, no network, no programs.
+/// (`system.sb`). No files of the user's, no network, no programs: not
+/// through RunningBoard either, which `system.sb` allows and which opens an
+/// application for whoever asks.
 const BLUETOOTH_PROFILE: &str = r#"
 (version 1)
 (deny default)
@@ -34,6 +36,18 @@ const BLUETOOTH_PROFILE: &str = r#"
 (deny network*)
 (deny process-exec*)
 (deny process-fork)
+(deny lsopen)
+(deny mach-lookup (global-name "com.apple.runningboard"))
+"#;
+
+/// What it needs besides to show a window: the window server, the graphics
+/// hardware, and to be an application at all.
+const WINDOW_RULES: &str = r#"
+(system-graphics)
+(allow mach-lookup (global-name
+  "com.apple.windowserver.active"
+  "com.apple.windowmanager.server"
+  "com.apple.coreservices.launchservicesd"))
 "#;
 
 unsafe extern "C" {
@@ -56,9 +70,38 @@ pub fn sandbox() -> Result<(), String> {
     apply(text)
 }
 
-/// Applies [`BLUETOOTH_PROFILE`] to this process.
-pub fn bluetooth_sandbox() -> Result<(), String> {
-    apply(BLUETOOTH_PROFILE.into())
+/// Applies [`BLUETOOTH_PROFILE`] to this process, for one with a `window`
+/// [`WINDOW_RULES`] too.
+pub fn bluetooth_sandbox(window: bool) -> Result<(), String> {
+    if !window {
+        return apply(BLUETOOTH_PROFILE.into());
+    }
+    let own = own_files()?;
+    apply(format!(
+        "{BLUETOOTH_PROFILE}{WINDOW_RULES}(allow file-read* (subpath \"{own}\"))\n"
+    ))
+}
+
+/// The app bundle this program is in, else the program itself, as text for
+/// a profile: AppKit reads its own.
+fn own_files() -> Result<String, String> {
+    let exe = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map_err(|e| e.to_string())?;
+    let own = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .unwrap_or(&exe);
+    let own = own.to_str().ok_or("the program's path is not text")?;
+    quoted(own)
+}
+
+/// `path` for between quotes in a profile, where it could not end them.
+fn quoted(path: &str) -> Result<String, String> {
+    if path.chars().any(char::is_control) {
+        return Err("the program's path has control characters".into());
+    }
+    Ok(path.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn apply(profile: String) -> Result<(), String> {

@@ -1,0 +1,28 @@
+// What a skin is: all there is to draw the signer and the window of
+// gallium-bluetooth in it.
+export struct Skin {
+    name: string,
+    model: string,
+    // Room behind the device.
+    desk: color,
+    // Body: gradient top to bottom, outline, inner rim light.
+    body-top: color,
+    body-bottom: color,
+    edge: color,
+    rim: color,
+    radius: length,
+    // Engraved text and the status light.
+    label: color,
+    // Screen: glass background, text, secondary text, accent, warning.
+    bezel: color,
+    screen: color,
+    ink: color,
+    dim: color,
+    accent: color,
+    warn: color,
+    // Physical buttons.
+    button-top: color,
+    button-bottom: color,
+    button-edge: color,
+    button-ink: color,
+}

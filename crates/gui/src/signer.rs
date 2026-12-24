@@ -198,14 +198,14 @@ fn locate(program: &str, bundle: &str, var: &str) -> Result<PathBuf, String> {
 }
 
 /// Starts the program that uses Bluetooth.
-fn start_radio() -> std::io::Result<gallium_pipe::radio::Started> {
+fn start_radio(window: Option<&str>) -> std::io::Result<gallium_pipe::radio::Started> {
     let exe = locate(
         "gallium-bluetooth",
         "Gallium Bluetooth.app",
         "GALLIUM_BLUETOOTH",
     )
     .map_err(std::io::Error::other)?;
-    gallium_pipe::radio::start(&exe)
+    gallium_pipe::radio::start(&exe, window)
 }
 
 fn gone(message: &str) -> Response {

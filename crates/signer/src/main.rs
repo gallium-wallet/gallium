@@ -21,6 +21,7 @@ mod seed_entry;
 mod settings;
 #[cfg(feature = "screenshot")]
 mod shot;
+mod skin_choice;
 mod skins;
 mod slip39;
 mod vault;

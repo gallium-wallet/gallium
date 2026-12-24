@@ -11,7 +11,8 @@
 //! | No core dumps | `RLIMIT_CORE` 0 | `RLIMIT_CORE` 0 | – |
 //!
 //! `gallium-bluetooth` gets what the signer gets, and on macOS a stricter
-//! profile: all is denied but Bluetooth, the user's files too.
+//! profile: all is denied but Bluetooth, the user's files too (and drawing,
+//! when it shows its window).
 //!
 //! Sandboxes are inherited by child processes, and the app starts the
 //! signer, so the app itself gets no file or network sandbox here.
@@ -55,6 +56,8 @@ pub enum Role {
     /// `gallium-bluetooth`: the radio; no keys, no network, no programs,
     /// and on macOS no files of the user's.
     Bluetooth,
+    /// The same with a window: on macOS its sandbox lets it draw one.
+    BluetoothWindow,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -140,7 +143,8 @@ pub fn lock_down(role: Role) {
         }
         match role {
             Role::Signer => applied("sandbox", macos::sandbox()),
-            Role::Bluetooth => applied("sandbox", macos::bluetooth_sandbox()),
+            Role::Bluetooth => applied("sandbox", macos::bluetooth_sandbox(false)),
+            Role::BluetoothWindow => applied("sandbox", macos::bluetooth_sandbox(true)),
             Role::App => {}
         }
     }
@@ -171,7 +175,7 @@ pub fn self_check(role: Role) -> Vec<Check> {
         out.push(programs_check());
     }
     #[cfg(target_os = "macos")]
-    if role == Role::Bluetooth {
+    if matches!(role, Role::Bluetooth | Role::BluetoothWindow) {
         out.push(files_check());
     }
     out.push(debug_check());

@@ -1,35 +1,11 @@
 // Gallium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
 import { ScrollView, ListView, LineEdit, TextEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
+import { Skin } from "skin.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
 import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
 
-export struct Skin {
-    name: string,
-    model: string,
-    // Room behind the device.
-    desk: color,
-    // Body: gradient top to bottom, outline, inner rim light.
-    body-top: color,
-    body-bottom: color,
-    edge: color,
-    rim: color,
-    radius: length,
-    // Engraved text and the status light.
-    label: color,
-    // Screen: glass background, text, secondary text, accent, warning.
-    bezel: color,
-    screen: color,
-    ink: color,
-    dim: color,
-    accent: color,
-    warn: color,
-    // Physical buttons.
-    button-top: color,
-    button-bottom: color,
-    button-edge: color,
-    button-ink: color,
-}
+export { Skin }
 
 // One screen of a request. `kind`:
 // 0 text, 1 amount, 2 address, 3 seed word, 4 hold-to-confirm,

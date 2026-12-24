@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use crate::table::{KINDS, Kind};
+use crate::window::Show;
 
 /// To connect, and to list what the device offers.
 const CONNECT: Duration = Duration::from_secs(20);
@@ -28,29 +29,61 @@ const WRITE: Duration = Duration::from_secs(10);
 /// To disconnect.
 const DISCONNECT: Duration = Duration::from_secs(3);
 
-pub fn run() {
+/// Ends every connection and the program, as the user says in its window.
+#[derive(Clone)]
+pub struct Kill {
+    asked: mpsc::UnboundedSender<ToRadio>,
+    out: Outbox<FromRadio>,
+}
+
+impl Kill {
+    /// Returns at once. The system drops the connections with the program,
+    /// should the device not be told in time.
+    pub fn all(&self) {
+        self.out.send(FromRadio::Closed);
+        let _ = self.asked.send(ToRadio::Off);
+        let out = self.out.clone();
+        std::thread::spawn(move || {
+            out.flush(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_secs(1));
+            std::process::exit(0);
+        });
+    }
+}
+
+/// Starts to listen to the app. The work itself is in the second part, to be
+/// run where there is a thread for it.
+pub fn start() -> (Kill, impl FnOnce(Show) + Send + 'static) {
     let (tx, rx) = mpsc::unbounded_channel();
+    let asked = tx.clone();
     let out = serve(std::io::stdin(), std::io::stdout(), move |m| {
         let end = !matches!(m, Incoming::Msg(ref m) if *m != ToRadio::Off);
         if let Incoming::Msg(m) = m {
             let _ = tx.send(m);
         }
         if end {
-            // Dropping `tx` ends the loop below, unless it waits for the
-            // system: then it ends here.
+            // Ends the loop below, unless it waits for the system: then it
+            // ends here.
             let _ = tx.send(ToRadio::Off);
             std::thread::sleep(DISCONNECT + Duration::from_secs(1));
             std::process::exit(0);
         }
     });
-    match tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    {
-        Ok(rt) => rt.block_on(work(rx, out.clone())),
-        Err(e) => eprintln!("gallium-bluetooth: {e}"),
-    }
-    out.flush(Duration::from_secs(1));
+    let kill = Kill {
+        asked,
+        out: out.clone(),
+    };
+    let run = move |show| {
+        match tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+        {
+            Ok(rt) => rt.block_on(work(rx, out.clone(), show)),
+            Err(e) => eprintln!("gallium-bluetooth: {e}"),
+        }
+        out.flush(Duration::from_secs(1));
+    };
+    (kill, run)
 }
 
 /// The computer's radio, from the first scan on.
@@ -134,7 +167,7 @@ async fn event(radio: &mut Option<Radio>) -> Option<CentralEvent> {
     }
 }
 
-async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio>) {
+async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio>, show: Show) {
     let mut radio: Option<Radio> = None;
     let mut found: Vec<Found> = Vec::new();
     // The scan going on, if any, and the last one's number.
@@ -148,11 +181,13 @@ async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio
                 Some(ToRadio::Scan { scan }) => {
                     found.clear();
                     scan_no = scan;
+                    show.status("Looking for devices".into(), true);
                     if radio.is_none() {
                         match Radio::new().await {
                             Ok(r) => radio = Some(r),
                             Err(status) => {
                                 out.send(FromRadio::Status { status });
+                                show.status("Bluetooth cannot be used".into(), false);
                                 continue;
                             }
                         }
@@ -180,7 +215,16 @@ async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio
                         let _ = r.adapter.stop_scan().await;
                     }
                     match r.adapter.peripheral(&f.id).await {
-                        Ok(p) => link = Some(open(p, r.adapter.clone(), f.kind, id, out.clone())),
+                        Ok(p) => {
+                            let to = To {
+                                id,
+                                kind: f.kind,
+                                name: f.name.as_str().into(),
+                                out: out.clone(),
+                                show: show.clone(),
+                            };
+                            link = Some(open(p, r.adapter.clone(), to));
+                        }
                         Err(e) => ended(&out, id, &e.to_string()),
                     }
                 }
@@ -189,6 +233,8 @@ async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio
                         let _ = l.packets.send(data);
                     }
                 }
+                // The app's.
+                Some(ToRadio::Window { .. }) => {}
                 Some(ToRadio::Disconnect { link: id }) => {
                     if let Some(l) = link.take_if(|l| l.id == id) {
                         l.end().await;
@@ -213,6 +259,10 @@ async fn work(mut asked: mpsc::UnboundedReceiver<ToRadio>, out: Outbox<FromRadio
                 ) if scanning => {
                     if let Some(r) = &radio {
                         seen(&r.adapter, id, scan_no, &mut found, &out).await;
+                        if !found.is_empty() {
+                            let n = found.len();
+                            show.status(format!("Looking for devices: {n} nearby"), true);
+                        }
                     }
                 }
                 Some(_) => {}
@@ -278,26 +328,32 @@ async fn seen(
     });
 }
 
-/// Starts connection `id` to `p`.
-fn open(
-    p: Peripheral,
-    adapter: Adapter,
-    kind: &'static Kind,
+/// A connection being made: its number, to what, and who hears of it.
+struct To {
     id: u32,
+    kind: &'static Kind,
+    name: String,
     out: Outbox<FromRadio>,
-) -> Link {
+    show: Show,
+}
+
+/// Starts a connection to `p`.
+fn open(p: Peripheral, adapter: Adapter, to: To) -> Link {
+    let id = to.id;
     let (packets, mut to_device) = mpsc::unbounded_channel();
     let (stop, stopped) = oneshot::channel();
     let task = tokio::spawn(async move {
+        to.show.status(format!("Connecting to {}", to.name), true);
         let why = tokio::select! {
-            r = talk(&p, &adapter, kind, id, &mut to_device, &out) => match r {
+            r = talk(&p, &adapter, &to, &mut to_device) => match r {
                 Ok(()) => "the device disconnected".into(),
                 Err(e) => e,
             },
             _ = stopped => "disconnected".into(),
         };
         let _ = timeout(DISCONNECT, p.disconnect()).await;
-        ended(&out, id, explained(&why));
+        to.show.status("Nothing is connected".into(), false);
+        ended(&to.out, id, explained(&why));
     });
     Link {
         id,
@@ -335,11 +391,10 @@ async fn within<T>(
 async fn talk(
     p: &Peripheral,
     adapter: &Adapter,
-    kind: &'static Kind,
-    link: u32,
+    to: &To,
     to_device: &mut mpsc::UnboundedReceiver<Packet>,
-    out: &Outbox<FromRadio>,
 ) -> Result<(), String> {
+    let (kind, link, out, show) = (to.kind, to.id, &to.out, &to.show);
     let mut events = adapter.events().await.map_err(|e| e.to_string())?;
     within(CONNECT, "connecting", p.connect()).await?;
     let id = p.id();
@@ -364,6 +419,7 @@ async fn talk(
             .await
             .map_err(|_| "it was not paired with this computer")?;
         out.send(FromRadio::Linked { link });
+        show.connected(to.name.clone());
         // Both ways at once: a slow write must not hold up what arrives.
         let from = async {
             while let Some(n) = packets.next().await {
@@ -372,10 +428,11 @@ async fn talk(
                 }
                 let data = Packet::new(&n.value).ok_or("a bad packet from the device")?;
                 out.send(FromRadio::Packet { link, data });
+                show.packet();
             }
             Ok(())
         };
-        let to = async {
+        let sent = async {
             let how = if kind.acknowledged {
                 WriteType::WithResponse
             } else {
@@ -386,10 +443,11 @@ async fn talk(
                     return Err("a packet of the wrong length".into());
                 }
                 within(WRITE, "sending", p.write(&write, d.bytes(), how)).await?;
+                show.packet();
             }
             Ok(())
         };
-        tokio::select! { r = from => r, r = to => r }
+        tokio::select! { r = from => r, r = sent => r }
     };
     tokio::select! {
         r = pass => r,

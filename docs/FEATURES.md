@@ -408,7 +408,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   then brought to the front. ≡ menu: theme, Settings… (what the OS
   enforces, each open wallet's policy, camera, devices), Approvals…. Packaged as
   `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon). Beside it
-  `Gallium Bluetooth.app` (own icon; no window, so not in the Dock).
+  `Gallium Bluetooth.app` (own icon; not in the Dock, with its window or without).
 - **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
   sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging
   and no core dumps; `gallium-signer --self-check` prints what the OS
@@ -568,7 +568,9 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
   Bluetooth has a switch too (macOS): off, `gallium-bluetooth` is ended and
-  never started, and only a Trezor on its cable is looked for.
+  never started, and only a Trezor on its cable is looked for. "Bluetooth
+  window", beside it, shows or hides that program's window; the app turns it
+  on without asking on the signer.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
 - **What each supports**: the wizard's Details step lists it for the device
@@ -662,6 +664,14 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   more if that stays silent too, before it says so. If the Safe 7 has
   forgotten the Mac but not the other way round, the signer says to forget it
   in macOS's Bluetooth settings too.
+- **Bluetooth window** (macOS, `crates/bluetooth`): while Bluetooth is used,
+  a small window in the signer's colors and width, a fifth of its height,
+  in the top right corner of the screen and movable. It shows what is
+  connected (else what it is doing: looking, connecting) with a blue light
+  that blinks with every packet, and never takes the keyboard. ✕ closes
+  every connection at once and ends the program; what the signer was doing
+  with the device stops, saying so. Shown unless turned off in Settings →
+  Devices (app or signer); a change applies the next time Bluetooth starts.
 - **What it is doing**: while the signer talks to a Trezor it lists the
   steps, ✓ those done and ▸ the one going on ("Starting Bluetooth",
   "Resuming the encrypted channel", "Opening the wallet", "Reading its

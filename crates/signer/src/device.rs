@@ -3923,6 +3923,18 @@ private keys.",
             self.reply(call, switches());
             return Ok(());
         }
+        // Only something to see: nothing to agree to.
+        if id == crate::hw::BLUETOOTH_WINDOW {
+            let res = match crate::hw::set_on(id, true) {
+                Ok(()) => {
+                    crate::settings::refresh();
+                    switches()
+                }
+                Err(e) => failed(e),
+            };
+            self.reply(call, res);
+            return Ok(());
+        }
         let page = Page {
             big: name.into(),
             body: "Turn on?\nAsked by the app.\nIts code then runs\nwhen it is used.".into(),

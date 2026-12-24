@@ -2085,6 +2085,8 @@ dependencies = [
  "futures",
  "gallium-harden",
  "gallium-pipe",
+ "slint",
+ "slint-build",
  "tokio",
  "uuid",
 ]

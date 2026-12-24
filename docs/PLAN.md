@@ -55,10 +55,5 @@ Steps:
    new pairing with the Mac got stuck. Since then a connection that stays
    silent is made anew (tried with the emulator; the cause on the device is
    not known). To be run again.
-7. Asked by the author 2026-12-24, after that run:
-   - `gallium-bluetooth` gets a small window of its own: the signer's colors,
-     style and width, about a fifth of its height; a small light for
-     activity, the devices connected, and an X that closes every connection
-     at once. A setting shows it or keeps it hidden as now.
-8. Then Linux and Windows (each with its own pairing code), and the
+7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

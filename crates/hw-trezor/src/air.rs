@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use gallium_hw::radio::{Radio, RadioLink, Search};
+use gallium_hw::radio::{CLOSED, Radio, RadioLink, Search};
 use gallium_hw::{Choice, Error, Prompt, Question, Ui};
 
 use crate::link::{Kind, Link};
@@ -35,7 +35,15 @@ struct Air {
     name: String,
 }
 
+/// The user closed Bluetooth: the call is over.
+pub fn closed() -> Error {
+    Error::Device(CLOSED.into())
+}
+
 fn lost(e: String) -> Error {
+    if e == CLOSED {
+        return closed();
+    }
     Error::Device(format!("Trezor over Bluetooth: {e}"))
 }
 
@@ -208,6 +216,9 @@ pub fn find(
             }
             continue;
         };
+        if s.closed() {
+            return Err(closed());
+        }
         if let Some(why) = s.problem() {
             screen.show(Prompt::Searching(Some(why)));
             if since.elapsed() > RETRY {
@@ -226,7 +237,7 @@ pub fn find(
             match screen.connect(s, device, name, true) {
                 // Out of reach by now, or not paired with this computer
                 // any more: the user chooses.
-                Err(Error::Device(_)) => continue,
+                Err(e @ Error::Device(_)) if e != closed() => continue,
                 r => return r,
             }
         }
@@ -273,6 +284,8 @@ mod tests {
         off: AtomicBool,
         /// The next connection fails.
         fails: AtomicBool,
+        /// The user closes Bluetooth instead of a connection.
+        closes: AtomicBool,
         plugged: AtomicBool,
         looks: AtomicUsize,
     }
@@ -302,6 +315,9 @@ mod tests {
                 })
                 .collect()
         }
+        fn closed(&self) -> bool {
+            self.0.closes.load(Relaxed) && self.0.nearby.lock().unwrap().is_empty()
+        }
         fn problem(&self) -> Option<String> {
             self.0.problem.lock().unwrap().clone()
         }
@@ -310,6 +326,9 @@ mod tests {
             _: u32,
             _: &dyn Fn() -> bool,
         ) -> Result<Box<dyn RadioLink>, String> {
+            if self.0.closes.load(Relaxed) {
+                return Err(CLOSED.into());
+            }
             match self.0.fails.swap(false, Relaxed) {
                 true => Err("out of reach".into()),
                 false => Ok(self),
@@ -484,6 +503,18 @@ mod tests {
         // Not there: others are offered after a while.
         let ask = vec![(vec!["A", "B"], Item(0))];
         assert_eq!(run(&w, &["C"], ask, &|_| {}), named("A", &direct));
+    }
+
+    /// Closed in its window, while looking or while connecting: over, and
+    /// not looked for again.
+    #[test]
+    fn closed_by_the_user() {
+        for nearby in [&[][..], &["A"]] {
+            let w = world(nearby);
+            w.0.closes.store(true, Relaxed);
+            assert_eq!(run(&w, &["A"], vec![], &|_| {}), Err(closed()));
+            assert_eq!(w.0.looks.load(Relaxed), 1);
+        }
     }
 
     #[test]

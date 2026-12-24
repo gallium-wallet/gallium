@@ -7055,6 +7055,7 @@ impl App {
                     "camera" => "Reads QR codes, e.g. Passport's",
                     "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem",
                     "bluetooth" => "Hardware wallets without a cable",
+                    "bluetooth-window" => "What is connected over Bluetooth, and an X to end it",
                     _ => "",
                 }
                 .into(),
@@ -7743,6 +7744,7 @@ impl App {
             switch("camera", "Camera", true),
             switch("nfc", "NFC", false),
             switch("bluetooth", "Bluetooth", true),
+            switch("bluetooth-window", "Bluetooth window", true),
         ]);
     }
 

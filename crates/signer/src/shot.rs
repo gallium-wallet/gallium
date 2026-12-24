@@ -78,6 +78,8 @@ pub fn run(dir: &str) {
         p.set_scenario(sc);
         save(&window, &dir.join(format!("signer-{sc}.png")));
     }
+    bluetooth(&window, dir);
+    let _ = slint::ComponentHandle::show(&p.ui);
     // The transaction: destination page and hold page in every skin.
     for sk in 0..p.skin_count() {
         p.set_skin(sk);
@@ -198,6 +200,27 @@ pub fn run(dir: &str) {
     let _ = slint::ComponentHandle::hide(&p.ui);
     settings(&window, &dir.join("signer-settings.png"));
     approvals(&window, &dir.join("signer-approvals.png"));
+}
+
+/// `gallium-bluetooth`'s window: looking for devices, connected with a
+/// packet going by, and connected in every skin.
+fn bluetooth(window: &MinimalSoftwareWindow, dir: &Path) {
+    use slint::{ModelRc, VecModel};
+    let w = crate::BluetoothWindow::new().expect("bluetooth");
+    let _ = slint::ComponentHandle::show(&w);
+    let shot = |name: &str| {
+        let path = dir.join(format!("bluetooth-{name}.png"));
+        save_sized(window, &path, 340.0, 112.0);
+    };
+    let skins = crate::skins::builtin();
+    w.set_skin(skins[0].to_skin());
+    w.set_status("Looking for devices: 1 nearby".into());
+    shot("looking");
+    w.set_devices(ModelRc::new(VecModel::from(vec!["Trezor Safe 7".into()])));
+    for (i, s) in skins.iter().enumerate() {
+        w.set_skin(s.to_skin());
+        shot(&format!("connected-{i}"));
+    }
 }
 
 fn approvals(window: &MinimalSoftwareWindow, path: &Path) {

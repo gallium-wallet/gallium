@@ -172,6 +172,9 @@ fn fill_devices(w: &SignerSettings, note: &str) {
                 "camera" => "Camera (reads QR codes, e.g. Passport's)".into(),
                 "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD, Tangem)".into(),
                 "bluetooth" => "Bluetooth (hardware wallets without a cable)".into(),
+                crate::hw::BLUETOOTH_WINDOW => {
+                    "Bluetooth window (what is connected, and an X to end it)".into()
+                }
                 "tapsigner" => "TAPSIGNER (NFC card, no screen)".into(),
                 "tangem" => "Tangem (NFC card, no screen)".into(),
                 _ => name.into(),

@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -982,16 +982,17 @@ impl Client {
         R: Read + Send + 'static,
         W: Write + Send + 'static,
     {
-        Client::with_radio(r, w, || Err(io::Error::other("not in this app")))
+        Client::with_radio(r, w, |_| Err(io::Error::other("not in this app")))
     }
 
     /// [`Client::new`] with Bluetooth: `radio` starts the program that uses
-    /// it, each time the signer needs it.
+    /// it, each time the signer needs it (with its window in a skin of the
+    /// signer's, or none).
     pub fn with_radio<R, W, S>(r: R, w: W, radio: S) -> Client
     where
         R: Read + Send + 'static,
         W: Write + Send + 'static,
-        S: FnMut() -> io::Result<radio::Started> + Send + 'static,
+        S: FnMut(Option<&str>) -> io::Result<radio::Started> + Send + 'static,
     {
         let (itx, rx) = channel();
         let tx = Caller::new(spawn_writer(w));
@@ -1081,7 +1082,7 @@ impl SignerProcess {
         exe: &Path,
         app: &str,
         extra: &[&str],
-        radio: impl FnMut() -> io::Result<radio::Started> + Send + 'static,
+        radio: impl FnMut(Option<&str>) -> io::Result<radio::Started> + Send + 'static,
     ) -> io::Result<SignerProcess> {
         let mut args = vec!["--pipe"];
         args.extend_from_slice(extra);

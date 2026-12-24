@@ -229,6 +229,8 @@ fn turned_off_nothing_goes_either_way() {
 
 /// What the stand-in for `gallium-bluetooth` did, as the test sees it.
 struct Program {
+    /// Its window's skin.
+    window: Option<String>,
     asked: Receiver<Incoming<ToRadio>>,
     out: Outbox<FromRadio>,
     /// Dropped when the app ends the program.
@@ -259,13 +261,19 @@ fn through_the_app() -> (Arc<Radio>, Client, Receiver<Program>) {
         }
     });
     let (started, programs) = channel();
-    let mut client = Client::with_radio(ar, aw, move || {
+    let mut client = Client::with_radio(ar, aw, move |window| {
         let (pr, w) = io::pipe()?;
         let (r, pw) = io::pipe()?;
         let (tx, asked) = channel();
         let out = serve(pr, pw, move |m| drop(tx.send(m)));
         let (guard, ended) = channel::<()>();
-        let _ = started.send(Program { asked, out, ended });
+        let window = window.map(str::to_string);
+        let _ = started.send(Program {
+            window,
+            asked,
+            out,
+            ended,
+        });
         Ok((Box::new(r), Box::new(w), Box::new(guard)))
     });
     client.hello("test").unwrap();
@@ -326,7 +334,9 @@ fn relayed_and_restarted() {
     assert_eq!(l.read(WAIT).unwrap().unwrap(), packet(8).bytes());
 
     // It stops: the signer hears of it, the next scan starts another.
-    let Program { asked, out, ended } = p;
+    let Program {
+        asked, out, ended, ..
+    } = p;
     drop((asked, out));
     assert!(l.read(WAIT).is_err());
     assert!(radio.problem().is_some());
@@ -347,6 +357,41 @@ fn relayed_and_restarted() {
     let _ = p.next();
 }
 
+/// The window is told of before the program starts; closed there,
+/// everything ends and says so until the next scan.
+#[test]
+fn closed_in_its_window() {
+    let (radio, _client, programs) = through_the_app();
+    radio.scan().unwrap();
+    let p = programs.recv_timeout(WAIT).unwrap();
+    assert_eq!(p.window, None);
+    radio.off();
+    radio.window(Some("Paper"));
+    radio.scan().unwrap();
+    let p = programs.recv_timeout(WAIT).unwrap();
+    assert_eq!(p.window.as_deref(), Some("Paper"));
+    assert_eq!(p.next(), ToRadio::Scan { scan: 2 });
+    p.out.send(found(2, 0));
+    until("found", || !radio.found().is_empty());
+    let r2 = radio.clone();
+    let t = thread::spawn(move || r2.connect(0, WAIT, &|| false).unwrap());
+    let ToRadio::Connect { link, .. } = p.next() else {
+        panic!("a connection")
+    };
+    p.out.send(FromRadio::Linked { link });
+    let l = t.join().unwrap();
+    p.out.send(FromRadio::Closed);
+    drop(p);
+    assert_eq!(l.read(WAIT).unwrap_err(), CLOSED);
+    assert!(radio.closed() && radio.found().is_empty());
+    until("gone", || lock(&radio.inner).gone.is_some());
+    assert_eq!(radio.problem().unwrap(), CLOSED);
+    drop(l);
+    radio.scan().unwrap();
+    assert!(!radio.closed());
+    assert_eq!(radio.problem(), None);
+}
+
 #[test]
 fn a_program_that_breaks_the_rules_is_ended() {
     for bad in [
@@ -359,7 +404,7 @@ fn a_program_that_breaks_the_rules_is_ended() {
         let (er, ew) = channel::<()>();
         let mut give = Some((r, er));
         let signer = Caller::new(spawn_writer(Lines(out_tx)));
-        let mut relay = Relay::new(signer, move || {
+        let mut relay = Relay::new(signer, move |_| {
             let (r, guard) = give.take().ok_or_else(|| io::Error::other("twice"))?;
             Ok((Box::new(r), Box::new(io::sink()), Box::new(guard)))
         });

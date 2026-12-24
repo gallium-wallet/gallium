@@ -1,11 +1,10 @@
 //! Device skins. A skin is only colours, a corner radius and a model name,
 //! so new ones can come from files later (same fields, `#rrggbb` strings).
-
-use serde::{Deserialize, Serialize};
+//! `gallium-bluetooth` has the same ones: this file is part of it too.
 
 use crate::Skin;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct SkinFile {
     pub name: String,
     pub model: String,
@@ -185,24 +184,4 @@ pub fn builtin() -> Vec<SkinFile> {
             22.0,
         ),
     ]
-}
-
-/// Where the chosen skin's name is kept.
-fn choice_path() -> Option<std::path::PathBuf> {
-    gallium_store::config_dir().map(|d| d.join("signer").join("skin"))
-}
-
-/// The skin chosen last time (its index in `skins`), else the first.
-pub fn chosen(skins: &[SkinFile]) -> usize {
-    choice_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|n| skins.iter().position(|s| s.name == n.trim()))
-        .unwrap_or(0)
-}
-
-/// Remembers the chosen skin.
-pub fn choose(skin: &SkinFile) {
-    if let Some(p) = choice_path() {
-        let _ = gallium_store::write(&p, skin.name.as_bytes());
-    }
 }

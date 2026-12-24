@@ -207,7 +207,7 @@ impl Trezor {
                     }
                     return Ok(c);
                 }
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) if e == Error::Cancelled || e == air::closed() => return Err(e),
                 // Gone (unplugged since, another Trezor): a new channel.
                 Err(_) => {}
             }

@@ -30,11 +30,17 @@ fn off_path() -> Option<std::path::PathBuf> {
 /// What can be turned off besides the devices: the camera (every QR
 /// read), NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem) and
 /// Bluetooth (the radio, whatever the device).
-pub const FEATURES: [(&str, &str); 3] = [
+///
+/// And whether `gallium-bluetooth` shows its window, which is no code
+/// that could be kept from running, only something to see.
+pub const FEATURES: [(&str, &str); 4] = [
     ("camera", "Camera"),
     ("nfc", "NFC"),
     ("bluetooth", "Bluetooth"),
+    (BLUETOOTH_WINDOW, "Bluetooth window"),
 ];
+
+pub const BLUETOOTH_WINDOW: &str = "bluetooth-window";
 
 /// The way to Bluetooth, through the app (`--pipe` only).
 static RADIO: OnceLock<Arc<Radio>> = OnceLock::new();
@@ -43,6 +49,17 @@ static RADIO: OnceLock<Arc<Radio>> = OnceLock::new();
 pub fn install_radio(radio: Arc<Radio>) {
     radio.allow(!is_off("bluetooth"));
     let _ = RADIO.set(radio);
+    bluetooth_window();
+}
+
+/// `gallium-bluetooth` shows its window, in the signer's skin, or not, as in
+/// Settings: from the next time it starts.
+pub fn bluetooth_window() {
+    if let Some(r) = RADIO.get() {
+        let all = crate::skins::builtin();
+        let skin = &all[crate::skin_choice::chosen(&all)].name;
+        r.window((!is_off(BLUETOOTH_WINDOW)).then_some(skin.as_str()));
+    }
 }
 
 /// Bluetooth for a driver, where `gallium-bluetooth` can use it (macOS)
@@ -77,7 +94,17 @@ struct AirSearch {
 
 struct AirLink {
     link: RadioLink,
-    _hold: Hold,
+    hold: Hold,
+}
+
+impl Hold {
+    /// Error `e`, or that the user closed Bluetooth.
+    fn why(&self, e: String) -> String {
+        match self.radio.closed() {
+            true => radio::CLOSED.into(),
+            false => e,
+        }
+    }
 }
 
 impl radio::Radio for Air {
@@ -116,26 +143,34 @@ impl radio::Search for AirSearch {
         self.hold.radio.problem()
     }
 
+    fn closed(&self) -> bool {
+        self.hold.radio.closed()
+    }
+
     fn connect(
         self: Box<Self>,
         device: u32,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Box<dyn radio::RadioLink>, String> {
-        let link = self.hold.radio.connect(device, PAIR, cancelled)?;
+        let link = self
+            .hold
+            .radio
+            .connect(device, PAIR, cancelled)
+            .map_err(|e| self.hold.why(e))?;
         Ok(Box::new(AirLink {
             link,
-            _hold: self.hold,
+            hold: self.hold,
         }))
     }
 }
 
 impl radio::RadioLink for AirLink {
     fn write(&mut self, packet: &[u8]) -> Result<(), String> {
-        self.link.write(packet)
+        self.link.write(packet).map_err(|e| self.hold.why(e))
     }
 
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
-        self.link.read(timeout)
+        self.link.read(timeout).map_err(|e| self.hold.why(e))
     }
 }
 
@@ -147,7 +182,7 @@ pub fn switches() -> Vec<(&'static str, &'static str)> {
         .into_iter()
         .filter(|(id, _)| *id == "passport" || built_in(id))
         .chain(FEATURES)
-        .filter(|(id, _)| *id != "bluetooth" || cfg!(target_os = "macos"))
+        .filter(|(id, _)| !id.starts_with("bluetooth") || cfg!(target_os = "macos"))
         .collect()
 }
 
@@ -243,6 +278,9 @@ pub fn set_on(id: &str, on: bool) -> Result<(), String> {
         all.lock()
             .unwrap_or_else(|p| p.into_inner())
             .retain(|d, _| d != id && !(id == "nfc" && is_nfc(d)));
+    }
+    if id == BLUETOOTH_WINDOW {
+        bluetooth_window();
     }
     let p = off_path().ok_or("no config folder")?;
     gallium_store::write(&p, text.as_bytes()).map_err(|e| e.to_string())
@@ -447,8 +485,17 @@ mod tests {
     #[test]
     fn devices_off_file() {
         assert_eq!(
-            read_off("trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc\nbluetooth"),
-            vec!["trezor", "ledger", "camera", "nfc", "bluetooth"]
+            read_off(
+                "trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc\nbluetooth\nbluetooth-window"
+            ),
+            vec![
+                "trezor",
+                "ledger",
+                "camera",
+                "nfc",
+                "bluetooth",
+                "bluetooth-window"
+            ]
         );
         assert_eq!(name("camera"), "Camera");
         assert_eq!(name("passport"), "Passport");

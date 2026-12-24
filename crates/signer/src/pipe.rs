@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::device::{self, Device, with_device};
 use crate::wallets::Wallets;
-use crate::{SignerWindow, phrase, skins};
+use crate::{SignerWindow, phrase, skin_choice, skins};
 
 /// Sends the final replies, then leaves the event loop.
 fn quit() {
@@ -24,7 +24,7 @@ fn quit() {
 pub fn run() {
     let ui = SignerWindow::new().expect("window");
     let all = skins::builtin();
-    let chosen = skins::chosen(&all);
+    let chosen = skin_choice::chosen(&all);
     ui.set_skin(all[chosen].to_skin());
     ui.set_skin_index(chosen as i32);
     ui.set_skins(slint::ModelRc::new(slint::VecModel::from(
@@ -101,7 +101,8 @@ pub fn run() {
             };
             ui.set_skin(s.to_skin());
             ui.set_skin_index(i);
-            skins::choose(s);
+            skin_choice::choose(s);
+            crate::hw::bluetooth_window();
         }
     });
     ui.on_minimize({

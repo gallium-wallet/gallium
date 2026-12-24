@@ -91,9 +91,9 @@ and removed here; a dropped one is deleted.
 - **Other QR devices**: Keystone, SeedSigner and Jade as a `Profile` each
   in `hw-qr` and an entry in `core::types::DEVICES`.
 - **Trezor**: RBF original transactions (`orig_hash`), QR/NFC pairing,
-  Bluetooth for the Safe 7 (documented for Trezor Suite only), passphrase
-  on the signer for models that can take it on the device.
-- **Ledger**: Bluetooth.
+  passphrase on the signer for models that can take it on the device.
+- **Ledger**: Bluetooth (left out of the Bluetooth work in `PLAN.md`:
+  its commands would pass through the app unencrypted).
 - **Linux**: udev rules note for users.
 
 ## Key storage backends (agreed 2026-12-19)

@@ -15,5 +15,7 @@
   <!-- macOS asks for the camera in the name of this, the outer app; only
        the signer opens it. -->
   <key>NSCameraUsageDescription</key><string>Gallium Signer reads QR codes from air-gapped hardware wallets such as Passport. Gallium itself never opens the camera, and pictures never leave this computer.</string>
+  <!-- Bluetooth likewise: only gallium-bluetooth uses it. -->
+  <key>NSBluetoothAlwaysUsageDescription</key><string>To use wireless hardware wallets such as the Trezor Safe 7. What they and Gallium Signer say to each other is encrypted.</string>
 </dict>
 </plist>

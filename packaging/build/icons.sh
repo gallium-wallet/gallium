@@ -12,3 +12,4 @@ icon() {
 }
 icon assets/icon.svg packaging/macos/AppIcon.icns
 icon assets/signer-icon.svg packaging/macos/SignerIcon.icns
+icon assets/bluetooth-icon.svg packaging/macos/BluetoothIcon.icns

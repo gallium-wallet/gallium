@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Gallium Bluetooth</string>
+  <key>CFBundleDisplayName</key><string>Gallium Bluetooth</string>
+  <key>CFBundleIdentifier</key><string>@BUNDLE_ID@.bluetooth</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleExecutable</key><string>gallium-bluetooth</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <!-- No window: not in the Dock. -->
+  <key>LSUIElement</key><true/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>To use wireless hardware wallets such as the Trezor Safe 7. What they and Gallium Signer say to each other is encrypted.</string>
+</dict>
+</plist>

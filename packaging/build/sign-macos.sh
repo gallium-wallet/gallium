@@ -1,9 +1,10 @@
 #!/bin/sh
-# On the Mac: signs dist/Gallium.app inside out, both with the hardened
+# On the Mac: signs dist/Gallium.app inside out, all with the hardened
 # runtime and no entitlements but the camera (packaging/macos/*.entitlements;
 # macOS checks the outer app's, and only the signer opens it): other
-# programs cannot attach to, inject into or read the memory of either
-# process.
+# programs cannot attach to, inject into or read the memory of any of the
+# processes. gallium-bluetooth has none (macOS asks the user, not the
+# signature, whether it may use Bluetooth).
 #   default             ad hoc: runs on this Mac only
 #   SIGN_IDENTITY=…     a "Developer ID Application: …" identity from the
 #                       keychain, with a secure timestamp: runs on any Mac
@@ -21,6 +22,7 @@ set -- -f -o runtime -s "$id"
 [ "$id" = - ] || set -- "$@" --timestamp
 codesign "$@" --entitlements packaging/macos/signer.entitlements \
   "dist/Gallium.app/Contents/Helpers/Gallium Signer.app"
+codesign "$@" "dist/Gallium.app/Contents/Helpers/Gallium Bluetooth.app"
 codesign "$@" --entitlements packaging/macos/app.entitlements dist/Gallium.app
 codesign --verify --strict --deep dist/Gallium.app
 if [ -n "${NOTARY_PROFILE:-}" ]; then
@@ -31,5 +33,6 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun stapler staple dist/Gallium.app
   rm dist/Gallium.zip
 fi
-# The signer checks the result itself: network, programs, debugging.
+# Both check the result themselves: network, programs, debugging.
+"dist/Gallium.app/Contents/Helpers/Gallium Bluetooth.app/Contents/MacOS/gallium-bluetooth" --self-check
 "dist/Gallium.app/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer" --self-check

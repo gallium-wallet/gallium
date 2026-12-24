@@ -407,7 +407,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   keyboard drawer. Hidden until a request (or a new security phrase),
   then brought to the front. ≡ menu: theme, Settings… (what the OS
   enforces, each open wallet's policy, camera, devices), Approvals…. Packaged as
-  `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon).
+  `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon). Beside it
+  `Gallium Bluetooth.app` (own icon; no window, so not in the Dock).
 - **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
   sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging
   and no core dumps; `gallium-signer --self-check` prints what the OS

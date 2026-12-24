@@ -46,9 +46,9 @@ Steps:
 4. Done (2026-12-24): signer screens for looking, choosing the device and
    the first pairing (`FEATURES.md`, "Trezor"); run against the emulator's
    Bluetooth port, not a device.
-5. Packaging: signing, entitlements, reproducible builds.
-   `gallium-bluetooth` gets an icon like the signer's, with the Bluetooth
-   symbol in the middle cell (asked by the author 2026-12-24).
+5. Done (2026-12-24): packaged as `Helpers/Gallium Bluetooth.app`, signed
+   without entitlements, with an icon of its own. Still to be checked: that
+   Bluetooth works without an entitlement when signed with Developer ID.
 6. The author's Safe 7: pair, reconnect, receive and spend, before a
    release.
 7. Then Linux and Windows (each with its own pairing code), and the

@@ -31,6 +31,8 @@ messages.
 | 2026-12-22 | ACS ACR1252U reader, Tangem card (firmware 6.33r, 20 wallets, no access code) | `gallium-signer --nfc`: reader found, Tangem card named; a YubiKey on USB listed as a reader of its own | works |
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
+| 2026-12-24 | Foundation Passport, Tangem card | Gallium (a2880c5): coins received and sent with a multisig of the two; then Wallet → Signing test… (1 sat, no fee) on both | works |
+| 2026-12-24 | Trezor Model One | Gallium (a2880c5): a wallet closed and opened again, a message signed; its passphrase asked when needed, a wrong one and an empty one refused | works |
 | 2026-12-24 | Trezor Model One | Gallium (a2880c5, after the multisig fix): coins sent from a multisig of two wallets of the same Trezor (standard and passphrase) to a multisig of a signer wallet and the Trezor, and from there back to the original wallet | works |
 | 2026-12-24 | Trezor Model One (firmware 1.12.1) | Gallium (1.0.3): a multisig of a signer seed and the Trezor, with its standard or its passphrase wallet: the signing test fails ("the Trezor's signature for input 0 does not fit: refused") | **does not work** |
 | 2026-12-24 | Trezor Model One (firmware 1.12.1) | Gallium (1.0.3): a multisig of two wallets of the same Trezor (standard and passphrase): the second key refused ("another device or passphrase?") until the Trezor was unplugged; the signing test then fails for both keys ("Input does not match scriptPubKey") | **does not work** |

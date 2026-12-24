@@ -297,13 +297,23 @@ fn open(
             _ = stopped => "disconnected".into(),
         };
         let _ = timeout(DISCONNECT, p.disconnect()).await;
-        ended(&out, id, &why);
+        ended(&out, id, explained(&why));
     });
     Link {
         id,
         packets,
         stop,
         task,
+    }
+}
+
+/// CoreBluetooth's reason (in English; in other languages as it is) in
+/// words that say what to do.
+fn explained(why: &str) -> &str {
+    if why.contains("Peer removed pairing information") {
+        "it has forgotten this computer. Forget it in macOS's Bluetooth settings too, then pair again"
+    } else {
+        why
     }
 }
 

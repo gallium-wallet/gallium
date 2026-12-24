@@ -209,14 +209,32 @@ impl Trezor {
                 Err(_) => {}
             }
             self.kept().thp.clear();
-            return connect(self.link(ui)?, &pairings, ui, self.hook(), true, None);
+            return self.connect(self.link(ui)?, &pairings, ui, None);
         }
         self.kept().thp.clear();
-        let mut c = connect(link, &pairings, ui, self.hook(), true, id.as_deref())?;
+        let mut c = self.connect(link, &pairings, ui, id.as_deref())?;
         if id.is_some() && c.device.features.session_id == id {
             resumed(&mut c);
         }
         Ok(c)
+    }
+
+    /// [`connect`], once more on a new link if nothing comes back.
+    fn connect<'a>(
+        &self,
+        link: Box<dyn link::Link>,
+        pairings: &store::Store,
+        ui: &'a dyn Ui,
+        id: Option<&[u8]>,
+    ) -> Result<Client<'a>, Error> {
+        match connect(link, pairings, ui, self.hook(), true, id) {
+            Err(e) if e == thp::silent() => {
+                let link = self.link(ui)?;
+                ui.prompt(Prompt::Working);
+                connect(link, pairings, ui, self.hook(), true, id)
+            }
+            r => r,
+        }
     }
 
     /// Finds out which wallet a new session opened, and keeps the session

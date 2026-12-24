@@ -69,6 +69,9 @@ struct Air {
     port: u16,
 }
 
+/// The next connections, this many, are made but pass nothing on.
+static DEAF: AtomicUsize = AtomicUsize::new(0);
+
 const MINE: &str = "Trezor Safe 7";
 
 impl Air {
@@ -115,19 +118,31 @@ impl Search for Air {
         let data = format!("{}:{}", self.host, self.port + 4);
         let link = Udp::connect(&data).map_err(|e| e.to_string())?;
         self.report(1);
-        Ok(Box::new(AirLink { link, air: *self }))
+        let deaf = DEAF.load(Ordering::Relaxed) > 0;
+        if deaf {
+            DEAF.fetch_sub(1, Ordering::Relaxed);
+        }
+        Ok(Box::new(AirLink {
+            link,
+            air: *self,
+            deaf,
+        }))
     }
 }
 
 struct AirLink {
     link: Udp,
     air: Air,
+    deaf: bool,
 }
 
 impl RadioLink for AirLink {
     fn write(&mut self, packet: &[u8]) -> Result<(), String> {
         assert_eq!(packet.len(), 244);
         std::thread::sleep(Duration::from_millis(80));
+        if self.deaf {
+            return Ok(());
+        }
         self.link.write(packet).map_err(|e| e.to_string())
     }
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
@@ -520,6 +535,30 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     assert_eq!(resumed(), n, "no session carried over from Bluetooth");
     assert_eq!(ui.codes_asked.load(Ordering::Relaxed), codes, "paired once");
     println!("Bluetooth: accounts, address, transaction");
+
+    // Connections that pass nothing on: the first gives up on the session
+    // kept, the second on a new channel; the third works.
+    trezor.emulator_unplugged(true);
+    read("over Bluetooth, to keep a session");
+    let n = resumed();
+    DEAF.store(2, Ordering::Relaxed);
+    let t = Instant::now();
+    read("after two deaf connections");
+    let took = t.elapsed();
+    println!("found its way back ({:.1}s)", took.as_secs_f32());
+    assert_eq!(DEAF.load(Ordering::Relaxed), 0);
+    assert_eq!(resumed(), n, "a new channel");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert_eq!(
+        ui.codes_asked.load(Ordering::Relaxed),
+        codes,
+        "still paired"
+    );
+    // A third in a row: an error, not a wait without end.
+    DEAF.store(3, Ordering::Relaxed);
+    let e = trezor.accounts(NET, &wanted, ui).expect_err("deaf");
+    assert_eq!(e, thp::silent());
+    trezor.emulator_unplugged(false);
 }
 
 /// The standard wallet `a` (open already) and one with a passphrase: kept

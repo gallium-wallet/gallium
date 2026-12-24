@@ -52,7 +52,9 @@ Steps:
 6. The author's Safe 7: pair, reconnect, receive and spend, before a
    release.
    First run 2026-12-24 (`HARDWARE.md`): works, but the first try after a
-   new pairing with the Mac got stuck; to be found and fixed.
+   new pairing with the Mac got stuck. Since then a connection that stays
+   silent is made anew (tried with the emulator; the cause on the device is
+   not known). To be run again.
 7. Asked by the author 2026-12-24, after that run:
    - The way to connect is chosen outright, "Pair via cable (Model One, T,
      Safe 3, Safe 5, Safe 7)" or "Pair via Bluetooth (Safe 7)", instead of

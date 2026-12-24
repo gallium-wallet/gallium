@@ -8,6 +8,7 @@
 //! confirms each connection on the Trezor: no autoconnect).
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use gallium_hw::{Ask, Error, Prompt, Ui};
 use prost::Message;
@@ -45,21 +46,44 @@ fn random32() -> Zeroizing<[u8; 32]> {
     b
 }
 
-struct ThpLink(Box<dyn Link>);
+/// How long the Trezor may send nothing at all where it answers at once,
+/// without asking its user anything.
+const SILENCE: Duration = Duration::from_secs(5);
+
+/// The connection is there but nothing comes back over it (seen over
+/// Bluetooth right after pairing with the computer): connecting again
+/// helps.
+pub fn silent() -> Error {
+    Error::Device("the Trezor does not answer: try again".into())
+}
+
+struct ThpLink {
+    link: Box<dyn Link>,
+    /// Set while it should answer at once: when to give up.
+    until: Option<Instant>,
+}
 
 impl blocking::Link for ThpLink {
     type Error = Error;
 
     fn write_packet(&mut self, packet: &[u8]) -> Result<(), Error> {
-        self.0.write(packet)
+        self.link.write(packet)
     }
 
-    fn read_packet(&mut self, timeout: std::time::Duration) -> Result<Option<Vec<u8>>, Error> {
-        self.0.read(timeout)
+    fn read_packet(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error> {
+        let packet = self.link.read(timeout)?;
+        if let Some(until) = &mut self.until {
+            if packet.is_some() {
+                *until = Instant::now() + SILENCE;
+            } else if Instant::now() > *until {
+                return Err(silent());
+            }
+        }
+        Ok(packet)
     }
 
     fn packet_len(&self) -> usize {
-        self.0.kind().packet_len()
+        self.link.kind().packet_len()
     }
 }
 
@@ -73,9 +97,7 @@ fn thp_error(e: blocking::Error<Error>) -> Error {
         blocking::Error::Transport(TransportError::UnallocatedChannel) => {
             Error::Device("the Trezor dropped the connection: try again".into())
         }
-        blocking::Error::AllocationTimeout | blocking::Error::AckTimeout => {
-            Error::Device("the Trezor stopped answering".into())
-        }
+        blocking::Error::AllocationTimeout | blocking::Error::AckTimeout => silent(),
         e => Error::Device(format!("Trezor: {e}")),
     }
 }
@@ -115,10 +137,11 @@ impl Channel {
         session: u8,
         ui: &'a dyn Ui,
     ) -> Result<Client<'a>, Error> {
-        self.chan.link_mut().0 = link;
+        *self.chan.link_mut() = ThpLink { link, until: None };
         self.session = session;
         let mut c = Client::new(Wire::Thp(self), ui);
         c.device = device;
+        channel(&mut c).at_once(true);
         let features: proto::Features = c.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
         c.device = Device::from_features(features);
         crate::check_ready(&c.device, true)?;
@@ -128,7 +151,16 @@ impl Channel {
     /// Lets go of the device: the channel stays good for
     /// [`Channel::resume`], as the device keeps it too.
     pub fn close(&mut self) {
-        self.chan.link_mut().0 = Box::new(link::Closed(self.kind));
+        *self.chan.link_mut() = ThpLink {
+            link: Box::new(link::Closed(self.kind)),
+            until: None,
+        };
+    }
+
+    /// Whether the next answer must come at once ([`SILENCE`]) or may take
+    /// as long as the user does. It ends with the first message.
+    pub fn at_once(&mut self, yes: bool) {
+        self.chan.link_mut().until = yes.then(|| Instant::now() + SILENCE);
     }
 
     /// What it was opened over.
@@ -227,8 +259,9 @@ pub fn open<'a>(
         used: None,
         payload: Vec::new(),
     };
-    let opening = blocking::allocate::<Backend, _, _>(ThpLink(link), &mut lookup, config)
-        .map_err(thp_error)?;
+    let opening =
+        blocking::allocate::<Backend, _, _>(ThpLink { link, until: None }, &mut lookup, config)
+            .map_err(thp_error)?;
     let props: proto::ThpDeviceProperties = decode(opening.device_properties())?;
     // The handshake waits while the Trezor is locked: it asks for its PIN.
     let mut opening = opening;
@@ -269,6 +302,7 @@ pub fn open<'a>(
         // A credential was taken: the user confirms the connection.
         Some(true) if lookup.used.is_some() => {
             client.button = Prompt::Allow;
+            channel(&mut client).at_once(true);
             client.call::<proto::Empty>(
                 ty::THP_END_REQUEST,
                 &proto::Empty {},
@@ -316,6 +350,7 @@ fn pair(
         ));
     }
     client.button = Prompt::Allow;
+    channel(client).at_once(true);
     client.call::<proto::Empty>(
         ty::THP_PAIRING_REQUEST,
         &proto::ThpPairingRequest {
@@ -410,6 +445,7 @@ fn pair(
 /// Reads the features (no seed needed) and opens a wallet session. Without `wallet`, a
 /// device with no seed stays in the seedless session.
 fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
+    channel(client).at_once(true);
     let features: proto::Features =
         client.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
     client.device = Device::from_features(features);

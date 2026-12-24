@@ -649,7 +649,12 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   if it does not show up in 4 seconds. A cable plugged in meanwhile goes
   first. The signer says why nothing can be found (Bluetooth off, not
   allowed). It is disconnected, and `gallium-bluetooth` ended, after every
-  call; the encrypted channel and the open wallets last until the next.
+  call; the encrypted channel and the open wallets last until the next. If
+  the Safe 7 sends nothing for 5 seconds where it should answer at once, the
+  signer connects anew: with a new channel in place of the kept one, and once
+  more if that stays silent too, before it says so. If the Safe 7 has
+  forgotten the Mac but not the other way round, the signer says to forget it
+  in macOS's Bluetooth settings too.
 - **Firmware**: its version is read on every connection. Before 1.13.0
   (Model One) and 2.8.7 (the others) it cannot sort a multisig's keys
   (`pubkeys_order`), so the keys are sent already sorted for each address;

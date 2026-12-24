@@ -219,6 +219,9 @@ impl<'a> Client<'a> {
         self.wire.send(t, data)?;
         loop {
             let (got, data) = self.wire.recv(self.ui)?;
+            if let Wire::Thp(c) = &mut self.wire {
+                c.at_once(false);
+            }
             match got {
                 ty::BUTTON_REQUEST => {
                     let b: proto::ButtonRequest = decode(&data)?;

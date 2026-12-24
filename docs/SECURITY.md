@@ -126,7 +126,7 @@ not a risk beyond that of a typical wallet.
 - **Source**: `crates/signer/src/device.rs` (`set_switch`: off applies
   without asking the user); `crates/pipe/src/lib.rs`
   (`Request::SetSwitch`).
-- **Issue**: a device, the camera or NFC is turned off at the app's
+- **Issue**: a device, the camera, NFC or Bluetooth is turned off at the app's
   request with nothing shown on the signer (turning on waits for ✓).
 - **Impact**: a compromised app can stop hardware wallets and the camera
   from working until the user turns them on again; nothing is signed or

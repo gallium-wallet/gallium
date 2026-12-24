@@ -1,0 +1,26 @@
+[package]
+name = "gallium-bluetooth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The one Gallium program that uses Bluetooth: passes packets between a hardware wallet and the signer, by way of the app. No keys, no network, no wallet protocol."
+
+[[bin]]
+name = "gallium-bluetooth"
+path = "src/main.rs"
+
+[dependencies]
+gallium-harden.workspace = true
+gallium-pipe.workspace = true
+
+# Bluetooth itself: macOS only so far. Elsewhere the program answers that
+# there is none.
+[target.'cfg(target_os = "macos")'.dependencies]
+btleplug = "0.13.7"
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+uuid = "1"
+
+[lints]
+workspace = true

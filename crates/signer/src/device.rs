@@ -1176,6 +1176,8 @@ impl Device {
                 self.reply(id, switches());
                 Ok(())
             }
+            // Taken on the reader thread (pipe.rs) before it gets here.
+            Request::Radio { .. } => Ok(()),
             Request::SetSwitch { id: what, on } => self.set_switch(id, what, on),
             Request::ListWallets => {
                 self.reply(

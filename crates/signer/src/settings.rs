@@ -171,6 +171,7 @@ fn fill_devices(w: &SignerSettings, note: &str) {
             name: match id {
                 "camera" => "Camera (reads QR codes, e.g. Passport's)".into(),
                 "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD, Tangem)".into(),
+                "bluetooth" => "Bluetooth (hardware wallets without a cable)".into(),
                 "tapsigner" => "TAPSIGNER (NFC card, no screen)".into(),
                 "tangem" => "Tangem (NFC card, no screen)".into(),
                 _ => name.into(),

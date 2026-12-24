@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use bitcoin::bip32::Fingerprint;
 use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing};
+use gallium_pipe::radio::Radio;
 
 type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
 
@@ -27,16 +28,32 @@ fn off_path() -> Option<std::path::PathBuf> {
 }
 
 /// What can be turned off besides the devices: the camera (every QR
-/// read) and NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem).
-pub const FEATURES: [(&str, &str); 2] = [("camera", "Camera"), ("nfc", "NFC")];
+/// read), NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem) and
+/// Bluetooth (the radio, whatever the device).
+pub const FEATURES: [(&str, &str); 3] = [
+    ("camera", "Camera"),
+    ("nfc", "NFC"),
+    ("bluetooth", "Bluetooth"),
+];
+
+/// The way to Bluetooth, through the app (`--pipe` only).
+static RADIO: OnceLock<Arc<Radio>> = OnceLock::new();
+
+/// Sets the way to Bluetooth, on or off as in Settings.
+pub fn install_radio(radio: Arc<Radio>) {
+    radio.allow(!is_off("bluetooth"));
+    let _ = RADIO.set(radio);
+}
 
 /// What can be turned off: the devices this build supports (Passport and
-/// each driver compiled in), then the camera and NFC.
+/// each driver compiled in), then the camera and NFC, and Bluetooth where
+/// `gallium-bluetooth` can use it (macOS).
 pub fn switches() -> Vec<(&'static str, &'static str)> {
     gallium_core::types::DEVICES
         .into_iter()
         .filter(|(id, _)| *id == "passport" || built_in(id))
         .chain(FEATURES)
+        .filter(|(id, _)| *id != "bluetooth" || cfg!(target_os = "macos"))
         .collect()
 }
 
@@ -112,7 +129,8 @@ pub fn check_on(id: &str) -> Result<(), String> {
 }
 
 /// Turns device `id` on or off, and saves it. Turning it off drops its
-/// driver (and any session it held); NFC off drops the NFC devices'.
+/// driver (and any session it held); NFC off drops the NFC devices',
+/// Bluetooth off ends its connection and the program that uses it.
 pub fn set_on(id: &str, on: bool) -> Result<(), String> {
     let text = {
         let mut o = off();
@@ -122,6 +140,11 @@ pub fn set_on(id: &str, on: bool) -> Result<(), String> {
         }
         o.join("\n")
     };
+    if id == "bluetooth"
+        && let Some(r) = RADIO.get()
+    {
+        r.allow(on);
+    }
     if !on && let Some(all) = DRIVERS.get() {
         all.lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -290,8 +313,8 @@ mod tests {
     #[test]
     fn devices_off_file() {
         assert_eq!(
-            read_off("trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc"),
-            vec!["trezor", "ledger", "camera", "nfc"]
+            read_off("trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc\nbluetooth"),
+            vec!["trezor", "ledger", "camera", "nfc", "bluetooth"]
         );
         assert_eq!(name("camera"), "Camera");
         assert_eq!(name("passport"), "Passport");

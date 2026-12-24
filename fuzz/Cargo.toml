@@ -53,6 +53,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "radio"
+path = "fuzz_targets/radio.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "psbt"
 path = "fuzz_targets/psbt.rs"
 test = false

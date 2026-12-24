@@ -10,6 +10,9 @@
 //! | Not debuggable by the same user | hardened runtime (code signature) + `PT_DENY_ATTACH` | not dumpable (closes `/proc/<pid>/mem`, ptrace) | no extension points, no remote or low-label DLLs (same-user reads stay possible) |
 //! | No core dumps | `RLIMIT_CORE` 0 | `RLIMIT_CORE` 0 | – |
 //!
+//! `gallium-bluetooth` gets what the signer gets, and on macOS a stricter
+//! profile: all is denied but Bluetooth, the user's files too.
+//!
 //! Sandboxes are inherited by child processes, and the app starts the
 //! signer, so the app itself gets no file or network sandbox here.
 //!
@@ -49,6 +52,9 @@ pub enum Role {
     Signer,
     /// The main app: network, no keys.
     App,
+    /// `gallium-bluetooth`: the radio; no keys, no network, no programs,
+    /// and on macOS no files of the user's.
+    Bluetooth,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,15 +135,19 @@ pub fn lock_down(role: Role) {
     applied("no-core-dumps", unix::no_core_dumps());
     #[cfg(target_os = "macos")]
     {
-        if role == Role::Signer {
+        if role != Role::App {
             applied("deny-attach", macos::deny_attach());
-            applied("sandbox", macos::sandbox());
+        }
+        match role {
+            Role::Signer => applied("sandbox", macos::sandbox()),
+            Role::Bluetooth => applied("sandbox", macos::bluetooth_sandbox()),
+            Role::App => {}
         }
     }
     #[cfg(target_os = "linux")]
     {
         applied("not-dumpable", linux::not_dumpable());
-        if role == Role::Signer {
+        if role != Role::App {
             applied("sandbox", linux::seccomp());
         }
     }
@@ -148,12 +158,21 @@ pub fn lock_down(role: Role) {
     }
 }
 
+/// Whether [`lock_down`] put this process in its sandbox.
+pub fn sandboxed() -> bool {
+    matches!(was_applied("sandbox"), Some(Ok(())))
+}
+
 /// What holds right now, for the self-check screen.
 pub fn self_check(role: Role) -> Vec<Check> {
     let mut out = Vec::new();
-    if role == Role::Signer {
+    if role != Role::App {
         out.push(network_check());
         out.push(programs_check());
+    }
+    #[cfg(target_os = "macos")]
+    if role == Role::Bluetooth {
+        out.push(files_check());
     }
     out.push(debug_check());
     #[cfg(unix)]
@@ -167,7 +186,7 @@ fn network_check() -> Check {
         return Check::new(
             NAME,
             State::Off,
-            "Not blocked by Windows. The signer has no network code.",
+            "Not blocked by Windows. It has no network code.",
         );
     }
     // Binding to loopback sends nothing anywhere, yet a sandbox without
@@ -199,7 +218,7 @@ fn programs_check() -> Check {
         return Check::new(
             NAME,
             State::Off,
-            "Not blocked by Windows. The signer starts no programs.",
+            "Not blocked by Windows. It starts no programs.",
         );
     }
     let probe = if cfg!(target_os = "macos") {
@@ -216,9 +235,24 @@ fn programs_check() -> Check {
         Err(_) => Check::new(
             NAME,
             State::On,
-            "Blocked by the OS: the signer cannot start programs.",
+            "Blocked by the OS: a test program was refused.",
         ),
         Ok(_) => Check::new(NAME, State::Off, "Not blocked: a test program started."),
+    }
+}
+
+/// `gallium-bluetooth`: the folder of everyone's home folders must be
+/// closed to it.
+#[cfg(target_os = "macos")]
+fn files_check() -> Check {
+    const NAME: &str = "Files";
+    match std::fs::read_dir("/Users") {
+        Err(_) => Check::new(
+            NAME,
+            State::On,
+            "Blocked by the OS: home folders were refused.",
+        ),
+        Ok(_) => Check::new(NAME, State::Off, "Not blocked: home folders can be read."),
     }
 }
 

@@ -168,22 +168,25 @@ pub struct SignerLink {
     disabled: bool,
 }
 
-/// Where the signer binary is: inside the app bundle on macOS, next to
-/// this executable elsewhere. Debug builds may override it with
-/// `GALLIUM_SIGNER`.
-fn locate() -> Result<PathBuf, String> {
+/// Where one of our other programs (`gallium-signer`, `gallium-bluetooth`)
+/// is: in its `bundle` inside the app bundle on macOS, next to this
+/// executable elsewhere. Debug builds may override it with the variable
+/// `var`.
+fn locate(program: &str, bundle: &str, var: &str) -> Result<PathBuf, String> {
     if cfg!(debug_assertions)
-        && let Some(p) = std::env::var_os("GALLIUM_SIGNER")
+        && let Some(p) = std::env::var_os(var)
     {
         return Ok(p.into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("no directory for this executable")?;
-    let name = format!("gallium-signer{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
     let mut candidates = Vec::new();
     if cfg!(target_os = "macos") {
         candidates.push(
-            dir.join("../Helpers/Gallium Signer.app/Contents/MacOS")
+            dir.join("../Helpers")
+                .join(bundle)
+                .join("Contents/MacOS")
                 .join(&name),
         );
     }
@@ -192,6 +195,17 @@ fn locate() -> Result<PathBuf, String> {
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| format!("{name} not found next to {}", exe.display()))
+}
+
+/// Starts the program that uses Bluetooth.
+fn start_radio() -> std::io::Result<gallium_pipe::radio::Started> {
+    let exe = locate(
+        "gallium-bluetooth",
+        "Gallium Bluetooth.app",
+        "GALLIUM_BLUETOOTH",
+    )
+    .map_err(std::io::Error::other)?;
+    gallium_pipe::radio::start(&exe)
 }
 
 fn gone(message: &str) -> Response {
@@ -227,10 +241,11 @@ impl SignerLink {
             Some(p) => vec!["--ledger-emulator", p.as_str()],
             None => Vec::new(),
         };
-        let spawned = locate().and_then(|exe| {
-            SignerProcess::spawn_with(&exe, APP, &extra)
-                .map_err(|e| format!("{}: {e}", exe.display()))
-        });
+        let spawned =
+            locate("gallium-signer", "Gallium Signer.app", "GALLIUM_SIGNER").and_then(|exe| {
+                SignerProcess::spawn_with(&exe, APP, &extra, start_radio)
+                    .map_err(|e| format!("{}: {e}", exe.display()))
+            });
         match spawned {
             Ok(p) => {
                 // `spawn` sent hello as call 1.
@@ -398,6 +413,8 @@ impl SignerLink {
                 Incoming::Msg(Reply::Event {
                     event: Event::SwitchesChanged,
                 }) => self.call(Request::Switches, Purpose::Switches),
+                // Taken by the relay before it gets here.
+                Incoming::Msg(Reply::Radio { .. }) => {}
                 Incoming::End(why) => {
                     self.end(why.unwrap_or_else(|| "the signer exited".into()));
                 }

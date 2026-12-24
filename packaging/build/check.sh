@@ -7,6 +7,6 @@ echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
                   cargo clippy -p gallium-gui -p gallium-signer -p gallium-hw-ledger --all-targets --features gallium-gui/demo,gallium-signer/demo,gallium-hw-ledger/emulator --locked -- -D warnings
                   # Coinkite's card emulator link and its example.
                   cargo clippy -p gallium-hw-cktap --all-targets --features emulator --locked -- -D warnings
-                  # The camera only builds for macOS; USB and NFC have macOS backends of their own.
-                  cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-nfc -p gallium-hw-cktap -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer --target aarch64-apple-darwin --locked -- -D warnings
+                  # The camera and Bluetooth only build for macOS; USB and NFC have macOS backends of their own.
+                  cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-nfc -p gallium-hw-cktap -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer -p gallium-bluetooth --target aarch64-apple-darwin --locked -- -D warnings
 echo "== test";   cargo test --workspace --locked

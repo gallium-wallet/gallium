@@ -5,7 +5,8 @@
 
 use std::sync::{Arc, OnceLock};
 
-use gallium_pipe::{Event, Incoming, Outbox, Reply};
+use gallium_pipe::radio::Radio;
+use gallium_pipe::{Call, Event, Incoming, Outbox, Reply, Request};
 use gallium_store::KdfParams;
 use slint::ComponentHandle;
 use zeroize::Zeroizing;
@@ -39,9 +40,22 @@ pub fn run() {
             ("(no security phrase)".into(), false)
         });
 
-    // The reader thread hands every call to the UI thread.
+    // The reader thread hands every call to the UI thread; what comes from
+    // the radio goes straight to it, as a driver may be waiting for it.
     let outbox: Arc<OnceLock<Outbox<Reply>>> = Arc::default();
+    let radio = Arc::new(Radio::new({
+        let ob = outbox.clone();
+        move |msg| ob.get().is_some_and(|o| o.send(Reply::Radio { msg }))
+    }));
+    crate::hw::install_radio(radio.clone());
     let out = gallium_pipe::serve_stdio(move |m| {
+        let m = match m {
+            Incoming::Msg(Call {
+                req: Request::Radio { msg },
+                ..
+            }) => return radio.deliver(msg),
+            m => m,
+        };
         let _ = slint::invoke_from_event_loop(move || match m {
             Incoming::Msg(call) => with_device(|d| d.handle(call)),
             Incoming::End(why) => {

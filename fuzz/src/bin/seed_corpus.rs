@@ -395,6 +395,48 @@ fn main() {
     ];
     put("pipe_app", "session", &frames(&replies));
 
+    // The radio: both directions, the first byte naming the reader.
+    {
+        use gallium_pipe::radio::{FromRadio, Packet, Status, Text, ToRadio};
+        let data = Packet::new(&[7; 244]).expect("packet");
+        let mut asked = vec![0];
+        asked.extend(frames(&[
+            ToRadio::Scan { scan: 1 },
+            ToRadio::Connect {
+                scan: 1,
+                device: 0,
+                link: 1,
+            },
+            ToRadio::Send {
+                link: 1,
+                data: data.clone(),
+            },
+            ToRadio::Disconnect { link: 1 },
+            ToRadio::Off,
+        ]));
+        put("radio", "asked", &asked);
+        let mut told = vec![1];
+        told.extend(frames(&[
+            FromRadio::Status { status: Status::On },
+            FromRadio::Found {
+                scan: 1,
+                device: 0,
+                kind: Text::tame("trezor"),
+                name: Text::tame("Trezor Safe 7"),
+            },
+            FromRadio::Linked { link: 1 },
+            FromRadio::Packet { link: 1, data },
+            FromRadio::Ended {
+                link: 1,
+                why: Text::tame("the device disconnected"),
+            },
+            FromRadio::Gone {
+                why: Text::tame("it stopped"),
+            },
+        ]));
+        put("radio", "told", &told);
+    }
+
     // Headers: the mainnet checkpoint and genesis.
     if let Some(cp) = gallium_chain::spv::checkpoint(Chain::Mainnet) {
         put("spv", "checkpoint", &cp.encode());

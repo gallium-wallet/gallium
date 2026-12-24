@@ -353,7 +353,8 @@ servers compare, learn addresses) is in `ARCHITECTURE.md` §8.
 
 ## Signer (trusted side)
 
-Gallium runs as two processes (`ARCHITECTURE.md` §1):
+Gallium runs as two processes, and a third that only does Bluetooth
+(`ARCHITECTURE.md` §1; no hardware wallet uses it yet):
 
 | | Main app | Gallium Signer |
 |---|---|---|
@@ -565,6 +566,8 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   TAPSIGNER and Tangem get no driver and SATSCARD reads are refused ("NFC is turned
   off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
+  Bluetooth has a switch too (macOS), though no device uses it yet: off,
+  `gallium-bluetooth` is ended and never started.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
 - **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer

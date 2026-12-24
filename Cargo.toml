@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/hw-cktap", "crates/hw-tangem", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/hw-cktap", "crates/hw-tangem", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger", "crates/bluetooth"]
 # Third-party code kept here as is (see each VENDORED.md): not linted or
 # tested as ours.
 exclude = ["vendor"]

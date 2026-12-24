@@ -378,6 +378,7 @@ dependencies = [
 name = "gallium-pipe"
 version = "1.0.4"
 dependencies = [
+ "bitcoin",
  "gallium-core",
  "gallium-harden",
  "serde",

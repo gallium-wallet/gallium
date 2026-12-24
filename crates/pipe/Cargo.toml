@@ -10,6 +10,8 @@ description = "The pipe protocol between Gallium and Gallium Signer: length-pref
 [dependencies]
 gallium-core.workspace = true
 gallium-harden.workspace = true
+# Hex.
+bitcoin.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

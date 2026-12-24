@@ -18,12 +18,17 @@
 //! When the main app closes the signer's stdin (on exit, or because it
 //! died), the signer quits; when the user switches the device off, the
 //! signer sends [`Event::Closing`] and exits.
+//!
+//! The signer's messages to and from the radio ([`radio`]) go the same way,
+//! passed on by the app.
 
 pub mod frame;
+pub mod radio;
 
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -502,6 +507,10 @@ pub enum Request {
         network: String,
         path: String,
     },
+    /// From the radio, passed on by the app. Never answered.
+    Radio {
+        msg: radio::FromRadio,
+    },
 }
 
 /// What the signer sends: the answer to a call, or something that happened
@@ -509,8 +518,17 @@ pub enum Request {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
-    Response { id: u64, res: Response },
-    Event { event: Event },
+    Response {
+        id: u64,
+        res: Response,
+    },
+    Event {
+        event: Event,
+    },
+    /// For the radio: the app passes it on ([`radio::Relay`]).
+    Radio {
+        msg: radio::ToRadio,
+    },
 }
 
 /// A device or feature the signer can turn off (its Settings → Devices).
@@ -783,9 +801,9 @@ impl Gate {
     }
 }
 
-/// Reads frames of `T` on a new thread and hands each to `deliver`, then
-/// one final [`Incoming::End`].
-fn spawn_reader<R, T, F>(mut r: R, mut deliver: F)
+/// Reads frames of `T`, of at most `max` bytes, on a new thread and hands
+/// each to `deliver`, then one final [`Incoming::End`].
+fn spawn_reader<R, T, F>(mut r: R, max: usize, mut deliver: F)
 where
     R: Read + Send + 'static,
     T: DeserializeOwned,
@@ -795,7 +813,7 @@ where
         .name("pipe-reader".into())
         .spawn(move || {
             loop {
-                match frame::read_frame::<_, T>(&mut r) {
+                match frame::read_frame_max::<_, T>(&mut r, max) {
                     Ok(Some(m)) => {
                         if !deliver(Incoming::Msg(m)) {
                             return;
@@ -892,7 +910,7 @@ where
     let tx = spawn_writer::<W, Reply>(w);
     let refusals = tx.clone();
     let mut gate = Gate::default();
-    spawn_reader::<R, Call, _>(r, move |m| match m {
+    spawn_reader::<R, Call, _>(r, frame::MAX_FRAME, move |m| match m {
         Incoming::Msg(call) => match gate.admit(&call) {
             Ok(()) => {
                 on_call(Incoming::Msg(call));
@@ -923,38 +941,74 @@ where
 
 // ------------------------------------------------------------ app side
 
+/// Sends calls, numbered in the order they are queued, from whichever
+/// thread: the app's own and the radio's.
+#[derive(Clone)]
+pub(crate) struct Caller(Arc<Mutex<(Option<Outbox<Call>>, u64)>>);
+
+impl Caller {
+    fn new(tx: Outbox<Call>) -> Caller {
+        Caller(Arc::new(Mutex::new((Some(tx), 1))))
+    }
+
+    /// Queues a call; its id, or `None` if the pipe is closed.
+    fn send(&self, req: Request) -> Option<u64> {
+        let mut c = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let id = c.1;
+        if !c.0.as_ref()?.send(Call { id, req }) {
+            return None;
+        }
+        c.1 += 1;
+        Some(id)
+    }
+
+    fn close(&self) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).0 = None;
+    }
+}
+
 /// The main app's end of a session.
 pub struct Client {
-    tx: Option<Outbox<Call>>,
+    tx: Caller,
     rx: Receiver<Incoming<Reply>>,
-    next: u64,
 }
 
 impl Client {
     /// A session over `r` (the signer's stdout) and `w` (its stdin).
     /// Nothing is sent yet; the first call must be [`Client::hello`].
+    /// Without Bluetooth: the signer is told there is none.
     pub fn new<R, W>(r: R, w: W) -> Client
     where
         R: Read + Send + 'static,
         W: Write + Send + 'static,
     {
+        Client::with_radio(r, w, || Err(io::Error::other("not in this app")))
+    }
+
+    /// [`Client::new`] with Bluetooth: `radio` starts the program that uses
+    /// it, each time the signer needs it.
+    pub fn with_radio<R, W, S>(r: R, w: W, radio: S) -> Client
+    where
+        R: Read + Send + 'static,
+        W: Write + Send + 'static,
+        S: FnMut() -> io::Result<radio::Started> + Send + 'static,
+    {
         let (itx, rx) = channel();
-        spawn_reader::<R, Reply, _>(r, move |m| itx.send(m).is_ok());
-        Client {
-            tx: Some(spawn_writer(w)),
-            rx,
-            next: 1,
-        }
+        let tx = Caller::new(spawn_writer(w));
+        let mut relay = radio::Relay::new(tx.clone(), radio);
+        spawn_reader::<R, Reply, _>(r, frame::MAX_FRAME, move |m| match m {
+            Incoming::Msg(Reply::Radio { msg }) => {
+                relay.handle(msg);
+                true
+            }
+            m => itx.send(m).is_ok(),
+        });
+        Client { tx, rx }
     }
 
     /// Sends a call; returns its id, or `None` if the pipe is closed.
     pub fn send(&mut self, req: Request) -> Option<u64> {
-        let id = self.next;
-        if !self.tx.as_ref()?.send(Call { id, req }) {
-            return None;
-        }
-        self.next += 1;
-        Some(id)
+        self.tx.send(req)
     }
 
     pub fn hello(&mut self, app: &str) -> Option<u64> {
@@ -984,62 +1038,77 @@ impl Client {
 
     /// Closes the signer's input; the signer quits when it sees that.
     pub fn close(&mut self) {
-        self.tx = None;
+        self.tx.close();
     }
 }
 
 /// A running signer process and its session.
 pub struct SignerProcess {
     pub client: Client,
-    child: gallium_harden::spawn::Process,
+    child: Child,
 }
 
-/// How long [`SignerProcess`] waits for the signer to quit before killing it.
+/// A process we started. When dropped (its input closed before), it gets
+/// [`QUIT_GRACE`] to quit, then it is killed: it never outlives the app
+/// that started it.
+struct Child(gallium_harden::spawn::Process);
+
+/// How long a [`Child`] may take to quit before it is killed.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        let until = Instant::now() + QUIT_GRACE;
+        while Instant::now() < until {
+            if self.0.exited() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        self.0.kill();
+    }
+}
 
 impl SignerProcess {
     /// Starts the signer at `exe` in pipe mode and sends hello. Its stderr
     /// goes to ours. On macOS it is responsible for itself: it asks for
     /// the camera in its own name (see `gallium_harden::spawn`).
-    pub fn spawn(exe: &Path, app: &str) -> io::Result<SignerProcess> {
-        Self::spawn_with(exe, app, &[])
-    }
-
-    /// [`SignerProcess::spawn`] with more arguments after `--pipe` (demo
-    /// mode's `--ledger-emulator PORT`).
-    pub fn spawn_with(exe: &Path, app: &str, extra: &[&str]) -> io::Result<SignerProcess> {
+    ///
+    /// `extra`: more arguments after `--pipe` (demo mode's
+    /// `--ledger-emulator PORT`). `radio` starts the program that uses
+    /// Bluetooth ([`radio::start`]), each time the signer needs it.
+    pub fn spawn_with(
+        exe: &Path,
+        app: &str,
+        extra: &[&str],
+        radio: impl FnMut() -> io::Result<radio::Started> + Send + 'static,
+    ) -> io::Result<SignerProcess> {
         let mut args = vec!["--pipe"];
         args.extend_from_slice(extra);
         let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &args)?;
-        let mut client = Client::new(pipes.stdout, pipes.stdin);
+        let mut client = Client::with_radio(pipes.stdout, pipes.stdin, radio);
         client.hello(app);
-        Ok(SignerProcess { client, child })
+        Ok(SignerProcess {
+            client,
+            child: Child(child),
+        })
     }
 
     /// The signer's process id.
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.child.0.id()
     }
 
     /// Whether the process has exited.
     pub fn exited(&mut self) -> bool {
-        self.child.exited()
+        self.child.0.exited()
     }
 }
 
 impl Drop for SignerProcess {
-    /// Closes the signer's input, gives it [`QUIT_GRACE`] to quit, then
-    /// kills it: a signer never outlives the app that started it.
+    /// Closes the signer's input; dropping the [`Child`] waits for it.
     fn drop(&mut self) {
         self.client.close();
-        let until = Instant::now() + QUIT_GRACE;
-        while Instant::now() < until {
-            if self.child.exited() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        self.child.kill();
     }
 }
 

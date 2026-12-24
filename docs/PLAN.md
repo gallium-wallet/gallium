@@ -39,9 +39,10 @@ Steps:
    link (244 bytes over Bluetooth, 64 over USB), sends no protocol v1 probe
    over Bluetooth and carries no session from one kind of link to the
    other; run against the emulator's Bluetooth port (`make trezor-sim`).
-3. The relay and its messages: small bounded frames passed on by the pipe
-   threads, not by the app's timer; a fuzz target; a Bluetooth switch in
-   the signer's Settings.
+3. Done (2026-12-24): `gallium-bluetooth`, its messages and the relay
+   through the app, with a fuzz target and a Bluetooth switch in Settings
+   (`ARCHITECTURE.md` §1, §4). Not in the packages yet (step 5), and not
+   run against a device in this form.
 4. Signer screens: choosing the device, first pairing.
 5. Packaging: signing, entitlements, reproducible builds.
 6. The author's Safe 7: pair, reconnect, receive and spend, before a

@@ -1,4 +1,5 @@
-//! macOS: a Seatbelt profile for the signer, `PT_DENY_ATTACH`, and the
+//! macOS: Seatbelt profiles for the signer and for `gallium-bluetooth`,
+//! `PT_DENY_ATTACH`, and the
 //! code signature's flags (hardened runtime) for the self-check.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -15,6 +16,25 @@ const SIGNER_PROFILE: &str = "\
 (deny process-exec*)
 (deny process-fork)
 ";
+
+/// `gallium-bluetooth`: everything is denied but what CoreBluetooth needs
+/// (its daemon, and the one that asks the user) and what every process does
+/// (`system.sb`). No files of the user's, no network, no programs.
+const BLUETOOTH_PROFILE: &str = r#"
+(version 1)
+(deny default)
+(import "system.sb")
+(allow user-preference-read (preference-domain "com.apple.Bluetooth"))
+(allow file-read* (literal "/Library/Preferences/com.apple.Bluetooth.plist"))
+(allow mach-lookup (global-name
+  "com.apple.bluetoothd"
+  "com.apple.server.bluetooth.le.att.xpc"
+  "com.apple.tccd"
+  "com.apple.tccd.system"))
+(deny network*)
+(deny process-exec*)
+(deny process-fork)
+"#;
 
 unsafe extern "C" {
     // libsystem_sandbox (part of libSystem). Deprecated as API, still what
@@ -33,7 +53,16 @@ pub fn sandbox() -> Result<(), String> {
     if let Some(port) = crate::loopback_port() {
         text += &format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n");
     }
-    let profile = CString::new(text).map_err(|e| e.to_string())?;
+    apply(text)
+}
+
+/// Applies [`BLUETOOTH_PROFILE`] to this process.
+pub fn bluetooth_sandbox() -> Result<(), String> {
+    apply(BLUETOOTH_PROFILE.into())
+}
+
+fn apply(profile: String) -> Result<(), String> {
+    let profile = CString::new(profile).map_err(|e| e.to_string())?;
     let mut err: *mut c_char = std::ptr::null_mut();
     // SAFETY: `profile` is NUL-terminated and outlives the call; flags 0
     // means it is profile source; `err` is a valid out-pointer.

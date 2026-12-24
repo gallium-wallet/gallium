@@ -45,6 +45,14 @@ pub(crate) fn write_frame_max<W: Write, T: Serialize>(
 /// (end of stream between frames). End of stream inside a frame, an
 /// oversized length or a body that does not parse are errors.
 pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<Option<T>> {
+    read_frame_max(r, MAX_FRAME)
+}
+
+/// [`read_frame`] with a limit of its own.
+pub fn read_frame_max<R: Read, T: DeserializeOwned>(
+    r: &mut R,
+    max: usize,
+) -> io::Result<Option<T>> {
     let mut len = [0u8; 4];
     let mut got = 0;
     while got < 4 {
@@ -57,10 +65,10 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<Option<
         }
     }
     let len = u32::from_be_bytes(len) as usize;
-    if len > MAX_FRAME {
+    if len > max {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("frame of {len} bytes exceeds {MAX_FRAME}"),
+            format!("frame of {len} bytes exceeds {max}"),
         ));
     }
     // Grows with the data that arrives, not with the length claimed.

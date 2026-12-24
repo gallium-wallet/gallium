@@ -66,5 +66,9 @@ Steps:
      Bluetooth program, the secure channel, …).
    - A blinking blue light while Bluetooth is used, where the green one
      blinks for NFC.
+   - `gallium-bluetooth` gets a small window of its own: the signer's colors,
+     style and width, about a fifth of its height; a small light for
+     activity, the devices connected, and an X that closes every connection
+     at once. A setting shows it or keeps it hidden as now.
 8. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

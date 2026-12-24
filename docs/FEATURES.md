@@ -571,6 +571,11 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   never started, and only a Trezor on its cable is looked for.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
+- **What each supports**: the wizard's Details step lists it for the device
+  picked: how it connects, its account types, what it can do, what the
+  first time or its use needs. Seed words, private keys and watch-only have
+  such a list too (where the keys are, accounts or addresses, what it can
+  do).
 - **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer
   says so); Trezor Model One: scrambled on the device, a blank 3×3 grid on
   the signer (positions only).

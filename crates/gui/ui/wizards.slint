@@ -270,6 +270,97 @@ global Devices {
     out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "TAPSIGNER", "Tangem"];
 }
 
+struct Fact {
+    key: string,
+    value: string,
+}
+
+// What each kind of wallet connects with and can do, for the Details step
+// (docs/FEATURES.md).
+global Facts {
+    // By device, as in Devices.
+    property <[Fact]> d1: [
+        { key: "Connection", value: "USB cable." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit and Taproot. No Legacy: the BitBox02 does not have it." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, show addresses on its screen." },
+        { key: "First time", value: "Both screens show a pairing code to compare; confirm on the BitBox02." },
+    ];
+    property <[Fact]> d2: [
+        { key: "Connection", value: "USB cable: Model One, Model T, Safe 3, Safe 5, Safe 7. Bluetooth: Safe 7, on macOS. The signer asks which." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and, where its firmware has it, Taproot." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, show addresses on its screen. Hidden wallets: with a passphrase, several open at once." },
+        { key: "First time", value: "Safe 7: a 6-digit code from its screen is typed on the signer; over Bluetooth the computer and the Safe 7 are paired first (the same code on both)." },
+    ];
+    property <[Fact]> d3: [
+        { key: "Connection", value: "USB cable: Nano S Plus, Nano X, Flex, Stax. Not over Bluetooth." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and Taproot." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, show addresses on its screen." },
+        { key: "Needs", value: "Its Bitcoin app, version 2 or later, open while it is used." },
+    ];
+    property <[Fact]> d4: [
+        { key: "Connection", value: "None: animated QR codes both ways, read with the camera (on macOS)." },
+        { key: "Accounts", value: "The ones in its export (Connect Wallet)." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, check addresses with its Verify Address." },
+        { key: "Needs", value: "A camera, which only Gallium Signer uses." },
+    ];
+    property <[Fact]> d5: [
+        { key: "Connection", value: "NFC: hold it on a card reader on USB. SATSCHIP works the same." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit and Legacy. No Taproot." },
+        { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
+        { key: "Needs", value: "The code on its back (or the one you changed it to), typed on the signer. A card without a key is set up first, in another app." },
+    ];
+    property <[Fact]> d6: [
+        { key: "Connection", value: "NFC: hold the card or ring on a card reader on USB." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit and Legacy. No Taproot." },
+        { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
+        { key: "Needs", value: "Firmware from 4.39 up to before 8.59 and a Bitcoin wallet made in Tangem's app; its access code, if you set one." },
+    ];
+    pure public function device(i: int) -> [Fact] {
+        return i == 1 ? root.d1 : i == 2 ? root.d2 : i == 3 ? root.d3 : i == 4 ? root.d4 : i == 5 ? root.d5 : root.d6;
+    }
+    out property <[Fact]> seed: [
+        { key: "Where", value: "Typed on Gallium Signer, which keeps the seed in the encrypted wallet file. Gallium gets public keys only." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and Taproot: the ones with history are found." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig." },
+    ];
+    out property <[Fact]> keys: [
+        { key: "Where", value: "Pasted on Gallium Signer, which keeps the keys in the encrypted wallet file." },
+        { key: "Addresses", value: "Every type each key can have; the ones without history are hidden." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), take more keys later." },
+    ];
+    out property <[Fact]> watch: [
+        { key: "Where", value: "No keys: only what is public." },
+        { key: "Addresses", value: "From extended public keys, descriptors or single addresses." },
+        { key: "It can", value: "Show balances and history and prepare transactions; they are signed elsewhere." },
+    ];
+}
+
+/// The facts about what was picked, in a box.
+component FactBox inherits Rectangle {
+    in property <[Fact]> facts;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.card;
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s2;
+        for f in root.facts: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel {
+                text: f.key;
+                width: 110px;
+                vertical-alignment: top;
+            }
+            Text {
+                text: f.value;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
 global Kinds {
     // Address prefixes per network: mainnet, testnet4, signet share "tb".
     out property <[WizOption]> mainnet: [
@@ -621,6 +712,7 @@ export component WalletWizard inherits Window {
                 // ---- details: seed words
                 if root.page == 2 && root.source == 1: VerticalLayout {
                     spacing: Theme.s3;
+                    if root.seed-format == 0 || root.seed-format == 1: FactBox { facts: Facts.seed; }
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Kind"; width: 120px; }
@@ -707,12 +799,16 @@ export component WalletWizard inherits Window {
                     if root.importing: Muted { text: "Which device?"; }
                     if root.importing: VerticalLayout {
                         spacing: Theme.s2;
-                        for d[i] in Devices.hardware: OptionCard {
-                            option: d;
-                            selected: root.hw-device == i + 1;
-                            picked => {
-                                root.hw-device = i + 1;
+                        for d[i] in Devices.hardware: VerticalLayout {
+                            spacing: Theme.s2;
+                            OptionCard {
+                                option: d;
+                                selected: root.hw-device == i + 1;
+                                picked => {
+                                    root.hw-device = i + 1;
+                                }
                             }
+                            if root.hw-device == i + 1: FactBox { facts: Facts.device(i + 1); }
                         }
                     }
                     if !root.importing: Text {
@@ -720,18 +816,24 @@ export component WalletWizard inherits Window {
                         font-size: Theme.font-large;
                         font-weight: 600;
                     }
+                    if !root.importing: FactBox { facts: Facts.device(root.device); }
                     Muted { text: "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
                 }
 
                 // ---- details: private keys
-                if root.page == 2 && root.source == 3: Note {
-                    title: "Keys are pasted on Gallium Signer";
-                    text: "One per line, in WIF (starting with 5, K or L; c or 9 on test networks). Each key is watched as every address type it could have used, and the ones without history are hidden. Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
+                if root.page == 2 && root.source == 3: VerticalLayout {
+                    spacing: Theme.s3;
+                    FactBox { facts: Facts.keys; }
+                    Note {
+                        title: "Keys are pasted on Gallium Signer";
+                        text: "One at a time, in WIF (starting with 5, K or L; c or 9 on test networks). Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
+                    }
                 }
 
                 // ---- details: watch-only
                 if root.page == 2 && root.source == 4: VerticalLayout {
                     spacing: Theme.s2;
+                    FactBox { facts: Facts.watch; }
                     Muted { text: "One per line: zpub → bc1q…, ypub → 3…, xpub → choose below; descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*); or addresses."; }
                     TextEdit {
                         height: 160px;

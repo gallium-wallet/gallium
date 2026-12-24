@@ -56,8 +56,6 @@ Steps:
    silent is made anew (tried with the emulator; the cause on the device is
    not known). To be run again.
 7. Asked by the author 2026-12-24, after that run:
-   - The wizard's Details step says more for every kind of wallet: the
-     connections there are, what is supported.
    - `gallium-bluetooth` gets a small window of its own: the signer's colors,
      style and width, about a fifth of its height; a small light for
      activity, the devices connected, and an X that closes every connection

@@ -7758,7 +7758,10 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 32] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 35] = [
+        ("import-hw-details", true, 2, 1),
+        ("import-keys-details", true, 3, 1),
+        ("import-watch-details", true, 4, 1),
         ("new-1-start", false, 0, 0),
         ("new-2-type", false, 0, 1),
         ("new-3-seed", false, 0, 2),

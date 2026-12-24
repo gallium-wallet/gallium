@@ -35,10 +35,10 @@ Steps:
    each way. No Bluetooth entitlement was needed (signed ad hoc; to be
    checked with Developer ID). macOS files the permission under the outer
    app. Not tried: a first pairing (macOS did not ask for one).
-2. Trezor driver: the packet size from the link (244 bytes over
-   Bluetooth, 64 over USB), no protocol v1 probe over Bluetooth, no
-   session carried from one kind of link to the other; tested against the
-   emulator's Bluetooth port if its builds have it.
+2. Done (2026-12-24): the Trezor driver takes the packet size from the
+   link (244 bytes over Bluetooth, 64 over USB), sends no protocol v1 probe
+   over Bluetooth and carries no session from one kind of link to the
+   other; run against the emulator's Bluetooth port (`make trezor-sim`).
 3. The relay and its messages: small bounded frames passed on by the pipe
    threads, not by the app's timer; a fuzz target; a Bluetooth switch in
    the signer's Settings.

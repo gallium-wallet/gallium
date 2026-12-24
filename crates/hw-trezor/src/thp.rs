@@ -18,7 +18,7 @@ use trezor_thp::credential::{CredentialStore, FoundCredential, credential_matche
 use zeroize::Zeroizing;
 
 use crate::client::{Client, Device, SLICE, Wire, decode};
-use crate::link::{Link, PACKET};
+use crate::link::{self, Link};
 use crate::proto::{self, ty};
 use crate::{cpace, store};
 
@@ -59,7 +59,7 @@ impl blocking::Link for ThpLink {
     }
 
     fn packet_len(&self) -> usize {
-        PACKET
+        self.0.kind().packet_len()
     }
 }
 
@@ -84,6 +84,7 @@ fn thp_error(e: blocking::Error<Error>) -> Error {
 pub struct Channel {
     chan: BlockingChannel<ThpLink, Backend>,
     session: u8,
+    kind: link::Kind,
 }
 
 impl Channel {
@@ -105,7 +106,8 @@ impl Channel {
     /// Resumes this channel on a new link (the same device plugged in
     /// still) with its session number `session` (0: none, for opening a
     /// new one). Fails if the device no longer has it (unplugged since, or
-    /// another device).
+    /// another device). The link must be of the same [`Channel::kind`]:
+    /// the device keeps a channel to the interface it was opened on.
     pub fn resume<'a>(
         mut self: Box<Self>,
         link: Box<dyn Link>,
@@ -121,6 +123,11 @@ impl Channel {
         c.device = Device::from_features(features);
         crate::check_ready(&c.device, true)?;
         Ok(c)
+    }
+
+    /// What it was opened over.
+    pub fn kind(&self) -> link::Kind {
+        self.kind
     }
 
     /// Its session's number.
@@ -206,6 +213,7 @@ pub fn open<'a>(
         },
         ..Default::default()
     };
+    let kind = link.kind();
     let mut lookup = Lookup {
         creds: pairings.load(),
         fresh: random32(),
@@ -240,7 +248,14 @@ pub fn open<'a>(
         } => Some(handshake_pairing_state.is_paired()),
         Phase::EncryptedTransport => None,
     };
-    let mut client = Client::new(Wire::Thp(Box::new(Channel { chan, session: 0 })), ui);
+    let mut client = Client::new(
+        Wire::Thp(Box::new(Channel {
+            chan,
+            session: 0,
+            kind,
+        })),
+        ui,
+    );
     match paired {
         // Already in encrypted transport (autoconnect).
         None => {}

@@ -1,12 +1,33 @@
-//! 64-byte packets to and from a Trezor: raw USB (current firmware), HID
-//! (Trezor One with old firmware) or UDP (the emulator, tests only).
+//! Packets to and from a Trezor: raw USB (current firmware), HID (Trezor
+//! One with old firmware) or UDP (the emulator, tests only: its USB or its
+//! Bluetooth port).
 
 use std::time::Duration;
 
 use gallium_hw::Error;
 
-/// Packets go out and come in 64 bytes at a time on every link.
+/// Packets over USB go out and come in 64 bytes at a time.
 pub const PACKET: usize = 64;
+/// Over Bluetooth, 244 at a time.
+pub const BLE_PACKET: usize = 244;
+
+/// What a link runs over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Usb,
+    /// Only models that speak THP have it.
+    Bluetooth,
+}
+
+impl Kind {
+    /// The length of every packet, each way.
+    pub fn packet_len(self) -> usize {
+        match self {
+            Kind::Usb => PACKET,
+            Kind::Bluetooth => BLE_PACKET,
+        }
+    }
+}
 
 /// SatoshiLabs' vendor id, the Trezor product (firmware) and its bootloader.
 pub const VENDOR: u16 = 0x1209;
@@ -21,6 +42,9 @@ pub trait Link: Send {
     fn write(&mut self, packet: &[u8]) -> Result<(), Error>;
     /// The next packet, waiting at most `timeout`; `None` if none came.
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error>;
+    fn kind(&self) -> Kind {
+        Kind::Usb
+    }
 }
 
 fn gone(e: gallium_usb::Error) -> Error {
@@ -107,7 +131,7 @@ impl Link for Hid {
 
 /// The emulator's UDP port (tests only).
 #[cfg(feature = "emulator")]
-pub struct Udp(std::net::UdpSocket);
+pub struct Udp(std::net::UdpSocket, Kind);
 
 #[cfg(feature = "emulator")]
 impl Udp {
@@ -115,7 +139,14 @@ impl Udp {
         let io = |e: std::io::Error| Error::Device(format!("emulator: {e}"));
         let s = std::net::UdpSocket::bind("127.0.0.1:0").map_err(io)?;
         s.connect(addr).map_err(io)?;
-        Ok(Udp(s))
+        Ok(Udp(s, Kind::Usb))
+    }
+
+    /// The emulator's Bluetooth port.
+    pub fn bluetooth(addr: &str) -> Result<Udp, Error> {
+        let mut u = Udp::connect(addr)?;
+        u.1 = Kind::Bluetooth;
+        Ok(u)
     }
 }
 
@@ -133,11 +164,15 @@ impl Link for Udp {
         let _ = self
             .0
             .set_read_timeout(Some(timeout.max(Duration::from_millis(1))));
-        let mut buf = [0u8; PACKET];
+        let mut buf = [0u8; BLE_PACKET];
         match self.0.recv(&mut buf) {
             Ok(n) => Ok(Some(buf[..n].to_vec())),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(None),
             Err(e) => Err(Error::Device(format!("emulator: {e}"))),
         }
+    }
+
+    fn kind(&self) -> Kind {
+        self.1
     }
 }

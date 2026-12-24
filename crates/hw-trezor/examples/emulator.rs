@@ -3,7 +3,8 @@
 //! address, signs a message and a transaction with one input of each
 //! kind, and checks every answer against keys worked out here from the
 //! same seed. Screens are confirmed through the emulator's debug link; the
-//! Safe 7's pairing code and the Model One's PIN grid too.
+//! Safe 7's pairing code and the Model One's PIN grid too. The Safe 7 then
+//! does accounts, an address and a transaction over its Bluetooth port.
 //!
 //!     emulator MODEL [ADDR]   (MODEL: T1B1 T2T1 T3B1 T3T1 T3W1)
 
@@ -360,6 +361,9 @@ fn main() {
     if model_one {
         two_wallets(&trezor, &ui, fp, &test_psbt(&keys));
     }
+    if model == "T3W1" {
+        bluetooth(&trezor, &ui, &keys, &addr);
+    }
     multisig(&trezor, &ui);
     gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
     let _ = std::fs::remove_dir_all(dir);
@@ -371,6 +375,52 @@ fn main() {
 }
 
 use bitcoin::hashes::Hash;
+
+/// The Safe 7 over the emulator's Bluetooth port (USB's plus 4; plus 5
+/// takes what the radio reports, here "connected"): a channel of its own
+/// with 244-byte packets, the pairing made over USB good there too, and
+/// back over USB again.
+fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys, addr: &str) {
+    let (host, port) = addr.rsplit_once(':').unwrap();
+    let port: u16 = port.parse().unwrap();
+    // `ble_event_t`: the type (1, connected) and a connection id, both
+    // 32 bits, a length, 6 bytes of address, padding.
+    let mut connected = [0u8; 16];
+    connected[0] = 1;
+    connected[8] = 6;
+    connected[9..15].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+    let mut events = Udp::connect(&format!("{host}:{}", port + 5)).unwrap();
+    events.write(&connected).expect("the event port");
+    std::thread::sleep(Duration::from_millis(500));
+
+    let codes = ui.codes_asked.load(Ordering::Relaxed);
+    let resumed = || trezor.resumed.load(Ordering::Relaxed);
+    let wanted = [(ScriptType::P2wpkh, 0)];
+    let read = |what: &str| {
+        let a = trezor.accounts(NET, &wanted, ui).expect(what);
+        assert_eq!(a[0].key.xpub, keys.xpub(&a[0].key.path), "{what}");
+    };
+    trezor.emulator_bluetooth(Some(&format!("{host}:{}", port + 4)));
+    let n = resumed();
+    read("over Bluetooth");
+    assert_eq!(resumed(), n, "no session carried over from USB");
+    read("over Bluetooth again");
+    assert_eq!(resumed(), n + 1, "its session kept");
+    let path = Keys::path(ScriptType::P2wpkh, "0/0");
+    let shown = trezor
+        .show_address(NET, ScriptType::P2wpkh, &path, ui)
+        .expect("show address");
+    assert_eq!(shown, keys.address(ScriptType::P2wpkh, &path).to_string());
+    let mut psbt = test_psbt(keys);
+    trezor.sign(&mut psbt, NET, ui).expect("sign");
+    assert!(gallium_core::device::finalize(&mut psbt), "signed");
+    trezor.emulator_bluetooth(None);
+    let n = resumed();
+    read("over USB after Bluetooth");
+    assert_eq!(resumed(), n, "no session carried over from Bluetooth");
+    assert_eq!(ui.codes_asked.load(Ordering::Relaxed), codes, "paired once");
+    println!("Bluetooth: accounts, address, transaction");
+}
 
 /// The standard wallet `a` (open already) and one with a passphrase: kept
 /// open side by side, forgotten one at a time, a passphrase opening

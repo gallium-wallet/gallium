@@ -3,7 +3,8 @@
 //! Two wires, one set of messages: the Safe 7 speaks only THP (Trezor Host
 //! Protocol: an encrypted channel, paired once with a code), the others
 //! Trezor's original protocol v1. Which one is found out by sending a v1
-//! Cancel: THP firmware answers it with "invalid protocol". Everything
+//! Cancel: THP firmware answers it with "invalid protocol". Over Bluetooth
+//! it is always THP. Everything
 //! above the wire ([`client`], [`btc`]) is the same for both.
 //!
 //! Every call is one session ([`gallium_hw::Driver`]): find the device,
@@ -58,6 +59,8 @@ pub struct Trezor {
 #[cfg(feature = "emulator")]
 pub struct Emulator {
     pub addr: String,
+    /// Its Bluetooth port, used instead of `addr` while set.
+    pub bluetooth: Mutex<Option<String>>,
     pub hook: thp::PairingHook,
 }
 
@@ -85,10 +88,20 @@ impl Trezor {
             resumed: Default::default(),
             emulator: Some(Emulator {
                 addr: addr.into(),
+                bluetooth: Default::default(),
                 hook: hook.clone(),
             }),
         };
         (t, hook)
+    }
+
+    /// From now on over the emulator's Bluetooth port at `addr`, or (None)
+    /// its USB port again.
+    #[cfg(feature = "emulator")]
+    pub fn emulator_bluetooth(&self, addr: Option<&str>) {
+        if let Some(e) = &self.emulator {
+            *e.bluetooth.lock().unwrap_or_else(|p| p.into_inner()) = addr.map(str::to_string);
+        }
     }
 
     fn hook(&self) -> Option<&thp::PairingHook> {
@@ -102,7 +115,11 @@ impl Trezor {
     fn link(&self, ui: &dyn Ui) -> Result<Box<dyn link::Link>, Error> {
         #[cfg(feature = "emulator")]
         if let Some(e) = &self.emulator {
-            return Ok(Box::new(link::Udp::connect(&e.addr)?));
+            let ble = e.bluetooth.lock().unwrap_or_else(|p| p.into_inner());
+            return Ok(Box::new(match ble.as_deref() {
+                Some(addr) => link::Udp::bluetooth(addr)?,
+                None => link::Udp::connect(&e.addr)?,
+            }));
         }
         let found = loop {
             if ui.cancelled() {
@@ -180,7 +197,9 @@ impl Trezor {
             let is = |f: &Fingerprint| Some(*f) == want;
             let number = k.thp.iter().find(|(f, _)| is(f)).map(|(_, n)| *n);
             let id = k.v1.iter().find(|(f, _)| is(f)).map(|(_, id)| id.clone());
-            (k.channel.take(), number, k.free_session(), id)
+            // Over another kind of link, a channel of its own.
+            let channel = k.channel.take().filter(|(c, _)| c.kind() == link.kind());
+            (channel, number, k.free_session(), id)
         };
         if let Some((channel, device)) = channel {
             match channel.resume(link, device, number.unwrap_or(0), ui) {
@@ -294,6 +313,9 @@ fn connect<'a>(
     wallet: bool,
     session_id: Option<&[u8]>,
 ) -> Result<Client<'a>, Error> {
+    if link.kind() == link::Kind::Bluetooth {
+        return thp::open(link, pairings, ui, hook, wallet);
+    }
     // A v1 Cancel: v1 firmware answers it (and leaves any screen it was
     // on), THP firmware says it is the wrong protocol.
     v1::write(link.as_mut(), ty::CANCEL, &[])?;

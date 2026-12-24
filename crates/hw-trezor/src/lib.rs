@@ -13,15 +13,15 @@
 //! work.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bitcoin::bip32::DerivationPath;
+use bitcoin::bip32::{DerivationPath, Fingerprint};
 use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
 use gallium_core::multisig::MultiKey;
 use gallium_core::types::ScriptType;
-use gallium_hw::{Driver, Error, Multisig, Prompt, Ui};
+use gallium_hw::{Driver, Error, Multisig, OldFirmware, Prompt, Ui};
 
 pub mod btc;
 pub mod client;
@@ -44,8 +44,10 @@ const PROBE: Duration = Duration::from_secs(3);
 pub struct Trezor {
     /// The pairing file (Safe 7).
     pairing: PathBuf,
-    /// The last call's session, for the next (see [`Kept`]).
-    kept: Mutex<Option<Kept>>,
+    /// The wallets left open, for the next calls.
+    kept: Mutex<Kept>,
+    /// The last device's firmware, if it is an old one.
+    old: Mutex<Option<OldFirmware>>,
     /// Calls that carried on a kept session (for tests).
     pub resumed: std::sync::atomic::AtomicUsize,
     #[cfg(feature = "emulator")]
@@ -64,7 +66,8 @@ impl Trezor {
     pub fn new(pairing: PathBuf) -> Trezor {
         Trezor {
             pairing,
-            kept: Mutex::new(None),
+            kept: Default::default(),
+            old: Default::default(),
             resumed: Default::default(),
             #[cfg(feature = "emulator")]
             emulator: None,
@@ -77,7 +80,8 @@ impl Trezor {
         let hook = thp::PairingHook::default();
         let t = Trezor {
             pairing,
-            kept: Mutex::new(None),
+            kept: Default::default(),
+            old: Default::default(),
             resumed: Default::default(),
             emulator: Some(Emulator {
                 addr: addr.into(),
@@ -113,45 +117,119 @@ impl Trezor {
         link::open(&found)
     }
 
-    /// One session: `work` runs once the device is unlocked and its
-    /// wallet open. The wallet stays open for the next call (the last
-    /// session is kept, see [`Kept`]) unless the call failed: a wrong
-    /// passphrase is then asked for again.
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// `work` runs once the device is unlocked and the wallet
+    /// [`Ui::wallet`] asks for is open: in the session kept for it, or in
+    /// a new one (its passphrase asked, and checked to open that wallet).
+    /// Without one, always a new session, so that another passphrase can
+    /// be typed. Wallets stay open for later calls, several at a time.
     pub fn session<T>(
         &self,
         ui: &dyn Ui,
         work: impl FnOnce(&mut Client) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let mut c = self.open(ui)?;
+        *self.old.lock().unwrap_or_else(|p| p.into_inner()) =
+            (!c.device.sorts_multisig()).then(|| {
+                let (a, b, p) = c.device.firmware();
+                OldFirmware {
+                    version: format!("{a}.{b}.{p}"),
+                    app: "Trezor Suite",
+                }
+            });
+        let r = self.check_wallet(&mut c, ui.wallet());
+        // The THP channel is still good after another wallet's passphrase:
+        // the next call only asks for that again.
+        let good = r.is_ok() || matches!(r, Err(Error::Device(_)) if c.root.is_some());
+        let r = match r {
+            Ok(()) => work(&mut c),
+            Err(e) if good => {
+                self.kept().channel = c.into_channel();
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
+        if let Some(channel) = c.into_channel() {
+            let mut kept = self.kept();
+            if matches!(r, Ok(_) | Err(Error::Declined)) {
+                kept.channel = Some(channel);
+            } else {
+                kept.thp.clear();
+            }
+        }
+        r
+    }
+
+    /// Connects, in the session kept for the wallet asked for (then
+    /// `Client::root` is set) or in a new one.
+    fn open<'a>(&self, ui: &'a dyn Ui) -> Result<Client<'a>, Error> {
         let link = self.link(ui)?;
         ui.prompt(Prompt::Working);
         let pairings = store::Store(self.pairing.clone());
-        let mut c = match kept {
-            Some(Kept::Thp { channel, device }) => match channel.resume(link, device, ui) {
-                Ok(c) => {
-                    self.resumed
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    c
+        let want = ui.wallet();
+        let resumed = |c: &mut Client| {
+            c.root = want;
+            self.resumed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        };
+        let (channel, number, free, id) = {
+            let mut k = self.kept();
+            let is = |f: &Fingerprint| Some(*f) == want;
+            let number = k.thp.iter().find(|(f, _)| is(f)).map(|(_, n)| *n);
+            let id = k.v1.iter().find(|(f, _)| is(f)).map(|(_, id)| id.clone());
+            (k.channel.take(), number, k.free_session(), id)
+        };
+        if let Some((channel, device)) = channel {
+            match channel.resume(link, device, number.unwrap_or(0), ui) {
+                Ok(mut c) => {
+                    match number {
+                        Some(_) => resumed(&mut c),
+                        None => thp::new_session(&mut c, free)?,
+                    }
+                    return Ok(c);
                 }
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 // Gone (unplugged since, another Trezor): a new channel.
-                Err(_) => connect(self.link(ui)?, &pairings, ui, self.hook(), true, None)?,
-            },
-            Some(Kept::V1 { session_id }) => {
-                let c = connect(link, &pairings, ui, self.hook(), true, Some(&session_id))?;
-                if c.device.features.session_id.as_deref() == Some(&session_id[..]) {
-                    self.resumed
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                }
-                c
+                Err(_) => {}
             }
-            None => connect(link, &pairings, ui, self.hook(), true, None)?,
-        };
-        let r = work(&mut c);
-        if matches!(r, Ok(_) | Err(Error::Declined)) {
-            *self.kept.lock().unwrap_or_else(|p| p.into_inner()) = c.into_kept();
+            self.kept().thp.clear();
+            return connect(self.link(ui)?, &pairings, ui, self.hook(), true, None);
         }
-        r
+        self.kept().thp.clear();
+        let mut c = connect(link, &pairings, ui, self.hook(), true, id.as_deref())?;
+        if id.is_some() && c.device.features.session_id == id {
+            resumed(&mut c);
+        }
+        Ok(c)
+    }
+
+    /// Finds out which wallet a new session opened, and keeps the session
+    /// for it if it is the one wanted.
+    fn check_wallet(&self, c: &mut Client, want: Option<Fingerprint>) -> Result<(), Error> {
+        if c.root.is_some() {
+            return Ok(());
+        }
+        let root = btc::root_fingerprint(c, Network::Bitcoin)?;
+        c.root = Some(root);
+        if let Some(want) = want.filter(|w| *w != root) {
+            return Err(Error::Device(format!(
+                "this Trezor opened its wallet [{root}], not [{want}]: another passphrase, or another Trezor? Try again to type it again"
+            )));
+        }
+        let mut kept = self.kept();
+        kept.forget(root);
+        match &c.wire {
+            Wire::V1 { .. } => {
+                if let Some(id) = &c.device.features.session_id {
+                    kept.v1.push((root, id.clone()));
+                }
+            }
+            Wire::Thp(ch) => kept.thp.push((root, ch.session())),
+        }
+        Ok(())
     }
 
     /// Puts a test seed on the emulator (which starts without one).
@@ -271,6 +349,14 @@ impl Driver for Trezor {
 
     fn present(&self) -> bool {
         link::find().ok().flatten().is_some()
+    }
+
+    fn old_firmware(&self) -> Option<OldFirmware> {
+        self.old.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn forget(&self, wallet: Fingerprint) {
+        self.kept().forget(wallet);
     }
 
     fn accounts(

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use bitcoin::bip32::Fingerprint;
 use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing};
 
 type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
@@ -159,6 +160,16 @@ pub fn driver(id: &str) -> Option<Arc<dyn Driver>> {
     Some(d)
 }
 
+/// The drivers forget the open wallet with master fingerprint `fp` (the
+/// last Gallium wallet using it was closed): its passphrase is asked again.
+pub fn forget(fp: Fingerprint) {
+    if let Some(all) = DRIVERS.get() {
+        for d in all.lock().unwrap_or_else(|p| p.into_inner()).values() {
+            d.forget(fp);
+        }
+    }
+}
+
 fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
     match id {
         #[cfg(feature = "bitbox")]
@@ -233,6 +244,8 @@ fn pairing_file(name: &str) -> Option<std::path::PathBuf> {
 pub struct Relay {
     pub call: u64,
     pub cancel: Arc<AtomicBool>,
+    /// The wallet the call is for ([`Ui::wallet`]).
+    pub wallet: Option<Fingerprint>,
 }
 
 impl Ui for Relay {
@@ -245,6 +258,10 @@ impl Ui for Relay {
 
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn wallet(&self) -> Option<Fingerprint> {
+        self.wallet
     }
 
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {

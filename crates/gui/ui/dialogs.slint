@@ -646,6 +646,8 @@ export component SigningTestDialog inherits Window {
     // Opened right after the wallet was made.
     in property <bool> fresh;
     in property <[TestRow]> rows;
+    // Every device has passed.
+    in property <bool> passed;
     in property <bool> busy;
     callback test(int);
     callback dismiss();
@@ -663,7 +665,7 @@ export component SigningTestDialog inherits Window {
             wrap: word-wrap;
         }
         Text {
-            text: "A device with a screen shows it like a real payment: 0.00099 BTC to yourself and a fee of 0.00001 BTC, once for each account. If it shows anything else, decline.";
+            text: "A device with a screen shows it like a real payment: 0.00000001 BTC (the smallest amount there is) to yourself with no fee, once for each account. If it shows anything else, decline.";
             wrap: word-wrap;
         }
         for r[i] in root.rows: HorizontalLayout {
@@ -686,7 +688,7 @@ export component SigningTestDialog inherits Window {
         HorizontalLayout {
             alignment: end;
             Button {
-                text: root.fresh ? "Skip" : "Close";
+                text: root.passed ? "Done" : root.fresh ? "Skip" : "Close";
                 clicked => { root.dismiss(); }
             }
         }

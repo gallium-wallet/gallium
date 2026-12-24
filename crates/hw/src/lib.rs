@@ -14,7 +14,7 @@
 //! the PSBT and its own copy of the accounts' public keys, and keeps only
 //! signatures for exactly the transaction it reviewed.
 
-use bitcoin::bip32::{ChildNumber, DerivationPath};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint};
 use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
 use gallium_core::multisig::{MultiKey, Policy};
@@ -117,6 +117,13 @@ pub trait Ui: Send + Sync {
     fn prompt(&self, p: Prompt);
     /// The user gave up (✕); the driver stops at the next chance.
     fn cancelled(&self) -> bool;
+    /// The wallet this call is for, by its master fingerprint (a
+    /// multisig's: of the key used); None: one to be read from the
+    /// device, any it opens. For devices that hold several, one for each
+    /// passphrase.
+    fn wallet(&self) -> Option<Fingerprint> {
+        None
+    }
     /// Asks the user to type `what` on the signer and waits for it.
     /// [`Error::Cancelled`] when they give up.
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
@@ -135,6 +142,15 @@ pub enum Error {
     Device(String),
 }
 
+/// Firmware the user should update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OldFirmware {
+    /// The device's version, as "1.12.1".
+    pub version: String,
+    /// What updates it.
+    pub app: &'static str,
+}
+
 /// A kind of hardware wallet (USB or NFC).
 pub trait Driver: Send + Sync {
     /// Kept in the wallet file (see `gallium_core::types::DEVICES`).
@@ -142,6 +158,16 @@ pub trait Driver: Send + Sync {
     fn name(&self) -> &'static str;
     /// Whether one is plugged in (without opening it).
     fn present(&self) -> bool;
+    /// Its firmware, if the last call found it old enough to need an
+    /// update.
+    fn old_firmware(&self) -> Option<OldFirmware> {
+        None
+    }
+    /// Forgets the open wallet with this master fingerprint, if the
+    /// driver keeps one open between calls: its passphrase is asked again.
+    fn forget(&self, wallet: Fingerprint) {
+        let _ = wallet;
+    }
     /// The single-key accounts `wanted` (type, number) on `network`, with
     /// their origin (master fingerprint, path). Types the device does not
     /// do are left out.
@@ -232,7 +258,7 @@ pub trait Driver: Send + Sync {
 
 /// The key of a multisig's keys that a device with master fingerprint
 /// `fp` holds, by position.
-pub fn own_key(policy: &Policy, fp: bitcoin::bip32::Fingerprint) -> Option<usize> {
+pub fn own_key(policy: &Policy, fp: Fingerprint) -> Option<usize> {
     policy.keys.iter().position(|k| k.fingerprint == fp)
 }
 

@@ -4672,6 +4672,7 @@ impl App {
                     },
                 );
             }
+            d.set_passed(rows.iter().all(|r| r.state == 2));
         }
     }
 

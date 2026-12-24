@@ -11,7 +11,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
+use bitcoin::bip32::Fingerprint;
 use gallium_core::persist::{DATA_VERSION, KeychainData, WalletData, legacy_secrets};
 use gallium_core::policy::SignerRecord;
 use gallium_core::secrets::{Secrets, derive_key, master_key};
@@ -380,11 +382,16 @@ impl Wallets {
             .ok_or_else(|| "no such open wallet".into())
     }
 
-    pub fn close(&mut self, id: WalletId) -> Result<(), String> {
-        self.open
-            .remove(&id)
-            .map(|_| ())
-            .ok_or_else(|| "no such open wallet".into())
+    /// Closes a wallet. The master fingerprints of its keys on hardware
+    /// wallets that no wallet still open uses.
+    pub fn close(&mut self, id: WalletId) -> Result<Vec<Fingerprint>, String> {
+        let w = self.open.remove(&id).ok_or("no such open wallet")?;
+        let mut gone = device_wallets(&w);
+        for other in self.open.values() {
+            let used = device_wallets(other);
+            gone.retain(|f| !used.contains(f));
+        }
+        Ok(gone)
     }
 
     /// The open wallets, in the order they were opened.
@@ -491,6 +498,20 @@ impl Sealed {
             None => Ok(Default::default()),
         }
     }
+}
+
+/// The master fingerprints of a wallet's keys on hardware wallets.
+fn device_wallets(w: &OpenWallet) -> Vec<Fingerprint> {
+    let Ok(w) = w.wallet() else { return Vec::new() };
+    let mut all: Vec<Fingerprint> = w
+        .key_devices
+        .keys()
+        .filter_map(|f| Fingerprint::from_str(f).ok())
+        .collect();
+    if w.hardware().is_some() {
+        all.extend(w.device_accounts().iter().map(|a| a.fingerprint));
+    }
+    all
 }
 
 /// A seed kept between entering (or making) it and creating its wallet.
@@ -1932,7 +1953,8 @@ mod tests {
         assert!(keys[0].starts_with("[73c5da0a/48h/1h/0h/2h]tpub"));
         let desc = format!("wsh(sortedmulti(2,{}))", keys.join(","));
         // Two of the seeds here; the third key elsewhere.
-        let (w, secrets) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &b]).unwrap();
+        let (mut w, secrets) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &b]).unwrap();
+        w.key_devices.insert(c.fingerprint.clone(), "trezor".into());
         // The signing test, each key alone.
         for (h, not) in [(&a, &b), (&b, &a)] {
             let test = |s: &HeldSeed| {
@@ -1959,6 +1981,16 @@ mod tests {
             first
         );
         assert_eq!(back.secrets().unwrap().unwrap().masters().count(), 2);
+        // Closed: its device key's wallet is forgotten with the last
+        // wallet using it.
+        let mut ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        ws.open.insert(1, ow);
+        ws.open.insert(2, back);
+        assert_eq!(ws.close(1).unwrap(), []);
+        assert_eq!(
+            ws.close(2).unwrap(),
+            [Fingerprint::from_str(&c.fingerprint).unwrap()]
+        );
 
         // Kept keys.
         let k1 =

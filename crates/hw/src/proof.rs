@@ -23,9 +23,9 @@ use gallium_core::wallet::{AddressInfo, Wallet};
 
 use crate::{Driver, Error, Multisig, Ui};
 
-/// The made-up coin's amount, and what is left of it after the fee.
-const COIN: Amount = Amount::from_sat(100_000);
-const BACK: Amount = Amount::from_sat(99_000);
+/// The made-up coin's amount, all of it paid back: the smallest there is
+/// and no fee, so a device's screen shows nothing that looks like a loss.
+const COIN: Amount = Amount::ONE_SAT;
 
 /// One transaction to sign as a test: a coin at the first address of some
 /// of a wallet's accounts.
@@ -245,7 +245,7 @@ fn psbt(w: &Wallet, coins: &[ScriptBuf], back: &[ScriptBuf]) -> Result<Psbt, Str
         .zip(coins)
         .map(|(n, _)| spend(OutPoint::new(id, n)))
         .collect();
-    let mut p = Psbt::from_unsigned_tx(tx(inputs, pay(BACK, back))).map_err(|e| e.to_string())?;
+    let mut p = Psbt::from_unsigned_tx(tx(inputs, pay(COIN, back))).map_err(|e| e.to_string())?;
     for (pin, out) in p.inputs.iter_mut().zip(&parent.output) {
         // As Gallium's own builder does: legacy inputs have only the
         // whole transaction, taproot ones only the output.
@@ -385,7 +385,7 @@ mod tests {
         for p in Proof::all(&w, None, false).unwrap() {
             assert!(p.check(&p.psbt).is_err());
             let mut other = p.psbt.clone();
-            other.unsigned_tx.output[0].value = Amount::from_sat(98_000);
+            other.unsigned_tx.output[0].value = Amount::from_sat(2);
             gallium_core::device::sign(&mut other, &secrets(ALL), NET).unwrap();
             assert!(p.check(&other).is_err());
             // Its signatures moved onto the right transaction.

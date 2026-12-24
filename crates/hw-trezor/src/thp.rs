@@ -103,21 +103,29 @@ impl Channel {
     }
 
     /// Resumes this channel on a new link (the same device plugged in
-    /// still): its session, and so the open wallet, carries on. Fails if
-    /// the device no longer has it (unplugged since, or another device).
+    /// still) with its session number `session` (0: none, for opening a
+    /// new one). Fails if the device no longer has it (unplugged since, or
+    /// another device).
     pub fn resume<'a>(
         mut self: Box<Self>,
         link: Box<dyn Link>,
         device: Device,
+        session: u8,
         ui: &'a dyn Ui,
     ) -> Result<Client<'a>, Error> {
         self.chan.link_mut().0 = link;
+        self.session = session;
         let mut c = Client::new(Wire::Thp(self), ui);
         c.device = device;
         let features: proto::Features = c.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
         c.device = Device::from_features(features);
         crate::check_ready(&c.device, true)?;
         Ok(c)
+    }
+
+    /// Its session's number.
+    pub fn session(&self) -> u8 {
+        self.session
     }
 
     pub fn id(&self) -> u16 {
@@ -370,8 +378,7 @@ fn pair(
     Ok(())
 }
 
-/// Reads the features (no seed needed) and opens a wallet session: with
-/// the passphrase typed on the Trezor if it uses one. Without `wallet`, a
+/// Reads the features (no seed needed) and opens a wallet session. Without `wallet`, a
 /// device with no seed stays in the seedless session.
 fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
     let features: proto::Features =
@@ -381,7 +388,13 @@ fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
     if client.device.features.initialized != Some(true) {
         return Ok(());
     }
-    channel(client).session = 1;
+    new_session(client, 1)
+}
+
+/// Opens a wallet as session `n` of the channel: with the passphrase typed
+/// on the Trezor if it uses one.
+pub fn new_session(client: &mut Client, n: u8) -> Result<(), Error> {
+    channel(client).session = n;
     let on_device = client.device.features.passphrase_protection == Some(true);
     client.call::<proto::Empty>(
         ty::THP_CREATE_NEW_SESSION,

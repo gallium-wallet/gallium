@@ -14,8 +14,12 @@ case "$emu" in
 esac
 export SDL_VIDEODRIVER=dummy TREZOR_PROFILE_DIR=/profile TREZOR_DISABLE_ANIMATION=1 \
   TREZOR_DISABLE_FADE=1 TREZOR_UDP_PORT=21324 TROPIC_MODEL_PORT=28992
-# The builds expect Nix's loader; Debian's runs them.
+# The builds expect Nix's loader; Debian's runs them, from that path (the
+# older builds have a fixed address and crash when the loader is named).
+loader=$(grep -a -o -m1 '/nix/store/[^/]*/lib/ld-linux-x86-64.so.2' "/sim/$emu" | head -n 1)
+mkdir -p "$(dirname "$loader")"
+ln -sf /lib64/ld-linux-x86-64.so.2 "$loader"
 case "$emu" in
-  *legacy*) exec /lib64/ld-linux-x86-64.so.2 "/sim/$emu" ;;
-  *) exec /lib64/ld-linux-x86-64.so.2 "/sim/$emu" -O0 -X heapsize=20M -m main ;;
+  *legacy*) exec "/sim/$emu" ;;
+  *) exec "/sim/$emu" -O0 -X heapsize=20M -m main ;;
 esac

@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use bitcoin::bip32::Fingerprint;
 use gallium_hw::{Ask, Error, Prompt, Ui};
 use prost::Message;
 
@@ -70,19 +71,36 @@ impl Wire {
     }
 }
 
-/// What is kept of a connection between calls, so the device's wallet
-/// stays open (its passphrase is not asked again): the v1 session id, or
-/// the whole THP channel (its session lives in it). Only in memory; the
-/// device forgets its sessions when unplugged.
-pub enum Kept {
-    V1 {
-        session_id: Vec<u8>,
-    },
-    Thp {
-        channel: Box<thp::Channel>,
-        device: Device,
-    },
+/// What is kept between calls, so the device's wallets stay open (their
+/// passphrases are not asked again): a session for each wallet, by its
+/// master fingerprint. Only in memory; the device forgets its sessions
+/// when unplugged.
+#[derive(Default)]
+pub struct Kept {
+    /// Protocol v1 session ids.
+    pub v1: Vec<(Fingerprint, Vec<u8>)>,
+    /// THP session numbers, which live in `channel`.
+    pub thp: Vec<(Fingerprint, u8)>,
+    pub channel: Option<(Box<thp::Channel>, Device)>,
 }
+
+impl Kept {
+    pub fn forget(&mut self, wallet: Fingerprint) {
+        self.v1.retain(|(f, _)| *f != wallet);
+        self.thp.retain(|(f, _)| *f != wallet);
+    }
+
+    /// A THP session number no kept wallet has.
+    pub fn free_session(&self) -> u8 {
+        (1..=u8::MAX)
+            .find(|n| self.thp.iter().all(|(_, s)| s != n))
+            .unwrap_or(1)
+    }
+}
+
+/// The first firmware that sorts a multisig's keys itself
+/// (`pubkeys_order`): the Model One's, and the others'.
+const SORTS: [(u32, u32, u32); 2] = [(1, 13, 0), (2, 8, 7)];
 
 /// What the connection found out about the device.
 #[derive(Debug, Clone, Default)]
@@ -109,6 +127,22 @@ impl Device {
         }
     }
 
+    /// The firmware's version.
+    pub fn firmware(&self) -> (u32, u32, u32) {
+        let f = &self.features;
+        (
+            f.major_version.unwrap_or(0),
+            f.minor_version.unwrap_or(0),
+            f.patch_version.unwrap_or(0),
+        )
+    }
+
+    /// Whether the firmware knows `pubkeys_order`. Older ones ignore it
+    /// and take a multisig's keys in the order given.
+    pub fn sorts_multisig(&self) -> bool {
+        self.firmware() >= SORTS[usize::from(!self.model_one)]
+    }
+
     /// "Trezor Safe 5", "Trezor Model One", … (for messages).
     pub fn name(&self) -> String {
         let m = match self.features.internal_model.as_deref() {
@@ -132,6 +166,8 @@ pub struct Client<'a> {
     /// What the signer shows when the device asks for a button press
     /// (other than PIN and passphrase entry).
     pub button: Prompt,
+    /// The open wallet's master fingerprint, once known.
+    pub root: Option<Fingerprint>,
     /// The screen shows something other than "working" (a prompt).
     prompted: bool,
 }
@@ -143,22 +179,16 @@ impl<'a> Client<'a> {
             ui,
             device: Device::default(),
             button: Prompt::Confirm,
+            root: None,
             prompted: false,
         }
     }
 
-    /// What to keep for the next call.
-    pub fn into_kept(self) -> Option<Kept> {
+    /// The THP channel, to keep for the next call.
+    pub fn into_channel(self) -> Option<(Box<thp::Channel>, Device)> {
         match self.wire {
-            Wire::V1 { .. } => self
-                .device
-                .features
-                .session_id
-                .map(|session_id| Kept::V1 { session_id }),
-            Wire::Thp(channel) => Some(Kept::Thp {
-                channel,
-                device: self.device,
-            }),
+            Wire::V1 { .. } => None,
+            Wire::Thp(channel) => Some((channel, self.device)),
         }
     }
 
@@ -298,6 +328,40 @@ mod tests {
         });
         assert!(!five.model_one && five.passphrase_on_device);
         assert_eq!(five.name(), "Trezor Safe 5");
+    }
+
+    /// Which firmware sorts a multisig's keys, per model.
+    #[test]
+    fn multisig_order_by_firmware() {
+        let sorts = |model: &str, (a, b, c)| {
+            Device::from_features(proto::Features {
+                internal_model: Some(model.into()),
+                major_version: Some(a),
+                minor_version: Some(b),
+                patch_version: Some(c),
+                ..Default::default()
+            })
+            .sorts_multisig()
+        };
+        assert!(!sorts("T1B1", (1, 12, 1)) && sorts("T1B1", (1, 13, 0)));
+        assert!(!sorts("T2T1", (2, 8, 6)) && sorts("T2T1", (2, 8, 7)));
+        assert!(sorts("T3W1", (2, 13, 2)));
+    }
+
+    /// One wallet forgotten, the other stays; its number is free again.
+    #[test]
+    fn sessions_by_wallet() {
+        let (a, b) = (Fingerprint::from([1; 4]), Fingerprint::from([2; 4]));
+        let mut k = Kept {
+            v1: vec![(a, vec![1]), (b, vec![2])],
+            thp: vec![(a, 1), (b, 2)],
+            channel: None,
+        };
+        assert_eq!(k.free_session(), 3);
+        k.forget(a);
+        assert_eq!(k.v1, [(b, vec![2])]);
+        assert_eq!(k.thp, [(b, 2)]);
+        assert_eq!(k.free_session(), 1);
     }
 
     #[test]

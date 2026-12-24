@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::hashes::Hash;
 use bitcoin::secp256k1::{self, Secp256k1};
 use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
@@ -103,6 +103,9 @@ fn public_key(
 
 /// The master key's fingerprint (of this session: a passphrase changes it).
 pub fn root_fingerprint(c: &mut Client, network: Network) -> Result<Fingerprint, Error> {
+    if let Some(fp) = c.root {
+        return Ok(fp);
+    }
     let path = account_path(ScriptType::P2pkh, network, 0);
     let k = public_key(c, network, &path, input::SPENDADDRESS)?;
     if let Some(fp) = k.root_fingerprint {
@@ -209,16 +212,37 @@ fn node(x: &Xpub) -> proto::HdNode {
     }
 }
 
-/// The multisig at `change`/`index`, as Trezor takes it: every account
-/// key in the policy's order (Trezor sorts the derived keys itself).
-fn multisig(p: &Policy, change: bool, index: u32) -> proto::Multisig {
-    proto::Multisig {
-        signatures: vec![Vec::new(); p.keys.len()],
-        m: p.threshold as u32,
-        nodes: p.keys.iter().map(|k| node(&k.xpub)).collect(),
-        address_n: vec![u32::from(change), index],
-        pubkeys_order: Some(proto::LEXICOGRAPHIC),
+/// The multisig at `change`/`index`, as Trezor takes it. `sorts`
+/// ([`crate::client::Device::sorts_multisig`]): every account key in the
+/// policy's order, and Trezor sorts the derived keys itself. Older firmware
+/// ignores that field and derives the script in the order given (another
+/// address, unless they happen to be in order), so it gets the account keys
+/// in the order of the keys derived here. It still knows the change as the
+/// inputs' multisig: it compares them whatever their order.
+fn multisig(p: &Policy, change: bool, index: u32, sorts: bool) -> Result<proto::Multisig, Error> {
+    let mut keys: Vec<&Xpub> = p.keys.iter().map(|k| &k.xpub).collect();
+    if !sorts {
+        let secp = Secp256k1::verification_only();
+        let rest = [u32::from(change), index]
+            .map(ChildNumber::from_normal_idx)
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| bad("index"))?;
+        let mut derived = keys
+            .into_iter()
+            .map(|x| Ok((x.derive_pub(&secp, &rest)?.public_key.serialize(), x)))
+            .collect::<Result<Vec<_>, bitcoin::bip32::Error>>()
+            .map_err(|_| bad("bad key"))?;
+        derived.sort_by_key(|(pk, _)| *pk);
+        keys = derived.into_iter().map(|(_, x)| x).collect();
     }
+    Ok(proto::Multisig {
+        signatures: vec![Vec::new(); keys.len()],
+        m: p.threshold as u32,
+        nodes: keys.into_iter().map(node).collect(),
+        address_n: vec![u32::from(change), index],
+        pubkeys_order: sorts.then_some(proto::LEXICOGRAPHIC),
+    })
 }
 
 fn multi_type(st: ScriptType) -> Option<i32> {
@@ -254,10 +278,10 @@ pub fn show_multisig_address(
     let t = multi_type(p.script_type).ok_or_else(|| bad("not a multisig type"))?;
     let k = own_key(c, network, p)?;
     let rest = [
-        bitcoin::bip32::ChildNumber::from_normal_idx(u32::from(change))
-            .map_err(|_| bad("index"))?,
-        bitcoin::bip32::ChildNumber::from_normal_idx(index).map_err(|_| bad("index"))?,
+        ChildNumber::from_normal_idx(u32::from(change)).map_err(|_| bad("index"))?,
+        ChildNumber::from_normal_idx(index).map_err(|_| bad("index"))?,
     ];
+    let ms = multisig(p, change, index, c.device.sorts_multisig())?;
     c.prompt(gallium_hw::Prompt::Confirm);
     let a: proto::Address = c.call(
         ty::GET_ADDRESS,
@@ -265,7 +289,7 @@ pub fn show_multisig_address(
             address_n: numbers(&k.path.extend(rest)),
             coin_name: Some(coin(network)),
             show_display: Some(true),
-            multisig: Some(multisig(p, change, index)),
+            multisig: Some(ms),
             script_type: Some(t),
             chunkify: Some(true),
         },
@@ -365,7 +389,14 @@ fn multi_place(
     })
 }
 
-fn spend(psbt: &Psbt, i: usize, fp: Fingerprint, ms: Option<&Policy>) -> Result<Spend, Error> {
+/// `sorts`: see [`multisig`].
+fn spend(
+    psbt: &Psbt,
+    i: usize,
+    fp: Fingerprint,
+    ms: Option<&Policy>,
+    sorts: bool,
+) -> Result<Spend, Error> {
     let pin = &psbt.inputs[i];
     let op = psbt.unsigned_tx.input[i].previous_output;
     let utxo = pin
@@ -417,7 +448,10 @@ fn spend(psbt: &Psbt, i: usize, fp: Fingerprint, ms: Option<&Policy>) -> Result<
             path,
             key: Some(key),
             utxo,
-            multi: Some((multisig(p, change, index), ws.cloned().unwrap_or_default())),
+            multi: Some((
+                multisig(p, change, index, sorts)?,
+                ws.cloned().unwrap_or_default(),
+            )),
         });
     } else {
         return Err(Error::Device(format!(
@@ -452,6 +486,7 @@ fn tx_output(
     fp: Fingerprint,
     network: Network,
     ms: Option<&Policy>,
+    sorts: bool,
 ) -> Result<proto::TxOutput, Error> {
     let o = &psbt.unsigned_tx.output[j];
     let po = &psbt.outputs[j];
@@ -479,7 +514,7 @@ fn tx_output(
             address_n: numbers(&path),
             amount,
             script_type: Some(kind),
-            multisig: Some(multisig(p, change, index)),
+            multisig: Some(multisig(p, change, index, sorts)?),
             ..Default::default()
         });
     }
@@ -595,8 +630,9 @@ pub fn sign(
         return Err(bad("nothing to sign"));
     }
     let fp = root_fingerprint(c, network)?;
+    let sorts = c.device.sorts_multisig();
     let spends = (0..tx.input.len())
-        .map(|i| spend(psbt, i, fp, ms))
+        .map(|i| spend(psbt, i, fp, ms, sorts))
         .collect::<Result<Vec<_>, _>>()?;
     let inputs: Vec<proto::TxInput> = spends
         .iter()
@@ -612,7 +648,7 @@ pub fn sign(
         })
         .collect();
     let outputs = (0..tx.output.len())
-        .map(|j| tx_output(psbt, j, fp, network, ms))
+        .map(|j| tx_output(psbt, j, fp, network, ms, sorts))
         .collect::<Result<Vec<_>, _>>()?;
     let prevs: HashMap<Txid, &Transaction> = psbt
         .inputs
@@ -773,7 +809,6 @@ fn output_key(spk: &Script) -> Option<secp256k1::XOnlyPublicKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bitcoin::bip32::ChildNumber;
 
     #[test]
     fn txid_byte_order() {
@@ -791,6 +826,46 @@ mod tests {
         let x = plain_xpub(zpub).unwrap();
         assert_eq!(x.depth, 3);
         assert_eq!(x.network, NetworkKind::Main);
+    }
+
+    /// For firmware that cannot sort, the keys go in the order of the
+    /// script at each address; for the others, always the same way.
+    #[test]
+    fn multisig_keys_sorted_for_old_firmware() {
+        use gallium_hw::testing;
+        let secp = Secp256k1::verification_only();
+        let words = "all all all all all all all all all all all all";
+        let p = testing::policy(words, Network::Testnet, ScriptType::P2wshMulti);
+        let given: Vec<_> = p.keys.iter().map(|k| node(&k.xpub)).collect();
+        let mut moved = 0;
+        for (change, index) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
+            let new = multisig(&p, change, index, true).unwrap();
+            assert_eq!(new.nodes, given);
+            assert_eq!(new.pubkeys_order, Some(proto::LEXICOGRAPHIC));
+            let old = multisig(&p, change, index, false).unwrap();
+            assert_eq!(old.pubkeys_order, None);
+            moved += usize::from(old.nodes != given);
+            // The script in the order sent, as the old firmware makes it.
+            let rest = [u32::from(change), index].map(|i| ChildNumber::Normal { index: i });
+            let keys: Vec<PublicKey> = old
+                .nodes
+                .iter()
+                .map(|n| {
+                    let k = p.keys.iter().find(|k| node(&k.xpub) == *n).unwrap();
+                    PublicKey::new(k.xpub.derive_pub(&secp, &rest).unwrap().public_key)
+                })
+                .collect();
+            let mut script = bitcoin::script::Builder::new().push_int(2);
+            for k in &keys {
+                script = script.push_key(k);
+            }
+            let script = script
+                .push_int(3)
+                .push_opcode(bitcoin::opcodes::all::OP_CHECKMULTISIG)
+                .into_script();
+            assert_eq!(Some(script), p.witness_script(&secp, change, index));
+        }
+        assert!(moved > 0, "some address needs another order");
     }
 
     #[test]

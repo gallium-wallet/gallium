@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bitcoin::bip32::{DerivationPath, Xpriv, Xpub};
+use bitcoin::bip32::{DerivationPath, Fingerprint, Xpriv, Xpub};
 use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::{All, Secp256k1};
 use bitcoin::{
@@ -66,6 +66,10 @@ struct TestUi {
     pressing: Arc<AtomicBool>,
     codes_asked: AtomicUsize,
     passphrases_asked: AtomicUsize,
+    /// What is typed as the passphrase.
+    passphrase: Mutex<&'static str>,
+    /// The wallet the calls are for.
+    wallet: Mutex<Option<Fingerprint>>,
 }
 
 impl Ui for TestUi {
@@ -80,6 +84,10 @@ impl Ui for TestUi {
 
     fn cancelled(&self) -> bool {
         false
+    }
+
+    fn wallet(&self) -> Option<Fingerprint> {
+        *self.wallet.lock().unwrap()
     }
 
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
@@ -102,7 +110,7 @@ impl Ui for TestUi {
             }
             Ask::Passphrase => {
                 self.passphrases_asked.fetch_add(1, Ordering::Relaxed);
-                String::new()
+                self.passphrase.lock().unwrap().to_string()
             }
             Ask::PairingCode => {
                 self.codes_asked.fetch_add(1, Ordering::Relaxed);
@@ -208,6 +216,8 @@ fn main() {
         pressing: Arc::new(AtomicBool::new(false)),
         codes_asked: AtomicUsize::new(0),
         passphrases_asked: AtomicUsize::new(0),
+        passphrase: Mutex::new(""),
+        wallet: Mutex::new(None),
     };
     // Presses YES every half second while the device waits for a button.
     let pressing = ui.pressing.clone();
@@ -254,6 +264,8 @@ fn main() {
         );
         println!("account {} {}", a.script_type.short(), a.key.xpub);
     }
+
+    *ui.wallet.lock().unwrap() = Some(fp);
 
     // Address on the device.
     let path = Keys::path(ScriptType::P2wpkh, "0/0");
@@ -314,37 +326,119 @@ fn main() {
     }
     println!("sessions kept");
 
-    // A wallet that is not this session's (as after a mistyped
-    // passphrase): refused, and the passphrase is asked again next time.
-    if model_one {
-        let mut other = test_psbt(&keys);
-        for i in &mut other.inputs {
-            for (_, (fp, _)) in i.bip32_derivation.iter_mut() {
-                *fp = bitcoin::bip32::Fingerprint::from([1, 2, 3, 4]);
-            }
-            for (_, (_, (fp, _))) in i.tap_key_origins.iter_mut() {
-                *fp = bitcoin::bip32::Fingerprint::from([1, 2, 3, 4]);
-            }
+    // One more wallet read (here the same again) opens a session of its
+    // own; one the Trezor does not open is refused, and the first is
+    // still there after both, with no new pairing.
+    let codes = ui.codes_asked.load(Ordering::Relaxed);
+    let is = |fp| *ui.wallet.lock().unwrap() = fp;
+    for want in [None, Some(Fingerprint::from([1, 2, 3, 4]))] {
+        is(want);
+        let resumed = trezor.resumed.load(Ordering::Relaxed);
+        match (want, trezor.accounts(NET, &wanted[..1], &ui)) {
+            (None, Ok(a)) => assert_eq!(a[0].key.fingerprint, fp),
+            (Some(_), Err(e)) => println!("refused: {e}"),
+            (w, r) => panic!("{w:?}: {r:?}"),
         }
-        let e = trezor.sign(&mut other, NET, &ui).unwrap_err();
-        println!("refused: {e}");
-        trezor
-            .accounts(NET, &wanted[..1], &ui)
-            .expect("after refusal");
         assert_eq!(
-            ui.passphrases_asked.load(Ordering::Relaxed),
-            2,
-            "asked again"
+            trezor.resumed.load(Ordering::Relaxed),
+            resumed,
+            "new session"
         );
-        println!("passphrase asked again after a refusal");
+        is(Some(fp));
+        trezor.accounts(NET, &wanted[..1], &ui).expect("still open");
+        assert_eq!(trezor.resumed.load(Ordering::Relaxed), resumed + 1, "kept");
+    }
+    assert_eq!(
+        ui.codes_asked.load(Ordering::Relaxed),
+        codes,
+        "still paired"
+    );
+    println!("another session, the first kept");
+
+    // Two wallets of one Trezor (standard and with a passphrase): both
+    // stay open, and each call gets its own.
+    if model_one {
+        two_wallets(&trezor, &ui, fp, &test_psbt(&keys));
     }
     multisig(&trezor, &ui);
     gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
     let _ = std::fs::remove_dir_all(dir);
+    match trezor.old_firmware() {
+        Some(o) => println!("old firmware {}: {}", o.version, o.app),
+        None => println!("firmware up to date"),
+    }
     println!("OK {model} ({:.1}s)", t0.elapsed().as_secs_f32());
 }
 
 use bitcoin::hashes::Hash;
+
+/// The standard wallet `a` (open already) and one with a passphrase: kept
+/// open side by side, forgotten one at a time, a passphrase opening
+/// another wallet refused, and both as the two keys of one multisig.
+fn two_wallets(trezor: &Trezor, ui: &TestUi, a: Fingerprint, psbt: &Psbt) {
+    use gallium_core::{multisig::Policy, types::Chain, wallet::Wallet};
+    use gallium_hw::proof::{Proof, on_device};
+    let asked = || ui.passphrases_asked.load(Ordering::Relaxed);
+    let is = |fp| *ui.wallet.lock().unwrap() = fp;
+    let types = |p| *ui.passphrase.lock().unwrap() = p;
+    let n = asked();
+    // One more is read: always asked, although the first is open.
+    is(None);
+    types("hidden");
+    let wanted = [(ScriptType::P2wpkh, 0)];
+    let b = trezor.accounts(NET, &wanted, ui).expect("hidden wallet")[0]
+        .key
+        .fingerprint;
+    assert_ne!(a, b);
+    assert_eq!(asked(), n + 1, "its passphrase asked");
+    // By turns, none asked again.
+    for fp in [a, b, a, b] {
+        is(Some(fp));
+        let got = trezor.accounts(NET, &wanted, ui).expect("by turns");
+        assert_eq!(got[0].key.fingerprint, fp);
+    }
+    is(Some(a));
+    trezor
+        .sign(&mut psbt.clone(), NET, ui)
+        .expect("the first signs after the second was opened");
+    assert_eq!(asked(), n + 1, "both kept open");
+    println!("two wallets open");
+
+    // Closed: only that one's passphrase is asked again, and one that
+    // opens another wallet is refused.
+    trezor.forget(b);
+    trezor.accounts(NET, &wanted, ui).expect("the other stays");
+    assert_eq!(asked(), n + 1);
+    is(Some(b));
+    types("mistyped");
+    let e = trezor.accounts(NET, &wanted, ui).unwrap_err();
+    println!("refused: {e}");
+    types("hidden");
+    trezor.accounts(NET, &wanted, ui).expect("typed right");
+    assert_eq!(asked(), n + 3, "asked again");
+    println!("closed and opened again");
+
+    // A 2-of-2 of the two, each of them signing for itself.
+    for st in ScriptType::MULTI {
+        let path = gallium_core::multisig::device_path("trezor", 1, 0, st).unwrap();
+        let keys = [a, b].map(|fp| {
+            is(Some(fp));
+            trezor.key(NET, &path, ui).expect("multisig key")
+        });
+        let policy = Policy::new(2, keys.to_vec(), st, NET).expect("policy");
+        let mut w = Wallet::watch_only("Both", Chain::Testnet4);
+        w.add_multisig(policy).expect("multisig");
+        for fp in [a, b] {
+            is(Some(fp));
+            let proofs = Proof::all(&w, Some(fp), false).unwrap();
+            on_device(trezor, &proofs, "Both", ui).expect("signing test");
+        }
+        println!("multisig {} of both wallets", st.short());
+    }
+    assert_eq!(asked(), n + 3, "no passphrase for it");
+    is(Some(a));
+    types("");
+}
 
 /// A 2-of-3 with the Trezor as one key, both multisig kinds: its key,
 /// an address on its screen, a transaction (with multisig change) that it

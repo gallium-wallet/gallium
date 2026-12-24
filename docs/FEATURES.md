@@ -40,14 +40,15 @@ SegWit.
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
   optional step for every wallet with keys on a hardware wallet, Passport
   included. Its window explains the test and has a button per device; it
-  opens once after such a wallet is made (Skip closes it) and any time
-  with Wallet → Signing test…. The signer comes up only when a button is
+  opens once after such a wallet is made (Skip closes it; the button says
+  Done once every device has passed) and any time with Wallet → Signing test…. The signer comes up only when a button is
   clicked: the device signs a transaction that spends a made-up coin at
   the wallet's first address (each account's; the multisig's) back to the
   wallet, a PSBT as in a real send, by the same driver call (Passport: by
   QR codes). The coin is on no chain, so it can never be sent. The signer
   checks the signature against the address's key and tells the app only
-  whether it passed. A device with a screen signs once per account, a
+  whether it passed. The coin is 1 sat (0.00000001 BTC), paid back
+  whole, with no fee. A device with a screen signs once per account, a
   card for all accounts at once. Keys on the signer itself (seeds,
   private keys, each of a multisig's seeds) are tested without asking
   when the wallet is made or an account is added; if that fails, nothing
@@ -624,9 +625,20 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   The credential (no autoconnect: each later connection is confirmed on
   the device) is kept in `<config>/Gallium/signer/trezor.json`.
 - **Passphrase**: on the device where possible; Model One on the signer's
-  password page. Sessions are kept between calls (v1 `session_id`; THP the
-  whole channel, resumed on reconnect), so the passphrase and PIN are asked
-  once; a failed call drops the session.
+  password page. A session is kept for each wallet, by master fingerprint
+  (v1 `session_id`; THP a session number in the one channel, resumed on
+  reconnect), so several wallets of one Trezor (standard and with
+  passphrases) are open at once and each passphrase is asked once. A
+  passphrase that opens another wallet than the one the call is for is
+  refused and asked again. Reading a new wallet or multisig key always
+  opens a new session. Closing the last Gallium wallet that uses a session
+  forgets it; unplugging the Trezor ends them all.
+- **Firmware**: its version is read on every connection. Before 1.13.0
+  (Model One) and 2.8.7 (the others) it cannot sort a multisig's keys
+  (`pubkeys_order`), so the keys are sent already sorted for each address;
+  the signer then says the firmware is old and to update it with Trezor
+  Suite (after reading accounts or a multisig key, after the signing
+  test, and with any error).
 - **Accounts**: legacy, nested, segwit, taproot (where the firmware has
   it), xpub/tpub forced. **Signing** via `SignTx` (inputs by path, change
   by path, previous transactions from `non_witness_utxo`). Show address

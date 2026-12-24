@@ -479,6 +479,19 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             1,
             vec![device::test_page("Tangem", "73c5da0a")],
         ),
+        (
+            "Old firmware",
+            0,
+            vec![device::read_page(
+                15,
+                "Trezor",
+                "73c5da0a",
+                &device::old_note(&gallium_hw::OldFirmware {
+                    version: "1.12.1".into(),
+                    app: "Trezor Suite",
+                }),
+            )],
+        ),
         // As `device::ask_key` shows it.
         (
             "Private key",

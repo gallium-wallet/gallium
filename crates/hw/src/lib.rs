@@ -140,6 +140,10 @@ pub trait Ui: Send + Sync {
     fn prompt(&self, p: Prompt);
     /// The user gave up (✕); the driver stops at the next chance.
     fn cancelled(&self) -> bool;
+    /// What [`Ui::cancelled`] reads, for a wait that has no `Ui` at hand.
+    fn stop(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        None
+    }
     /// The wallet this call is for, by its master fingerprint (a
     /// multisig's: of the key used); None: one to be read from the
     /// device, any it opens. For devices that hold several, one for each

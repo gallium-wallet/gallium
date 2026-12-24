@@ -268,6 +268,15 @@ impl Trezor {
         Ok(())
     }
 
+    /// Locks the emulator: its next use asks for the PIN.
+    #[cfg(feature = "emulator")]
+    pub fn lock(&self, ui: &dyn Ui) -> Result<(), Error> {
+        self.session(ui, |c| {
+            c.call::<proto::Empty>(ty::LOCK_DEVICE, &proto::Empty {}, ty::SUCCESS)
+        })
+        .map(drop)
+    }
+
     /// Puts a test seed on the emulator (which starts without one).
     #[cfg(feature = "emulator")]
     pub fn load_test_seed(

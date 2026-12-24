@@ -30,7 +30,8 @@ use prost::Message;
 
 const SEED: &str = "all all all all all all all all all all all all";
 const NET: Network = Network::Testnet;
-/// The Model One gets a PIN, to go through the grid.
+/// The Model One gets a PIN, to go through the grid, and the Safe 7, to be
+/// typed on it.
 const PIN: &str = "1234";
 
 /// The emulator's debug link (protocol v1 over UDP, always).
@@ -58,6 +59,18 @@ impl Debug {
         }
         panic!("debug link: no answer {expect}");
     }
+
+    /// Whether `what` is on the screen now.
+    fn shows(&mut self, what: &str) -> bool {
+        let s: proto::DebugLinkState = self.call(
+            ty::DEBUG_GET_STATE,
+            &proto::DebugLinkGetState {
+                wait_layout: Some(0),
+            },
+            ty::DEBUG_STATE,
+        );
+        s.tokens.concat().contains(what)
+    }
 }
 
 /// Bluetooth as the emulator has it: the data port (USB's plus 4), and
@@ -71,6 +84,13 @@ struct Air {
 
 /// The next connections, this many, are made but pass nothing on.
 static DEAF: AtomicUsize = AtomicUsize::new(0);
+
+/// How many seconds the user takes to type the PIN on the Safe 7.
+static TYPING: AtomicUsize = AtomicUsize::new(0);
+
+/// The Trezor hears nothing over Bluetooth until then, as a real Safe 7
+/// while its user types the PIN.
+static QUIET: Mutex<Option<Instant>> = Mutex::new(None);
 
 const MINE: &str = "Trezor Safe 7";
 const AIR: &str = "Pair via Bluetooth";
@@ -141,7 +161,7 @@ impl RadioLink for AirLink {
     fn write(&mut self, packet: &[u8]) -> Result<(), String> {
         assert_eq!(packet.len(), 244);
         std::thread::sleep(Duration::from_millis(80));
-        if self.deaf {
+        if self.deaf || QUIET.lock().unwrap().is_some_and(|t| Instant::now() < t) {
             return Ok(());
         }
         self.link.write(packet).map_err(|e| e.to_string())
@@ -160,6 +180,10 @@ impl Drop for AirLink {
 struct TestUi {
     /// What there was to choose from, each time.
     choices: Mutex<Vec<Vec<String>>>,
+    /// The steps told.
+    steps: Mutex<Vec<&'static str>>,
+    /// ✕.
+    stop: Arc<AtomicBool>,
     debug: Mutex<Debug>,
     hook: thp::PairingHook,
     model_one: bool,
@@ -176,19 +200,21 @@ struct TestUi {
 impl Ui for TestUi {
     fn prompt(&self, p: Prompt) {
         println!("  prompt: {p:?}");
-        let press = matches!(
-            p,
-            Prompt::Confirm | Prompt::Allow | Prompt::Unlock | Prompt::Passphrase
-        );
+        let press = matches!(p, Prompt::Confirm | Prompt::Allow | Prompt::Passphrase);
         self.pressing.store(press, Ordering::Relaxed);
     }
 
     fn cancelled(&self) -> bool {
-        false
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn stop(&self) -> Option<Arc<AtomicBool>> {
+        Some(self.stop.clone())
     }
 
     fn step(&self, what: &'static str) {
         println!("  step: {what}");
+        self.steps.lock().unwrap().push(what);
     }
 
     fn choose(&self, what: Question, _: &mut dyn FnMut() -> bool) -> Result<Option<usize>, Error> {
@@ -323,10 +349,12 @@ fn main() {
         port: port.parse().unwrap(),
     });
     let radio = air.map(|a| Arc::new(a) as Arc<dyn Radio>);
-    let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr, radio);
+    let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr, radio.clone());
     let model_one = model == "T1B1";
     let ui = TestUi {
         choices: Mutex::default(),
+        steps: Mutex::default(),
+        stop: Arc::default(),
         debug: Mutex::new(Debug {
             link: Udp::connect(&debug_addr).unwrap(),
             reader: v1::Reader::default(),
@@ -345,9 +373,30 @@ fn main() {
         link: Udp::connect(&debug_addr).unwrap(),
         reader: v1::Reader::default(),
     };
+    let safe7 = model == "T3W1";
     std::thread::spawn(move || {
+        let mut pin_since = None;
         loop {
             std::thread::sleep(Duration::from_millis(500));
+            // The Safe 7's PIN, typed when its screen has been there for
+            // as long as the user takes.
+            if safe7 && presser.shows("PinKeyboard") {
+                let since = *pin_since.get_or_insert_with(Instant::now);
+                if since.elapsed().as_secs() >= TYPING.load(Ordering::Relaxed) as u64 {
+                    println!("  PIN typed after {:.1}s", since.elapsed().as_secs_f32());
+                    presser.send(
+                        ty::DEBUG_DECISION,
+                        &proto::DebugLinkDecision {
+                            button: None,
+                            swipe: None,
+                            input: Some(PIN.into()),
+                        },
+                    );
+                    pin_since = None;
+                }
+                continue;
+            }
+            pin_since = None;
             if pressing.load(Ordering::Relaxed) {
                 presser.send(
                     ty::DEBUG_DECISION,
@@ -363,7 +412,12 @@ fn main() {
 
     let t0 = Instant::now();
     trezor
-        .load_test_seed(&ui, SEED, ui.model_one.then_some(PIN), ui.model_one)
+        .load_test_seed(
+            &ui,
+            SEED,
+            (ui.model_one || model == "T3W1").then_some(PIN),
+            ui.model_one,
+        )
         .expect("seed");
     println!("seeded ({:.1}s)", t0.elapsed().as_secs_f32());
 
@@ -482,6 +536,8 @@ fn main() {
     }
     if model == "T3W1" {
         bluetooth(&trezor, &ui, &keys);
+        let again = Trezor::emulator(dir.join("trezor.json"), &addr, radio).0;
+        locked(&trezor, &again, &ui);
     }
     multisig(&trezor, &ui);
     gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
@@ -534,6 +590,32 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     assert_eq!(ui.codes_asked.load(Ordering::Relaxed), codes, "paired once");
     println!("Bluetooth: accounts, address, transaction");
 
+    // Quiet for as long as a PIN takes: waited for, on the same channel.
+    trezor.emulator_unplugged(true);
+    read("over Bluetooth, to keep a session");
+    let n = resumed();
+    ui.steps.lock().unwrap().clear();
+    *QUIET.lock().unwrap() = Some(Instant::now() + Duration::from_secs(20));
+    read("after 20 quiet seconds");
+    assert_eq!(resumed(), n + 1, "the same channel");
+    let again = "No answer: connecting again";
+    assert!(!ui.steps.lock().unwrap().contains(&again), "waited");
+    println!("quiet for 20 s: waited");
+    // ✕ meanwhile: at once.
+    *QUIET.lock().unwrap() = Some(Instant::now() + Duration::from_secs(20));
+    let stop = ui.stop.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        stop.store(true, Ordering::Relaxed);
+    });
+    let t = Instant::now();
+    let e = trezor.accounts(NET, &wanted, ui).expect_err("stopped");
+    assert_eq!(e, Error::Cancelled);
+    assert!(t.elapsed() < Duration::from_secs(6), "{:?}", t.elapsed());
+    ui.stop.store(false, Ordering::Relaxed);
+    *QUIET.lock().unwrap() = None;
+    println!("stopped while quiet ({:.1}s)", t.elapsed().as_secs_f32());
+
     // Connections that pass nothing on: the first gives up on the session
     // kept, the second on a new channel; the third works.
     trezor.emulator_unplugged(true);
@@ -546,7 +628,7 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     println!("found its way back ({:.1}s)", took.as_secs_f32());
     assert_eq!(DEAF.load(Ordering::Relaxed), 0);
     assert_eq!(resumed(), n, "a new channel");
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert!(took < Duration::from_secs(80), "{took:?}");
     assert_eq!(
         ui.codes_asked.load(Ordering::Relaxed),
         codes,
@@ -557,6 +639,60 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     let e = trezor.accounts(NET, &wanted, ui).expect_err("deaf");
     assert_eq!(e, thp::silent());
     trezor.emulator_unplugged(false);
+}
+
+/// Locked, with a user who takes longer to type the PIN than the Trezor may
+/// be silent otherwise: asked once, on one connection, over Bluetooth and
+/// USB, on the channel kept and (`again`, the signer started anew) on a new
+/// one; and with the PIN's screen opened on the Trezor before the call.
+fn locked(trezor: &Trezor, again: &Trezor, ui: &TestUi) {
+    let wanted = [(ScriptType::P2wpkh, 0)];
+    let mut bad = Vec::new();
+    for unplugged in [true, false] {
+        for (what, t) in [("kept channel", trezor), ("new channel", again)] {
+            for woken in [false, true] {
+                let case = format!("{what}, Bluetooth {unplugged}, woken by hand {woken}");
+                trezor.emulator_unplugged(unplugged);
+                again.emulator_unplugged(unplugged);
+                TYPING.store(0, Ordering::Relaxed);
+                trezor.accounts(NET, &wanted, ui).expect("before locking");
+                trezor.lock(ui).expect("locked");
+                TYPING.store(12, Ordering::Relaxed);
+                if woken {
+                    let mut d = ui.debug.lock().unwrap();
+                    let until = Instant::now() + Duration::from_secs(10);
+                    while !d.shows("PinKeyboard") {
+                        assert!(Instant::now() < until, "no PIN screen");
+                        d.send(
+                            ty::DEBUG_DECISION,
+                            &proto::DebugLinkDecision {
+                                button: Some(1),
+                                swipe: None,
+                                input: None,
+                            },
+                        );
+                        std::thread::sleep(Duration::from_millis(700));
+                    }
+                }
+                ui.steps.lock().unwrap().clear();
+                println!("-- locked: {case}");
+                let t0 = Instant::now();
+                let r = t.accounts(NET, &wanted, ui).map(drop);
+                let steps = ui.steps.lock().unwrap().clone();
+                println!("-- {r:?} ({:.1}s)", t0.elapsed().as_secs_f32());
+                // `again`'s own channel is gone by its second turn: said at
+                // once, before any PIN, and made anew.
+                let kept = what == "kept channel";
+                if r.is_err() || kept && steps.contains(&"No answer: connecting again") {
+                    bad.push(format!("{case}: {r:?} {steps:?}"));
+                }
+            }
+        }
+    }
+    TYPING.store(0, Ordering::Relaxed);
+    trezor.emulator_unplugged(false);
+    assert!(bad.is_empty(), "{bad:#?}");
+    println!("locked: the PIN typed slowly, once");
 }
 
 /// The standard wallet `a` (open already) and one with a passphrase: kept

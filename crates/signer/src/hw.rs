@@ -416,6 +416,10 @@ impl Ui for Relay {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    fn stop(&self) -> Option<Arc<AtomicBool>> {
+        Some(self.cancel.clone())
+    }
+
     fn wallet(&self) -> Option<Fingerprint> {
         self.wallet
     }

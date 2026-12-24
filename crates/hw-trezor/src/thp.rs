@@ -7,6 +7,7 @@
 //! the pairing file, and later connections present it (the user still
 //! confirms each connection on the Trezor: no autoconnect).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,14 @@ fn random32() -> Zeroizing<[u8; 32]> {
 /// without asking its user anything.
 const SILENCE: Duration = Duration::from_secs(5);
 
+/// The same where it may be locked, on a channel kept: the Safe 7 says
+/// nothing while its user types the PIN, and connecting again would make
+/// them start over.
+const LOCKED: Duration = Duration::from_secs(60);
+
+/// After this long the user is told to unlock it.
+const HINT: Duration = Duration::from_secs(3);
+
 /// The connection is there but nothing comes back over it (seen over
 /// Bluetooth right after pairing with the computer): connecting again
 /// helps.
@@ -61,6 +70,22 @@ struct ThpLink {
     link: Box<dyn Link>,
     /// Set while it should answer at once: when to give up.
     until: Option<Instant>,
+    /// How long it may be silent then.
+    limit: Duration,
+    /// ✕ on the signer, while the connection is being made: nothing on the
+    /// Trezor to be cancelled yet.
+    stop: Option<Arc<AtomicBool>>,
+}
+
+impl ThpLink {
+    fn new(link: Box<dyn Link>, stop: Option<Arc<AtomicBool>>) -> ThpLink {
+        ThpLink {
+            link,
+            until: None,
+            limit: SILENCE,
+            stop,
+        }
+    }
 }
 
 impl blocking::Link for ThpLink {
@@ -71,15 +96,30 @@ impl blocking::Link for ThpLink {
     }
 
     fn read_packet(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error> {
-        let packet = self.link.read(timeout)?;
-        if let Some(until) = &mut self.until {
-            if packet.is_some() {
-                *until = Instant::now() + SILENCE;
-            } else if Instant::now() > *until {
-                return Err(silent());
+        // In slices, for ✕ to be seen; an early `None` would have the message
+        // sent again.
+        let end = Instant::now() + timeout;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let packet = self.link.read(left.min(SLICE))?;
+            if self
+                .stop
+                .as_ref()
+                .is_some_and(|s| s.load(Ordering::Relaxed))
+            {
+                return Err(Error::Cancelled);
+            }
+            if let Some(until) = &mut self.until {
+                if packet.is_some() {
+                    *until = Instant::now() + self.limit;
+                } else if Instant::now() > *until {
+                    return Err(silent());
+                }
+            }
+            if packet.is_some() || left <= SLICE {
+                return Ok(packet);
             }
         }
-        Ok(packet)
     }
 
     fn packet_len(&self) -> usize {
@@ -137,10 +177,11 @@ impl Channel {
         session: u8,
         ui: &'a dyn Ui,
     ) -> Result<Client<'a>, Error> {
-        *self.chan.link_mut() = ThpLink { link, until: None };
+        *self.chan.link_mut() = ThpLink::new(link, ui.stop());
         self.session = session;
         let mut c = Client::new(Wire::Thp(self), ui);
         c.device = device;
+        channel(&mut c).chan.link_mut().limit = LOCKED;
         channel(&mut c).at_once(true);
         let features: proto::Features = c.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
         c.device = Device::from_features(features);
@@ -151,16 +192,25 @@ impl Channel {
     /// Lets go of the device: the channel stays good for
     /// [`Channel::resume`], as the device keeps it too.
     pub fn close(&mut self) {
-        *self.chan.link_mut() = ThpLink {
-            link: Box::new(link::Closed(self.kind)),
-            until: None,
-        };
+        *self.chan.link_mut() = ThpLink::new(Box::new(link::Closed(self.kind)), None);
     }
 
     /// Whether the next answer must come at once ([`SILENCE`]) or may take
     /// as long as the user does. It ends with the first message.
     pub fn at_once(&mut self, yes: bool) {
-        self.chan.link_mut().until = yes.then(|| Instant::now() + SILENCE);
+        let l = self.chan.link_mut();
+        l.until = yes.then(|| Instant::now() + l.limit);
+        if !yes {
+            l.limit = SILENCE;
+            l.stop = None;
+        }
+    }
+
+    /// Nothing came for a while where it may be locked: its user may have
+    /// to unlock it.
+    pub fn maybe_locked(&self) -> bool {
+        let l = self.chan.link();
+        l.limit == LOCKED && l.until.is_some_and(|u| u < Instant::now() + LOCKED - HINT)
     }
 
     /// What it was opened over.
@@ -242,6 +292,10 @@ pub fn open<'a>(
     let config = blocking::Config {
         response_timeout: SLICE,
         try_to_unlock: true,
+        // Together over a minute, not acknowledged or told it is busy:
+        // [`LOCKED`] is to end the wait, not these.
+        max_retransmissions: 45,
+        max_busy_backoff: Duration::from_secs(3),
         protocol_version: |p| {
             let p = proto::ThpDeviceProperties::decode(p).ok()?;
             Some((
@@ -261,7 +315,7 @@ pub fn open<'a>(
         payload: Vec::new(),
     };
     let opening =
-        blocking::allocate::<Backend, _, _>(ThpLink { link, until: None }, &mut lookup, config)
+        blocking::allocate::<Backend, _, _>(ThpLink::new(link, ui.stop()), &mut lookup, config)
             .map_err(thp_error)?;
     let props: proto::ThpDeviceProperties = decode(opening.device_properties())?;
     // The handshake waits while the Trezor is locked: it asks for its PIN.
@@ -283,6 +337,9 @@ pub fn open<'a>(
             Err(HandshakeError::Failed(e)) => return Err(thp_error(e)),
         }
     };
+    if asked {
+        ui.prompt(Prompt::Working);
+    }
     let paired = match chan.channel().phase() {
         Phase::PairingCredential {
             handshake_pairing_state,

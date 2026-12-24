@@ -54,6 +54,8 @@ Steps:
    First run 2026-12-24 (`HARDWARE.md`): works, but the first try after a
    new pairing with the Mac got stuck. Since then a connection that stays
    silent is made anew (tried with the emulator; the cause on the device is
-   not known). To be run again.
+   not known). Second run the same day: receiving and spending work, but
+   the PIN screen started over while typing; since then the signer waits
+   for a locked Trezor. That to be run again.
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

@@ -31,6 +31,7 @@ messages.
 | 2026-12-22 | ACS ACR1252U reader, Tangem card (firmware 6.33r, 20 wallets, no access code) | `gallium-signer --nfc`: reader found, Tangem card named; a YubiKey on USB listed as a reader of its own | works |
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
+| 2026-12-24 | Trezor Model T | Gallium (1.0.4): a new wallet, a new multisig of a signer wallet and it, and a new wallet with a passphrase; with all of them open, both single-key wallets sign messages (signing with the multisig not reported) | works |
 | 2026-12-24 | BitBox02 | Gallium (0b8a6a6, after the USB fix): tested again, the signer did not crash once | works |
 | 2026-12-24 | BitBox02, Tangem card | Gallium (a2880c5): a multisig of the two, registered on the BitBox02; the signing test on both; coins received and sent | works |
 | 2026-12-24 | BitBox02 | Gallium (a2880c5): a new wallet with native segwit, nested segwit and taproot accounts: the signing test (the BitBox02 shows 0 sent and no fee) and messages signed with all three; coins received at a nested segwit (`3…`) address and sent back | works |

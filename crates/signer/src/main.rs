@@ -466,6 +466,33 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             )],
         ),
         (
+            "Bluetooth",
+            2,
+            vec![
+                device::offer_page("Trezor", &gallium_hw::Offer::Look),
+                device::hw_page("Trezor", &gallium_hw::Prompt::Searching(None), ""),
+                device::offer_page(
+                    "Trezor",
+                    &gallium_hw::Offer::Nearby {
+                        name: "Trezor Safe 7 (4X2)".into(),
+                        more: true,
+                    },
+                ),
+                device::hw_page(
+                    "Trezor",
+                    &gallium_hw::Prompt::Linking("Trezor Safe 7 (4X2)".into()),
+                    "",
+                ),
+                device::hw_page(
+                    "Trezor",
+                    &gallium_hw::Prompt::Searching(Some(
+                        "Gallium may not use Bluetooth: allow it in this computer's privacy settings".into(),
+                    )),
+                    "",
+                ),
+            ],
+        ),
+        (
             "BitBox02 confirm",
             2,
             vec![device::hw_page(

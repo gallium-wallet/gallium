@@ -1,6 +1,6 @@
 //! Packets to and from a Trezor: raw USB (current firmware), HID (Trezor
-//! One with old firmware) or UDP (the emulator, tests only: its USB or its
-//! Bluetooth port).
+//! One with old firmware), Bluetooth ([`crate::air`]) or UDP (the emulator's
+//! USB port, tests only).
 
 use std::time::Duration;
 
@@ -44,6 +44,27 @@ pub trait Link: Send {
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error>;
     fn kind(&self) -> Kind {
         Kind::Usb
+    }
+    /// The name the device was found under, over Bluetooth.
+    fn name(&self) -> Option<&str> {
+        None
+    }
+}
+
+/// In place of a link that was closed, until the next one.
+pub struct Closed(pub Kind);
+
+impl Link for Closed {
+    fn write(&mut self, _: &[u8]) -> Result<(), Error> {
+        Err(Error::Device("the Trezor is not connected".into()))
+    }
+
+    fn read(&mut self, _: Duration) -> Result<Option<Vec<u8>>, Error> {
+        Err(Error::Device("the Trezor is not connected".into()))
+    }
+
+    fn kind(&self) -> Kind {
+        self.0
     }
 }
 
@@ -131,7 +152,7 @@ impl Link for Hid {
 
 /// The emulator's UDP port (tests only).
 #[cfg(feature = "emulator")]
-pub struct Udp(std::net::UdpSocket, Kind);
+pub struct Udp(std::net::UdpSocket);
 
 #[cfg(feature = "emulator")]
 impl Udp {
@@ -139,14 +160,7 @@ impl Udp {
         let io = |e: std::io::Error| Error::Device(format!("emulator: {e}"));
         let s = std::net::UdpSocket::bind("127.0.0.1:0").map_err(io)?;
         s.connect(addr).map_err(io)?;
-        Ok(Udp(s, Kind::Usb))
-    }
-
-    /// The emulator's Bluetooth port.
-    pub fn bluetooth(addr: &str) -> Result<Udp, Error> {
-        let mut u = Udp::connect(addr)?;
-        u.1 = Kind::Bluetooth;
-        Ok(u)
+        Ok(Udp(s))
     }
 }
 
@@ -164,15 +178,11 @@ impl Link for Udp {
         let _ = self
             .0
             .set_read_timeout(Some(timeout.max(Duration::from_millis(1))));
-        let mut buf = [0u8; BLE_PACKET];
+        let mut buf = [0u8; BLE_PACKET]; // the most any of its ports sends
         match self.0.recv(&mut buf) {
             Ok(n) => Ok(Some(buf[..n].to_vec())),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(None),
             Err(e) => Err(Error::Device(format!("emulator: {e}"))),
         }
-    }
-
-    fn kind(&self) -> Kind {
-        self.1
     }
 }

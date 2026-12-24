@@ -125,6 +125,12 @@ impl Channel {
         Ok(c)
     }
 
+    /// Lets go of the device: the channel stays good for
+    /// [`Channel::resume`], as the device keeps it too.
+    pub fn close(&mut self) {
+        self.chan.link_mut().0 = Box::new(link::Closed(self.kind));
+    }
+
     /// What it was opened over.
     pub fn kind(&self) -> link::Kind {
         self.kind
@@ -214,6 +220,7 @@ pub fn open<'a>(
         ..Default::default()
     };
     let kind = link.kind();
+    let name = link.name().map(str::to_string);
     let mut lookup = Lookup {
         creds: pairings.load(),
         fresh: random32(),
@@ -268,8 +275,13 @@ pub fn open<'a>(
                 ty::THP_END_RESPONSE,
             )?;
             end_pairing(&mut client);
+            // To find it by the next time.
+            let used = lookup.used.and_then(|i| lookup.creds.get(i));
+            if let Some(c) = used.filter(|c| name.is_some() && c.name != name) {
+                let _ = pairings.save(&store::Credential { name, ..c.clone() });
+            }
         }
-        _ => pair(&mut client, &props, &lookup.fresh, pairings, hook)?,
+        _ => pair(&mut client, &props, &lookup.fresh, pairings, name, hook)?,
     }
     client.button = Prompt::Confirm;
     session(&mut client, wallet)?;
@@ -295,6 +307,7 @@ fn pair(
     props: &proto::ThpDeviceProperties,
     host_key: &Zeroizing<[u8; 32]>,
     pairings: &store::Store,
+    name: Option<String>,
     hook: Option<&PairingHook>,
 ) -> Result<(), Error> {
     if !props.pairing_methods.contains(&proto::PAIRING_CODE_ENTRY) {
@@ -386,6 +399,7 @@ fn pair(
             trezor,
             host: host_key.clone(),
             credential: issued.credential,
+            name,
         });
     }
     client.call::<proto::Empty>(ty::THP_END_REQUEST, &proto::Empty {}, ty::THP_END_RESPONSE)?;

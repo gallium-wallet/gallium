@@ -1,5 +1,5 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02, Trezor, Ledger over USB; TAPSIGNER and Tangem over NFC). Each device's
+//! (BitBox02, Trezor, Ledger over USB, the Trezor Safe 7 over Bluetooth too; TAPSIGNER and Tangem over NFC). Each device's
 //! driver is a crate of its own (`gallium-hw-bitbox`, …) holding its
 //! vendor library or protocol; the signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.
@@ -22,6 +22,7 @@ use gallium_core::types::ScriptType;
 pub use zeroize::Zeroizing;
 
 pub mod proof;
+pub mod radio;
 pub mod testing;
 
 /// A multisig wallet as a device sees it: its policy and the name it is
@@ -84,6 +85,31 @@ pub enum Prompt {
     /// NFC: the card on the reader is another kind (what it is, as far as
     /// the driver can tell); the driver keeps waiting for its own.
     WrongCard(String),
+    /// Bluetooth: looking for the device; the text is why that cannot
+    /// work now, if so.
+    Searching(Option<String>),
+    /// Bluetooth: connecting to the device of this name. The first time
+    /// the computer and the device ask the user to pair them.
+    Linking(String),
+}
+
+/// A question the driver has while it keeps looking (see [`Ui::offer`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    /// None plugged in: look for one over Bluetooth?
+    Look,
+    /// Use this one, nearby? `more`: there are others.
+    Nearby { name: String, more: bool },
+}
+
+/// The answer to an [`Offer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    /// Not this one: the next (only if there are `more`).
+    Next,
+    /// Not answered: the question no longer stands.
+    Moot,
 }
 
 /// What a driver needs typed on the signer (see [`Ui::ask`]).
@@ -129,6 +155,13 @@ pub trait Ui: Send + Sync {
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
         let _ = what;
         Err(Error::Device("nothing can be typed here".into()))
+    }
+    /// Asks the user `what` and waits for the answer, or until `moot`
+    /// (asked again and again) says it no longer matters.
+    /// [`Error::Cancelled`] when they give up.
+    fn offer(&self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+        let _ = (what, moot);
+        Err(Error::Device("nothing can be chosen here".into()))
     }
 }
 

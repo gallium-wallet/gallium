@@ -260,7 +260,7 @@ global Devices {
     out property <[WizOption]> all: [
         { mark: "GS", title: "Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         { mark: "BB", title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
-        { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 by cable (Bluetooth later).", badge: "USB", enabled: true },
+        { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 over Bluetooth too, on macOS.", badge: "USB", enabled: true },
         { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
         { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
         { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
@@ -1296,7 +1296,7 @@ export component WalletWizard inherits Window {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Trezor";
-                        howto: "Connect it with the USB cable (close Trezor Suite, which would hold it). Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN. Safe 7: the cable for now (Bluetooth later).";
+                        howto: "Connect it with the USB cable (close Trezor Suite, which would hold it). Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN. Safe 7 on macOS: over Bluetooth too, the signer offers it when no Trezor is plugged in.";
                         status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
                         extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
                     }

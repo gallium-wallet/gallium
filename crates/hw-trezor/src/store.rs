@@ -1,5 +1,6 @@
 //! The pairing file: for each Trezor Safe 7 paired with this computer, its
-//! static key, this computer's key for it and the credential it issued.
+//! static key, this computer's key for it, the credential it issued and the
+//! name it had over Bluetooth, if used that way.
 //! Written owner-only; it holds no wallet keys. Losing it only means
 //! pairing again with a code; a copy of it still cannot use the Trezor
 //! without the user confirming the connection on it (credentials are
@@ -19,6 +20,9 @@ struct Entry {
     host: String,
     /// The credential it issued (hex).
     credential: String,
+    /// The name it had when last used over Bluetooth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -32,6 +36,8 @@ pub struct Credential {
     pub trezor: [u8; 32],
     pub host: Zeroizing<[u8; 32]>,
     pub credential: Vec<u8>,
+    /// The name it had when last used over Bluetooth, to find it by.
+    pub name: Option<String>,
 }
 
 /// The pairing file at its path.
@@ -52,6 +58,7 @@ impl Store {
                     trezor: <[u8; 32]>::from_hex(&e.trezor).ok()?,
                     host: Zeroizing::new(<[u8; 32]>::from_hex(&e.host).ok()?),
                     credential: Vec::from_hex(&e.credential).ok()?,
+                    name: e.name.clone(),
                 })
             })
             .collect()
@@ -69,6 +76,7 @@ impl Store {
                     trezor: c.trezor.to_lower_hex_string(),
                     host: c.host.to_lower_hex_string(),
                     credential: c.credential.to_lower_hex_string(),
+                    name: c.name.clone(),
                 })
                 .collect(),
         };
@@ -104,6 +112,7 @@ mod tests {
             trezor: [1; 32],
             host: Zeroizing::new([2; 32]),
             credential: vec![3, 4],
+            name: None,
         };
         s.save(&c).unwrap();
         s.save(&Credential {
@@ -113,6 +122,7 @@ mod tests {
         .unwrap();
         s.save(&Credential {
             credential: vec![9],
+            name: Some("Trezor Safe 7".into()),
             ..c.clone()
         })
         .unwrap();
@@ -121,6 +131,14 @@ mod tests {
         let one = back.iter().find(|c| c.trezor == [1; 32]).unwrap();
         assert_eq!(one.credential, [9]);
         assert_eq!(*one.host, [2; 32]);
+        assert_eq!(one.name.as_deref(), Some("Trezor Safe 7"));
+        // As written before there were names.
+        let old = format!(
+            r#"{{"thp":[{{"trezor":"{0}","host":"{0}","credential":"00"}}]}}"#,
+            "01".repeat(32)
+        );
+        std::fs::write(&s.0, old).unwrap();
+        assert_eq!(s.load()[0].name, None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -21,7 +21,8 @@ use bitcoin::{
     TxIn, TxOut, Txid, Witness, absolute, transaction,
 };
 use gallium_core::types::ScriptType;
-use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing, account_path};
+use gallium_hw::radio::{Nearby, Radio, RadioLink, Search};
+use gallium_hw::{Answer, Ask, Driver, Error, Offer, Prompt, Ui, Zeroizing, account_path};
 use gallium_hw_trezor::link::{Link, Udp};
 use gallium_hw_trezor::proto::{self, ty};
 use gallium_hw_trezor::{Trezor, thp, v1};
@@ -59,7 +60,90 @@ impl Debug {
     }
 }
 
+/// Bluetooth as the emulator has it: the data port (USB's plus 4), and
+/// the one (plus 5) that takes what its radio reports. Packets take as
+/// long as measured on a real Safe 7 (60 to 126 ms there and back).
+#[derive(Clone)]
+struct Air {
+    host: String,
+    port: u16,
+}
+
+const MINE: &str = "Trezor Safe 7";
+
+impl Air {
+    /// `ble_event_t`: the type and a connection id, both 32 bits, a
+    /// length, 6 bytes of address, padding.
+    fn report(&self, kind: u8) {
+        let mut e = [0u8; 16];
+        e[0] = kind;
+        e[8] = 6;
+        e[9..15].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+        let mut events = Udp::connect(&format!("{}:{}", self.host, self.port + 5)).unwrap();
+        events.write(&e).expect("the event port");
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+impl Radio for Air {
+    fn on(&self) -> bool {
+        true
+    }
+    fn look(&self, kind: &'static str) -> Result<Box<dyn Search>, String> {
+        assert_eq!(kind, "trezor");
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl Search for Air {
+    fn found(&self) -> Vec<Nearby> {
+        let near = |(device, name): (u32, &str)| Nearby {
+            device,
+            name: name.into(),
+        };
+        [(0, "Another Trezor"), (1, MINE)].map(near).to_vec()
+    }
+    fn problem(&self) -> Option<String> {
+        None
+    }
+    fn connect(
+        self: Box<Self>,
+        device: u32,
+        _: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn RadioLink>, String> {
+        assert_eq!(device, 1);
+        let data = format!("{}:{}", self.host, self.port + 4);
+        let link = Udp::connect(&data).map_err(|e| e.to_string())?;
+        self.report(1);
+        Ok(Box::new(AirLink { link, air: *self }))
+    }
+}
+
+struct AirLink {
+    link: Udp,
+    air: Air,
+}
+
+impl RadioLink for AirLink {
+    fn write(&mut self, packet: &[u8]) -> Result<(), String> {
+        assert_eq!(packet.len(), 244);
+        std::thread::sleep(Duration::from_millis(80));
+        self.link.write(packet).map_err(|e| e.to_string())
+    }
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
+        self.link.read(timeout).map_err(|e| e.to_string())
+    }
+}
+
+impl Drop for AirLink {
+    fn drop(&mut self) {
+        self.air.report(2);
+    }
+}
+
 struct TestUi {
+    /// What was offered over Bluetooth.
+    offers: Mutex<Vec<Offer>>,
     debug: Mutex<Debug>,
     hook: thp::PairingHook,
     model_one: bool,
@@ -85,6 +169,18 @@ impl Ui for TestUi {
 
     fn cancelled(&self) -> bool {
         false
+    }
+
+    fn offer(&self, what: Offer, _: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+        println!("  offer: {what:?}");
+        self.offers.lock().unwrap().push(what.clone());
+        Ok(match what {
+            Offer::Nearby { name, more } if name != MINE => {
+                assert!(more);
+                Answer::Next
+            }
+            _ => Answer::Yes,
+        })
     }
 
     fn wallet(&self) -> Option<Fingerprint> {
@@ -205,9 +301,15 @@ fn main() {
     println!("== {model}");
 
     let dir = std::env::temp_dir().join(format!("gallium-trezor-sim-{}", std::process::id()));
-    let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr);
+    let air = addr.rsplit_once(':').map(|(host, port)| Air {
+        host: host.into(),
+        port: port.parse().unwrap(),
+    });
+    let radio = air.map(|a| Arc::new(a) as Arc<dyn Radio>);
+    let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr, radio);
     let model_one = model == "T1B1";
     let ui = TestUi {
+        offers: Mutex::default(),
         debug: Mutex::new(Debug {
             link: Udp::connect(&debug_addr).unwrap(),
             reader: v1::Reader::default(),
@@ -362,7 +464,7 @@ fn main() {
         two_wallets(&trezor, &ui, fp, &test_psbt(&keys));
     }
     if model == "T3W1" {
-        bluetooth(&trezor, &ui, &keys, &addr);
+        bluetooth(&trezor, &ui, &keys);
     }
     multisig(&trezor, &ui);
     gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
@@ -376,23 +478,11 @@ fn main() {
 
 use bitcoin::hashes::Hash;
 
-/// The Safe 7 over the emulator's Bluetooth port (USB's plus 4; plus 5
-/// takes what the radio reports, here "connected"): a channel of its own
-/// with 244-byte packets, the pairing made over USB good there too, and
-/// back over USB again.
-fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys, addr: &str) {
-    let (host, port) = addr.rsplit_once(':').unwrap();
-    let port: u16 = port.parse().unwrap();
-    // `ble_event_t`: the type (1, connected) and a connection id, both
-    // 32 bits, a length, 6 bytes of address, padding.
-    let mut connected = [0u8; 16];
-    connected[0] = 1;
-    connected[8] = 6;
-    connected[9..15].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
-    let mut events = Udp::connect(&format!("{host}:{}", port + 5)).unwrap();
-    events.write(&connected).expect("the event port");
-    std::thread::sleep(Duration::from_millis(500));
-
+/// The Safe 7 over the emulator's Bluetooth port, disconnected after every
+/// call: chosen by the user the first time, then found by its name; a
+/// channel of its own with 244-byte packets, kept through disconnecting;
+/// the pairing made over USB good there too; and back over USB again.
+fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     let codes = ui.codes_asked.load(Ordering::Relaxed);
     let resumed = || trezor.resumed.load(Ordering::Relaxed);
     let wanted = [(ScriptType::P2wpkh, 0)];
@@ -400,21 +490,31 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys, addr: &str) {
         let a = trezor.accounts(NET, &wanted, ui).expect(what);
         assert_eq!(a[0].key.xpub, keys.xpub(&a[0].key.path), "{what}");
     };
-    trezor.emulator_bluetooth(Some(&format!("{host}:{}", port + 4)));
+    trezor.emulator_unplugged(true);
     let n = resumed();
     read("over Bluetooth");
     assert_eq!(resumed(), n, "no session carried over from USB");
+    let near = |name: &str, more| Offer::Nearby {
+        name: name.into(),
+        more,
+    };
+    let offers = [Offer::Look, near("Another Trezor", true), near(MINE, false)];
+    assert_eq!(*ui.offers.lock().unwrap(), offers);
     read("over Bluetooth again");
-    assert_eq!(resumed(), n + 1, "its session kept");
+    assert_eq!(resumed(), n + 1, "its session kept through disconnecting");
     let path = Keys::path(ScriptType::P2wpkh, "0/0");
     let shown = trezor
         .show_address(NET, ScriptType::P2wpkh, &path, ui)
         .expect("show address");
     assert_eq!(shown, keys.address(ScriptType::P2wpkh, &path).to_string());
     let mut psbt = test_psbt(keys);
+    let t = Instant::now();
     trezor.sign(&mut psbt, NET, ui).expect("sign");
+    println!("signed over Bluetooth ({:.1}s)", t.elapsed().as_secs_f32());
     assert!(gallium_core::device::finalize(&mut psbt), "signed");
-    trezor.emulator_bluetooth(None);
+    assert_eq!(resumed(), n + 3, "one session throughout");
+    assert_eq!(*ui.offers.lock().unwrap(), offers, "asked once");
+    trezor.emulator_unplugged(false);
     let n = resumed();
     read("over USB after Bluetooth");
     assert_eq!(resumed(), n, "no session carried over from Bluetooth");

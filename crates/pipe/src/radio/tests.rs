@@ -183,6 +183,20 @@ fn only_the_last_scan_counts() {
     );
 }
 
+/// Someone done with an old scan does not end a newer one's.
+#[test]
+fn released_by_its_last_user() {
+    let (r, rx) = radio();
+    let old = r.scan().unwrap();
+    let new = r.scan().unwrap();
+    r.deliver(found(new, 0));
+    r.release(old);
+    assert_eq!(r.found().len(), 1);
+    r.release(new);
+    assert!(r.found().is_empty());
+    assert_eq!(rx.try_iter().last(), Some(ToRadio::Off));
+}
+
 #[test]
 fn turned_off_nothing_goes_either_way() {
     let (r, rx) = radio();

@@ -143,6 +143,14 @@ pub fn run(dir: &str) {
         p.set_scenario(i);
         save(&window, &dir.join("signer-on-device.png"));
     }
+    // A Safe 7 over Bluetooth, step by step.
+    if let Some(i) = p.scenario_index("Bluetooth") {
+        p.set_scenario(i);
+        for n in 0..5 {
+            p.ui.set_page(n);
+            save(&window, &dir.join(format!("signer-bluetooth-{n}.png")));
+        }
+    }
     // Looking for a card on the NFC reader: the light on the title line.
     if let Some(i) = p.scenario_index("NFC card") {
         p.set_scenario(i);

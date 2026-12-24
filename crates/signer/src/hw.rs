@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bitcoin::bip32::Fingerprint;
-use gallium_hw::{Ask, Driver, Error, Prompt, Ui, Zeroizing};
-use gallium_pipe::radio::Radio;
+use gallium_hw::{Answer, Ask, Driver, Error, Offer, Prompt, Ui, Zeroizing, radio};
+use gallium_pipe::radio::{Radio, RadioLink};
 
 type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
 
@@ -43,6 +43,100 @@ static RADIO: OnceLock<Arc<Radio>> = OnceLock::new();
 pub fn install_radio(radio: Arc<Radio>) {
     radio.allow(!is_off("bluetooth"));
     let _ = RADIO.set(radio);
+}
+
+/// Bluetooth for a driver, where `gallium-bluetooth` can use it (macOS)
+/// and the app is there to pass it on.
+#[allow(dead_code)]
+fn bluetooth() -> Option<Arc<dyn radio::Radio>> {
+    RADIO
+        .get()
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|r| Arc::new(Air(r.clone())) as Arc<dyn radio::Radio>)
+}
+
+struct Air(Arc<Radio>);
+
+/// The radio's use for one search and the connection made from it: given
+/// up when dropped, unless someone has searched since.
+struct Hold {
+    radio: Arc<Radio>,
+    scan: u32,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.radio.release(self.scan);
+    }
+}
+
+struct AirSearch {
+    kind: &'static str,
+    hold: Hold,
+}
+
+struct AirLink {
+    link: RadioLink,
+    _hold: Hold,
+}
+
+impl radio::Radio for Air {
+    fn on(&self) -> bool {
+        self.0.allowed()
+    }
+
+    fn look(&self, kind: &'static str) -> Result<Box<dyn radio::Search>, String> {
+        let hold = Hold {
+            scan: self.0.scan()?,
+            radio: self.0.clone(),
+        };
+        Ok(Box::new(AirSearch { kind, hold }))
+    }
+}
+
+/// For the user to pair the device with the computer: a little more than
+/// `gallium-bluetooth` waits, so that its reason is the one shown.
+const PAIR: Duration = Duration::from_secs(150);
+
+impl radio::Search for AirSearch {
+    fn found(&self) -> Vec<radio::Nearby> {
+        self.hold
+            .radio
+            .found()
+            .into_iter()
+            .filter(|f| f.kind == self.kind)
+            .map(|f| radio::Nearby {
+                device: f.device,
+                name: f.name,
+            })
+            .collect()
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.hold.radio.problem()
+    }
+
+    fn connect(
+        self: Box<Self>,
+        device: u32,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn radio::RadioLink>, String> {
+        let link = self.hold.radio.connect(device, PAIR, cancelled)?;
+        Ok(Box::new(AirLink {
+            link,
+            _hold: self.hold,
+        }))
+    }
+}
+
+impl radio::RadioLink for AirLink {
+    fn write(&mut self, packet: &[u8]) -> Result<(), String> {
+        self.link.write(packet)
+    }
+
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, String> {
+        self.link.read(timeout)
+    }
 }
 
 /// What can be turned off: the devices this build supports (Passport and
@@ -206,9 +300,10 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
             _ => gallium_hw_ledger::Ledger::new(pairing_file("ledger.json")?),
         })),
         #[cfg(feature = "trezor")]
-        "trezor" => Some(Arc::new(gallium_hw_trezor::Trezor::new(pairing_file(
-            "trezor.json",
-        )?))),
+        "trezor" => Some(Arc::new(gallium_hw_trezor::Trezor::new(
+            pairing_file("trezor.json")?,
+            bluetooth(),
+        ))),
         #[cfg(feature = "cktap")]
         "tapsigner" => Some(Arc::new(gallium_hw_cktap::Tapsigner::new())),
         #[cfg(feature = "tangem")]
@@ -299,6 +394,28 @@ impl Ui for Relay {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(a) => return Ok(a),
                 Err(RecvTimeoutError::Timeout) if !self.cancelled() => {}
+                Err(_) => return Err(Error::Cancelled),
+            }
+        }
+    }
+
+    fn offer(&self, what: Offer, moot: &mut dyn FnMut() -> bool) -> Result<Answer, Error> {
+        use std::sync::mpsc::RecvTimeoutError;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let call = self.call;
+        slint::invoke_from_event_loop(move || {
+            crate::device::with_device(|d| d.hw_offer(call, what, tx))
+        })
+        .map_err(|_| Error::Cancelled)?;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(true) => return Ok(Answer::Yes),
+                Ok(false) => return Ok(Answer::Next),
+                Err(RecvTimeoutError::Timeout) if !self.cancelled() => {
+                    if moot() {
+                        return Ok(Answer::Moot);
+                    }
+                }
                 Err(_) => return Err(Error::Cancelled),
             }
         }

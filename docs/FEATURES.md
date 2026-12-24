@@ -354,7 +354,7 @@ servers compare, learn addresses) is in `ARCHITECTURE.md` §8.
 ## Signer (trusted side)
 
 Gallium runs as two processes, and a third that only does Bluetooth
-(`ARCHITECTURE.md` §1; no hardware wallet uses it yet):
+(`ARCHITECTURE.md` §1), for the Trezor Safe 7:
 
 | | Main app | Gallium Signer |
 |---|---|---|
@@ -532,7 +532,7 @@ for exactly the reviewed transaction before it is kept.
 | Foundation Passport | animated QR (BC-UR) both ways, macOS camera | `gallium-hw-qr`, `crates/camera`, Vision / `rqrr` |
 | BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` |
 | Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
-| Trezor Safe 7 | USB, THP (Noise XX) | own driver, vendored `trezor-thp` |
+| Trezor Safe 7 | USB, or Bluetooth on macOS; THP (Noise XX) | own driver, vendored `trezor-thp` |
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
@@ -566,8 +566,8 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   TAPSIGNER and Tangem get no driver and SATSCARD reads are refused ("NFC is turned
   off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
-  Bluetooth has a switch too (macOS), though no device uses it yet: off,
-  `gallium-bluetooth` is ended and never started.
+  Bluetooth has a switch too (macOS): off, `gallium-bluetooth` is ended and
+  never started, and only a Trezor on its cable is looked for.
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
 - **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer
@@ -635,7 +635,20 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   passphrase that opens another wallet than the one the call is for is
   refused and asked again. Reading a new wallet or multisig key always
   opens a new session. Closing the last Gallium wallet that uses a session
-  forgets it; unplugging the Trezor ends them all.
+  forgets it; so does the Trezor turning off. Between calls the Safe 7 is
+  let go, on either way of connecting: other programs can use it.
+- **Safe 7 over Bluetooth** (`air.rs`, macOS; `gallium-bluetooth`): with no
+  Trezor plugged in, the signer asks for the cable or, on ✓, looks for one
+  nearby; before that Bluetooth is not touched (macOS asks for permission at
+  the first search). It names each one found: ✓ uses it, ✕ goes to the next
+  or, at the last, stops. The first time, macOS and the Safe 7 ask to be
+  paired (the same code on both), then the 6 digits above are typed on the
+  signer as over USB. Its name is kept with that pairing, and a Trezor of
+  that name is connected to without asking from then on; others are offered
+  if it does not show up in 4 seconds. A cable plugged in meanwhile goes
+  first. The signer says why nothing can be found (Bluetooth off, not
+  allowed). It is disconnected, and `gallium-bluetooth` ended, after every
+  call; the encrypted channel and the open wallets last until the next.
 - **Firmware**: its version is read on every connection. Before 1.13.0
   (Model One) and 2.8.7 (the others) it cannot sort a multisig's keys
   (`pubkeys_order`), so the keys are sent already sorted for each address;

@@ -7048,7 +7048,8 @@ impl App {
             .map(|s| SwitchRow {
                 detail: match s.id.as_str() {
                     "passport" => "Air-gapped: QR codes, read with the camera",
-                    "bitbox02" | "trezor" | "ledger" => "Over USB",
+                    "bitbox02" | "ledger" => "Over USB",
+                    "trezor" => "Over USB; the Safe 7 over Bluetooth too, on macOS",
                     "tapsigner" => "NFC card (also SATSCHIP); no screen",
                     "tangem" => "NFC card or ring; no screen",
                     "camera" => "Reads QR codes, e.g. Passport's",

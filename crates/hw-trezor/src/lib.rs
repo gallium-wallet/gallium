@@ -1,11 +1,11 @@
-//! Trezor (Model One, Model T, Safe 3, Safe 5, Safe 7) over USB.
+//! Trezor (Model One, Model T, Safe 3, Safe 5, Safe 7) over USB, the Safe 7
+//! over Bluetooth too.
 //!
 //! Two wires, one set of messages: the Safe 7 speaks only THP (Trezor Host
 //! Protocol: an encrypted channel, paired once with a code), the others
 //! Trezor's original protocol v1. Which one is found out by sending a v1
 //! Cancel: THP firmware answers it with "invalid protocol". Over Bluetooth
-//! it is always THP. Everything
-//! above the wire ([`client`], [`btc`]) is the same for both.
+//! it is always THP. Everything above the wire ([`client`], [`btc`]) is the same for both.
 //!
 //! Every call is one session ([`gallium_hw::Driver`]): find the device,
 //! connect (pair the first time on a Safe 7), unlock (PIN on the device;
@@ -14,7 +14,7 @@
 //! work.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bitcoin::bip32::{DerivationPath, Fingerprint};
@@ -22,8 +22,10 @@ use bitcoin::{Network, Psbt};
 use gallium_core::device::Account;
 use gallium_core::multisig::MultiKey;
 use gallium_core::types::ScriptType;
+use gallium_hw::radio::Radio;
 use gallium_hw::{Driver, Error, Multisig, OldFirmware, Prompt, Ui};
 
+pub mod air;
 pub mod btc;
 pub mod client;
 pub mod cpace;
@@ -36,8 +38,6 @@ pub mod v1;
 use client::{Client, Device, Kept, SLICE, Wire, decode};
 use proto::ty;
 
-/// How often to look for a device while none is plugged in.
-const LOOK: Duration = Duration::from_millis(500);
 /// How long a device has to answer the first message.
 const PROBE: Duration = Duration::from_secs(3);
 
@@ -45,6 +45,8 @@ const PROBE: Duration = Duration::from_secs(3);
 pub struct Trezor {
     /// The pairing file (Safe 7).
     pairing: PathBuf,
+    /// Bluetooth, where there is any.
+    radio: Option<Arc<dyn Radio>>,
     /// The wallets left open, for the next calls.
     kept: Mutex<Kept>,
     /// The last device's firmware, if it is an old one.
@@ -59,16 +61,17 @@ pub struct Trezor {
 #[cfg(feature = "emulator")]
 pub struct Emulator {
     pub addr: String,
-    /// Its Bluetooth port, used instead of `addr` while set.
-    pub bluetooth: Mutex<Option<String>>,
+    pub unplugged: std::sync::atomic::AtomicBool,
     pub hook: thp::PairingHook,
 }
 
 impl Trezor {
-    /// The driver, keeping its pairings in `pairing` (a file).
-    pub fn new(pairing: PathBuf) -> Trezor {
+    /// The driver, keeping its pairings in `pairing` (a file); with
+    /// `radio`, over Bluetooth too.
+    pub fn new(pairing: PathBuf, radio: Option<Arc<dyn Radio>>) -> Trezor {
         Trezor {
             pairing,
+            radio,
             kept: Default::default(),
             old: Default::default(),
             resumed: Default::default(),
@@ -79,28 +82,32 @@ impl Trezor {
 
     /// Talks to the emulator at `addr` (`127.0.0.1:21324`) instead of USB.
     #[cfg(feature = "emulator")]
-    pub fn emulator(pairing: PathBuf, addr: &str) -> (Trezor, thp::PairingHook) {
+    pub fn emulator(
+        pairing: PathBuf,
+        addr: &str,
+        radio: Option<Arc<dyn Radio>>,
+    ) -> (Trezor, thp::PairingHook) {
         let hook = thp::PairingHook::default();
         let t = Trezor {
             pairing,
+            radio,
             kept: Default::default(),
             old: Default::default(),
             resumed: Default::default(),
             emulator: Some(Emulator {
                 addr: addr.into(),
-                bluetooth: Default::default(),
+                unplugged: Default::default(),
                 hook: hook.clone(),
             }),
         };
         (t, hook)
     }
 
-    /// From now on over the emulator's Bluetooth port at `addr`, or (None)
-    /// its USB port again.
+    /// Unplugs the emulator's USB port, or plugs it in again.
     #[cfg(feature = "emulator")]
-    pub fn emulator_bluetooth(&self, addr: Option<&str>) {
+    pub fn emulator_unplugged(&self, yes: bool) {
         if let Some(e) = &self.emulator {
-            *e.bluetooth.lock().unwrap_or_else(|p| p.into_inner()) = addr.map(str::to_string);
+            e.unplugged.store(yes, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -113,25 +120,12 @@ impl Trezor {
     }
 
     fn link(&self, ui: &dyn Ui) -> Result<Box<dyn link::Link>, Error> {
-        #[cfg(feature = "emulator")]
-        if let Some(e) = &self.emulator {
-            let ble = e.bluetooth.lock().unwrap_or_else(|p| p.into_inner());
-            return Ok(Box::new(match ble.as_deref() {
-                Some(addr) => link::Udp::bluetooth(addr)?,
-                None => link::Udp::connect(&e.addr)?,
-            }));
-        }
-        let found = loop {
-            if ui.cancelled() {
-                return Err(Error::Cancelled);
-            }
-            if let Some(f) = link::find()? {
-                break f;
-            }
-            ui.prompt(Prompt::Connect);
-            std::thread::sleep(LOOK);
-        };
-        link::open(&found)
+        let known: Vec<String> = store::Store(self.pairing.clone())
+            .load()
+            .into_iter()
+            .filter_map(|c| c.name)
+            .collect();
+        air::find(self, self.radio.as_deref(), &known, ui)
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -164,12 +158,12 @@ impl Trezor {
         let r = match r {
             Ok(()) => work(&mut c),
             Err(e) if good => {
-                self.kept().channel = c.into_channel();
+                self.kept().channel = released(c);
                 return Err(e);
             }
             Err(e) => return Err(e),
         };
-        if let Some(channel) = c.into_channel() {
+        if let Some(channel) = released(c) {
             let mut kept = self.kept();
             if matches!(r, Ok(_) | Err(Error::Declined)) {
                 kept.channel = Some(channel);
@@ -289,6 +283,36 @@ impl Trezor {
     }
 }
 
+impl air::Cable for Trezor {
+    fn present(&self) -> bool {
+        #[cfg(feature = "emulator")]
+        if let Some(e) = &self.emulator {
+            return !e.unplugged.load(std::sync::atomic::Ordering::Relaxed);
+        }
+        link::find().ok().flatten().is_some()
+    }
+
+    fn open(&self) -> Result<Option<Box<dyn link::Link>>, Error> {
+        #[cfg(feature = "emulator")]
+        if let Some(e) = &self.emulator {
+            if !air::Cable::present(self) {
+                return Ok(None);
+            }
+            return Ok(Some(Box::new(link::Udp::connect(&e.addr)?)));
+        }
+        link::find()?.as_ref().map(link::open).transpose()
+    }
+}
+
+/// The THP channel, to keep for the next call; the device itself is let
+/// go, so other programs can use it meanwhile.
+fn released(c: Client) -> Option<(Box<thp::Channel>, Device)> {
+    c.into_channel().map(|(mut channel, device)| {
+        channel.close();
+        (channel, device)
+    })
+}
+
 /// The device is ready (for a wallet, if `wallet`).
 pub(crate) fn check_ready(d: &Device, wallet: bool) -> Result<(), Error> {
     if d.features.bootloader_mode == Some(true) {
@@ -370,7 +394,7 @@ impl Driver for Trezor {
     }
 
     fn present(&self) -> bool {
-        link::find().ok().flatten().is_some()
+        air::Cable::present(self)
     }
 
     fn old_firmware(&self) -> Option<OldFirmware> {

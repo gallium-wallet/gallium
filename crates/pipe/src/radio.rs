@@ -426,7 +426,10 @@ impl Radio {
     /// Bluetooth is not needed any more: ends the connection and the
     /// program that uses the radio.
     pub fn off(&self) {
-        let mut i = lock(&self.inner);
+        self.end_all(lock(&self.inner));
+    }
+
+    fn end_all(&self, mut i: MutexGuard<Inner>) {
         i.end("Bluetooth was turned off");
         i.found.clear();
         i.status = Status::Waiting;
@@ -437,8 +440,21 @@ impl Radio {
         self.changed.notify_all();
     }
 
-    /// Looks for devices, forgetting those found before.
-    pub fn scan(&self) -> Result<(), String> {
+    /// Whether Bluetooth is on in the signer's Settings.
+    pub fn allowed(&self) -> bool {
+        lock(&self.inner).allowed
+    }
+
+    /// [`Radio::off`], if nobody has scanned since scan `scan`.
+    pub fn release(&self, scan: u32) {
+        let i = lock(&self.inner);
+        if i.scan == scan {
+            self.end_all(i);
+        }
+    }
+
+    /// Looks for devices, forgetting those found before; the scan's number.
+    pub fn scan(&self) -> Result<u32, String> {
         let mut i = lock(&self.inner);
         if !i.allowed {
             return Err(TURNED_OFF.into());
@@ -451,7 +467,7 @@ impl Radio {
         if !(self.send)(ToRadio::Scan { scan }) {
             return Err("Gallium is closed".into());
         }
-        Ok(())
+        Ok(scan)
     }
 
     /// The devices found since the last [`Radio::scan`].
@@ -471,7 +487,10 @@ impl Radio {
         match i.status {
             Status::Waiting | Status::On => None,
             Status::Off => Some("Bluetooth is off on this computer".into()),
-            Status::Denied => Some("this computer does not let Gallium use Bluetooth".into()),
+            Status::Denied => Some(
+                "Gallium may not use Bluetooth: allow it in this computer's privacy settings"
+                    .into(),
+            ),
             Status::Unavailable => Some("this computer has no Bluetooth Gallium can use".into()),
         }
     }

@@ -57,5 +57,5 @@ messages.
 ## Not yet run on a real device
 
 - Ledger (anything, multisig included)
-- Trezor Safe 7 (the author's has its USB port turned off on purpose)
+- Trezor Safe 7, over USB or Bluetooth (the author's has its USB port turned off on purpose)
 - TAPSIGNER, SATSCHIP, SATSCARD (anything)

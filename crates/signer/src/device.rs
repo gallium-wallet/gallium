@@ -505,9 +505,18 @@ struct HwStep {
     cancel: Arc<AtomicBool>,
     /// The driver waits for something typed here (see [`Device::hw_ask`]).
     answer: Option<std::sync::mpsc::Sender<Zeroizing<String>>>,
+    /// The driver waits for ✓ or ✕ (see [`Device::hw_offer`]).
+    offer: Option<Offered>,
     /// A card on an NFC reader (it asked for one): working means reading.
     nfc: bool,
     done: OnWork,
+}
+
+/// A driver's question: ✓ sends true; ✕ sends false (the next one) if
+/// there are `more`, else it stops the call.
+struct Offered {
+    tx: std::sync::mpsc::Sender<bool>,
+    more: bool,
 }
 
 type OnScanned = Box<dyn FnOnce(&mut Device, u64, String, Vec<u8>)>;
@@ -842,6 +851,10 @@ impl Device {
                 call,
                 step: Step::Entropy(e),
             }) => self.entropy_done(call, e),
+            Some(Flow {
+                call,
+                step: Step::Hardware(h),
+            }) if h.offer.is_some() => self.offered(call, h, true),
             Some(f) => self.flow = Some(f),
             None => {
                 self.phrase_intro = false;
@@ -850,8 +863,26 @@ impl Device {
         }
     }
 
+    /// ✓ or (with others to choose from) ✕ to a driver's question.
+    fn offered(&mut self, call: u64, mut h: Box<HwStep>, yes: bool) {
+        if let Some(o) = h.offer.take() {
+            let _ = o.tx.send(yes);
+        }
+        let page = hw_page(h.name, &gallium_hw::Prompt::Working, &h.confirm);
+        self.flow = Some(Flow {
+            call,
+            step: Step::Hardware(h),
+        });
+        self.show(LED_WAITING, vec![page]);
+    }
+
     pub fn rejected(&mut self) {
         match self.flow.take() {
+            // ✕ to one of several devices nearby: the next one.
+            Some(Flow {
+                call,
+                step: Step::Hardware(h),
+            }) if h.offer.as_ref().is_some_and(|o| o.more) => self.offered(call, h, false),
             Some(Flow {
                 step: Step::Working(f),
                 call,
@@ -6202,6 +6233,7 @@ private keys.",
                 confirm,
                 cancel: cancel.clone(),
                 answer: None,
+                offer: None,
                 nfc: false,
                 done: Box::new(move |d, call, r| {
                     let r = *r
@@ -6252,6 +6284,7 @@ private keys.",
             return;
         }
         let name = h.name;
+        h.offer = None;
         h.answer = Some(tx);
         let page = match what {
             Ask::PinGrid => Page {
@@ -6289,6 +6322,30 @@ private keys.",
         self.bring_to_front();
     }
 
+    /// A driver has a yes or no question: ✓ or ✕ goes to `tx` (dropped,
+    /// the driver gives up, if the call is no longer running).
+    pub fn hw_offer(
+        &mut self,
+        call: u64,
+        what: gallium_hw::Offer,
+        tx: std::sync::mpsc::Sender<bool>,
+    ) {
+        let page = match &mut self.flow {
+            Some(Flow {
+                call: c,
+                step: Step::Hardware(h),
+            }) if *c == call => {
+                h.offer = Some(Offered {
+                    tx,
+                    more: matches!(what, gallium_hw::Offer::Nearby { more: true, .. }),
+                });
+                offer_page(h.name, &what)
+            }
+            _ => return,
+        };
+        self.show(LED_ALERT, vec![page]);
+    }
+
     /// A driver's prompt, for the call it belongs to (if still running).
     pub fn hw_prompt(&mut self, call: u64, p: gallium_hw::Prompt) {
         use gallium_hw::Prompt;
@@ -6303,6 +6360,7 @@ private keys.",
                 ) {
                     h.nfc = true;
                 }
+                h.offer = None;
                 (hw_page(h.name, &p, &h.confirm), h.nfc)
             }
             _ => return,
@@ -6310,6 +6368,7 @@ private keys.",
         let led = match p {
             // Still looking for the right card after another one.
             Prompt::Tap | Prompt::Delay(_) | Prompt::WrongCard(_) => LED_READING,
+            Prompt::Searching(None) => LED_WAITING,
             Prompt::Working if nfc => LED_READING,
             Prompt::Working => LED_WAITING,
             _ => LED_ALERT,
@@ -6503,6 +6562,21 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
             &format!("Plug in {name}"),
             "Connect it with its\nUSB cable.\n\n✕ stops.",
         ),
+        Prompt::Searching(None) => text(
+            "BLUETOOTH",
+            &format!("Looking for {name}"),
+            "Turn on its Bluetooth.\nThe first time, start\npairing in its menu.\nA cable works too.\n✕ stops.",
+        ),
+        Prompt::Searching(Some(why)) => warn(text(
+            "BLUETOOTH",
+            &format!("No {name} found"),
+            &format!("{why}.\n\nA cable works too.\n✕ stops."),
+        )),
+        Prompt::Linking(device) => text(
+            "BLUETOOTH",
+            device,
+            "Connecting…\nThe first time, pair it\nwith this computer: the\nsame code on both. If they\nare paired, just wait.",
+        ),
         Prompt::Unlock => text(
             "UNLOCK",
             &format!("Unlock {name}"),
@@ -6558,7 +6632,27 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
     }
 }
 
-/// A driver's error as the answer to the app.
+/// The screen for a driver's question (see [`gallium_hw::Offer`]).
+pub fn offer_page(name: &str, what: &gallium_hw::Offer) -> Page {
+    use gallium_hw::Offer;
+    match what {
+        Offer::Look => text(
+            "CONNECT",
+            &format!("Plug in {name}"),
+            "Connect it with its\nUSB cable.\n\n✓ looks for a Safe 7\nover Bluetooth. ✕ stops.",
+        ),
+        Offer::Nearby { name: device, more } => text(
+            "BLUETOOTH",
+            device,
+            if *more {
+                "is nearby. Is it yours?\n\n✓ uses it.\n✕ shows the next one."
+            } else {
+                "is nearby. Is it yours?\n\n✓ uses it.\n✕ stops."
+            },
+        ),
+    }
+}
+
 /// Asks to update the device's firmware, below a result, if it is old.
 fn update_note(driver: &dyn gallium_hw::Driver) -> String {
     driver
@@ -6588,6 +6682,7 @@ pub fn read_page(n: usize, name: &str, fp: &str, note: &str) -> Page {
     )
 }
 
+/// A driver's error as the answer to the app.
 fn hw_failed(name: &str, e: gallium_hw::Error) -> Response {
     match e {
         gallium_hw::Error::Cancelled => Response::Error {

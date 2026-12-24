@@ -41,9 +41,11 @@ Steps:
    other; run against the emulator's Bluetooth port (`make trezor-sim`).
 3. Done (2026-12-24): `gallium-bluetooth`, its messages and the relay
    through the app, with a fuzz target and a Bluetooth switch in Settings
-   (`ARCHITECTURE.md` §1, §4). Not in the packages yet (step 5), and not
-   run against a device in this form.
-4. Signer screens: choosing the device, first pairing.
+   (`ARCHITECTURE.md` §1, §4). Not run against a device in this
+   form.
+4. Done (2026-12-24): signer screens for looking, choosing the device and
+   the first pairing (`FEATURES.md`, "Trezor"); run against the emulator's
+   Bluetooth port, not a device.
 5. Packaging: signing, entitlements, reproducible builds.
    `gallium-bluetooth` gets an icon like the signer's, with the Bluetooth
    symbol in the middle cell (asked by the author 2026-12-24).

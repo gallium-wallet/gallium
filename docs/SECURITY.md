@@ -27,7 +27,7 @@ None of them leaves Gallium below such a wallet:
   and the means to ask for a password with a screen of its own. The
   policy and approval log it can rewrite or roll back are protections a
   typical wallet does not have.
-- **S2–S5** are gaps in the signer's sandbox (`crates/harden`); a
+- **S2–S5** and **S16** are gaps in the signer's sandbox (`crates/harden`); a
   typical wallet keeps its keys with no sandbox at all.
 - **S9**: on Windows, Gallium's files get the permissions any file
   written in that folder gets.
@@ -107,6 +107,19 @@ not a risk beyond that of a typical wallet.
   seccomp blocks creating internet sockets, not using inherited ones.
 - **Impact**: an inherited internet socket would give the signer network
   access.
+
+### S16 — macOS: a compromised signer can have other programs opened (high)
+
+- **Source**: `crates/harden/src/macos.rs` (`SIGNER_PROFILE`: `(allow
+  default)`; it denies `process-exec*` and `process-fork`, not `lsopen`).
+- **Issue**: the profile refuses starting a program directly, but not
+  asking macOS (LaunchServices) to open one: a process under this profile
+  opened an application with `LSOpenCFURLRef`. What is opened runs outside
+  the signer's sandbox. The self-check ("Other programs") tries only the
+  direct way.
+- **Impact**: code running in the signer can have an installed
+  application, or a file it wrote, opened with the user's network access
+  and rights, at once and without waiting for a login as in S2.
 
 ## Storage
 

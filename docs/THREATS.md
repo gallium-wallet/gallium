@@ -7,7 +7,7 @@
 ## 1. Threat scenarios
 
 ### Threat 1 — Host Compromise & The "Air-Gap" Illusion
-- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
+- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S5, S16 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
 - **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
 - **Reality**:
@@ -15,7 +15,7 @@
   2. *Security Phrase Spoofing*: The security phrase meant to authenticate the signer screen is stored on disk in plaintext accessible to the app, allowing a compromised app to draw identical approval screens.
   3. *Password-less wallets*: a wallet created without a password keeps its keys in plain JSON, readable by the app and by any program running as the user.
   4. *Rollback*: the app can replace an encrypted wallet with an older copy, restoring an older policy and approval log (which resets the 24-hour spending limit).
-  5. *Incomplete Platform Sandboxes*: on every platform, including macOS, the signer may write files the system later runs outside its sandbox (S2). Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and the signer inherits stray descriptors from the parent.
+  5. *Incomplete Platform Sandboxes*: on every platform, including macOS, the signer may write files the system later runs outside its sandbox (S2); on macOS it can also have other programs opened, which run outside it (S16). Windows has no network or process sandbox for the signer. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets) and the signer inherits stray descriptors from the parent.
 - **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on macOS as much as on Linux and Windows.
 - **Compared with a typical wallet**: everything above is what a compromised typical wallet (one program that talks to the network, keeps the files, asks for the password and signs) could do anyway; the issues take away Gallium's extra layer, they do not leave the user worse off than with such a wallet (`SECURITY.md`, "What the issues cost at worst"). Encrypted wallets stay sealed under their passwords until a password is given away.
 
@@ -27,5 +27,5 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
-| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
+| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4, S16 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |

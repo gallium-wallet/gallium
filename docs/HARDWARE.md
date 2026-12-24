@@ -53,6 +53,9 @@ messages.
 | 2026-12-23 | Tangem card (firmware 6.33r) | Gallium (737f8c5): a new multisig of a signer seed and Tangem (its key at the BIP87 path): coins received and sent back, signed on the signer and on Tangem; the key is the same with "+ Existing wallet" and "+ Hardware wallet" | works |
 | 2026-12-23 | Tangem card (firmware 6.33r) | `--tangem`: paths of up to five steps derived, hardened or not; those of six refused ("no such wallet") | five steps at most |
 | 2026-12-23 | Tangem card | Gallium (e12794d): sending from a multisig of a signer seed and Tangem (its key read with "+ Hardware wallet" or "+ Existing wallet", the same addresses): signed on the signer, then on Tangem after its access code "the card has no such wallet" | **does not work** |
+| 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (448637c): a coin sent to another address of the same wallet, fee 548 sats; the Trezor showed 548 sats as the amount and as the fee included; the right coin went to the right address | works |
+| 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (448637c), the Trezor locked: its PIN screen started over while the PIN was typed, three times for one transaction (the signer connected again after 5 silent seconds) | **does not work** |
+| 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (448637c), after both forgot each other: the Mac's pairing only, no 6-digit code of the Trezor's own asked; ✕ in the Bluetooth window ended the connection at once | works |
 | 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (af0469b), already paired with the Mac: a new wallet of an existing Trezor wallet, its history found. No coins received or sent | works |
 | 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (af0469b), after "forget all" on the Trezor only: found nearby, then "Peer removed pairing information" until the Mac forgot it too | error as reported by macOS |
 | 2026-12-24 | Trezor Safe 7, Bluetooth (macOS) | Gallium (af0469b), after both forgot each other: the Mac's pairing (the same code on both, confirmed), then the signer stayed on "talking to Trezor" with nothing on the Trezor, until cancelled | **does not work** |
@@ -61,5 +64,5 @@ messages.
 ## Not yet run on a real device
 
 - Ledger (anything, multisig included)
-- Trezor Safe 7 over USB (the author's has its USB port turned off on purpose); receiving and spending with it over Bluetooth
+- Trezor Safe 7 over USB (the author's has its USB port turned off on purpose)
 - TAPSIGNER, SATSCHIP, SATSCARD (anything)

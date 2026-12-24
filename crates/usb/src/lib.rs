@@ -3,14 +3,16 @@
 //!
 //! Two kinds: HID ([`Hid`], BitBox02 and old Trezor One firmware), through
 //! the system's HID library, which may only be open once per process, so
-//! it is kept here, opened on first use; and raw USB ([`Raw`], current
+//! it is kept here, opened on first use, on a thread of its own ([`on_hid`]);
+//! and raw USB ([`Raw`], current
 //! Trezors' vendor interface), through `nusb` (pure Rust: IOKit on macOS,
 //! usbfs on Linux, WinUSB on Windows).
 //!
 //! The only crate that talks to USB.
 
 use std::ffi::CString;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,18 +27,58 @@ fn hid(e: hidapi::HidError) -> Error {
     Error::Hid(e.to_string())
 }
 
-fn api() -> Result<MutexGuard<'static, hidapi::HidApi>, Error> {
-    static API: OnceLock<Result<Mutex<hidapi::HidApi>, Error>> = OnceLock::new();
-    let init = || {
-        // Devices are listed per vendor and product when asked, not all
-        // at once on opening.
-        hidapi::HidApi::disable_device_discovery();
-        hidapi::HidApi::new().map(Mutex::new).map_err(hid)
+type Job = Box<dyn FnOnce(&mut hidapi::HidApi) + Send>;
+
+/// The HID library's thread, started on first use; it never ends.
+fn hid_thread() -> Result<&'static Sender<Job>, Error> {
+    static THREAD: OnceLock<Result<Sender<Job>, Error>> = OnceLock::new();
+    let start = || {
+        let (jobs, todo) = channel::<Job>();
+        let (tx, opened) = channel();
+        std::thread::Builder::new()
+            .name("hid".into())
+            .spawn(move || {
+                // Devices are listed per vendor and product when asked, not
+                // all at once on opening.
+                hidapi::HidApi::disable_device_discovery();
+                match hidapi::HidApi::new() {
+                    Ok(mut api) => {
+                        let _ = tx.send(Ok(()));
+                        for job in todo {
+                            job(&mut api);
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(hid(e)));
+                    }
+                }
+            })
+            .map_err(|e| Error::Hid(e.to_string()))?;
+        opened.recv().map_err(|_| stopped())??;
+        Ok(jobs)
     };
-    match API.get_or_init(init) {
-        Ok(m) => Ok(m.lock().unwrap_or_else(|p| p.into_inner())),
-        Err(e) => Err(e.clone()),
-    }
+    THREAD.get_or_init(start).as_ref().map_err(Clone::clone)
+}
+
+fn stopped() -> Error {
+    Error::Hid("the HID library's thread stopped".into())
+}
+
+/// Runs `f` with the HID library on its own thread. On macOS the library
+/// ties its device manager to the run loop of the thread that opens it, and
+/// uses that run loop again at every listing: it must outlive them all.
+/// Opened from the thread of one device call, it was freed when that call
+/// was over, and a later listing crashed.
+fn on_hid<T: Send + 'static>(
+    f: impl FnOnce(&mut hidapi::HidApi) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let (tx, done) = channel();
+    hid_thread()?
+        .send(Box::new(move |api| {
+            let _ = tx.send(f(api));
+        }))
+        .map_err(|_| stopped())?;
+    done.recv().map_err(|_| stopped())?
 }
 
 /// A HID interface of a plugged-in device.
@@ -54,7 +96,10 @@ pub struct Info {
 
 /// The HID interfaces of the devices with this vendor and product id.
 pub fn list(vendor: u16, product: u16) -> Result<Vec<Info>, Error> {
-    let mut api = api()?;
+    on_hid(move |api| list_on(api, vendor, product))
+}
+
+fn list_on(api: &mut hidapi::HidApi, vendor: u16, product: u16) -> Result<Vec<Info>, Error> {
     api.reset_devices().map_err(hid)?;
     api.add_devices(vendor, product).map_err(hid)?;
     Ok(api
@@ -84,7 +129,8 @@ impl std::fmt::Debug for Hid {
 
 impl Hid {
     pub fn open(info: &Info) -> Result<Hid, Error> {
-        let device = api()?.open_path(&info.path).map_err(|_| Error::Gone)?;
+        let path = info.path.clone();
+        let device = on_hid(move |api| api.open_path(&path).map_err(|_| Error::Gone))?;
         Ok(Hid { device })
     }
 

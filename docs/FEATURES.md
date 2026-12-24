@@ -544,7 +544,7 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   sign, show_address, key, multisig calls; the signing test on top of
   them, see "Wallets"; `Prompt`s; `Ui::cancelled` lets
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
-  `hidapi`, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
+  `hidapi`, on a thread of its own, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
   on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device: only
   `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.

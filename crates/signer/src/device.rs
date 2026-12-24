@@ -6724,7 +6724,7 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
         let big = if m.signing.len() >= 2 {
             format!("{} keys sign here", m.signing.len())
         } else {
-            format!("{} of {} signed", m.after, m.need)
+            format!("Signing {} of {}", m.after, m.need)
         };
         let p = text(&format!("MULTISIG {} OF {}", m.need, m.keys), &big, &body);
         pages.push(if m.after >= m.need && !alone {
@@ -6820,7 +6820,7 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
     );
     if let Some(m) = &multi {
         body.push_str(&format!(
-            "\nmultisig: {} of {} signed after this{}",
+            "\nmultisig: signing {} of {}{}",
             m.after,
             m.need,
             if m.signing.len() >= 2 {

@@ -29,9 +29,12 @@ encrypted packets.
 
 Steps:
 
-1. Trial on the author's Mac (thrown away after): scan, connect and one
-   packet each way from a sandboxed helper; which sandbox rules and
-   entitlement macOS wants, and which app its permission prompt names.
+1. Done (2026-12-24, macOS 27.2, the author's Safe 7): a trial helper with
+   everything denied but Bluetooth (no internet, no home folder) found the
+   Safe 7, connected and got its answer to a THP channel request, 244 bytes
+   each way. No Bluetooth entitlement was needed (signed ad hoc; to be
+   checked with Developer ID). macOS files the permission under the outer
+   app. Not tried: a first pairing (macOS did not ask for one).
 2. Trezor driver: the packet size from the link (244 bytes over
    Bluetooth, 64 over USB), no protocol v1 probe over Bluetooth, no
    session carried from one kind of link to the other; tested against the

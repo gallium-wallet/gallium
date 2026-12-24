@@ -13,7 +13,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
@@ -41,17 +41,17 @@ Known security issues: 8 open (4 high, 1 medium, 3 low), each with its source in
 
 | Device | Connection | Run on a real device | Emulator suite |
 |---|---|---|---|
-| Foundation Passport | Animated QR codes both ways, read with the Mac's camera | yes (2026-12-23) | — |
-| BitBox02 | USB | yes (by 2026-12-20) | yes |
-| Trezor Model One | USB | yes (2026-12-19) | yes |
-| Trezor Model T | USB | yes (2026-12-19) | yes |
+| Foundation Passport | Animated QR codes both ways, read with the Mac's camera | yes (2026-12-24) | — |
+| BitBox02 | USB | yes (2026-12-24) | yes |
+| Trezor Model One | USB | yes (2026-12-24) | yes |
+| Trezor Model T | USB | yes (2026-12-24) | yes |
 | Trezor Safe 3 | USB | yes (2026-12-19) | yes |
 | Trezor Safe 5 | USB | yes (2026-12-19) | yes |
 | Trezor Safe 7 | USB (THP) | not yet | yes |
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | not yet | yes |
-| Tangem cards and rings (firmware 4.39 to before 8.59) | NFC on a USB PC/SC reader | yes (2026-12-23) | — |
+| Tangem cards and rings (firmware 4.39 to before 8.59) | NFC on a USB PC/SC reader | yes (2026-12-24) | — |
 
 Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).
 

@@ -45,6 +45,8 @@ Steps:
    run against a device in this form.
 4. Signer screens: choosing the device, first pairing.
 5. Packaging: signing, entitlements, reproducible builds.
+   `gallium-bluetooth` gets an icon like the signer's, with the Bluetooth
+   symbol in the middle cell (asked by the author 2026-12-24).
 6. The author's Safe 7: pair, reconnect, receive and spend, before a
    release.
 7. Then Linux and Windows (each with its own pairing code), and the

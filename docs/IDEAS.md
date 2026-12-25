@@ -281,7 +281,7 @@ estimate, asked for by the author; not an order of work.
 | **Click through inputs and outputs to earlier transactions** | Sparrow, Bitcoin-Safe | the server learns which other transactions interest the user; those are not the wallet's own and need the same checks | Medium |
 | **Decoy wallet under a second password** | BlueWallet, Cove, Nunchuk | wallet files are listed by name, so another one is visible; hard to make believable; people may rely on it under threat | Low |
 | **Other languages** | Liana, Bitcoin-Safe | a wrong translation of a warning can cost coins; every text change needs all languages; longer texts in the signer's small window | Medium |
-| **Screen reader support** | Sparrow | other programs with accessibility rights could read what the signer shows: seed words must stay out; depends on what Slint supports | High for those who need it |
+| **Screen reader support** | Sparrow | people who cannot see the screen need to hear the seed words too (the author, 2026-12-25), but what a screen reader can read, other programs can as well (`SECURITY.md` S19), and so can people nearby; Slint has gaps in tables, scrolled content and speed with long lists | High for those who need it |
 
 ### Bigger directions
 

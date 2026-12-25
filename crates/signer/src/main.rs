@@ -13,6 +13,7 @@ mod approvals;
 mod device;
 mod entropy;
 mod export;
+mod focus;
 mod hw;
 mod keyfiles;
 mod phrase;

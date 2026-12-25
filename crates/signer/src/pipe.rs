@@ -85,6 +85,7 @@ pub fn run() {
                     event: Event::Closing,
                 });
             }
+            crate::focus::leave();
             quit();
         }
     };

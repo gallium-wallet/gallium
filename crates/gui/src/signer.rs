@@ -308,6 +308,8 @@ impl SignerLink {
     /// through `poll`.
     pub fn call(&mut self, req: Request, purpose: Purpose) {
         self.ensure_started();
+        // It may be answered on the device.
+        self.yield_focus();
         match self.state {
             State::Ready => {
                 let id = self.process.as_mut().and_then(|p| p.client.send(req));
@@ -338,10 +340,7 @@ impl SignerLink {
     /// not running.
     pub fn show_settings(&mut self) {
         match &self.state {
-            State::Ready => {
-                self.yield_focus();
-                self.call(Request::ShowSettings, Purpose::Ignore);
-            }
+            State::Ready => self.call(Request::ShowSettings, Purpose::Ignore),
             State::Starting => self.settings_when_ready = true,
             State::Off(_) | State::Closed(_) => {
                 self.start();
@@ -447,7 +446,6 @@ impl SignerLink {
                     self.call(Request::Show, Purpose::Ignore);
                 }
                 if std::mem::take(&mut self.settings_when_ready) {
-                    self.yield_focus();
                     self.call(Request::ShowSettings, Purpose::Ignore);
                 }
             }

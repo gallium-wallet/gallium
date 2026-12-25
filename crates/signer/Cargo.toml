@@ -74,7 +74,7 @@ unsafe_code = "deny"
 # Coming forward when the app asks (macOS 14's cooperative activation).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWindow"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

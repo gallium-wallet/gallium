@@ -454,7 +454,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   keys that answer it). Enter or → is ✓, Esc or ← is ✕, holding Enter
   signs, and ↑ ↓ and Enter take one of several choices. ✓ and ✕ have
   names but cannot be pressed through the accessibility interface, which
-  other programs may use too. The PIN grid of the Trezor Model One needs
+  other programs may use too. When its last window goes away on macOS, the
+  signer gives the focus back to the app. The PIN grid of the Trezor Model One needs
   the mouse.
 - **Review**: every outgoing transaction is reviewed on the signer,
   whatever signs it, from the PSBT alone (`core::device`): ownership by

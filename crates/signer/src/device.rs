@@ -982,6 +982,7 @@ impl Device {
         self.idle();
         if away {
             let _ = self.ui.hide();
+            crate::focus::back_to_app();
         }
     }
 

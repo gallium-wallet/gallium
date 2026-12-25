@@ -32,6 +32,7 @@ pub fn open(wallet: &str, summary: &str, keys: &str) {
                     if let Some(w) = weak.upgrade() {
                         forget(&w);
                         let _ = w.hide();
+                        crate::focus::back_to_app();
                     }
                 });
                 w.window().on_close_requested({
@@ -40,6 +41,7 @@ pub fn open(wallet: &str, summary: &str, keys: &str) {
                         if let Some(w) = weak.upgrade() {
                             forget(&w);
                         }
+                        crate::focus::back_to_app();
                         slint::CloseRequestResponse::HideWindow
                     }
                 });

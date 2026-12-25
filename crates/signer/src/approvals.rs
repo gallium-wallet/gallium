@@ -27,7 +27,12 @@ pub fn open() {
             w.on_dismiss(move || {
                 if let Some(w) = weak.upgrade() {
                     let _ = w.hide();
+                    crate::focus::back_to_app();
                 }
+            });
+            w.window().on_close_requested(|| {
+                crate::focus::back_to_app();
+                slint::CloseRequestResponse::HideWindow
             });
             let weak = w.as_weak();
             w.on_filter_changed(move || {

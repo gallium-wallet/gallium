@@ -981,8 +981,9 @@ tree, takes the next patch version if the current one is tagged, and tags
 
 **Website** (`make site [OUT=dir]`, default `../gallium-wallet.github.io`;
 `site/generate.py`, Python standard library only, on the host): a static
-page for GitHub Pages from `docs/site.json` (features, devices,
-protections, platforms, screenshots and what is new, each item citing
+page for GitHub Pages from `docs/site.json` (the separate programs, with
+diagrams of what passes between them for a payment and for signing on a
+Trezor over Bluetooth, features, devices, protections, platforms, screenshots and what is new, each item citing
 the doc heading it comes from), the templates in `site/templates/` and
 styles in `site/assets/`. Read from the docs as they are: runs on real
 devices (`HARDWARE.md`, rows whose result is "works", matched by device

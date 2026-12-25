@@ -84,6 +84,45 @@ article h3 { font-size: 1.1rem; }
 article h4 { font-size: 1.02rem; }
 .why { border-top: 3px solid var(--amber); }
 
+/* Separation: the programs, and what passes between them */
+.band.dark { background: var(--graphite); color: #e9e9ee; --app: #a99be8; --signer: var(--amber); --bluetooth: #6ea3f5; }
+.dark .intro { color: #b4b7c3; }
+.dark .src { color: #9a9eab; }
+.dark .intro .src { margin: 0; }
+.programs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dark article.program { background: var(--graphite-2); border-color: #363a43; border-top: 3px solid var(--tone); }
+.app { --tone: var(--app); }
+.signer { --tone: var(--signer); }
+.bluetooth { --tone: var(--bluetooth); }
+.outside, .you { --tone: #8f93a0; }
+.program h3 { margin: 0; }
+.program .role { color: var(--tone); font-weight: 600; margin: 0 0 12px; }
+.program dt { color: #9a9eab; font-size: 0.82rem; font-weight: 600; margin-top: 12px; }
+.program dd { margin: 0; color: #d5d7df; }
+.flow { margin-top: 64px; }
+.flow h3 { font-size: 1.35rem; margin-bottom: 0.3em; }
+.flow .intro { margin: 0 0 24px; }
+.flow .lanes, .flow li { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); }
+.lane { justify-self: center; padding: 7px 18px; border: 1px solid var(--tone); border-radius: 999px; background: var(--graphite-2); font-weight: 600; font-size: 0.93rem; text-align: center; }
+/* One line down the middle of each lane. */
+.flow ol { list-style: none; margin: 0; padding: 18px 0 10px; background: linear-gradient(to right, transparent calc(50% - 1px), #3f434d calc(50% - 1px), #3f434d 50%, transparent 50%) 0 0 / calc(100% / var(--lanes)) 100%; }
+.flow li { padding: 9px 0; }
+.step { display: flex; flex-direction: column; }
+.who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.what { color: #d5d7df; font-size: 0.93rem; line-height: 1.45; text-align: center; }
+.what b { color: var(--amber); }
+/* From the middle of the first lane to the middle of the last. */
+.arrow { position: relative; height: 2px; margin: 6px calc(50% / var(--span)); background: #b4b7c3; display: flex; justify-content: space-evenly; align-items: center; }
+.arrow::after { content: ""; position: absolute; top: -4px; border: 5px solid transparent; }
+.right .arrow::after { right: 0; border-right-width: 0; border-left: 9px solid #b4b7c3; }
+.left .arrow::after { left: 0; border-left-width: 0; border-right: 9px solid #b4b7c3; }
+.pass { width: 11px; height: 11px; margin: 0 -5.5px; border-radius: 50%; border: 2px solid #b4b7c3; background: var(--graphite); }
+.right .what, .left .what { margin: 0 calc(50% / var(--span)); padding: 2px 12px; }
+/* Under a long arrow, the text covers the lines it crosses. */
+.pass-through .what { align-self: center; margin: 0; background: var(--graphite); }
+.stay .arrow { display: none; }
+.stay .what { align-self: center; max-width: 94%; padding: 8px 14px; background: var(--graphite-2); border: 1px solid #4a4e58; border-radius: 10px; }
+
 /* Gallery */
 .gallery { display: grid; gap: 22px; grid-template-columns: repeat(6, 1fr); }
 .shot { margin: 0; grid-column: span 3; }
@@ -174,5 +213,11 @@ footer .small { font-size: 0.85rem; color: #7e8290; }
   .shot, .shot.signer { grid-column: span 2; }
   .shot.signer { grid-column: span 1; }
   .links a:not(.button) { display: none; }
-  .steps, .platforms { grid-template-columns: 1fr; }
+  .steps, .platforms, .programs { grid-template-columns: 1fr; }
+  /* The diagrams become lists that name both ends of each step. */
+  .flow .lanes, .flow .arrow { display: none; }
+  .flow ol { background: none; padding: 0; }
+  .flow li { display: block; padding: 12px 0; border-top: 1px solid #363a43; }
+  .who { position: static; width: auto; height: auto; clip-path: none; color: var(--amber); font-size: 0.88rem; font-weight: 600; }
+  .right .what, .left .what, .stay .what, .pass-through .what { margin: 0; padding: 0; max-width: none; align-self: auto; text-align: left; background: none; border: none; }
 }

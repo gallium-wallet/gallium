@@ -279,6 +279,50 @@ class Site:
                               source=self.source_link(self.source(w, what))))
         return "".join(out)
 
+    def separation(self):
+        """The programs, and what passes between them as sequence diagrams:
+        a step goes from one lane to another, or stays in one."""
+        s = self.data.get("separation") or {}
+        programs = []
+        for i, p in enumerate(s.get("programs", [])):
+            what = f"separation.programs[{i}]"
+            programs.append(render(
+                "program.html", kind=self.need(p, "kind", what),
+                name=self.need(p, "name", what), role=self.need(p, "role", what),
+                does=inline(self.need(p, "does", what)), has=inline(self.need(p, "has", what)),
+                attacked=inline(self.need(p, "attacked", what)),
+                source=self.source_link(self.source(p, what))))
+        flows = [self.flow(f, f"separation.flows[{i}]") for i, f in enumerate(s.get("flows", []))]
+        return render("separation.html", title=self.need(s, "title", "separation"),
+                      text=inline(self.need(s, "text", "separation")),
+                      source=self.source_link(self.source(s, "separation")),
+                      programs="".join(programs), flows="".join(flows))
+
+    def flow(self, f, what):
+        lanes = [self.need(l, "name", f"{what}.lanes[{i}]") for i, l in enumerate(f.get("lanes", []))]
+        steps = []
+        for i, s in enumerate(f.get("steps", [])):
+            where = f"{what}.steps[{i}]"
+            ends = [self.need(s, k, where) for k in ("from", "to")]
+            unknown = [e for e in ends if e not in lanes]
+            if unknown:
+                self.problems.append(f"{where}: no lane {unknown[0]!r}")
+                continue
+            a, b = (lanes.index(e) for e in ends)
+            steps.append(render(
+                "flow-step.html", number=i + 1, text=inline(self.need(s, "text", where)),
+                kind="stay" if a == b else "right" if a < b else "left",
+                through="pass-through" if abs(a - b) > 1 else "direct",
+                who=ends[0] if a == b else f"{ends[0]} → {ends[1]}",
+                first=min(a, b) + 1, end=max(a, b) + 2, span=abs(a - b) + 1,
+                # a dot on each lane the step only passes through
+                passes='<i class="pass"></i>' * (abs(a - b) - 1)))
+        return render("flow.html", title=self.need(f, "title", what),
+                      text=inline(self.need(f, "text", what)), count=len(lanes),
+                      lanes="".join(render("flow-lane.html", name=n, kind=self.need(l, "kind", what))
+                                    for n, l in zip(lanes, f.get("lanes", []))),
+                      steps="".join(steps), source=self.source_link(self.source(f, what)))
+
     def shots(self):
         out, names = [], set()
         for i, s in enumerate(self.items("screenshots")):
@@ -474,6 +518,7 @@ class Site:
             hero_actions=(render("hero-download.html", href=href, version=self.latest())
                           if href else render("hero-build.html")),
             why=self.why(),
+            separation=self.separation(),
             shots=self.shots(),
             features=self.features(),
             hardware=self.hardware(),

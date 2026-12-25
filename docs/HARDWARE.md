@@ -11,6 +11,7 @@ messages.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-25 | Hardware wallet (which one, and whether coins were sent: not said) | Gallium (ecbd198): signed on it; the signer showed no warning of change that goes far | works |
 | 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (6ddf38a), its passphrase turned on: five more accounts read without the passphrase asked again; signed with this wallet (a payment or the signing test: not said) | works |
 | 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (7126ec7), its passphrase turned on: a new wallet read with an empty passphrase; then five more accounts: the passphrase asked again although the wallet was open, another one entered and refused as another wallet's | refusal works; **asked once too often** |
 | 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (7126ec7): the wizard's button for five more accounts of each type: the Trezor connected again, more accounts loaded | works |

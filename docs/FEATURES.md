@@ -938,7 +938,10 @@ nothing broadcast). File → New demo wallet…. `demo::generate_history`
 fills large histories for screenshots and benchmarks. The screenshot
 tool (`make shots`: `gallium --screenshot DIR` and `gallium-signer
 --screenshot DIR` render every window headlessly) drives the simulated
-chain directly; there is no demo controls window. `gallium-signer
+chain directly; there is no demo controls window. The addresses and
+address QR codes in its pictures are altered to fail their checksum
+(`bc1qdem0…`, `1Dem0…`), so no wallet can pay them (`fmt::shown`; other
+builds show addresses unchanged). `gallium-signer
 --preview` shows the signer's look.
 
 ## Build and release

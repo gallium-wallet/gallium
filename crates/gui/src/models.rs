@@ -188,7 +188,7 @@ impl Model for HistoryModel {
         let first = s.compartments.first().copied().unwrap_or(0);
         let (compartment, color) = comp_style(&w, first);
         // The whole address: the cell elides it only in a narrow window.
-        let description = describe(&w, s);
+        let description = fmt::shown(describe(&w, s));
         Some(HistoryRow {
             txid: s.txid.to_string().into(),
             date: fmt::date(s.time).into(),
@@ -353,7 +353,7 @@ impl Model for CoinsModel {
             compartment,
             color,
             amount: fmt::plain(u.txout.value.to_sat(), self.unit.get()).into(),
-            address: a.address.to_string().into(),
+            address: fmt::shown(a.address.to_string()).into(),
             conf: if conf == 0 {
                 "pending".into()
             } else {
@@ -505,7 +505,7 @@ impl Model for AddrModel {
             keychain: w.keychains()[a.keychain as usize].name.as_str().into(),
             path: a.path_string().into(),
             kind: a.script_type.short().into(),
-            address: a.address.to_string().into(),
+            address: fmt::shown(a.address.to_string()).into(),
             compartment,
             color,
             txs: a.tx_count as i32,

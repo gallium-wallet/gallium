@@ -140,7 +140,7 @@ pub fn sample() -> Vec<ApprovalRow> {
             ApprovalKind::Transaction,
             12_000_000,
             924,
-            "0.12000000 BTC to bc1pekgr…qnqx9eq; fee 924 sat",
+            "0.12000000 BTC to bc1pdem0…qnqx9eq; fee 924 sat",
             Some("0510aed413689b6a7204fa11933869429421885ecfaaed5de916f3f9ac594d27"),
         ),
         a(
@@ -148,7 +148,7 @@ pub fn sample() -> Vec<ApprovalRow> {
             ApprovalKind::Message,
             0,
             0,
-            "“I control this address.” with bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+            "“I control this address.” with bc1qdem0e4kr609gcawutmrza0j4xv80jy8z306fyu",
             None,
         ),
         a(
@@ -165,7 +165,7 @@ pub fn sample() -> Vec<ApprovalRow> {
         ApprovalKind::Transaction,
         48_000,
         300,
-        "0.00048000 BTC to bc1qar0s…f5mdq; fee 300 sat",
+        "0.00048000 BTC to bc1qdem0…f5mdq; fee 300 sat",
         Some("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"),
     )];
     let entries: Vec<(&str, &Approval)> = savings

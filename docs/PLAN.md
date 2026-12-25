@@ -52,8 +52,3 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
-
-## Screenshots without usable addresses (agreed 2026-12-25)
-
-`make shots` draws addresses and QR codes no wallet accepts, like the
-website's demo, and the screenshots are made again.

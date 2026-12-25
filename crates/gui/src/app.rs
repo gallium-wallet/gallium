@@ -2862,7 +2862,7 @@ impl App {
         }
         let a = w.addr(id as usize);
         let kc = &w.keychains()[a.keychain as usize];
-        g.set_addr_selected_text(a.address.to_string().into());
+        g.set_addr_selected_text(fmt::shown(a.address.to_string()).into());
         g.set_addr_selected_info(
             format!(
                 "{} · {} · path {} · {} transactions",
@@ -2901,7 +2901,7 @@ impl App {
         match s.recv_current {
             Some(id) => {
                 let a = w.addr(id);
-                let addr = a.address.to_string();
+                let addr = fmt::shown(a.address.to_string());
                 g.set_recv_has_address(true);
                 g.set_recv_address(addr.as_str().into());
                 let groups: Vec<AddrGroup> = fmt::groups(&addr)
@@ -2943,7 +2943,7 @@ impl App {
             .take(500)
             .map(|a| RecvRow {
                 id: a.id as i32,
-                address: a.address.to_string().into(),
+                address: fmt::shown(a.address.to_string()).into(),
                 kind: a.script_type.short().into(),
                 used: if a.tx_count > 0 {
                     format!("{} tx", a.tx_count).into()
@@ -4491,7 +4491,7 @@ impl App {
             fmt::amount(spent, unit),
             fmt::amount(received.saturating_sub(spent), unit)
         );
-        let address = a.address.to_string();
+        let address = fmt::shown(a.address.to_string());
         drop(w);
         let d = self.addr_txs.get_or_insert_with(|| {
             let d = AddressTxDialog::new().expect("dialog");
@@ -5058,7 +5058,7 @@ impl App {
                             }
                             .expr(),
                             K::Imported { pubkey, .. } => pubkey.to_string(),
-                            K::Watched { address } => address.to_string(),
+                            K::Watched { address } => fmt::shown(address.to_string()),
                             K::Multisig(_) => k.origin(),
                             K::ElectrumOld { mpk } => {
                                 format!("legacy Electrum 1.x master public key {}", mpk.to_hex())
@@ -5082,7 +5082,7 @@ impl App {
             })
             .collect()));
         d.set_has_seed(w.has_seed());
-        d.set_backup(gallium_core::backup::backup_text(&w).into());
+        d.set_backup(fmt::shown(gallium_core::backup::backup_text(&w)).into());
         d.set_descriptor(
             w.keychains()
                 .iter()
@@ -7721,7 +7721,7 @@ impl App {
                         wallet: w.name.as_str().into(),
                         tx: fmt::short(&txid).into(),
                         txid: txid.into(),
-                        text: a.text.as_str().into(),
+                        text: fmt::shown(a.text.clone()).into(),
                     },
                 ));
             }
@@ -7944,7 +7944,7 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
                 -1,
             ),
         };
-        let bare = it.address.clone().unwrap_or_default();
+        let bare = fmt::shown(it.address.clone().unwrap_or_default());
         let mut address = bare.clone();
         if !it.label.is_empty() {
             address = format!("{address}  ({})", it.label);
@@ -8163,7 +8163,9 @@ impl App {
         self.recv_new(false);
     }
 
-    pub fn shot_send(&mut self) {
+    /// Returns what "Pay to" really has: the picture shows an address no
+    /// wallet accepts, which Review would refuse too.
+    pub fn shot_send(&mut self) -> SharedString {
         let addr = {
             let w = self.sessions[0].wallet.borrow();
             let a = Address::from_script(
@@ -8177,6 +8179,9 @@ impl App {
         g.set_send_to(format!("bitcoin:{addr}?amount=0.12&label=Rent%20December").into());
         g.set_send_comp(1);
         self.refresh_send();
+        let to = g.get_send_to();
+        g.set_send_to(fmt::shown(to.to_string()).into());
+        to
     }
 
     /// The server lies: a forged spend of a coin, a tampered parent.
@@ -8611,9 +8616,9 @@ impl App {
                             }
                             .into(),
                             address: match i {
-                                0 => "bc1qdu05evh9kw0w482lfl2ktxm6ylp060km28z8fr",
-                                1 => "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
-                                2 => "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                                0 => "bc1qdem0evh9kw0w482lfl2ktxm6ylp060km28z8fr",
+                                1 => "bc1qdem0rrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+                                2 => "bc1qdem0d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
                                 _ => "",
                             }
                             .into(),
@@ -8658,7 +8663,7 @@ impl App {
             d.set_items(
                 "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs\n\
                  wpkh([73c5da0a/84h/0h/1h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz/<0;1>/*)\n\
-                 bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+                 bc1qdem0rrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
                     .into(),
             );
         }
@@ -8791,7 +8796,8 @@ impl App {
             self.open_bump(0, &t, mode);
         }
     }
-    pub fn shot_review(&mut self) {
+    pub fn shot_review(&mut self, to: SharedString) {
+        self.ui.global::<WalletUi>().set_send_to(to);
         self.send_pay();
     }
 

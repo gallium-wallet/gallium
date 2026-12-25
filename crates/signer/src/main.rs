@@ -183,13 +183,13 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(1, "SEND")
         },
         Page {
-            groups: groups("bc1pekgrkpdnjp3aylpnnvxmh90s9uhy0qn5yszplp37tuwv6ngqt3kqnqx9eq"),
+            groups: groups("bc1pdem0kpdnjp3aylpnnvxmh90s9uhy0qn5yszplp37tuwv6ngqt3kqnqx9eq"),
             body: "taproot · not in this wallet".into(),
             ..page(2, "TO")
         },
         Page {
             big: "0.35 999 076 BTC".into(),
-            groups: groups("bc1pxdkms072ckqs22z7gzzm4rdx3rnvcf6asuy8m97nvq9n70kgqq3s0kfm"),
+            groups: groups("bc1pdem0s072ckqs22z7gzzm4rdx3rnvcf6asuy8m97nvq9n70kgqq3s0kfm"),
             body: "yours: m/86'/0'/0'/1/7".into(),
             verified: true,
             ..page(2, "CHANGE → SAVINGS")
@@ -212,7 +212,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(0, "SIGN MESSAGE")
         },
         Page {
-            groups: groups("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"),
+            groups: groups("bc1qdem0e4kr609gcawutmrza0j4xv80jy8z306fyu"),
             body: "native segwit · m/84'/0'/0'/0/0".into(),
             ..page(2, "WITH ADDRESS")
         },
@@ -222,7 +222,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(4, "SIGN?")
         },
     ];
-    let addr = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
+    let addr = "bc1qdem0e4kr609gcawutmrza0j4xv80jy8z306fyu";
     let show_address = vec![
         Page {
             groups: groups(addr),
@@ -295,7 +295,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
     let refused = vec![
         Page {
             big: "Sign transaction".into(),
-            body: "0.80 000 000 BTC to bc1pekgr…qnqx9eq\nfee 924 sat".into(),
+            body: "0.80 000 000 BTC to bc1pdem0…qnqx9eq\nfee 924 sat".into(),
             tone: 2,
             ..page(0, "REQUEST")
         },
@@ -323,7 +323,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         },
         Page {
             big: "2 of 2".into(),
-            groups: groups("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+            groups: groups("bc1qdem0rrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
             body: "Native SegWit (P2WPKH)".into(),
             ..page(2, "WATCH ADDRESS")
         },
@@ -344,7 +344,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         },
         Page {
             big: "Its address".into(),
-            groups: groups("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
+            groups: groups("bc1qdem0d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
             body: "Native SegWit (P2WPKH)".into(),
             ..page(2, "NEW KEY")
         },

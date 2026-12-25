@@ -70,6 +70,7 @@ fn escape(win: &MinimalSoftwareWindow) {
 pub fn run(dir: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).expect("output dir");
+    crate::fmt::SCREENSHOTS.store(true, std::sync::atomic::Ordering::Relaxed);
     let windows = Rc::new(RefCell::new(Vec::new()));
     slint::platform::set_platform(Box::new(ShotPlatform {
         windows: windows.clone(),
@@ -103,11 +104,11 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_receive_gap();
     save(&main(), main_size, &dir.join("receive-gap.png"));
     app.borrow_mut().shot_tab(1);
-    app.borrow_mut().shot_send();
+    let to = app.borrow_mut().shot_send();
     save(&main(), main_size, &dir.join("send.png"));
 
     let before = windows.borrow().len();
-    app.borrow_mut().shot_review();
+    app.borrow_mut().shot_review(to);
     if let Some(w) = windows.borrow().get(before) {
         save(w, (980, 700), &dir.join("review.png"));
         app.borrow_mut().shot_review_failed();

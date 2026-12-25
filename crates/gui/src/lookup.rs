@@ -546,7 +546,7 @@ pub fn rows(found: &[Found], chain: Chain, unit: Unit) -> (Vec<FoundAccount>, Ve
                 "{} · {}",
                 f.name(),
                 f.key_address(chain)
-                    .map(|a| a.to_string())
+                    .map(|a| crate::fmt::shown(a.to_string()))
                     .unwrap_or_default()
             ),
             None if f.key.old_mpk.is_some() => format!(

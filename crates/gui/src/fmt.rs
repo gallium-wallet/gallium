@@ -101,6 +101,59 @@ pub fn parse_amount(s: &str, unit: Unit) -> Option<u64> {
     }
 }
 
+/// Text with addresses, for the screen. Only `--screenshot` changes it: see
+/// [`unusable`].
+#[cfg(not(feature = "screenshot"))]
+pub fn shown(text: String) -> String {
+    text
+}
+
+#[cfg(feature = "screenshot")]
+pub fn shown(text: String) -> String {
+    if SCREENSHOTS.load(std::sync::atomic::Ordering::Relaxed) {
+        unusable(&text)
+    } else {
+        text
+    }
+}
+
+/// Set by `--screenshot`, whose pictures are published.
+#[cfg(feature = "screenshot")]
+pub static SCREENSHOTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `text` with every address in it made one that no wallet accepts, so
+/// nobody can pay a screenshot: "bc1q" and "dem0" (up to four wrong
+/// characters, which the checksum always catches), or a "0" that Base58
+/// does not have.
+#[cfg(any(test, feature = "screenshot"))]
+fn unusable(text: &str) -> String {
+    let valid = |s: &str| s.parse::<bitcoin::Address<_>>().is_ok();
+    let mut out = String::with_capacity(text.len());
+    for part in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
+        let word = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+        if !valid(word) {
+            out.push_str(part);
+            continue;
+        }
+        let data = word.find('1').filter(|_| word.is_ascii());
+        let bech32 = ["bc1", "tb1", "bcrt1"].iter().any(|p| word.starts_with(p));
+        let (at, mark) = match data {
+            Some(one) if bech32 => (one + 2, "dem0"),
+            _ => (1, "Dem0"),
+        };
+        let mark = if word[at..].starts_with(mark) {
+            "0med"
+        } else {
+            mark
+        };
+        out.push_str(&word[..at]);
+        out.push_str(mark);
+        out.push_str(&word[at + mark.len()..]);
+        out.push_str(&part[word.len()..]);
+    }
+    out
+}
+
 /// An address in groups of 4, with the first and last group marked for
 /// emphasis, the way hardware wallets show them.
 pub fn groups(addr: &str) -> Vec<(String, bool)> {
@@ -194,6 +247,43 @@ pub fn rgb(c: [u8; 3]) -> slint::Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screenshots_show_no_usable_address() {
+        let valid = |s: &str| s.parse::<bitcoin::Address<_>>().is_ok();
+        for (a, drawn) in [
+            (
+                "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                "bc1qdem0d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            ),
+            (
+                "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+                "bc1pdem0vlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+            ),
+            (
+                "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+                "1Dem01eP5QGefi2DMPTfTL5SLmv7DivfNa",
+            ),
+            (
+                "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+                "3Dem01WpEZ73CNmQviecrnyiWrnqRhWNLy",
+            ),
+        ] {
+            assert!(valid(a));
+            let got = unusable(a);
+            assert_eq!(got, drawn);
+            assert!(!valid(&got), "{got}");
+            // Inside other text, and nothing else in it changed.
+            assert_eq!(
+                unusable(&format!("to {a} (Rent), \u{2193} m/84'/0'")),
+                format!("to {got} (Rent), \u{2193} m/84'/0'")
+            );
+        }
+        assert_eq!(unusable("no address: 0.12 BTC"), "no address: 0.12 BTC");
+        // Off unless screenshots are being made.
+        let a = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4".to_string();
+        assert_eq!(shown(a.clone()), a);
+    }
 
     #[test]
     fn formats() {

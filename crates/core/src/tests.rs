@@ -1053,7 +1053,7 @@ fn descriptors() {
     assert!(parse_item(&format!("wpkh({x})"), Chain::Mainnet).is_err());
     assert!(parse_item(&format!("wsh(multi(1,{x}/0/*))"), Chain::Mainnet).is_err());
     let nested = account_xpub(&seed, ScriptType::P2shP2wpkh);
-    let it = parse_item(&format!("sh(wpkh({nested}/0/*))"), Chain::Mainnet).unwrap();
+    let it = parse_item(&format!("sh(wpkh({nested}/<0;1>/*))"), Chain::Mainnet).unwrap();
     assert!(matches!(
         it,
         WatchItem::Account {
@@ -1074,6 +1074,18 @@ fn descriptors() {
     assert_eq!(items.len(), 1);
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].0, 4);
+    // One of the two alone is not an account.
+    assert_eq!(
+        parse_item(&format!("wpkh({x}/0/*)"), Chain::Mainnet).unwrap_err(),
+        WatchError::ReceiveOnly
+    );
+    let text = format!("wpkh({x}/1/*)\nwpkh({x}/1/*)\nwpkh({nested}/0/*)");
+    let (items, errors) = parse_list(&text, Chain::Mainnet);
+    assert!(items.is_empty());
+    assert_eq!(
+        errors,
+        vec![(1, WatchError::ChangeOnly), (3, WatchError::ReceiveOnly)]
+    );
 }
 
 #[test]

@@ -1966,7 +1966,7 @@ mod tests {
             .map(|h| h.key_at("48'/1'/0'/2'").unwrap())
             .collect();
         assert!(keys[0].starts_with("[73c5da0a/48h/1h/0h/2h]tpub"));
-        let desc = format!("wsh(sortedmulti(2,{}))", keys.join(","));
+        let desc = format!("wsh(sortedmulti(2,{}/<0;1>/*))", keys.join("/<0;1>/*,"));
         // Two of the seeds here; the third key elsewhere.
         let (mut w, secrets) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[&a, &b]).unwrap();
         w.key_devices.insert(c.fingerprint.clone(), "trezor".into());

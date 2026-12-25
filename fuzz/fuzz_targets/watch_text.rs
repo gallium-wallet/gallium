@@ -1,4 +1,4 @@
-//! Pasted watch items, descriptors (multisig too) and multisig keys.
+//! Pasted watch items, descriptors (multisig too), multisig imports and keys.
 #![no_main]
 use gallium_core::multisig;
 use gallium_core::types::Chain;
@@ -21,5 +21,6 @@ fuzz_target!(|data: &[u8]| {
             .expect("own descriptor parses");
         assert_eq!(again, p);
     }
+    let _ = multisig::parse_import(text, bitcoin::Network::Bitcoin);
     let _ = multisig::parse_key(text);
 });

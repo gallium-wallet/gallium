@@ -167,7 +167,9 @@ SegWit.
   "TAPSIGNER and SATSCARD".
 - **Watch-only**: xpub/ypub/zpub (and tpub/upub/vpub) with an optional
   origin `[fingerprint/path]`; descriptors `pkh`/`sh(wpkh)`/`wpkh`/`tr`
-  with `/<0;1>/*` (checksum checked) and `wsh(sortedmulti(…))`; single
+  with `/<0;1>/*` (checksum checked) and `wsh(sortedmulti(…))`, or a
+  receive (`/0/*`) and a change (`/1/*`) descriptor on a line each; one of
+  the two alone is refused, and so is a key without a range; single
   addresses (P2PKH, P2SH treated as nested segwit, P2WPKH, P2TR). Created
   and extended through the signer, which shows each account's first
   address and each address before adding it (Wallet → Watch xpubs or
@@ -492,7 +494,11 @@ Gallium runs as two processes, and a third that only does Bluetooth
   wallet is locked or closed.
 - **Import** (`multisig::parse_import`): descriptors (Sparrow, Specter,
   Nunchuk, Bitcoin Core; `/**` too), Coldcard-style setup files (Coldcard,
-  Passport, Keystone) and BSMS 1.0 records (first address checked). Each
+  Passport, Keystone) and BSMS 1.0 records (first address checked). A
+  receive and a change descriptor are taken together, one alone or a key
+  without a range is refused, and so are a setup file without a `Format`
+  line (legacy P2SH to a Coldcard) and one whose `Format`, or a descriptor
+  whose script, is not what its keys' prefix (Ypub, Zpub) says. Each
   key then says where it is (elsewhere, seed words here, a device,
   Passport included, a key file here) and must match at its own path.
 - **Signing**: the signer adds a signature per key it holds and finalizes

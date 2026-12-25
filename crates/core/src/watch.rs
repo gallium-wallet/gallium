@@ -4,8 +4,8 @@
 //!   caller), `ypub`/`upub` (nested segwit, BIP49), `zpub`/`vpub` (native
 //!   segwit, BIP84), optionally with a key origin `[fingerprint/path]`;
 //! - single-key output descriptors of an account: `pkh(…)`, `sh(wpkh(…))`,
-//!   `wpkh(…)`, `tr(…)` with `…/<0;1>/*`, `…/0/*` or `…/1/*` (a checksum
-//!   `#…`, if present, must be right);
+//!   `wpkh(…)`, `tr(…)` with `…/<0;1>/*`, or `…/0/*` and `…/1/*` on a line
+//!   each (a checksum `#…`, if present, must be right);
 //! - multisig descriptors: `wsh(sortedmulti(…))`, `sh(wsh(sortedmulti(…)))`
 //!   (see `multisig`);
 //! - addresses (P2PKH, P2SH, P2WPKH, P2TR).
@@ -55,8 +55,59 @@ pub enum WatchError {
     Descriptor(&'static str),
     #[error("the descriptor's script type and its key's prefix disagree")]
     Conflict,
+    #[error(
+        "this descriptor has only the receive addresses (…/0/*): add the one for change (…/1/*), or use …/<0;1>/* for both"
+    )]
+    ReceiveOnly,
+    #[error(
+        "this descriptor has only the change addresses (…/1/*): add the one to receive (…/0/*), or use …/<0;1>/* for both"
+    )]
+    ChangeOnly,
     #[error("not an address, extended public key or descriptor")]
     Unknown,
+}
+
+/// The chains a descriptor describes. An account needs both: Bitcoin Core
+/// writes one descriptor for each, others one for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Chains {
+    Both,
+    Receive,
+    Change,
+}
+
+impl Chains {
+    /// From what follows a key in a descriptor.
+    pub(crate) fn parse(suffix: &str) -> Result<Chains, WatchError> {
+        match suffix {
+            "/<0;1>/*" | "/**" => Ok(Chains::Both),
+            "/0/*" => Ok(Chains::Receive),
+            "/1/*" => Ok(Chains::Change),
+            "" => Err(WatchError::Descriptor(
+                "a key without …/<0;1>/* is a single address, not an account",
+            )),
+            _ => Err(WatchError::Descriptor(
+                "only …/<0;1>/*, …/**, or …/0/* and …/1/* derivation",
+            )),
+        }
+    }
+
+    /// An error unless it is both.
+    pub(crate) fn whole(self) -> Result<(), WatchError> {
+        match self {
+            Chains::Both => Ok(()),
+            Chains::Receive => Err(WatchError::ReceiveOnly),
+            Chains::Change => Err(WatchError::ChangeOnly),
+        }
+    }
+
+    /// Whether the two make an account together.
+    pub(crate) fn completes(self, other: Chains) -> bool {
+        matches!(
+            (self, other),
+            (Chains::Receive, Chains::Change) | (Chains::Change, Chains::Receive)
+        )
+    }
 }
 
 // SLIP-132 version bytes of extended public keys.
@@ -174,32 +225,21 @@ pub fn descriptor_checksum(desc: &str) -> Option<String> {
 }
 
 /// `[fingerprint/path]key/suffix` inside a descriptor.
-fn parse_key_expr(s: &str) -> Result<KeyExpr, WatchError> {
+fn parse_key_expr(s: &str) -> Result<(KeyExpr, Chains), WatchError> {
     let (origin, rest) = parse_origin(s)?;
     let (key, suffix) = match rest.find('/') {
         Some(i) => rest.split_at(i),
         None => (rest, ""),
     };
-    match suffix {
-        "/<0;1>/*" | "/0/*" | "/1/*" => {}
-        "" => {
-            return Err(WatchError::Descriptor(
-                "only ranged descriptors (…/<0;1>/*)",
-            ));
-        }
-        _ => {
-            return Err(WatchError::Descriptor(
-                "only …/<0;1>/*, …/0/* or …/1/* derivation",
-            ));
-        }
-    }
+    let chains = Chains::parse(suffix)?;
     let (x, st) = parse_xpub(key)?;
-    Ok((x, st, origin))
+    Ok(((x, st, origin), chains))
 }
 
-fn parse_descriptor(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
+fn parse_descriptor(s: &str, chain: Chain) -> Result<(WatchItem, Chains), WatchError> {
     if s.contains("multi(") {
-        return crate::multisig::parse_descriptor(s, chain.network()).map(WatchItem::Multisig);
+        return crate::multisig::parse_chains(s, chain.network())
+            .map(|(p, c)| (WatchItem::Multisig(p), c));
     }
     let body = match s.split_once('#') {
         Some((d, sum)) => {
@@ -221,15 +261,16 @@ fn parse_descriptor(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
             if inner.contains(['(', ')', ',']) {
                 return Err(WatchError::Descriptor("only single-key descriptors"));
             }
-            let (xpub, implied, origin) = parse_key_expr(inner)?;
+            let ((xpub, implied, origin), chains) = parse_key_expr(inner)?;
             if implied.is_some_and(|t| t != st) {
                 return Err(WatchError::Conflict);
             }
-            return Ok(WatchItem::Account {
+            let item = WatchItem::Account {
                 xpub,
                 script_type: Some(st),
                 origin,
-            });
+            };
+            return Ok((item, chains));
         }
     }
     Err(WatchError::Descriptor("only pkh, sh(wpkh), wpkh and tr"))
@@ -257,12 +298,23 @@ pub fn address_script_type(a: &Address) -> Option<ScriptType> {
 /// One line: an extended public key, a descriptor or an address, for a
 /// wallet on `chain`.
 pub fn parse_item(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
+    let (item, chains) = parse_part(s, chain)?;
+    chains.whole()?;
+    Ok(item)
+}
+
+/// Like [`parse_item`], also taking a descriptor for one chain, which is
+/// half an account.
+fn parse_part(s: &str, chain: Chain) -> Result<(WatchItem, Chains), WatchError> {
     let s = s.trim();
+    let mut chains = Chains::Both;
     if looks_private(s) {
         return Err(WatchError::Private);
     }
     let item = if s.contains('(') {
-        parse_descriptor(s, chain)?
+        let (item, c) = parse_descriptor(s, chain)?;
+        chains = c;
+        item
     } else if s.starts_with('[') {
         let (xpub, script_type, origin) = parse_key_expr_plain(s)?;
         WatchItem::Account {
@@ -293,7 +345,7 @@ pub fn parse_item(s: &str, chain: Chain) -> Result<WatchItem, WatchError> {
             return Err(WatchError::Network(chain.name()));
         }
     }
-    Ok(item)
+    Ok((item, chains))
 }
 
 /// `[fingerprint/path]xpub` with no derivation suffix (as wallets export
@@ -327,22 +379,41 @@ fn parse_origin(s: &str) -> Result<(Origin, &str), WatchError> {
     Ok((Some((fp, path)), rest))
 }
 
-/// Every non-empty line of `text`, one item per line. Duplicates (e.g. the
-/// receive and change descriptors of one account) are dropped. Returns
-/// the items, and the errors by line number (1-based).
+/// Every non-empty line of `text`, one item per line; an account's receive
+/// and change descriptors, each on its line, are one item. Duplicates are
+/// dropped. Returns the items, and the errors by line number (1-based).
 pub fn parse_list(text: &str, chain: Chain) -> (Vec<WatchItem>, Vec<(usize, WatchError)>) {
     let mut items: Vec<WatchItem> = Vec::new();
     let mut errors = Vec::new();
+    // Descriptors of one chain, waiting for the other.
+    let mut halves: Vec<(usize, WatchItem, Chains)> = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
-        match parse_item(line, chain) {
-            Ok(it) if items.contains(&it) => {}
-            Ok(it) => items.push(it),
+        match parse_part(line, chain) {
+            Ok((it, _)) if items.contains(&it) => {}
+            Ok((it, Chains::Both)) => {
+                halves.retain(|(_, o, _)| *o != it);
+                items.push(it);
+            }
+            Ok((it, c)) => match halves.iter().position(|(_, o, _)| *o == it) {
+                Some(h) if halves[h].2.completes(c) => {
+                    halves.remove(h);
+                    items.push(it);
+                }
+                Some(_) => {}
+                None => halves.push((i + 1, it, c)),
+            },
             Err(e) => errors.push((i + 1, e)),
         }
     }
+    errors.extend(
+        halves
+            .into_iter()
+            .filter_map(|(line, _, c)| Some((line, c.whole().err()?))),
+    );
+    errors.sort_by_key(|e| e.0);
     (items, errors)
 }

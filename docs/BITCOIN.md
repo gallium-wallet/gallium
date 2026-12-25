@@ -24,8 +24,6 @@ real device was used.
 | | What | Severity |
 |---|---|---|
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
-| B1 | Multisig descriptors for one chain or one key are read as two chains | medium |
-| B2 | Coldcard setup file without `Format` read as P2WSH | medium |
 | B4 | Signed but unsent payments use up change addresses | medium |
 | B5 | A payment given up after a server did not answer is not recorded | low |
 | B6 | Accounts from number 5 on are not looked for | medium |
@@ -120,35 +118,6 @@ real device was used.
   convention.
 
 ## Loss of money
-
-### B1 — Multisig descriptors for one chain or one key are read as two chains (medium)
-
-- **Source**: `crates/core/src/multisig.rs` (`parse_key`);
-  `crates/core/src/watch.rs` (`parse_key_expr`).
-- **Rule**: BIP380 (without `/*` a key expression is that one key),
-  BIP389 (`<0;1>` gives two chains).
-- **Finding**: inside a multisig descriptor a key may end in `/<0;1>/*`,
-  `/**`, `/0/*`, `/1/*` or nothing, and all are taken as `/<0;1>/*`, also
-  when the keys differ in it. So `wsh(sortedmulti(2,[…]xpub,…))`, one
-  fixed address, becomes a full wallet of other addresses, and a
-  descriptor for change only gets a receive chain. For single keys `/0/*`
-  and `/1/*` are widened in the same way; a key without a range is
-  refused.
-- **Consequence**: Gallium receives, or sends change, on addresses the
-  wallet the descriptor came from does not watch. The keys can spend them,
-  with the right derivation; for a descriptor without ranges the original
-  coins are not shown at all.
-
-### B2 — Coldcard setup file without `Format` read as P2WSH (medium)
-
-- **Source**: `crates/core/src/multisig.rs` (`parse_setup_file`).
-- **Rule**: [Coldcard's multisig documentation](https://coldcard.com/docs/multisig/):
-  `Format` is optional and defaults to P2SH.
-- **Finding**: without a `Format` line the file is taken as P2WSH; with
-  `Format: P2SH` it is refused. The prefix of the keys (`Ypub`, `Zpub`),
-  which names a script type too, is dropped without comparing.
-- **Consequence**: a legacy multisig is imported as another wallet, with
-  no balance and addresses its other cosigners do not watch.
 
 ### B5 — A payment given up after a server did not answer is not recorded (low)
 

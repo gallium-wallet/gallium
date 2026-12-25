@@ -18,7 +18,7 @@ use bitcoin::secp256k1::{Secp256k1, Verification};
 use bitcoin::{Address, Network, NetworkKind, PublicKey, ScriptBuf};
 
 use crate::types::ScriptType;
-use crate::watch::{WatchError, descriptor_checksum};
+use crate::watch::{Chains, WatchError, descriptor_checksum};
 
 /// Most keys in one multisig (standard P2WSH CHECKMULTISIG limit we use).
 pub const MAX_KEYS: usize = 15;
@@ -319,8 +319,19 @@ impl Policy {
     }
 }
 
-/// `[fp/path]xpub` (any SLIP-132 prefix, with or without `/<0;1>/*`).
+/// A key of a multisig by itself: `[fp/path]xpub` (any SLIP-132 prefix, with
+/// or without `/<0;1>/*`).
 pub fn parse_key(s: &str) -> Result<MultiKey, WatchError> {
+    let (key, _, suffix) = split_key(s)?;
+    if !suffix.is_empty() {
+        Chains::parse(suffix)?.whole()?;
+    }
+    Ok(key)
+}
+
+/// `[fp/path]xpub` and what follows it, with the multisig type its prefix
+/// names (Ypub, Zpub), if any.
+fn split_key(s: &str) -> Result<(MultiKey, Option<ScriptType>, &str), WatchError> {
     let s = s.trim();
     let (origin, rest) = match s.strip_prefix('[') {
         Some(r) => r
@@ -341,28 +352,26 @@ pub fn parse_key(s: &str) -> Result<MultiKey, WatchError> {
         DerivationPath::from_str(&format!("m/{path}"))
             .map_err(|_| WatchError::Descriptor("bad origin path"))?
     };
-    let key = match rest.find('/') {
-        Some(i) => {
-            if !matches!(&rest[i..], "/<0;1>/*" | "/0/*" | "/1/*" | "/**") {
-                return Err(WatchError::Descriptor(
-                    "only …/<0;1>/*, …/**, …/0/* or …/1/* derivation",
-                ));
-            }
-            &rest[..i]
-        }
-        None => rest,
-    };
-    let (xpub, _) = crate::watch::parse_any_xpub(key)?;
-    Ok(MultiKey {
+    let (key, suffix) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let (xpub, implied) = crate::watch::parse_any_xpub(key)?;
+    let key = MultiKey {
         fingerprint,
         path,
         xpub,
-    })
+    };
+    Ok((key, implied.filter(|t| t.is_multisig()), suffix))
 }
 
 /// `wsh(sortedmulti(m,key,…))` or `sh(wsh(sortedmulti(…)))`, checksum
-/// optional (checked when present).
+/// optional (checked when present), for both chains.
 pub fn parse_descriptor(s: &str, network: Network) -> Result<Policy, WatchError> {
+    let (policy, chains) = parse_chains(s, network)?;
+    chains.whole()?;
+    Ok(policy)
+}
+
+/// Like [`parse_descriptor`], also taking a descriptor for one chain.
+pub(crate) fn parse_chains(s: &str, network: Network) -> Result<(Policy, Chains), WatchError> {
     let s = s.trim();
     let body = match s.split_once('#') {
         Some((d, sum)) => {
@@ -397,8 +406,23 @@ pub fn parse_descriptor(s: &str, network: Network) -> Result<Policy, WatchError>
         .next()
         .and_then(|p| p.trim().parse().ok())
         .ok_or(WatchError::Descriptor("bad threshold"))?;
-    let keys = parts.map(parse_key).collect::<Result<Vec<_>, _>>()?;
-    Policy::new(m, keys, st, network).map_err(|e| match e {
+    let mut keys = Vec::new();
+    let mut chains = None;
+    for p in parts {
+        let (key, implied, suffix) = split_key(p)?;
+        if implied.is_some_and(|t| t != st) {
+            return Err(WatchError::Conflict);
+        }
+        let c = Chains::parse(suffix)?;
+        if *chains.get_or_insert(c) != c {
+            return Err(WatchError::Descriptor(
+                "its keys differ in what follows them (…/0/*, …/1/*)",
+            ));
+        }
+        keys.push(key);
+    }
+    let chains = chains.ok_or(WatchError::Descriptor("a multisig has 2 to 15 keys"))?;
+    let policy = Policy::new(m, keys, st, network).map_err(|e| match e {
         PolicyError::Network(_) => WatchError::Network(match network {
             Network::Bitcoin => "Mainnet",
             _ => "a test network",
@@ -407,7 +431,8 @@ pub fn parse_descriptor(s: &str, network: Network) -> Result<Policy, WatchError>
         PolicyError::Threshold(..) => WatchError::Descriptor("bad threshold"),
         PolicyError::Duplicate(_) => WatchError::Descriptor("the same key appears twice"),
         PolicyError::ScriptType => WatchError::Descriptor("not multisig"),
-    })
+    })?;
+    Ok((policy, chains))
 }
 
 /// A multisig from another wallet: a descriptor, a Coldcard-style setup
@@ -435,6 +460,20 @@ pub fn parse_import(text: &str, network: Network) -> Result<Imported, WatchError
             .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("policy"))
     }) {
         return parse_setup_file(&lines, network);
+    }
+    // One descriptor for each chain, as Bitcoin Core writes them.
+    if let [a, b] = lines[..]
+        && let (Ok((p, c)), Ok((q, d))) = (parse_chains(a, network), parse_chains(b, network))
+    {
+        if p != q || !c.completes(d) {
+            return Err(WatchError::Descriptor(
+                "two descriptors, but not the receive and change ones of one multisig",
+            ));
+        }
+        return Ok(Imported {
+            policy: p,
+            name: None,
+        });
     }
     // A descriptor, maybe wrapped over lines.
     let joined: String = lines.concat();
@@ -496,7 +535,8 @@ fn parse_setup_file(lines: &[&str], network: Network) -> Result<Imported, WatchE
     let mut threshold = None;
     let mut n = None;
     let mut path: Option<DerivationPath> = None;
-    let mut st = ScriptType::P2wshMulti;
+    let mut st = None;
+    let mut implied = Vec::new();
     let mut keys = Vec::new();
     for l in lines {
         let Some((k, v)) = l.split_once(':') else {
@@ -527,7 +567,7 @@ fn parse_setup_file(lines: &[&str], network: Network) -> Result<Imported, WatchE
                 );
             }
             "format" => {
-                st = match v.to_ascii_uppercase().as_str() {
+                st = Some(match v.to_ascii_uppercase().as_str() {
                     "P2WSH" => ScriptType::P2wshMulti,
                     "P2SH-P2WSH" | "P2WSH-P2SH" => ScriptType::P2shP2wshMulti,
                     "P2SH" => {
@@ -536,12 +576,13 @@ fn parse_setup_file(lines: &[&str], network: Network) -> Result<Imported, WatchE
                         ));
                     }
                     _ => return Err(bad("setup file: unknown Format")),
-                }
+                })
             }
             fp if fp.len() == 8 && fp.chars().all(|c| c.is_ascii_hexdigit()) => {
                 let fingerprint =
                     Fingerprint::from_str(fp).map_err(|_| bad("setup file: bad fingerprint"))?;
-                let (xpub, _) = crate::watch::parse_any_xpub(v)?;
+                let (xpub, t) = crate::watch::parse_any_xpub(v)?;
+                implied.extend(t.filter(|t| t.is_multisig()));
                 let path = path
                     .clone()
                     .ok_or(bad("setup file: a key before any Derivation"))?;
@@ -558,6 +599,14 @@ fn parse_setup_file(lines: &[&str], network: Network) -> Result<Imported, WatchE
     let m = threshold.ok_or(bad("setup file: no Policy"))?;
     if n != Some(keys.len()) {
         return Err(bad("setup file: Policy and the number of keys differ"));
+    }
+    let st = st.ok_or(bad(
+        "setup file: no Format line, which means legacy P2SH and is not supported; if the wallet is P2WSH, add \"Format: P2WSH\"",
+    ))?;
+    if implied.iter().any(|t| *t != st) {
+        return Err(bad(
+            "setup file: its Format and its keys' prefix (Ypub, Zpub) disagree",
+        ));
     }
     let policy = Policy::new(m, keys, st, network).map_err(|e| match e {
         PolicyError::Network(_) => WatchError::Network(match network {
@@ -638,6 +687,10 @@ mod tests {
         let nested = parse_import(&file.replace("P2WSH", "P2SH-P2WSH"), Network::Bitcoin).unwrap();
         assert_eq!(nested.policy.script_type, ScriptType::P2shP2wshMulti);
 
+        // Coldcard: without a Format it is legacy P2SH.
+        let none = file.replace("Format: P2WSH\n", "");
+        assert!(parse_import(&none, Network::Bitcoin).is_err());
+
         let secp = Secp256k1::verification_only();
         let template = p
             .descriptor()
@@ -657,6 +710,75 @@ mod tests {
         // A plain descriptor, with a comment line.
         let d = format!("# exported\n{}", p.descriptor());
         assert_eq!(parse_import(&d, Network::Bitcoin).unwrap().policy, p);
+    }
+
+    /// `xpub` with the prefix of a P2WSH multisig key (Zpub).
+    fn zpub_ms(x: &Xpub) -> String {
+        let mut b = x.encode();
+        b[..4].copy_from_slice(&0x02aa_7ed3u32.to_be_bytes());
+        bitcoin::base58::encode_check(&b)
+    }
+
+    /// A descriptor is read as the addresses it has, or not at all.
+    #[test]
+    fn one_chain_is_not_two() {
+        let p = policy();
+        let full = p.descriptor().split('#').next().unwrap().to_string();
+        let with = |suffix: &str| full.replace("/<0;1>/*", suffix);
+        let read = |s: &str| parse_import(s, Network::Bitcoin).map(|i| i.policy);
+        let (receive, change) = (with("/0/*"), with("/1/*"));
+        assert_eq!(read(&receive), Err(WatchError::ReceiveOnly));
+        assert_eq!(read(&change), Err(WatchError::ChangeOnly));
+        assert_eq!(
+            parse_descriptor(&receive, Network::Bitcoin),
+            Err(WatchError::ReceiveOnly)
+        );
+        // Both, as Bitcoin Core writes them.
+        assert_eq!(read(&format!("{receive}\n{change}")).unwrap(), p);
+        assert_eq!(read(&format!("{change}\n{receive}")).unwrap(), p);
+        assert!(read(&format!("{receive}\n{receive}")).is_err());
+        let other = change.replacen("multi(2", "multi(1", 1);
+        assert!(read(&format!("{receive}\n{other}")).is_err());
+        // A single address, and keys that differ.
+        assert!(read(&with("")).is_err());
+        assert!(read(&full.replacen("/<0;1>/*", "/0/*", 1)).is_err());
+        // One descriptor wrapped over two lines is still one.
+        let (a, b) = full.split_at(100);
+        assert_eq!(read(&format!("{a}\n{b}")).unwrap(), p);
+        // A key by itself has no chain, or both.
+        let k = p.keys[0].expr();
+        assert_eq!(parse_key(&k).unwrap(), p.keys[0]);
+        assert_eq!(parse_key(&format!("{k}/<0;1>/*")).unwrap(), p.keys[0]);
+        assert!(parse_key(&format!("{k}/0/*")).is_err());
+    }
+
+    /// A Zpub says P2WSH: nothing else is made of it.
+    #[test]
+    fn prefix_and_script_type_agree() {
+        let p = policy();
+        let x = p.keys[0].xpub;
+        let d = p.descriptor().split('#').next().unwrap().to_string();
+        let d = d.replace(&x.to_string(), &zpub_ms(&x));
+        assert_eq!(parse_descriptor(&d, Network::Bitcoin).unwrap(), p);
+        assert_eq!(
+            parse_descriptor(&format!("sh({d})"), Network::Bitcoin),
+            Err(WatchError::Conflict)
+        );
+        let file = |format: &str| {
+            let keys: String = p
+                .keys
+                .iter()
+                .map(|k| format!("{}: {}\n", k.fingerprint, zpub_ms(&k.xpub)))
+                .collect();
+            format!("Policy: 2 of 3\nDerivation: m/48'/0'/0'/2'\nFormat: {format}\n{keys}")
+        };
+        assert_eq!(
+            parse_import(&file("P2WSH"), Network::Bitcoin)
+                .unwrap()
+                .policy,
+            p
+        );
+        assert!(parse_import(&file("P2SH-P2WSH"), Network::Bitcoin).is_err());
     }
 
     #[test]

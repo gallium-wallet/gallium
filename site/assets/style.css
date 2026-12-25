@@ -108,8 +108,8 @@ article h4 { font-size: 1.02rem; }
 .signer .picture { overflow: hidden; align-items: flex-start; }
 .signer .picture img { width: 200px; margin-top: -10px; clip-path: inset(2.5% 7.75% 31.2% 7.75% round 8.5% / 4%); }
 .bluetooth .picture img { width: 100%; max-width: 280px; display: block; clip-path: inset(1% round 7% / 21%); }
-.hardware { width: 118px; height: 200px; border-radius: 20px; border: 2px solid #6d717d; background: #2b2e35; padding: 14px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #e9e9ee; font-weight: 600; box-shadow: inset 0 0 0 9px #1f2127; }
-.hardware b { width: 44px; height: 44px; line-height: 44px; border-radius: 50%; background: var(--green); color: #fff; font-size: 1.2rem; }
+.mini-device { width: 118px; height: 200px; border-radius: 20px; border: 2px solid #6d717d; background: #2b2e35; padding: 14px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #e9e9ee; font-weight: 600; box-shadow: inset 0 0 0 9px #1f2127; }
+.mini-device b { width: 44px; height: 44px; line-height: 44px; border-radius: 50%; background: var(--green); color: #fff; font-size: 1.2rem; }
 .arrow { flex: 0 0 118px; height: 280px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; text-align: center; color: #fff; font-size: 0.9rem; line-height: 1.35; font-weight: 600; }
 .arrow svg { width: 100%; max-width: 120px; }
 .arrow .line { stroke: #fff; stroke-width: 4; }
@@ -224,7 +224,7 @@ footer .small { font-size: 0.85rem; color: #7e8290; }
   .app .picture { height: auto; }
   .app .crop { height: auto; aspect-ratio: 16 / 10; }
   .bluetooth .picture { height: auto; }
-  .hardware { margin: 0 auto; }
+  .mini-device { margin: 0 auto; }
   .arrow { flex: none; height: auto; width: 240px; padding: 10px 0; }
   .arrow svg { width: 64px; height: 64px; transform: rotate(90deg); }
 }

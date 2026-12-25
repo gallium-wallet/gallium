@@ -15,7 +15,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
 - **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Trezor Safe 7 over Bluetooth · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
-- **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · When a broadcast fails · Change a restored wallet finds · Addresses without rules
+- **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere

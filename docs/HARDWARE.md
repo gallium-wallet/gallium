@@ -11,6 +11,7 @@ messages.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-25 | Trezor (model not said) | Gallium (c2da75f), macOS: connected with the wizard's "Read via USB" / "Read via Bluetooth" buttons | works |
 | 2026-12-19 | Trezor Model One | everything; passphrase asked once | works |
 | 2026-12-19 | Trezor Model T | everything; passphrase asked once | works |
 | 2026-12-19 | Trezor Safe 3 | everything; passphrase asked once | works |

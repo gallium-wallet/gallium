@@ -39,6 +39,8 @@ None of them leaves Gallium below such a wallet:
 - **S19** shows secrets on the signer's screen to programs that may use
   the system's accessibility interface, as any window does whose toolkit
   supports it and that does not hold them back.
+- **S20** lets such programs work the signer's Settings; the policy they
+  can loosen is a protection a typical wallet does not have.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -135,6 +137,21 @@ not a risk beyond that of a typical wallet.
 - **Note**: left as it is for now on purpose (the author, 2026-12-25):
   people with impaired vision need their screen reader to read them the
   seed words.
+
+### S20 — The signer's Settings can be worked through the accessibility interface (medium)
+
+- **Source**: `crates/signer/ui/signer.slint` (`SignerSettings`: Slint's
+  own `Button` "Save policy", `CheckBox` and `LineEdit`, which offer
+  "press" and "set value" to the accessibility interface by themselves);
+  `crates/signer/src/settings.rs` (`save`, `device_on`: applied at once,
+  no ✓ or password); the app can open the window (`FEATURES.md`,
+  "Devices on or off").
+- **Issue**: a program that may use that interface (as in S19) can change
+  an open wallet's limits, allow mixing and turn devices, the camera, NFC
+  and Bluetooth on, without the mouse or the keyboard. Read from the
+  source, not tried on a running signer.
+- **Impact**: a compromised app can take away the limits the policy sets
+  it. Each payment still needs ✓ held on the signer, or the device.
 
 ## Storage
 

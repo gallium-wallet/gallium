@@ -52,9 +52,3 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
-
-## Addresses in even lines (agreed 2026-12-25)
-
-In the program, the groups of an address are shared out evenly over its
-lines (SegWit 6 + 5, not 8 + 3); legacy, multisig and Taproot by the same
-rule. The website's demo stays as it is.

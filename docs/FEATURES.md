@@ -285,9 +285,12 @@ without it).
 - **Flow view** for every transaction and for review: inputs (compartment,
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
-  Each card shows the whole address, grouped like everywhere else, with
-  its label below; the cards grow with it.
-- Addresses grouped in 4s, first and last group emphasised.
+  Each card shows the whole address in groups of 4, with its label
+  below; the cards grow with it.
+- Addresses grouped in 4s, first and last group emphasised. Receive and
+  the flow view share the groups out evenly over the lines: legacy and
+  P2SH 5 + 4, native SegWit 6 + 5, Taproot and P2WSH 8 + 8 (6 + 5 + 5 on
+  Receive).
   Double-clicking an address lists its transactions (its share of each).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and

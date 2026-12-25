@@ -7903,24 +7903,28 @@ fn spendable_text(
     text
 }
 
-/// A whole address in groups of 4, `per_line` groups to a line.
-fn addr_lines(addr: &str, per_line: usize) -> Vec<AddrLine> {
-    let groups: Vec<AddrGroup> = fmt::groups(addr)
+/// A whole address in groups of 4, on as few lines of at most `most`
+/// groups as hold it, shared out evenly (11 groups: 6 and 5, not 8 and 3).
+fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
+    let mut groups = fmt::groups(addr)
         .into_iter()
         .map(|(text, strong)| AddrGroup {
             text: text.into(),
             strong,
-        })
-        .collect();
-    groups
-        .chunks(per_line)
-        .map(|c| AddrLine {
-            groups: vm(c.to_vec()),
+        });
+    let lines = groups.len().div_ceil(most);
+    (0..lines)
+        .map(|i| {
+            // What is left, over the lines left: the longer ones first.
+            let n = groups.len().div_ceil(lines - i);
+            AddrLine {
+                groups: vm(groups.by_ref().take(n).collect()),
+            }
         })
         .collect()
 }
 
-/// Groups to a line in a flow card: two lines hold every address in use.
+/// The most groups on a line of a flow card: two lines hold every address in use.
 const FLOW_GROUPS: usize = 8;
 
 /// Flow cards for the flow view: inputs, then outputs with the fee last.
@@ -8883,21 +8887,39 @@ mod flow_tests {
 
     #[test]
     fn flow_shows_whole_addresses() {
-        for (addr, lines) in [
-            ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", 2),
-            ("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 2),
+        for (addr, flow, receive) in [
+            // P2PKH: 34 characters, some 33, at the very least 26.
+            ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", vec![5, 4], vec![5, 4]),
+            ("1111111111111111111114oLvT2", vec![7], vec![4, 3]),
+            // P2SH: 34.
+            ("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", vec![5, 4], vec![5, 4]),
+            // P2WPKH: 42.
+            (
+                "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                vec![6, 5],
+                vec![6, 5],
+            ),
+            // P2TR and P2WSH: 62.
             (
                 "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
-                2,
+                vec![8, 8],
+                vec![6, 5, 5],
             ),
-            // The longest a future SegWit version allows (BIP 173).
+            // The shortest and the longest SegWit allows (BIP 141).
+            ("bc1pfeessrawgf", vec![4], vec![4]),
             (
                 "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k7grplx",
-                3,
+                vec![7, 6, 6],
+                vec![5, 5, 5, 4],
             ),
         ] {
+            let sizes = |most| -> Vec<usize> {
+                let l = addr_lines(addr, most);
+                l.iter().map(|l| l.groups.row_count()).collect()
+            };
+            assert_eq!(sizes(FLOW_GROUPS), flow, "{addr}");
+            assert_eq!(sizes(6), receive, "{addr}");
             let l = addr_lines(addr, FLOW_GROUPS);
-            assert_eq!(l.len(), lines, "{addr}");
             let groups: Vec<_> = l.iter().flat_map(|l| l.groups.iter()).collect();
             let all: String = groups.iter().map(|g| g.text.as_str()).collect();
             assert_eq!(all, addr);

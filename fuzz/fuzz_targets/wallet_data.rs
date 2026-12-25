@@ -20,6 +20,10 @@ fuzz_target!(|data: &[u8]| {
     }
     for backend in ["x", "fuzz"] {
         if let Ok((w, _)) = Wallet::restore(&d, backend) {
+            // As the signer does with a save's history.
+            if let Some(c) = &d.cache {
+                w.last_signed_change(c);
+            }
             let again = w.snapshot("x");
             let _ = Wallet::restore(&again, "x").expect("a saved wallet reopens");
         }

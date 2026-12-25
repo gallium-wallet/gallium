@@ -202,6 +202,14 @@ pub struct ChainCache {
     pub txs: String,
 }
 
+/// Change to an address a restored wallet would not find by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FarChange {
+    pub index: u32,
+    /// The last one used, if any.
+    pub last: Option<u32>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RestoreError {
     #[error("unsupported wallet data version {0}")]
@@ -699,6 +707,84 @@ impl Wallet {
         }
         w.recompute();
         Ok((w, legacy))
+    }
+
+    /// The last change address of each account that a transaction in `cache`
+    /// pays, counting only transactions this wallet's own keys signed.
+    /// `cache` may come from anyone: those signatures are what cannot be made
+    /// up, so it can only make the answer lower, never higher.
+    pub fn last_signed_change(&self, cache: &ChainCache) -> HashMap<KeychainId, u32> {
+        let mut last = HashMap::new();
+        let Some(txs) = B64
+            .decode(&cache.txs)
+            .ok()
+            .and_then(|b| decode_txs(&b).ok())
+        else {
+            return last;
+        };
+        // Every change address paid, the highest first.
+        let mut paid: Vec<(u32, KeychainId, &WalletTx)> = txs
+            .iter()
+            .flat_map(|t| t.tx.output.iter().map(move |o| (t, o)))
+            .filter_map(|(t, o)| {
+                let a = self.addr(self.addr_by_spk(&o.script_pubkey)?.id);
+                match a.path {
+                    AddrPath::Derived {
+                        change: true,
+                        index,
+                    } => Some((index, a.keychain, t)),
+                    _ => None,
+                }
+            })
+            .collect();
+        paid.sort_by_key(|(index, ..)| std::cmp::Reverse(*index));
+        // Made-up ones must not keep the signer busy.
+        let mut tries = 1_000u32;
+        for (index, kc, t) in paid {
+            if last.contains_key(&kc) {
+                continue;
+            }
+            for (i, p) in t.prevouts.iter().enumerate() {
+                let Some(a) = p.as_ref().and_then(|p| self.addr_by_spk(&p.script_pubkey)) else {
+                    continue;
+                };
+                if tries == 0 {
+                    return last;
+                }
+                tries -= 1;
+                let (st, pk) = (a.script_type, a.pubkey.as_ref());
+                if crate::verify::signs_all(&t.tx, i, st)
+                    && crate::verify::verify_input(&self.secp, &t.tx, i, &t.prevouts, st, pk)
+                        .is_ok()
+                {
+                    last.insert(kc, index);
+                    break;
+                }
+            }
+        }
+        last
+    }
+
+    /// Whether change to `spk` goes further past the last change address
+    /// used (see [`Self::last_signed_change`]) than a wallet restored from
+    /// the seed looks: its number and the last one's.
+    pub fn far_change(
+        &self,
+        spk: &bitcoin::ScriptBuf,
+        last: &HashMap<KeychainId, u32>,
+    ) -> Option<FarChange> {
+        let a = self.addr_by_spk(spk)?;
+        let AddrPath::Derived {
+            change: true,
+            index,
+        } = a.path
+        else {
+            return None;
+        };
+        let last = last.get(&a.keychain).copied();
+        let next = last.map_or(0, |l| l.saturating_add(1));
+        (index >= next.saturating_add(crate::wallet::RESTORE_GAP as u32))
+            .then_some(FarChange { index, last })
     }
 
     /// This wallet's transactions with their confirmation heights, so a

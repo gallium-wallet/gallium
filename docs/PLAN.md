@@ -10,12 +10,6 @@ here.
 
 The fixes are in; left: run the app on Windows.
 
-## Change that goes far (agreed 2026-12-25)
-
-S18: the signer looks up the last change address used by transactions the
-wallet's own keys signed (the app cannot forge those), and warns when a
-payment's change is more than 20 past it.
-
 ## Bluetooth hardware wallets (agreed 2026-12-24)
 
 The Trezor Safe 7 over Bluetooth, on macOS first. A program of its own,

@@ -593,6 +593,72 @@ fn change_stays_within_the_gap() {
     assert_eq!(index(&w, &d), RESTORE_GAP);
 }
 
+/// How far change goes is judged by what the wallet's keys signed: a
+/// history someone made up cannot make a high number look used.
+#[test]
+fn far_change_by_own_signatures() {
+    for t in ScriptType::ALL {
+        let mut w = test_wallet();
+        let from = first_receive(&w, t);
+        let kc = w.addr(from).keychain;
+        let spk = w.addr(from).spk.clone();
+        let change = |w: &Wallet, n: u32| {
+            let mut a = w.addresses().iter();
+            a.find(|a| {
+                a.keychain == kc
+                    && a.path
+                        == crate::keys::AddrPath::Derived {
+                            change: true,
+                            index: n,
+                        }
+            })
+            .map(|a| a.spk.clone())
+        };
+        let far = |w: &Wallet, n: u32| {
+            let last = w.last_signed_change(&w.snapshot("x").cache.unwrap());
+            let far = w.far_change(&change(w, n).unwrap(), &last);
+            assert!(far.is_none_or(|f| f.index == n && f.last == last.get(&kc).copied()));
+            (last.get(&kc).copied(), far.is_some())
+        };
+        // As a compromised app does: many addresses.
+        while change(&w, 60).is_none() {
+            w.reveal(kc, true, DEFAULT_COMPARTMENT).unwrap();
+        }
+        assert_eq!(far(&w, 19), (None, false));
+        assert_eq!(far(&w, 20), (None, true));
+
+        // Someone pays change address 50: not signed by us.
+        let far_spk = change(&w, 50).unwrap();
+        fund(&mut w, &far_spk, 1_000, 9);
+        assert_eq!(far(&w, 20), (None, true));
+
+        // Our own payment to change address 5: counted from there.
+        fund(&mut w, &spk, 100_000, 7);
+        let d = w
+            .build(&pay(SOMEONE, Some(40_000), CoinChoice::Auto))
+            .unwrap();
+        let sign = |n: u32| {
+            let mut p = d.psbt.clone();
+            p.unsigned_tx.output[d.change[0].0].script_pubkey = change(&w, n).unwrap();
+            crate::device::sign(&mut p, &sec(), w.network()).unwrap();
+            p.extract_tx_unchecked_fee_rate()
+        };
+        let (five, mut forged) = (sign(5), sign(6));
+        // The same, its change moved after signing.
+        forged.output[d.change[0].0].script_pubkey = change(&w, 55).unwrap();
+        let (mut w2, _) = Wallet::restore(&w.snapshot("x"), "x").unwrap();
+        w.record_own(&five, &d.prevouts, 50);
+        assert_eq!(far(&w, 25), (Some(5), false), "{t:?}");
+        assert_eq!(far(&w, 26), (Some(5), true), "{t:?}");
+        w2.record_own(&forged, &d.prevouts, 50);
+        assert_eq!(far(&w2, 20), (None, true), "{t:?}");
+        // Nothing readable: as if nothing was used.
+        let mut c = w.snapshot("x").cache.unwrap();
+        c.txs = "AAAA".into();
+        assert!(w.last_signed_change(&c).is_empty());
+    }
+}
+
 /// A mined coin is not spent before its 100th confirmation.
 #[test]
 fn mined_coins_mature() {

@@ -88,6 +88,9 @@ pub struct ReviewOutput {
     pub stray: Option<String>,
     /// Bitcoin has no rules for this kind of address yet.
     pub no_rules: bool,
+    /// Change that goes far past the last change address used
+    /// ([`Review::mark_far`]).
+    pub far: Option<crate::persist::FarChange>,
 }
 
 /// What the device shows before signing.
@@ -122,6 +125,20 @@ impl Review {
 
     pub fn foreign_inputs(&self) -> usize {
         self.inputs.iter().filter(|i| i.ours.is_none()).count()
+    }
+
+    /// Marks the change of `psbt`, the reviewed one, that `far` says goes to
+    /// an address a restored wallet would not find.
+    pub fn mark_far(
+        &mut self,
+        psbt: &Psbt,
+        far: impl Fn(&ScriptBuf) -> Option<crate::persist::FarChange>,
+    ) {
+        for (o, out) in self.outputs.iter_mut().zip(&psbt.unsigned_tx.output) {
+            if o.change {
+                o.far = far(&out.script_pubkey);
+            }
+        }
     }
 
     /// Keeps as ours (and as change) only outputs of `psbt`, the reviewed
@@ -674,6 +691,7 @@ fn review_by(
                 change,
                 stray: None,
                 no_rules: crate::types::no_rules_yet(&o.script_pubkey),
+                far: None,
             }
         })
         .collect();

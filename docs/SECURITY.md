@@ -33,7 +33,8 @@ None of them leaves Gallium below such a wallet:
   written in that folder gets.
 - **S14** and **S15** let a compromised app stop the devices or the
   signer; nothing is signed or revealed by them.
-- **S18** lets a compromised app put change at a high address number, which
+- **S18** lets a compromised app move change to high address numbers, step
+  by step or past the signer's warning, which
   a typical wallet's own process can do too; the keys stay the user's.
 
 The severities measure how much of the separation an issue takes away,
@@ -149,18 +150,25 @@ not a risk beyond that of a typical wallet.
   is started again for the next call. Nothing is signed or revealed by
   it.
 
-### S18 — The app decides how many addresses the wallet has (low)
+### S18 — Change can creep past what a restored wallet finds (low)
 
 - **Source**: `crates/signer/src/wallets.rs` (`OpenWallet::update`);
   `crates/signer/src/device.rs` (`Device::review`);
-  `crates/core/src/persist.rs` (`MAX_DERIVED`).
+  `crates/core/src/persist.rs` (`MAX_DERIVED`, `last_signed_change`,
+  `far_change`).
 - **Issue**: the signer takes an output as the wallet's own only if it is
   an address in its own copy of the wallet, but how many addresses each
   chain has comes with the app's saves (up to 1 000 000; a save cannot
   lower it). An app can save a high number first, then send change to a
-  high address number of one of the wallet's own accounts.
+  high address number of one of the wallet's own accounts. The signer warns
+  of change more than 20 past the last change address used by a transaction
+  in the app's saves that the wallet's own keys signed, which the app cannot
+  make up. It does not refuse; each approved payment, sent or not, can move
+  that mark by 20; and an output to the wallet's own receive addresses is
+  shown as "to yourself" with its path, however high its number.
 - **Impact**: a compromised app can place change where a restore from the
-  seed alone does not look (it stops at the gap limit). The wallet file
+  seed alone does not look (it stops at the gap limit) if the user signs
+  past the warning, or step by step over several approvals. The wallet file
   has the address, so opened in an honest Gallium it shows the coins.
 
 ## Limits of the design

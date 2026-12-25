@@ -22,7 +22,7 @@
 ### Threat 2 — Change a restored seed does not find
 - **Underlying Issue**: `SECURITY.md` S18 (`crates/signer/src/wallets.rs`).
 - **Severity for Average User**: **Low**
-- **Scenario**: A compromised app raises the number of addresses the wallet file holds, then sends a payment's change to a very high one of the user's own account. The signer shows it as change, with its path.
+- **Scenario**: A compromised app raises the number of addresses the wallet file holds, then sends a payment's change to a very high one of the user's own account. The signer warns before the change is shown ("Change goes far"), with its number and the last one used. Staying within 20 of that, the app can move further with each payment the user approves, without a warning.
 - **Reality**: the wallet file still finds the coins; a wallet restored from the seed words alone does not, until its gap limit is raised far enough.
 - **Impact**: coins missing after a restore, not stolen.
 
@@ -36,4 +36,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 |---|---|---|---|---|
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
-| **Compromised app, change to a high address number** | `SECURITY.md` S18 | Remote exploit of the app, and the user approving any payment | Change not found by a restore from the seed alone | **Low** |
+| **Compromised app, change to a high address number** | `SECURITY.md` S18 | Remote exploit of the app, and the user signing past a warning or approving several payments | Change not found by a restore from the seed alone | **Low** |

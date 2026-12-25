@@ -23,7 +23,7 @@ real device was used.
 
 | | What | Severity |
 |---|---|---|
-| `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
+| `SECURITY.md` S18 | Change can creep past what a restored wallet finds | low |
 | B18 | Multisig key account not raised for a new multisig | low |
 
 ## Derivation paths

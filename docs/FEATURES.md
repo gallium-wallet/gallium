@@ -214,6 +214,10 @@ without it).
   past the last one seen on the network, where a wallet restored from the
   seed still finds it: when payments that never went out used all of those
   up, one of them is used again, with a warning (`Wallet::peek_change`).
+  The signer checks this for itself: it looks up the last change address
+  used in the wallet's transactions, counting only those the wallet's own
+  keys signed, and warns before change that goes more than 20 past it
+  (`Wallet::last_signed_change`, `far_change`; not in demo wallets).
 - Change goes to a fresh change address of the source compartment, same
   script type as the inputs where possible. It can be split into N
   outputs (fresh addresses, uneven random amounts; default in Settings,

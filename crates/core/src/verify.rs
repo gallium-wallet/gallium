@@ -42,6 +42,29 @@ fn pushes(script: &bitcoin::Script) -> Option<Vec<Vec<u8>>> {
         .collect()
 }
 
+/// Whether every signature of input `i`, one that [`verify_input`] takes,
+/// covers the whole transaction (`ALL`; taproot: also `DEFAULT`), so that
+/// nobody could change its outputs since.
+pub fn signs_all(tx: &Transaction, i: usize, st: ScriptType) -> bool {
+    let Some(input) = tx.input.get(i) else {
+        return false;
+    };
+    let all = |sig: &[u8]| sig.last() == Some(&(bitcoin::EcdsaSighashType::All as u8));
+    let w: Vec<&[u8]> = input.witness.iter().collect();
+    match st {
+        ScriptType::P2pkh => pushes(&input.script_sig)
+            .and_then(|p| p.first().map(|s| all(s)))
+            .unwrap_or(false),
+        ScriptType::P2wpkh | ScriptType::P2shP2wpkh => w.first().is_some_and(|s| all(s)),
+        ScriptType::P2tr => w
+            .first()
+            .is_some_and(|s| s.len() == 64 || (s.len() == 65 && all(s))),
+        ScriptType::P2wshMulti | ScriptType::P2shP2wshMulti => {
+            w.len() > 2 && w[1..w.len() - 1].iter().all(|s| all(s))
+        }
+    }
+}
+
 /// Verifies that input `i` of `tx`, which spends `prevouts[i]` (an output of
 /// this wallet with script type `st`), is validly signed by the key that
 /// output pays: `pk`, or for a watched address (`None`) the key the input

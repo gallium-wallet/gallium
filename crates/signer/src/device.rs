@@ -6650,6 +6650,12 @@ private keys.",
         // The PSBT is the app's: its word that an output is ours counts
         // only for addresses in the signer's own copy of the wallet.
         r.only_known(psbt, |spk| restored.addr_by_spk(spk).is_some());
+        // Of those addresses, how many there are is the app's word too. (A
+        // demo wallet's history is not signed.)
+        if !restored.demo && r.outputs.iter().any(|o| o.change) {
+            let last = w.last_signed_change(&restored);
+            r.mark_far(psbt, |spk| restored.far_change(spk, &last));
+        }
         // The compartment of every coin of ours being spent.
         let compartments: Vec<_> = psbt
             .unsigned_tx
@@ -7101,6 +7107,20 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
             p
         });
     }
+    // One page, for the furthest.
+    if let Some(f) = changes.iter().filter_map(|o| o.far).max_by_key(|f| f.index) {
+        let last = match f.last {
+            Some(l) => format!("The last one used is {l}."),
+            None => "None was used before.".to_string(),
+        };
+        pages.push(warn(text(
+            "CHANGE GOES FAR",
+            &format!("Address {}", f.index),
+            &format!(
+                "{last}\nA wallet restored from its seed\nwould not find this change by\nitself. If you did not expect\nthis, do not sign."
+            ),
+        )));
+    }
     for o in &changes {
         pages.push(address(
             "CHANGE",
@@ -7265,6 +7285,46 @@ mod tests {
             .iter()
             .map(|p| p.title.to_string())
             .collect()
+    }
+
+    #[test]
+    fn far_change_is_said_before_the_change() {
+        let own = |w: &mut Wallet| {
+            let kc = w.keychains().iter().find(|k| k.is_account()).unwrap().id;
+            let id = w.reveal(kc, true, DEFAULT_COMPARTMENT).unwrap();
+            w.addr(id).address.clone()
+        };
+        let (mut w, _) = Wallet::demo(Chain::Mainnet);
+        let address = own(&mut w).to_string();
+        let mut r = gallium_core::device::Review {
+            inputs: Vec::new(),
+            outputs: vec![gallium_core::device::ReviewOutput {
+                address,
+                amount: 5_000,
+                ours: Some("m/84'/0'/0'/1/50000".into()),
+                change: true,
+                stray: None,
+                no_rules: false,
+                far: None,
+            }],
+            fee: 100,
+            vsize: 110.0,
+            rbf: true,
+        };
+        let titles = |r: &gallium_core::device::Review| {
+            let p = review_pages(r);
+            p.iter().map(|p| p.title.to_string()).collect::<Vec<_>>()
+        };
+        assert!(!titles(&r).iter().any(|t| t == "CHANGE GOES FAR"));
+        r.outputs[0].far = Some(gallium_core::persist::FarChange {
+            index: 50_000,
+            last: Some(15),
+        });
+        let t = titles(&r);
+        let at = |s: &str| t.iter().position(|t| t == s).unwrap();
+        assert_eq!(at("CHANGE GOES FAR") + 1, at("CHANGE"));
+        let page = &review_pages(&r)[at("CHANGE GOES FAR")];
+        assert!(page.tone == 2 && page.big.contains("50000") && page.body.contains(" 15."));
     }
 
     #[test]

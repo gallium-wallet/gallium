@@ -186,6 +186,18 @@ pub fn run(dir: &str) {
         p.ui.set_page(5);
         save(&window, &dir.join("signer-stray-change.png"));
     }
+    // Change to an address a restored wallet would not find.
+    if let Some(i) = p.scenario_index("Far change") {
+        p.set_scenario(i);
+        let pages = p.ui.get_pages();
+        let at = (0..pages.row_count()).find(|&n| {
+            pages
+                .row_data(n)
+                .is_some_and(|p| p.title == "CHANGE GOES FAR")
+        });
+        p.ui.set_page(at.unwrap_or_default() as i32);
+        save(&window, &dir.join("signer-far-change.png"));
+    }
     // A refusal: the broken rule.
     if let Some(i) = p.scenario_index("Policy refusal") {
         p.set_scenario(i);

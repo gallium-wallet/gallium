@@ -258,6 +258,16 @@ impl OpenWallet {
         Wallet::restore(&d, NO_CACHE).map(|(w, _)| w).map_err(err)
     }
 
+    /// The last change address each account used, by the transactions in the
+    /// app's saves that the wallet's own keys signed.
+    pub fn last_signed_change(
+        &self,
+        w: &Wallet,
+    ) -> std::collections::HashMap<gallium_core::keys::KeychainId, u32> {
+        let cache = self.public.cache.as_ref();
+        cache.map(|c| w.last_signed_change(c)).unwrap_or_default()
+    }
+
     /// Keys the signer just added (accounts, imported keys).
     pub fn allow(&mut self, ids: impl IntoIterator<Item = KeyId>) {
         self.allowed.extend(ids);

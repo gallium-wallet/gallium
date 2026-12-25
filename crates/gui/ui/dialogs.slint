@@ -426,7 +426,7 @@ export component ReviewDialog inherits Window {
             color: Theme.muted;
             wrap: word-wrap;
         }
-        if root.signed: Text {
+        if root.signed && !root.failed: Text {
             text: "✓ Signed. Not sent yet: Broadcast sends it to the network.";
             color: Theme.positive;
             wrap: word-wrap;

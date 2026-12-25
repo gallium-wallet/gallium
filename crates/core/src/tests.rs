@@ -2272,3 +2272,22 @@ fn sent_again_after_it_confirmed() {
     w.record_own(&tx, &[txout], 70);
     assert_eq!(w.summary(&txid).unwrap().height, Some(800_000));
 }
+
+/// Unused receive addresses are counted back from the next one to the
+/// last used one, handed out or not.
+#[test]
+fn unused_addresses_in_a_row() {
+    let mut w = test_wallet();
+    let kc = w.addr(first_receive(&w, ScriptType::P2wpkh)).keychain;
+    assert_eq!(w.unused_before_next(kc), 0);
+    let ids: Vec<_> = (0..25)
+        .map(|_| w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap())
+        .collect();
+    assert_eq!(w.unused_before_next(kc), 25);
+    // One in the middle is used: only those after it count. Change does
+    // not.
+    let spk = w.addr(ids[9]).spk.clone();
+    fund(&mut w, &spk, 10_000, 90);
+    w.reveal(kc, true, DEFAULT_COMPARTMENT);
+    assert_eq!(w.unused_before_next(kc), 15);
+}

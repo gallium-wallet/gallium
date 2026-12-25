@@ -56,6 +56,29 @@ export component ReceiveTab inherits VerticalLayout {
                     }
                 }
             }
+            if WalletUi.recv-gap != "": Row {
+                Rectangle { }
+                VerticalLayout {
+                    spacing: Theme.s2;
+                    Text {
+                        text: "⚠ " + WalletUi.recv-gap;
+                        color: Theme.warning;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.s2;
+                        Button {
+                            text: "New address anyway";
+                            clicked => { WalletUi.recv-new-anyway(); }
+                        }
+                        Button {
+                            text: "Not now";
+                            clicked => { WalletUi.recv-gap = ""; }
+                        }
+                    }
+                }
+            }
             if WalletUi.can-import-keys: Row {
                 Rectangle { }
                 Muted {

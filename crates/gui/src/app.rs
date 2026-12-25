@@ -17,7 +17,7 @@ use gallium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendReques
 use gallium_core::keys::KeychainId;
 use gallium_core::message::verify_message;
 use gallium_core::types::{Chain, CompartmentId, ScriptType};
-use gallium_core::wallet::{AddrId, Flow, Owner, Wallet};
+use gallium_core::wallet::{AddrId, Flow, Owner, RESTORE_GAP, Wallet};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::fmt::{self, Unit};
@@ -382,6 +382,7 @@ impl UiState {
     }
 
     fn load(&self, g: &WalletUi) {
+        g.set_recv_gap("".into());
         g.set_tab(self.tab);
         g.set_history_filter(self.history_filter);
         g.set_history_search(self.history_search.clone());
@@ -616,6 +617,24 @@ fn wallet_key_files(w: &Wallet) -> Vec<String> {
     out
 }
 
+/// A sweep ready to be signed.
+struct SweepPlan {
+    sweep: gallium_core::sweep::Sweep,
+    to: Address,
+    rate: f64,
+    session: usize,
+    keychain: KeychainId,
+    /// Unused receive addresses in a row before the one it goes to.
+    unused: usize,
+}
+
+/// What a receive address after `unused` unused ones in a row means.
+fn gap_warning(unused: usize) -> String {
+    format!(
+        "{unused} receive addresses in a row are unused before this one. Funds sent to it are safe and this wallet shows them. But a wallet restored from the seed, here or in other software, looks only {RESTORE_GAP} unused addresses ahead: the funds would still be there, but you may have to generate more addresses by hand until they show."
+    )
+}
+
 /// Said when signatures that do not verify were left out, by input.
 fn bad_signatures(inputs: &[usize]) -> String {
     if inputs.is_empty() {
@@ -773,10 +792,12 @@ pub struct App {
     /// Tangem's reply about a card, being fetched for the signer's check.
     tangem_rx: Option<Receiver<Result<gallium_chain::https::Reply, String>>>,
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
-    /// A sweep signed on the signer: its draft and destination session.
-    sweep: Option<(bitcoin::Psbt, usize)>,
-    /// A signed sweep that could not be sent yet, and its session.
-    sweep_tx: Option<(bitcoin::Transaction, usize, Sending)>,
+    /// A sweep signed on the signer: its draft, destination session and
+    /// keychain.
+    sweep: Option<(bitcoin::Psbt, usize, KeychainId)>,
+    /// A signed sweep that could not be sent yet, its session and
+    /// keychain.
+    sweep_tx: Option<(bitcoin::Transaction, usize, KeychainId, Sending)>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -1078,12 +1099,14 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
 
     // Receive.
     g.on_recv_changed(with_app!(weak, |a| {
+        a.ui.global::<WalletUi>().set_recv_gap("".into());
         if let Some(s) = a.sessions.get_mut(a.active) {
             s.recv_current = None;
         }
         a.refresh_receive();
     }));
-    g.on_recv_new(with_app!(weak, |a| a.recv_new()));
+    g.on_recv_new(with_app!(weak, |a| a.recv_new(false)));
+    g.on_recv_new_anyway(with_app!(weak, |a| a.recv_new(true)));
     g.on_recv_pick(with_app!(weak, |a, id: i32| {
         if let Some(s) = a.sessions.get_mut(a.active) {
             s.recv_current = Some(id as usize);
@@ -2900,7 +2923,9 @@ impl App {
         g.set_recv_list(vm(list));
     }
 
-    fn recv_new(&mut self) {
+    /// `anyway`: also after so many unused ones that restoring from the
+    /// seed would not find it by itself (said first).
+    fn recv_new(&mut self, anyway: bool) {
         let g = self.ui.global::<WalletUi>();
         let comp = self.comp_at(g.get_recv_comp());
         let Some(s) = self.sessions.get_mut(self.active) else {
@@ -2929,6 +2954,12 @@ impl App {
         let Some(&kc) = s.recv_kcs.get(g.get_recv_type().max(0) as usize) else {
             return;
         };
+        let unused = s.wallet.borrow().unused_before_next(kc);
+        if unused >= RESTORE_GAP && !anyway {
+            g.set_recv_gap(gap_warning(unused).into());
+            return;
+        }
+        g.set_recv_gap("".into());
         let id = s.wallet.borrow_mut().reveal(kc, false, comp);
         if let Some(id) = id {
             let label = g.get_recv_label();
@@ -5099,6 +5130,8 @@ impl App {
         d.on_check_genuine(with_app!(self.me, |a, tor: bool| a.wizard_check_genuine(tor)));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
+        d.on_sweep_rate_changed(with_app!(self.me, |a| a.sweep_quote()));
+        d.on_sweep_preset(with_app!(self.me, |a, i: i32| a.sweep_preset(i)));
         d.on_sweep_send(with_app!(self.me, |a, other: bool| a.sweep_send(other)));
         d.on_sweep_copy(with_app!(self.me, |a| {
             if let Some((tx, ..)) = &a.sweep_tx {
@@ -5774,6 +5807,7 @@ impl App {
                     .into(),
                 );
                 self.sweep_coins = coins;
+                self.sweep_preset(1);
             }
             Err(e) => {
                 d.set_sweep_ready(false);
@@ -6746,44 +6780,110 @@ impl App {
         }
     }
 
-    /// Builds the sweep (brain wallet, private keys) to a fresh address of
-    /// the chosen wallet and asks the signer to sign it.
-    fn sweep_sign(&mut self, d: &WalletWizard) -> Result<(), String> {
-        let Some((seed, chain)) = self.wiz_seed else {
-            return Err("Enter the keys on the signer first.".into());
-        };
+    /// The wizard's sweep as it stands, not signed: to the next receive
+    /// address of the chosen wallet, handed out only once it is sent.
+    fn sweep_build(&self, d: &WalletWizard) -> Result<SweepPlan, String> {
         let idx = d.get_destination().max(0) as usize;
         let s = self
             .sessions
             .get(idx)
             .ok_or("Choose a wallet to sweep to.")?;
-        let to = {
-            let mut w = s.wallet.borrow_mut();
-            if w.chain != chain {
-                return Err(format!(
-                    "{} is on {}, the coins were looked up on {}.",
-                    w.name,
-                    w.chain.name(),
-                    chain.name()
-                ));
-            }
-            let kc = s
-                .recv_kcs
-                .first()
-                .copied()
-                .ok_or("That wallet has no account to receive into.")?;
-            let a = w
-                .reveal(kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT)
-                .ok_or("That wallet has no fresh address.")?;
-            w.addr(a).address.clone()
+        let w = s.wallet.borrow();
+        let chain = Self::wizard_chain(d);
+        if w.chain != chain {
+            return Err(format!(
+                "{} is on {}, the coins were looked up on {}.",
+                w.name,
+                w.chain.name(),
+                chain.name()
+            ));
+        }
+        let kc = s
+            .recv_kcs
+            .first()
+            .copied()
+            .ok_or("That wallet has no account to receive into.")?;
+        let a = w
+            .peek_fresh(kc, false)
+            .ok_or("That wallet has no fresh address.")?;
+        let to = w.addr(a).address.clone();
+        let rate = d.get_sweep_rate() as f64;
+        let sweep = gallium_core::sweep::build(&self.sweep_coins, &to, rate, w.tip())?;
+        Ok(SweepPlan {
+            sweep,
+            to,
+            rate,
+            session: idx,
+            keychain: kc,
+            unused: w.unused_before_next(kc),
+        })
+    }
+
+    /// One of the destination's server's estimates (0 slow, 1 normal, 2
+    /// fast), within what the slider goes to.
+    fn sweep_preset(&mut self, which: i32) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
         };
-        let rate = s.client.fee_estimates().normal.max(1.0);
-        let tip = s.wallet.borrow().tip();
-        let sweep = gallium_core::sweep::build(&self.sweep_coins, &to, rate, tip)?;
+        let idx = d.get_destination().max(0) as usize;
+        let Some(s) = self.sessions.get(idx) else {
+            return;
+        };
+        let est = s.client.fee_estimates();
+        let rate = match which {
+            0 => est.slow,
+            2 => est.fast,
+            _ => est.normal,
+        };
+        d.set_sweep_rate(rate.max(1.0).min(d.get_sweep_max_rate() as f64) as f32);
+        self.sweep_quote();
+    }
+
+    /// What the sweep costs at the rate set, and what there is to say
+    /// about it.
+    fn sweep_quote(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        if self.sweep_coins.is_empty() {
+            return;
+        }
+        let unit = self.unit.get();
+        let (fee, arrives, warnings) = match self.sweep_build(&d) {
+            Ok(p) => {
+                let arrives = p.sweep.total - p.sweep.fee;
+                let mut warnings = self.policy().fee_warnings(p.rate, p.sweep.fee, arrives);
+                if p.unused >= RESTORE_GAP {
+                    warnings.push(gap_warning(p.unused));
+                }
+                (fmt::sats(p.sweep.fee), fmt::amount(arrives, unit), warnings)
+            }
+            Err(e) => (String::new(), String::new(), vec![e]),
+        };
+        d.set_sweep_fee(fee.into());
+        d.set_sweep_arrives(arrives.into());
+        d.set_sweep_warnings(vm(warnings.into_iter().map(SharedString::from).collect()));
+    }
+
+    /// Builds the sweep (brain wallet, private keys) and asks the signer to
+    /// sign it.
+    fn sweep_sign(&mut self, d: &WalletWizard) -> Result<(), String> {
+        let Some((seed, _)) = self.wiz_seed else {
+            return Err("Enter the keys on the signer first.".into());
+        };
+        let SweepPlan {
+            sweep,
+            to,
+            rate,
+            session: idx,
+            keychain,
+            ..
+        } = self.sweep_build(d)?;
+        let s = self.sessions.get(idx).ok_or("the wallet was closed")?;
         let psbt = sweep.psbt.to_string();
         let dest_wallet = s.wallet_id;
         self.sweep_forget_tx();
-        self.sweep = Some((sweep.psbt, idx));
+        self.sweep = Some((sweep.psbt, idx, keychain));
         d.set_busy(true);
         d.set_ok(true);
         d.set_message(
@@ -6807,7 +6907,7 @@ impl App {
 
     /// The signed sweep: checked against what was built, then sent.
     fn sweep_signed(&mut self, psbt: &str) {
-        let Some((built, idx)) = self.sweep.take() else {
+        let Some((built, idx, kc)) = self.sweep.take() else {
             return;
         };
         let r = (|| {
@@ -6822,7 +6922,7 @@ impl App {
         })();
         match r {
             Ok(tx) => {
-                self.sweep_tx = Some((tx, idx, Sending::default()));
+                self.sweep_tx = Some((tx, idx, kc, Sending::default()));
                 self.sweep_send(false);
             }
             Err(e) => {
@@ -6839,7 +6939,7 @@ impl App {
     /// (`other`) the one offered after a failure. It is kept until it is
     /// sent, another is made or the wizard is closed.
     fn sweep_send(&mut self, other: bool) {
-        let Some((tx, idx, sending)) = &mut self.sweep_tx else {
+        let Some((tx, idx, kc, sending)) = &mut self.sweep_tx else {
             return;
         };
         let Some(s) = self.sessions.get_mut(*idx) else {
@@ -6847,7 +6947,14 @@ impl App {
         };
         match sending.send(s.client.as_mut(), tx, other) {
             Ok(txid) => {
-                let name = s.wallet.borrow().name.clone();
+                // The address is used now, before the server says so.
+                let mut w = s.wallet.borrow_mut();
+                let next = w.peek_fresh(*kc, false).map(|a| w.addr(a).spk.clone());
+                if next == tx.output.first().map(|o| o.script_pubkey.clone()) {
+                    w.reveal(*kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT);
+                }
+                let name = w.name.clone();
+                drop(w);
                 self.close_wizard();
                 self.set_note(format!("Swept to {name}: transaction {txid}."));
             }
@@ -7739,8 +7846,16 @@ impl App {
     }
 
     pub fn shot_receive(&mut self) {
-        self.recv_new();
-        self.recv_new();
+        self.recv_new(true);
+        self.recv_new(true);
+    }
+
+    /// Asked for one more address than others would find.
+    pub fn shot_receive_gap(&mut self) {
+        for _ in 0..RESTORE_GAP {
+            self.recv_new(true);
+        }
+        self.recv_new(false);
     }
 
     pub fn shot_send(&mut self) {
@@ -8206,6 +8321,18 @@ impl App {
                     "2 coins · 0.00 052 000 BTC (amounts checked against their transactions)"
                         .into(),
                 );
+                d.set_sweep_rate(30.0);
+                d.set_sweep_fee(fmt::sats(5_350).into());
+                d.set_sweep_arrives(fmt::amount(46_650, self.unit.get()).into());
+                let warnings = self.policy().fee_warnings(30.0, 5_350, 46_650);
+                d.set_sweep_warnings(vm(warnings.into_iter().map(SharedString::from).collect()));
+                if name == "import-brain-sweep" {
+                    d.set_sweep_failed(
+                        "Broadcast failed (node.example.org:50002): not connected to the server."
+                            .into(),
+                    );
+                    d.set_other_server("electrum.example.org:50002".into());
+                }
             }
             _ => {}
         }

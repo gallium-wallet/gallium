@@ -97,6 +97,10 @@ impl AddressInfo {
     }
 }
 
+/// How many unused receive addresses in a row other wallets, and a new
+/// Gallium wallet of the same seed, look past (BIP44's gap limit).
+pub const RESTORE_GAP: usize = 20;
+
 /// The highest gap limit a wallet file may hold (Gallium uses 20).
 pub const MAX_GAP_LIMIT: u32 = 1_000;
 /// The most addresses derived on one chain (receive or change) of an
@@ -883,6 +887,22 @@ impl Wallet {
             .iter()
             .copied()
             .find(|&id| !self.addrs[id].revealed && self.addrs[id].tx_count == 0)
+    }
+
+    /// How many receive addresses in a row are unused right before the next
+    /// one. From [`RESTORE_GAP`] on, a wallet restored from the seed does
+    /// not look that far by itself (BIP44).
+    pub fn unused_before_next(&self, kc: KeychainId) -> usize {
+        let Some(ids) = self.chains.get(&(kc, false)) else {
+            return 0;
+        };
+        let next = self.peek_fresh(kc, false);
+        ids.iter()
+            .take_while(|id| Some(**id) != next)
+            .fold(0, |n, &id| match self.addrs[id].tx_count {
+                0 => n + 1,
+                _ => 0,
+            })
     }
 
     /// Hands out the next fresh address on a chain and assigns it to a compartment.

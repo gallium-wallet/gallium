@@ -132,6 +132,10 @@ export global WalletUi {
     in property <bool> recv-used;
     in property <[RecvRow]> recv-list;
     callback recv-new();
+    // Why the next address was not made at once (too many unused ones
+    // before it; "": nothing to say), and making it all the same.
+    in-out property <string> recv-gap;
+    callback recv-new-anyway();
     callback recv-changed();
     callback recv-pick(int);
     callback recv-save-label();

@@ -6,7 +6,7 @@
 // shares, private keys, multisig (keys from seeds on the signer or
 // extended public keys), watch-only and brain wallet sweeps. Hardware
 // wallets are still mock-ups. The step logic lives in this file.
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Badge, FieldLabel, Muted, SectionTitle } from "widgets.slint";
 
@@ -480,6 +480,15 @@ export component WalletWizard inherits Window {
     in property <string> sweep-failed;
     in property <string> other-server;
     callback sweep-send(bool);
+    // Its fee: the rate set, the server's estimates (0 slow, 1 normal, 2
+    // fast), and what comes of it.
+    in-out property <float> sweep-rate: 1;
+    out property <float> sweep-max-rate: 300;
+    in property <string> sweep-fee;
+    in property <string> sweep-arrives;
+    in property <[string]> sweep-warnings;
+    callback sweep-rate-changed();
+    callback sweep-preset(int);
     callback sweep-copy();
     // SATSCARD: the card as read (its slots and their coins), whether its
     // active slot can be unsealed, whether unsealed slots hold coins.
@@ -498,6 +507,8 @@ export component WalletWizard inherits Window {
     // 0 not checked or failed to ask, 1 genuine, 2 not shown genuine.
     in-out property <int> genuine-verdict;
     // Changing what the seed was made with means making it again.
+    // The destination may have changed since.
+    changed page => { if root.page == 6 && root.sweeping { root.sweep-rate-changed(); } }
     changed network => { root.seed-changed(); root.refresh-key-files(); }
     changed words => { root.seed-changed(); }
     changed new-words => { root.seed-changed(); }
@@ -1682,6 +1693,57 @@ export component WalletWizard inherits Window {
                     SummaryRow {
                         key: "Network";
                         value: Kinds.networks[root.network];
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        FieldLabel {
+                            text: "Fee rate";
+                            width: 150px;
+                            vertical-alignment: center;
+                        }
+                        Slider {
+                            width: 240px;
+                            minimum: 1;
+                            maximum: root.sweep-max-rate;
+                            value <=> root.sweep-rate;
+                            enabled: !root.busy;
+                            changed => { root.sweep-rate-changed(); }
+                        }
+                        Text {
+                            width: 100px;
+                            text: round(root.sweep-rate * 10) / 10 + " sat/vB";
+                            font-family: Theme.mono;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: "Slow";
+                            enabled: !root.busy;
+                            clicked => { root.sweep-preset(0); }
+                        }
+                        Button {
+                            text: "Normal";
+                            enabled: !root.busy;
+                            clicked => { root.sweep-preset(1); }
+                        }
+                        Button {
+                            text: "Fast";
+                            enabled: !root.busy;
+                            clicked => { root.sweep-preset(2); }
+                        }
+                        Rectangle { }
+                    }
+                    SummaryRow {
+                        key: "Fee";
+                        value: root.sweep-fee;
+                    }
+                    SummaryRow {
+                        key: "Arrives";
+                        value: root.sweep-arrives;
+                    }
+                    for w in root.sweep-warnings: Text {
+                        text: "⚠ " + w;
+                        color: Theme.warning;
+                        wrap: word-wrap;
                     }
                     Rectangle { height: Theme.s2; }
                     Note {

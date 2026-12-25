@@ -58,6 +58,23 @@ pub struct SendPolicy {
     pub change_outputs: u32,
 }
 
+impl SendPolicy {
+    /// Warnings about paying `fee` at `fee_rate` to send `amount` sats.
+    pub fn fee_warnings(&self, fee_rate: f64, fee: u64, amount: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        if fee_rate > self.warn_fee_rate {
+            out.push(format!("Very high fee rate: {fee_rate:.1} sat/vB."));
+        }
+        if amount > 0 && fee as f64 * 100.0 > amount as f64 * self.warn_fee_percent {
+            out.push(format!(
+                "Fee is {:.1}% of the amount sent.",
+                fee as f64 * 100.0 / amount as f64
+            ));
+        }
+        out
+    }
+}
+
 pub const MAX_CHANGE_OUTPUTS: u32 = 8;
 
 impl Default for SendPolicy {
@@ -590,17 +607,7 @@ impl Wallet {
         if inputs.iter().any(|u| u.height.is_none()) {
             warnings.push("Spends unconfirmed coins.".into());
         }
-        if fee_rate > policy.warn_fee_rate {
-            warnings.push(format!("Very high fee rate: {fee_rate:.1} sat/vB."));
-        }
-        if external_amount > 0
-            && fee as f64 * 100.0 > external_amount as f64 * policy.warn_fee_percent
-        {
-            warnings.push(format!(
-                "Fee is {:.1}% of the amount sent.",
-                fee as f64 * 100.0 / external_amount as f64
-            ));
-        }
+        warnings.extend(policy.fee_warnings(fee_rate, fee, external_amount));
 
         Ok(Draft {
             psbt,

@@ -26,14 +26,12 @@ real device was used.
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
 | B1 | Multisig descriptors for one chain or one key are read as two chains | medium |
 | B2 | Coldcard setup file without `Format` read as P2WSH | medium |
-| B3 | Receive addresses past the gap limit, without a warning | medium |
 | B4 | Signed but unsent payments use up change addresses | medium |
 | B5 | A payment given up after a server did not answer is not recorded | low |
 | B6 | Accounts from number 5 on are not looked for | medium |
 | B7 | Custom paths: script type guessed, hardening not checked | medium |
 | B8 | Immature coinbase coins are spent | low |
 | B9 | Transactions above the standard weight | low |
-| B11 | Sweep fee is the server's, without a limit or warning | medium |
 | B13 | PSBT fields left after finalizing | low |
 | B16 | BSMS records without their last lines accepted | low |
 | B17 | Electrum's paths and keys | low |
@@ -42,21 +40,6 @@ real device was used.
 | B20 | Private keys of another network imported | low |
 
 ## Derivation paths
-
-### B3 — Receive addresses past the gap limit, without a warning (medium)
-
-- **Source**: `crates/gui/src/app.rs` (`App::recv_new`, `App::sweep_sign`);
-  `crates/core/src/wallet.rs` (`Wallet::reveal`); `crates/gui/src/lookup.rs`.
-- **Rule**: BIP44, "Address gap limit": wallet software should warn when
-  the user is trying to exceed the gap limit (20) on an external chain.
-- **Finding**: every request for a new address hands out the next one,
-  with no count of the unused ones before it and no warning. Each attempt
-  to sweep to a wallet reveals one more, also when it is then refused or
-  fails. The gap limit appears only as a line in the wallet's
-  information.
-- **Consequence**: a payment to an address after 20 unused ones is seen by
-  this wallet file, but not after restoring from the seed, in Gallium or
-  elsewhere, until the gap limit is raised there.
 
 ### B4 — Signed but unsent payments use up change addresses (medium)
 
@@ -180,19 +163,6 @@ real device was used.
   another server too, or copied. Discarding it leaves its coins free.
 - **Consequence**: a user who discards it all the same and pays again before
   the wallet sees the first one pays twice if other coins are selected.
-
-### B11 — Sweep fee is the server's, without a limit or warning (medium)
-
-- **Source**: `crates/gui/src/app.rs` (`sweep_sign`);
-  `crates/chain/src/electrum.rs` (`update_fees`);
-  `crates/signer/src/device.rs` (`sign_held`).
-- **Rule**: none.
-- **Finding**: a sweep takes the server's "normal" estimate, held between
-  1 and 10 000 sat/vB, without asking. No wallet policy applies to it, so
-  neither the fee limits nor the fee warning do. The fee is shown in the
-  app and on the signer's pages.
-- **Consequence**: a wrong or dishonest server can make a sweep pay most
-  of its coins in fees if the user does not read the fee.
 
 ## Scripts
 

@@ -21,6 +21,14 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: A worker thread's result is boxed as `dyn Any` and handed to whatever flow is current if it is a `Step::Working` (or `Step::Hardware`) step; its closure then downcasts with `.expect("work result type")` / `.expect("driver result type")`. Nothing ties the result to the call that started the job. Today the types always match, because a working flow is never replaced while its job runs: `rejected` keeps it, and a new device call gets `ErrorCode::Busy`. A change that lets a flow be replaced mid-job would panic the signer's event loop, or, with the same `T`, deliver one call's result to another.
 - **Defensive Improvement**: Carry the call id with the result and check it against the flow, and handle a failed downcast with `finish(call, failed(…), None)` instead of `expect`.
 
+## Building Transactions
+
+### C20 — A fee rate that is not a number passes the minimum check
+- **Source**: `crates/core/src/builder.rs` (`Wallet::build`), `crates/core/src/sweep.rs` (`build`).
+- **Found by**: Claude, during the Bitcoin rules audit (`BITCOIN.md`).
+- **Finding**: Both refuse a rate with `fee_rate < 1.0`, which is false for NaN; the fee then becomes 0 (`NaN as u64`). Checked with a test: `build` returned a draft with a fee of 0 sat. Today's callers do not pass NaN: the Send page's rate is a control from 1 to 300, a sweep's is the server's estimate through `.max(1.0)`.
+- **Defensive Improvement**: Accept only `fee_rate.is_finite() && fee_rate >= 1.0`, which refuses NaN and infinity and changes nothing for other values.
+
 ## Secrets in Memory
 
 ## Tooling & Compiler Settings

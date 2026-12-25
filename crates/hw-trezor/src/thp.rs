@@ -157,6 +157,8 @@ pub struct Channel {
     chan: BlockingChannel<ThpLink, Backend>,
     session: u8,
     kind: link::Kind,
+    /// The Trezor's, over Bluetooth.
+    name: Option<String>,
 }
 
 impl Channel {
@@ -214,6 +216,11 @@ impl Channel {
     /// What it was opened over.
     pub fn kind(&self) -> link::Kind {
         self.kind
+    }
+
+    /// The name of the Trezor it was opened with, over Bluetooth.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Its session's number.
@@ -351,6 +358,7 @@ pub fn open<'a>(
             chan,
             session: 0,
             kind,
+            name: name.clone(),
         })),
         ui,
     );

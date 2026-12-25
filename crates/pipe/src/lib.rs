@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -306,10 +306,13 @@ pub enum Request {
     /// (`"bitbox02"`). The signer keeps the accounts (public keys only)
     /// like a seed and answers [`Response::SeedReady`];
     /// [`Request::CreateFromSeed`] then makes a wallet that signs on that
-    /// device.
+    /// device. `via`: the way the user chose to connect it (a Trezor
+    /// only); without it the signer finds the device, or asks.
     DeviceAccounts {
         device: String,
         network: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<Via>,
     },
     /// The extended public key of a kept seed at `path` (e.g.
     /// `48'/0'/0'/2'`), as `[fingerprint/path]xpub`, for a multisig.
@@ -511,6 +514,14 @@ pub enum Request {
     Radio {
         msg: radio::FromRadio,
     },
+}
+
+/// How a hardware wallet is connected.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Via {
+    Usb,
+    Bluetooth,
 }
 
 /// What the signer sends: the answer to a call, or something that happened

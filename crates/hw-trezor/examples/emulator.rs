@@ -22,7 +22,7 @@ use bitcoin::{
 };
 use gallium_core::types::ScriptType;
 use gallium_hw::radio::{Nearby, Radio, RadioLink, Search};
-use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Zeroizing, account_path};
+use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Via, Zeroizing, account_path};
 use gallium_hw_trezor::link::{Link, Udp};
 use gallium_hw_trezor::proto::{self, ty};
 use gallium_hw_trezor::{Trezor, thp, v1};
@@ -215,6 +215,8 @@ struct TestUi {
     passphrase: Mutex<&'static str>,
     /// The wallet the calls are for.
     wallet: Mutex<Option<Fingerprint>>,
+    /// The way chosen in the app.
+    via: Mutex<Option<Via>>,
 }
 
 impl Ui for TestUi {
@@ -248,6 +250,10 @@ impl Ui for TestUi {
 
     fn wallet(&self) -> Option<Fingerprint> {
         *self.wallet.lock().unwrap()
+    }
+
+    fn via(&self) -> Option<Via> {
+        *self.via.lock().unwrap()
     }
 
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
@@ -386,6 +392,7 @@ fn main() {
         passphrases_asked: AtomicUsize::new(0),
         passphrase: Mutex::new(""),
         wallet: Mutex::new(None),
+        via: Mutex::new(None),
     };
     // Presses YES every half second while the device waits for a button.
     let pressing = ui.pressing.clone();
@@ -641,6 +648,21 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     assert_eq!(resumed(), n, "no session carried over from Bluetooth");
     assert_eq!(ui.codes_asked.load(Ordering::Relaxed), codes, "paired once");
     println!("Bluetooth: accounts, address, transaction");
+
+    // Chosen in the app, with the cable in: the known one is offered with
+    // the others, and nothing is paired again.
+    *ui.via.lock().unwrap() = Some(Via::Bluetooth);
+    ui.choices.lock().unwrap().clear();
+    read("over Bluetooth, chosen in the app");
+    assert_eq!(*ui.choices.lock().unwrap(), [["Another Trezor", MINE]]);
+    let n = resumed();
+    *ui.via.lock().unwrap() = Some(Via::Usb);
+    read("over USB, chosen in the app");
+    assert_eq!(resumed(), n, "USB: a channel of its own");
+    assert_eq!(ui.choices.lock().unwrap().len(), 1, "nothing asked");
+    assert_eq!(ui.codes_asked.load(Ordering::Relaxed), codes, "paired once");
+    *ui.via.lock().unwrap() = None;
+    println!("the way chosen in the app: used");
 
     // Quiet for as long as a PIN takes: waited for, on the same channel.
     trezor.emulator_unplugged(true);

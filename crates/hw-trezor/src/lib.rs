@@ -119,13 +119,14 @@ impl Trezor {
         None
     }
 
-    fn link(&self, ui: &dyn Ui) -> Result<Box<dyn link::Link>, Error> {
+    /// `again`: the name of the one to connect to once more.
+    fn link(&self, ui: &dyn Ui, again: Option<&str>) -> Result<Box<dyn link::Link>, Error> {
         let known: Vec<String> = store::Store(self.pairing.clone())
             .load()
             .into_iter()
             .filter_map(|c| c.name)
             .collect();
-        air::find(self, self.radio.as_deref(), &known, ui)
+        air::find(self, self.radio.as_deref(), &known, again, ui)
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -177,7 +178,8 @@ impl Trezor {
     /// Connects, in the session kept for the wallet asked for (then
     /// `Client::root` is set) or in a new one.
     fn open<'a>(&self, ui: &'a dyn Ui) -> Result<Client<'a>, Error> {
-        let link = self.link(ui)?;
+        let link = self.link(ui, None)?;
+        let name = link.name().map(str::to_string);
         let pairings = store::Store(self.pairing.clone());
         let want = ui.wallet();
         let resumed = |c: &mut Client| {
@@ -190,8 +192,10 @@ impl Trezor {
             let is = |f: &Fingerprint| Some(*f) == want;
             let number = k.thp.iter().find(|(f, _)| is(f)).map(|(_, n)| *n);
             let id = k.v1.iter().find(|(f, _)| is(f)).map(|(_, id)| id.clone());
-            // Over another kind of link, a channel of its own.
-            let channel = k.channel.take().filter(|(c, _)| c.kind() == link.kind());
+            // Over another kind of link, or with another Trezor, a channel
+            // of its own.
+            let same = |c: &thp::Channel| c.kind() == link.kind() && c.name() == link.name();
+            let channel = k.channel.take().filter(|(c, _)| same(c));
             (channel, number, k.free_session(), id)
         };
         if let Some((channel, device)) = channel {
@@ -213,7 +217,7 @@ impl Trezor {
             }
             self.kept().thp.clear();
             ui.step("No answer: connecting again");
-            return self.connect(self.link(ui)?, &pairings, ui, None);
+            return self.connect(self.link(ui, name.as_deref())?, &pairings, ui, None);
         }
         self.kept().thp.clear();
         let mut c = self.connect(link, &pairings, ui, id.as_deref())?;
@@ -231,10 +235,11 @@ impl Trezor {
         ui: &'a dyn Ui,
         id: Option<&[u8]>,
     ) -> Result<Client<'a>, Error> {
+        let name = link.name().map(str::to_string);
         match connect(link, pairings, ui, self.hook(), true, id) {
             Err(e) if e == thp::silent() => {
                 ui.step("No answer: connecting again");
-                let link = self.link(ui)?;
+                let link = self.link(ui, name.as_deref())?;
                 connect(link, pairings, ui, self.hook(), true, id)
             }
             r => r,
@@ -286,7 +291,7 @@ impl Trezor {
         pin: Option<&str>,
         passphrase: bool,
     ) -> Result<(), Error> {
-        let link = self.link(ui)?;
+        let link = self.link(ui, None)?;
         let mut c = connect(
             link,
             &store::Store(self.pairing.clone()),

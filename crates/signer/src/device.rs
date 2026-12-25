@@ -1257,9 +1257,11 @@ impl Device {
                 network,
             } => self.enter_shares(id, words, passphrase, &network),
             Request::EnterKeys { network } => self.enter_keys(id, &network),
-            Request::DeviceAccounts { device, network } => {
-                self.device_accounts(id, &device, &network)
-            }
+            Request::DeviceAccounts {
+                device,
+                network,
+                via,
+            } => self.device_accounts(id, &device, &network, via),
             Request::EnterBrain { network } => self.enter_brain(id, &network),
             Request::ReadSatscard { network } => self.read_satscard(id, &network),
             Request::TangemCard => self.tangem_card(id),
@@ -5681,7 +5683,20 @@ private keys.",
     /// Reads a hardware wallet's accounts and keeps them like a seed
     /// (public keys only): a QR device's export with the camera, or a USB
     /// device's keys from its driver.
-    fn device_accounts(&mut self, call: u64, device: &str, network: &str) -> Result<(), String> {
+    fn device_accounts(
+        &mut self,
+        call: u64,
+        device: &str,
+        network: &str,
+        via: Option<gallium_pipe::Via>,
+    ) -> Result<(), String> {
+        if via.is_some() && device != "trezor" {
+            return Err("only a Trezor is connected in more than one way".into());
+        }
+        let via = via.map(|v| match v {
+            gallium_pipe::Via::Usb => gallium_hw::Via::Usb,
+            gallium_pipe::Via::Bluetooth => gallium_hw::Via::Bluetooth,
+        });
         let chain = Chain::parse(network).ok_or("unknown network")?;
         self.room_to_hold()?;
         crate::hw::check_on(device)?;
@@ -5696,10 +5711,11 @@ private keys.",
                 .flat_map(|t| (0..LOOKUP_ACCOUNTS).map(move |n| (t, n)))
                 .collect();
         let net = chain.network();
-        self.on_device(
+        self.on_device_via(
             call,
             driver.clone(),
             None,
+            via,
             "Confirm on the device\nif it asks.".into(),
             move |dr, ui| dr.accounts(net, &wanted, ui),
             move |d, call, r| match r {
@@ -6203,6 +6219,23 @@ private keys.",
         + 'static,
         done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
     ) {
+        self.on_device_via(call, driver, wallet, None, confirm, job, done)
+    }
+
+    /// [`Device::on_device`], connected the way the user chose, if they did.
+    #[allow(clippy::too_many_arguments)]
+    fn on_device_via<T: Send + 'static>(
+        &mut self,
+        call: u64,
+        driver: Arc<dyn gallium_hw::Driver>,
+        wallet: Option<bitcoin::bip32::Fingerprint>,
+        via: Option<gallium_hw::Via>,
+        confirm: String,
+        job: impl FnOnce(&dyn gallium_hw::Driver, &dyn gallium_hw::Ui) -> Result<T, gallium_hw::Error>
+        + Send
+        + 'static,
+        done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
+    ) {
         let name = driver.name();
         let job = move |ui: &dyn gallium_hw::Ui| {
             job(&*driver, ui).map_err(|e| match (e, driver.old_firmware()) {
@@ -6213,7 +6246,7 @@ private keys.",
                 (e, _) => e,
             })
         };
-        self.on_worker(call, name, wallet, confirm, job, done);
+        self.on_worker_via(call, name, wallet, via, confirm, job, done);
     }
 
     /// Runs `job` (a device's work, e.g. a SATSCARD's) on a worker thread
@@ -6223,6 +6256,20 @@ private keys.",
         call: u64,
         name: &'static str,
         wallet: Option<bitcoin::bip32::Fingerprint>,
+        confirm: String,
+        job: impl FnOnce(&dyn gallium_hw::Ui) -> Result<T, gallium_hw::Error> + Send + 'static,
+        done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
+    ) {
+        self.on_worker_via(call, name, wallet, None, confirm, job, done)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_worker_via<T: Send + 'static>(
+        &mut self,
+        call: u64,
+        name: &'static str,
+        wallet: Option<bitcoin::bip32::Fingerprint>,
+        via: Option<gallium_hw::Via>,
         confirm: String,
         job: impl FnOnce(&dyn gallium_hw::Ui) -> Result<T, gallium_hw::Error> + Send + 'static,
         done: impl FnOnce(&mut Device, u64, Result<T, gallium_hw::Error>) + 'static,
@@ -6257,6 +6304,7 @@ private keys.",
                 call,
                 cancel,
                 wallet,
+                via,
             };
             let r: Box<dyn Any + Send> = Box::new(no_panic(name, || job(&ui)));
             let _ = slint::invoke_from_event_loop(move || {
@@ -6426,7 +6474,7 @@ private keys.",
         let led = match p {
             // Still looking for the right card after another one.
             Prompt::Tap | Prompt::Delay(_) | Prompt::WrongCard(_) => LED_READING,
-            Prompt::Searching(None) => LED_WAITING,
+            Prompt::Searching { problem: None, .. } => LED_WAITING,
             _ => LED_ALERT,
         };
         self.show(led, vec![page]);
@@ -6622,16 +6670,23 @@ pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
             &format!("Plug in {name}"),
             "Connect it with its\nUSB cable.\n\n✕ stops.",
         ),
-        Prompt::Searching(None) => text(
-            "BLUETOOTH",
-            &format!("Looking for {name}"),
-            "Unlock it. The first time,\nstart pairing in its menu.\n\nA cable works too.\n✕ stops.",
-        ),
-        Prompt::Searching(Some(why)) => warn(text(
-            "BLUETOOTH",
-            &format!("No {name} found"),
-            &format!("{why}.\n\nA cable works too.\n✕ stops."),
-        )),
+        Prompt::Searching { problem, cable } => {
+            let cable = if *cable { "A cable works too.\n" } else { "" };
+            match problem {
+                None => text(
+                    "BLUETOOTH",
+                    &format!("Looking for {name}"),
+                    &format!(
+                        "Unlock it. The first time,\nstart pairing in its menu.\n\n{cable}✕ stops."
+                    ),
+                ),
+                Some(why) => warn(text(
+                    "BLUETOOTH",
+                    &format!("No {name} found"),
+                    &format!("{why}.\n\n{cable}✕ stops."),
+                )),
+            }
+        }
         Prompt::Linking(device) => text(
             "BLUETOOTH",
             device,

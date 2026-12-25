@@ -648,6 +648,12 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   opens a new session. Closing the last Gallium wallet that uses a session
   forgets it; so does the Trezor turning off. Between calls the Safe 7 is
   let go, on either way of connecting: other programs can use it.
+- **USB or Bluetooth, chosen in the wizard**: a new Trezor wallet has
+  "Read via USB" and, on macOS, "Read via Bluetooth". Only the way chosen is
+  used: over USB no Bluetooth, over Bluetooth no Trezor on its cable, and
+  the signer lists the Trezors nearby to pick one, those used before too.
+  With Bluetooth off in Settings it says so. Everything else (signing,
+  showing an address, a multisig key) finds the Trezor as follows.
 - **Safe 7 over Bluetooth** (`air.rs`, macOS; `gallium-bluetooth`): with no
   Trezor plugged in, the signer asks to choose: "Pair via cable" (Model
   One, T, Safe 3, Safe 5, Safe 7) or "Pair via Bluetooth" (Safe 7); before

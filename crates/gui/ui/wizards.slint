@@ -527,6 +527,9 @@ export component WalletWizard inherits Window {
     callback make-seed();
     // A hardware wallet's accounts, read by the signer (Passport: camera).
     callback scan-device();
+    // A Trezor's: over USB, or over Bluetooth (where there is a way to it).
+    callback scan-trezor(bool);
+    in property <bool> bluetooth;
     callback check-genuine(bool);
     // Private keys or a brain wallet's phrase, on the signer.
     callback enter-keys();
@@ -1398,17 +1401,24 @@ export component WalletWizard inherits Window {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Trezor";
-                        howto: "Connect it with the USB cable (close Trezor Suite, which would hold it). Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN. On macOS the signer asks whether to pair via cable or, a Safe 7, via Bluetooth.";
+                        howto: (root.bluetooth ? "Any model connects with its USB cable, a Safe 7 over Bluetooth too: choose below, then pick yours on the signer. Close Trezor Suite, which would hold it." : "Connect it with the USB cable (close Trezor Suite, which would hold it).") + " Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN.";
                         status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
                         extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
                     }
                     HorizontalLayout {
                         alignment: start;
+                        spacing: Theme.s2;
                         Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            text: root.seed-ok ? "Read again via USB" : "Read via USB";
                             primary: !root.seed-ok;
                             enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
+                            clicked => { root.scan-trezor(false); }
+                        }
+                        if root.bluetooth: Button {
+                            text: root.seed-ok ? "Read again via Bluetooth" : "Read via Bluetooth";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy;
+                            clicked => { root.scan-trezor(true); }
                         }
                     }
                 }

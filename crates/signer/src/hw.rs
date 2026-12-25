@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bitcoin::bip32::Fingerprint;
-use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Zeroizing, radio};
+use gallium_hw::{Ask, Driver, Error, Prompt, Question, Ui, Via, Zeroizing, radio};
 use gallium_pipe::radio::{Radio, RadioLink};
 
 type Drivers = std::sync::Mutex<std::collections::HashMap<String, Arc<dyn Driver>>>;
@@ -402,6 +402,8 @@ pub struct Relay {
     pub cancel: Arc<AtomicBool>,
     /// The wallet the call is for ([`Ui::wallet`]).
     pub wallet: Option<Fingerprint>,
+    /// The way the user chose ([`Ui::via`]).
+    pub via: Option<Via>,
 }
 
 impl Ui for Relay {
@@ -422,6 +424,10 @@ impl Ui for Relay {
 
     fn wallet(&self) -> Option<Fingerprint> {
         self.wallet
+    }
+
+    fn via(&self) -> Option<Via> {
+        self.via
     }
 
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {

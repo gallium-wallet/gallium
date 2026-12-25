@@ -477,7 +477,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             2,
             vec![
                 device::choice_page(&gallium_hw_trezor::air::ways()),
-                device::hw_page("Trezor", &gallium_hw::Prompt::Searching(None), ""),
+                device::hw_page("Trezor", &gallium_hw::Prompt::Searching { problem: None, cable: true }, ""),
                 device::choice_page(&gallium_hw_trezor::air::which(&[
                     "Trezor Safe 7 (4X2)".into(),
                     "Trezor Safe 7 (0K9)".into(),
@@ -499,9 +499,9 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 ),
                 device::hw_page(
                     "Trezor",
-                    &gallium_hw::Prompt::Searching(Some(
+                    &gallium_hw::Prompt::Searching { cable: true, problem: Some(
                         "Gallium may not use Bluetooth: allow it in this computer's privacy settings".into(),
-                    )),
+                    ) },
                     "",
                 ),
             ],

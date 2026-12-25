@@ -85,12 +85,22 @@ pub enum Prompt {
     /// NFC: the card on the reader is another kind (what it is, as far as
     /// the driver can tell); the driver keeps waiting for its own.
     WrongCard(String),
-    /// Bluetooth: looking for the device; the text is why that cannot
-    /// work now, if so.
-    Searching(Option<String>),
+    /// Bluetooth: looking for the device; `problem` is why that cannot
+    /// work now, if so. `cable`: one plugged in is used too.
+    Searching {
+        problem: Option<String>,
+        cable: bool,
+    },
     /// Bluetooth: connecting to the device of this name. The first time
     /// the computer and the device ask the user to pair them.
     Linking(String),
+}
+
+/// How a device that can be reached in two ways is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Usb,
+    Bluetooth,
 }
 
 /// Something to choose from (see [`Ui::choose`]).
@@ -149,6 +159,11 @@ pub trait Ui: Send + Sync {
     /// device, any it opens. For devices that hold several, one for each
     /// passphrase.
     fn wallet(&self) -> Option<Fingerprint> {
+        None
+    }
+    /// The way the user chose for this call: no other is used. None: the
+    /// driver finds the device, or asks.
+    fn via(&self) -> Option<Via> {
         None
     }
     /// Asks the user to type `what` on the signer and waits for it.

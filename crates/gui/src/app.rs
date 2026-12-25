@@ -33,7 +33,7 @@ use crate::{
     WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
-use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, WalletFile, WalletId};
+use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
 
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
@@ -5052,7 +5052,10 @@ impl App {
                 .collect::<Vec<_>>(),
         )));
         d.on_check_seed(with_app!(self.me, |a| a.wizard_seed(true)));
-        d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device()));
+        d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device(None)));
+        d.on_scan_trezor(with_app!(self.me, |a, air: bool| a
+            .wizard_scan_device(Some(if air { Via::Bluetooth } else { Via::Usb }))));
+        d.set_bluetooth(cfg!(target_os = "macos"));
         d.on_check_genuine(with_app!(self.me, |a, tor: bool| a.wizard_check_genuine(tor)));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
@@ -5386,8 +5389,9 @@ impl App {
 
     /// A hardware wallet's accounts, read by the signer (Passport: its
     /// animated QR export, with the signer's camera; BitBox02: over USB).
-    /// Kept on the signer and looked up like a typed seed's.
-    fn wizard_scan_device(&mut self) {
+    /// Kept on the signer and looked up like a typed seed's. `via`: how a
+    /// Trezor is connected.
+    fn wizard_scan_device(&mut self, via: Option<Via>) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
@@ -5403,6 +5407,7 @@ impl App {
             Request::DeviceAccounts {
                 device: device.into(),
                 network: chain.name().into(),
+                via,
             },
             Purpose::WizardSeed { typed: true, chain },
         );
@@ -7899,6 +7904,8 @@ impl App {
                 d.set_seed_ok(true);
                 d.set_seed_status("Made · fingerprint 9cea1104".into());
             }
+            // As on macOS.
+            "new-hw-3-connect" => d.set_bluetooth(true),
             "import-brain" => d.set_brain_understood(true),
             "new-ms-keys" | "new-ms-finish" => {
                 d.set_name("Family vault".into());

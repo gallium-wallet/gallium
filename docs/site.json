@@ -1,5 +1,5 @@
 {
-  "rule": "Content of the website (make site OUT=dir, generator in site/). Only short wordings of facts already in FEATURES.md, ARCHITECTURE.md, SECURITY.md, HARDWARE.md or TESTS.md: every item cites its source as \"FILE.md#Heading\" (the generator refuses a heading that is gone) and says nothing its source does not. Runs on real devices, emulator suites, open security issues and the limits of the trust model are read from those files by the generator, not written here. When a feature is built, add it in the same commit with \"since\": \"next\"; a release (make dmg) stamps \"next\" with its version.",
+  "rule": "Content of the website (make site OUT=dir, generator in site/). Only short wordings of facts already in FEATURES.md, ARCHITECTURE.md, SECURITY.md, BITCOIN.md, HARDWARE.md or TESTS.md: every item cites its source as \"FILE.md#Heading\" (the generator refuses a heading that is gone) and says nothing its source does not. Runs on real devices, emulator suites, open security issues and the limits of the trust model are read from those files by the generator, not written here. When a feature is built, add it in the same commit with \"since\": \"next\"; a release (make dmg) stamps \"next\" with its version.",
 
   "site": {
     "title": "Gallium",
@@ -167,6 +167,7 @@
   },
 
   "protections": [
+    { "title": "Audited against Bitcoin's rules", "text": "Keys, transactions and signatures are handled by the widely used rust-bitcoin library with libsecp256k1, Bitcoin Core's signature library. Gallium's own code on top of it went through a deep analysis by an AI model (Claude) against Bitcoin's consensus rules, relay policy and BIPs: 22 findings, 19 of them fixed in 1.0.6, two narrowed and one dropped. What is left is public.", "source": "BITCOIN.md#Gallium — Bitcoin rules" },
     { "title": "Signer sandbox", "text": "On macOS (Seatbelt) and Linux (seccomp) the signer cannot open internet sockets or start programs; no debugging and no core dumps. Windows does not enforce it yet (see the open issues below).", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)" },
     { "title": "Every server claim checked", "text": "txids computed locally, amounts from verified parents, unconfirmed spends of your coins must be validly signed by your key, amounts above 21 M BTC refused.", "source": "FEATURES.md#Server trust model" },
     { "title": "Every device signature checked", "text": "Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.", "source": "FEATURES.md#Hardware wallets" },

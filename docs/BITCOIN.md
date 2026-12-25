@@ -17,7 +17,15 @@ condition; **low** a departure with no loss of coins by itself.
 
 First audit: 2026-12-25, by Claude, of the code at 7a63f90. "Measured"
 means run in a throwaway test on that day; everything else was read. No
-real device was used.
+real device was used. It had 22 findings: B1 to B20, and S17 and S18 in
+`SECURITY.md`. Version 1.0.6 fixes 19 of them; B18 and S18 are narrowed,
+and B17 (Electrum's own paths) was dropped by the author.
+
+Keys, transactions, PSBTs, signature hashes and signatures are handled by
+[rust-bitcoin](https://github.com/rust-bitcoin/rust-bitcoin) (`bitcoin`
+0.32) with libsecp256k1, Bitcoin Core's signature library. What is
+Gallium's own on top of it (descriptors, coin selection, fees, change,
+imports) is what most findings are about.
 
 ## Summary
 

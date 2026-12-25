@@ -23,7 +23,7 @@ SITE = REPO / "site"
 TEMPLATES = SITE / "templates"
 
 # Docs a "source" may cite.
-DOCS = ["FEATURES.md", "ARCHITECTURE.md", "SECURITY.md", "HARDWARE.md", "TESTS.md", "THREATS.md"]
+DOCS = ["FEATURES.md", "ARCHITECTURE.md", "SECURITY.md", "HARDWARE.md", "TESTS.md", "THREATS.md", "BITCOIN.md"]
 
 # Kept in OUT when it is replaced (the site repository's own files).
 KEEP = {".git", ".github", "CNAME", "README.md", "LICENSE"}

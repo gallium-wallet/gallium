@@ -24,7 +24,7 @@ real device was used.
 | | What | Severity |
 |---|---|---|
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
-| B4 | Signed but unsent payments use up change addresses | medium |
+| B4 | Signed payments copied but never sent use up change addresses | low |
 | B5 | A payment given up after a server did not answer is not recorded | low |
 | B6 | Accounts from number 5 on are not looked for | medium |
 | B7 | Custom paths: script type guessed, hardening not checked | medium |
@@ -39,20 +39,20 @@ real device was used.
 
 ## Derivation paths
 
-### B4 — Signed but unsent payments use up change addresses (medium)
+### B4 — Signed payments copied but never sent use up change addresses (low)
 
-- **Source**: `crates/core/src/sign.rs` (`Wallet::finish_signed`);
-  `crates/gui/src/app.rs` (`review_add`); `crates/core/src/builder.rs`
-  (`MAX_CHANGE_OUTPUTS`).
+- **Source**: `crates/core/src/sign.rs` (`Wallet::hand_out_change`);
+  `crates/gui/src/app.rs` (`review_left`, `review_broadcast`);
+  `crates/core/src/builder.rs` (`MAX_CHANGE_OUTPUTS`).
 - **Rule**: BIP44's gap limit of 20, which restoring wallets also use on
   the change chain.
-- **Finding**: change addresses count as used once the payment is signed,
-  not once it is sent. Measured: three signed payments with the change
-  split in eight, none sent, put the next change at index 24. With one
-  change output it takes 20 abandoned payments.
-- **Consequence**: change sent there is not found when the seed is
-  restored with a gap limit of 20. It holds only because people rarely
-  abandon signed payments.
+- **Finding**: change addresses count as used once the signed payment is
+  sent, copied, or given to a server that did not answer. In the last two
+  cases it may never confirm, and nothing gives the addresses back or
+  counts them. It takes 20 such payments, or three with the change split
+  in eight, for the next change to be past the gap limit.
+- **Consequence**: change sent there is not found by itself when the seed
+  is restored with a gap limit of 20.
 
 ### B6 — Accounts from number 5 on are not looked for (medium)
 

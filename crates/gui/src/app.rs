@@ -3344,6 +3344,7 @@ impl App {
         d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
         d.on_copy_psbt(with_app!(self.me, |a| {
             if let Some(text) = a.review.as_ref().map(|r| r.psbt.to_string()) {
+                a.review_left();
                 a.copy(&text);
                 a.set_note("PSBT copied (base64).");
             }
@@ -3376,6 +3377,7 @@ impl App {
                 bitcoin::consensus::encode::serialize_hex(&tx)
             });
             if let Some(hex) = hex {
+                a.review_left();
                 a.copy(&hex);
                 a.set_note(
                     "Raw transaction copied (hex). It holds complete signatures only: \
@@ -3390,6 +3392,7 @@ impl App {
                 .and_then(|r| r.signed.as_ref())
                 .map(bitcoin::consensus::encode::serialize_hex);
             if let Some(hex) = hex {
+                a.review_left();
                 a.copy(&hex);
             }
         }));
@@ -3855,7 +3858,8 @@ impl App {
             r.dialog.set_progress(signatures_left(&merged).into());
             return;
         }
-        match s.wallet.borrow_mut().finish_signed(&r.draft, merged) {
+        let signed = s.wallet.borrow().finish_signed(&r.draft, merged);
+        match signed {
             Ok(tx) => {
                 r.signed = Some(tx);
                 r.dialog.set_error("".into());
@@ -4071,6 +4075,16 @@ impl App {
     }
 
     /// Sends the signed transaction and records it as our own.
+    /// The review's transaction is out of the wallet's hands: if it is
+    /// signed, its change addresses are used.
+    fn review_left(&self) {
+        if let Some(r) = self.review.as_ref().filter(|r| r.signed.is_some())
+            && let Some(s) = self.sessions.get(r.session)
+        {
+            s.wallet.borrow_mut().hand_out_change(&r.draft);
+        }
+    }
+
     /// `other`: through the server offered after a failure.
     fn review_broadcast(&mut self, other: bool) {
         let Some(r) = &mut self.review else { return };
@@ -4088,6 +4102,7 @@ impl App {
                         format!("The server answered with a different transaction ID ({server_txid}). Not trusting it.").into(),
                     );
                 }
+                s.wallet.borrow_mut().hand_out_change(&r.draft);
                 s.wallet.borrow_mut().record_own(
                     &tx,
                     &r.draft.prevouts,
@@ -4103,6 +4118,9 @@ impl App {
                 self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
             }
             Err(f) => {
+                if f.unsure {
+                    s.wallet.borrow_mut().hand_out_change(&r.draft);
+                }
                 r.dialog.set_error(f.text.into());
                 r.dialog.set_failed(true);
                 r.dialog.set_other_server(f.other.into());

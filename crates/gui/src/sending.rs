@@ -18,6 +18,8 @@ pub struct Failed {
     pub text: String,
     /// The server to offer next (empty: there is no other).
     pub other: String,
+    /// It may have gone out all the same.
+    pub unsure: bool,
 }
 
 impl Sending {
@@ -51,7 +53,11 @@ impl Sending {
             0 | 1 => String::new(),
             n => names[(self.server + 1) % n].clone(),
         };
-        Err(Failed { text, other })
+        Err(Failed {
+            text,
+            other,
+            unsure: self.unsure,
+        })
     }
 }
 
@@ -109,7 +115,10 @@ mod tests {
             vec![],
         );
         let mut s = Sending::default();
-        let sure = |f: &Failed| !f.text.contains("may have sent");
+        let sure = |f: &Failed| {
+            assert_eq!(f.unsure, f.text.contains("may have sent"));
+            !f.unsure
+        };
         let f = s.send(&mut c, &tx(), false).unwrap_err();
         assert_eq!(
             (f.text.as_str(), f.other.as_str()),

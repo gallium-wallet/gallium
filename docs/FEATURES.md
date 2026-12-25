@@ -195,6 +195,9 @@ without it).
 - The builder refuses inputs from more than one compartment unless the
   user ticks "Allow mixing for this transaction" and confirms it; the
   signer's policy refuses mixing as well unless that rule is off.
+- A change address counts as used once the signed payment is sent, copied
+  or given to a server that does not answer, not when it is signed
+  (`Wallet::hand_out_change`).
 - Change goes to a fresh change address of the source compartment, same
   script type as the inputs where possible. It can be split into N
   outputs (fresh addresses, uneven random amounts; default in Settings,

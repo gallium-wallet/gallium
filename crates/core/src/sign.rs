@@ -83,9 +83,9 @@ impl Wallet {
     }
 
     /// Takes a PSBT signed by a signer for `draft`: it must be the same
-    /// transaction, fully signed. Hands out the change address to the
-    /// draft's compartment and returns the transaction.
-    pub fn finish_signed(&mut self, draft: &Draft, psbt: Psbt) -> Result<Transaction, SignError> {
+    /// transaction, fully signed. Its change addresses are not used by this:
+    /// see [`Wallet::hand_out_change`].
+    pub fn finish_signed(&self, draft: &Draft, psbt: Psbt) -> Result<Transaction, SignError> {
         if psbt.unsigned_tx != draft.psbt.unsigned_tx {
             return Err(SignError::Different);
         }
@@ -96,19 +96,28 @@ impl Wallet {
         {
             return Err(SignError::Incomplete);
         }
-        let tx = psbt.extract_tx_unchecked_fee_rate();
+        Ok(psbt.extract_tx_unchecked_fee_rate())
+    }
+
+    /// The signed transaction of `draft` leaves the wallet (sent, or copied
+    /// to be sent elsewhere): its change addresses are used from now on and
+    /// belong to the draft's compartment. Not before, or payments given up
+    /// after signing would push the next change past the gap limit.
+    pub fn hand_out_change(&mut self, draft: &Draft) {
+        let mut any = false;
         for &(_, addr) in &draft.change {
             if !self.addrs[addr].revealed {
                 self.mark_revealed(addr, draft.compartment);
+                any = true;
             }
         }
-        if !draft.change.is_empty() {
+        if any {
             self.recompute();
         }
-        Ok(tx)
     }
 
-    /// Checks the change, signs with `signer` and finishes (see above).
+    /// Checks the change, signs with `signer`, finishes and hands out the
+    /// change (see above): for a transaction that is sent next.
     pub fn sign_draft(
         &mut self,
         draft: &Draft,
@@ -117,6 +126,8 @@ impl Wallet {
         self.check_change(draft)?;
         let mut psbt = draft.psbt.clone();
         signer.sign(self, &mut psbt, &draft.prevouts)?;
-        self.finish_signed(draft, psbt)
+        let tx = self.finish_signed(draft, psbt)?;
+        self.hand_out_change(draft);
+        Ok(tx)
     }
 }

@@ -878,10 +878,20 @@ fn change_can_be_split_into_several_outputs() {
     let r = crate::device::review(&three.psbt, &sec(), w.network()).unwrap();
     assert_eq!(r.outputs.iter().filter(|o| o.change).count(), 3);
     assert_eq!(r.sending(), 30_000);
-    // Signing hands out all three change addresses.
-    w.sign_draft(&three, &SoftwareSigner { secrets: &sec() })
-        .unwrap();
+    // Signed and given up, any number of times: the next one's change goes
+    // to the same addresses.
+    for _ in 0..10 {
+        let mut p = three.psbt.clone();
+        crate::device::sign(&mut p, &sec(), w.network()).unwrap();
+        w.finish_signed(&three, p).unwrap();
+        let next = w.build(&req(3, 30_000)).unwrap();
+        assert!(next.change.iter().all(|(_, a)| addrs.contains(a)));
+    }
+    // Sent, all three are used, in the payment's compartment.
+    w.hand_out_change(&three);
     assert!(addrs.iter().all(|&a| w.addr(a).revealed));
+    let next = w.build(&req(3, 30_000)).unwrap();
+    assert!(next.change.iter().all(|(_, a)| !addrs.contains(a)));
 
     // Too little change for three parts: fewer, with a warning.
     let tight = w

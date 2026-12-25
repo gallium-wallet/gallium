@@ -241,6 +241,7 @@
   "fixes": [
     { "text": "A locked Trezor with its passphrase on asks for it, instead of opening the standard wallet, and an open wallet's passphrase is not asked again when the connection is made anew.", "source": "FEATURES.md#Trezor", "since": "1.0.6" },
     { "text": "Payments too large for the network are refused with the reason, and a sweep of too many coins is split.", "source": "FEATURES.md#Sending", "since": "1.0.6" },
+    { "text": "The review before signing and the transaction window show every address in full: in groups of 4, on even lines, never cut off. Labels have their own line.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "Nested segwit coins can be signed on TAPSIGNER and Tangem: the transaction now carries the script they need.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.3" },
     { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "1.0.1" },
     { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "1.0.1" },

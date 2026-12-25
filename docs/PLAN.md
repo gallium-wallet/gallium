@@ -58,7 +58,10 @@ Steps:
    the PIN screen started over while typing. Third run 2026-12-25: it
    still does when opened before the call, and the signer sometimes stays
    on "unlock" (the Trezor acknowledged its question and never answered).
-   Since then the signer leaves the PIN screen to the user and asks again.
-   That to be run again.
+   Fourth run the same day (2.12.5, then 2.13.2): worse, as every question
+   the signer repeated closed the PIN screen, and repeating did not get an
+   answer. Since then it asks once, sends nothing while the PIN is typed,
+   and makes a new channel after 2 seconds without an answer. To be run
+   again.
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

@@ -668,19 +668,17 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     *QUIET.lock().unwrap() = None;
     println!("stopped while quiet ({:.1}s)", t.elapsed().as_secs_f32());
 
-    // Acknowledged and never answered, twice: asked again, on the same
-    // connection.
+    // Acknowledged and never answered: a new channel, at once.
     read("over Bluetooth, to keep a session");
-    let n = resumed();
     ui.steps.lock().unwrap().clear();
-    thp::UNANSWERED.store(2, Ordering::Relaxed);
+    thp::UNANSWERED.store(1, Ordering::Relaxed);
     let t = Instant::now();
-    read("asked three times");
+    read("not answered");
     assert_eq!(thp::UNANSWERED.load(Ordering::Relaxed), 0);
-    assert_eq!(resumed(), n + 1, "the same channel");
-    assert!(!ui.steps.lock().unwrap().contains(&again), "one connection");
+    assert!(ui.steps.lock().unwrap().contains(&again), "a new channel");
+    assert!(t.elapsed() < Duration::from_secs(15), "{:?}", t.elapsed());
     println!(
-        "not answered: asked again ({:.1}s)",
+        "not answered: a new channel ({:.1}s)",
         t.elapsed().as_secs_f32()
     );
 
@@ -750,7 +748,10 @@ fn locked(trezor: &Trezor, again: &Trezor, ui: &TestUi) {
                 let steps = ui.steps.lock().unwrap().clone();
                 println!("-- {r:?} ({:.1}s)", t0.elapsed().as_secs_f32());
                 let restarted = RESTARTED.load(Ordering::Relaxed);
-                if r.is_err() || restarted > 0 {
+                // The Trezor opens its PIN screen itself: once over the
+                // user's.
+                let may = usize::from(woken);
+                if r.is_err() || restarted > may {
                     bad.push(format!("{case}: {r:?}, restarted {restarted}: {steps:?}"));
                 }
             }

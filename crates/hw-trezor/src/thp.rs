@@ -8,7 +8,7 @@
 //! confirms each connection on the Trezor: no autoconnect).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gallium_hw::{Ask, Error, Prompt, Ui};
@@ -55,18 +55,14 @@ const SILENCE: Duration = Duration::from_secs(5);
 /// The same on a channel kept: it may be asleep.
 const ASLEEP: Duration = Duration::from_secs(60);
 
-/// How long an answer to [`ty::GET_FEATURES`] may take before it is asked
-/// again: a Safe 7 waking up acknowledges it and may never answer.
-const ANSWER: Duration = Duration::from_secs(3);
-/// How many times it is asked with no answer.
-const ASKS: usize = 5;
+/// How long the answer to the first question on a channel kept may take: a
+/// Safe 7 that was locked may acknowledge it and never answer. Asking again
+/// did not help on a real one, a new channel did; its answers take less
+/// than half a second.
+const ANSWER: Duration = Duration::from_secs(2);
 
-/// How often a locked Trezor is asked whether it is unlocked by now.
-const AGAIN: Duration = Duration::from_secs(1);
-
-/// The first firmware that answers [`ty::GET_FEATURES`] without starting
-/// over what it shows (its PIN screen).
-const QUIETLY: (u32, u32, u32) = (2, 13, 0);
+/// After this long the handshake waits for the Trezor to be unlocked.
+const HINT: Duration = Duration::from_secs(1);
 
 /// For the emulator test: how many answers to [`ty::GET_FEATURES`] to lose.
 #[cfg(feature = "emulator")]
@@ -80,8 +76,7 @@ pub fn silent() -> Error {
 }
 
 struct ThpLink {
-    /// Shared, for another handshake on the same connection.
-    link: Arc<Mutex<Box<dyn Link>>>,
+    link: Box<dyn Link>,
     /// Set while it should answer at once: when to give up, and how long
     /// it may be silent.
     until: Option<(Instant, Duration)>,
@@ -91,16 +86,12 @@ struct ThpLink {
 }
 
 impl ThpLink {
-    fn new(link: Arc<Mutex<Box<dyn Link>>>, stop: Option<Arc<AtomicBool>>) -> ThpLink {
+    fn new(link: Box<dyn Link>, stop: Option<Arc<AtomicBool>>) -> ThpLink {
         ThpLink {
             link,
             until: None,
             stop,
         }
-    }
-
-    fn link(&self) -> MutexGuard<'_, Box<dyn Link>> {
-        self.link.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn within(&mut self, limit: Option<Duration>) {
@@ -112,7 +103,7 @@ impl blocking::Link for ThpLink {
     type Error = Error;
 
     fn write_packet(&mut self, packet: &[u8]) -> Result<(), Error> {
-        self.link().write(packet)
+        self.link.write(packet)
     }
 
     fn read_packet(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, Error> {
@@ -121,7 +112,7 @@ impl blocking::Link for ThpLink {
         let end = Instant::now() + timeout;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            let packet = self.link().read(left.min(SLICE))?;
+            let packet = self.link.read(left.min(SLICE))?;
             if self
                 .stop
                 .as_ref()
@@ -143,7 +134,7 @@ impl blocking::Link for ThpLink {
     }
 
     fn packet_len(&self) -> usize {
-        self.link().kind().packet_len()
+        self.link.kind().packet_len()
     }
 }
 
@@ -196,7 +187,7 @@ impl Channel {
         session: u8,
         ui: &'a dyn Ui,
     ) -> Result<Client<'a>, Error> {
-        *self.chan.link_mut() = ThpLink::new(Arc::new(Mutex::new(link)), ui.stop());
+        *self.chan.link_mut() = ThpLink::new(link, ui.stop());
         self.session = session;
         let mut c = Client::new(Wire::Thp(self), ui);
         c.device = device;
@@ -207,10 +198,7 @@ impl Channel {
     /// Lets go of the device: the channel stays good for
     /// [`Channel::resume`], as the device keeps it too.
     pub fn close(&mut self) {
-        *self.chan.link_mut() = ThpLink::new(
-            Arc::new(Mutex::new(Box::new(link::Closed(self.kind)))),
-            None,
-        );
+        *self.chan.link_mut() = ThpLink::new(Box::new(link::Closed(self.kind)), None);
     }
 
     /// Whether the next answer must come at once ([`SILENCE`]) or may take
@@ -301,8 +289,9 @@ pub fn open<'a>(
 ) -> Result<Client<'a>, Error> {
     let config = blocking::Config {
         response_timeout: SLICE,
-        // It would open its PIN screen, over one its user types in already.
-        try_to_unlock: false,
+        // It opens its PIN screen, once. Never ask it anything while its
+        // user types: a real Safe 7 closes that screen at every message.
+        try_to_unlock: true,
         // Together over a minute, not acknowledged or told it is busy:
         // [`ASLEEP`] is to end the wait, not these.
         max_retransmissions: 45,
@@ -325,31 +314,27 @@ pub fn open<'a>(
         used: None,
         payload: Vec::new(),
     };
-    let link = Arc::new(Mutex::new(link));
-    let mut told = false;
-    let (chan, props) = loop {
-        let mut on = ThpLink::new(link.clone(), ui.stop());
-        on.within(Some(SILENCE));
-        let mut opening = blocking::allocate::<Backend, _, _>(on, &mut lookup, config.clone())
+    let mut opening =
+        blocking::allocate::<Backend, _, _>(ThpLink::new(link, ui.stop()), &mut lookup, config)
             .map_err(thp_error)?;
-        let props: proto::ThpDeviceProperties = decode(opening.device_properties())?;
-        let r = loop {
-            match opening.handshake() {
-                Ok(c) => break Ok(c),
-                Err(HandshakeError::Timeout(o)) => opening = *o,
-                Err(HandshakeError::Failed(e)) => break Err(e),
-            }
-        };
-        match r {
-            Ok(c) => break (c, props),
-            Err(blocking::Error::Transport(TransportError::DeviceLocked)) => {
-                if !told {
+    let props: proto::ThpDeviceProperties = decode(opening.device_properties())?;
+    // The handshake waits while the Trezor is locked: it asks for its PIN.
+    let since = Instant::now();
+    let mut told = false;
+    let chan = loop {
+        match opening.handshake() {
+            Ok(c) => break c,
+            Err(HandshakeError::Timeout(o)) => {
+                if ui.cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                if !told && since.elapsed() > HINT {
                     ui.prompt(Prompt::Unlock);
                     told = true;
                 }
-                pause(ui)?;
+                opening = *o;
             }
-            Err(e) => return Err(thp_error(e)),
+            Err(HandshakeError::Failed(e)) => return Err(thp_error(e)),
         }
     };
     if told {
@@ -519,65 +504,37 @@ fn pair(
     Ok(())
 }
 
-/// A moment before asking again; ✕ ends it.
-fn pause(ui: &dyn Ui) -> Result<(), Error> {
-    let until = Instant::now() + AGAIN;
-    while Instant::now() < until {
-        if ui.cancelled() {
+/// Its features, asked once: the first question on a channel, silent
+/// altogether for `limit` it is given up. If it is locked, the next request
+/// opens its PIN screen; nothing is sent meanwhile, as every message to a
+/// real Safe 7 closes that screen.
+fn ready(client: &mut Client, limit: Duration, wallet: bool) -> Result<(), Error> {
+    channel(client).chan.link_mut().within(Some(limit));
+    client.wire.send(ty::GET_FEATURES, &[])?;
+    let until = Instant::now() + ANSWER;
+    let features: proto::Features = loop {
+        if client.ui.cancelled() {
             return Err(Error::Cancelled);
         }
-        std::thread::sleep(SLICE);
-    }
-    Ok(())
-}
-
-/// Its features, asked again where no answer comes. Silent altogether for
-/// `limit`, it is given up.
-fn features(client: &mut Client, limit: Duration) -> Result<proto::Features, Error> {
-    for _ in 0..ASKS {
-        channel(client).chan.link_mut().within(Some(limit));
-        client.wire.send(ty::GET_FEATURES, &[])?;
-        let until = Instant::now() + ANSWER;
-        while Instant::now() < until {
-            if client.ui.cancelled() {
-                return Err(Error::Cancelled);
-            }
-            match channel(client).poll()? {
-                #[cfg(feature = "emulator")]
-                Some((ty::FEATURES, _))
-                    if UNANSWERED
-                        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
-                        .is_ok() => {}
-                Some((ty::FEATURES, d)) => return decode(&d),
-                Some((ty::FAILURE, d)) => return Err(crate::client::failure(&decode(&d)?)),
-                _ => {}
-            }
+        if Instant::now() > until {
+            return Err(silent());
         }
-    }
-    Err(silent())
-}
-
-/// Waits until its user has unlocked it. A request that needs it unlocked
-/// would open its PIN screen, and start over one being typed in; asking for
-/// its features leaves it alone.
-fn ready(client: &mut Client, limit: Duration, wallet: bool) -> Result<(), Error> {
-    let mut told = false;
-    loop {
-        client.device = Device::from_features(features(client, limit)?);
-        crate::check_ready(&client.device, wallet)?;
-        let locked = client.device.features.unlocked == Some(false);
-        if !locked || client.device.firmware() < QUIETLY {
-            break;
+        match channel(client).poll()? {
+            #[cfg(feature = "emulator")]
+            Some((ty::FEATURES, _))
+                if UNANSWERED
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                    .is_ok() => {}
+            Some((ty::FEATURES, d)) => break decode(&d)?,
+            Some((ty::FAILURE, d)) => return Err(crate::client::failure(&decode(&d)?)),
+            _ => {}
         }
-        if !told {
-            client.prompt(Prompt::Unlock);
-            told = true;
-        }
-        pause(client.ui)?;
-    }
+    };
     channel(client).at_once(false);
-    if told {
-        client.prompt(Prompt::Working);
+    client.device = Device::from_features(features);
+    crate::check_ready(&client.device, wallet)?;
+    if client.device.features.unlocked == Some(false) {
+        client.prompt(Prompt::Unlock);
     }
     Ok(())
 }

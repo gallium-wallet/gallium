@@ -268,8 +268,6 @@ impl<'a> Client<'a> {
                     )?;
                 }
                 ty::FAILURE => return Err(failure(&decode(&data)?)),
-                // Asked for more than once, and answered late after all.
-                ty::FEATURES if !matches!(t, ty::GET_FEATURES | ty::INITIALIZE) => {}
                 _ => {
                     if self.prompted {
                         self.prompt(Prompt::Working);

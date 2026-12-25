@@ -659,19 +659,16 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   first. The signer says why nothing can be found (Bluetooth off, not
   allowed). It is disconnected, and `gallium-bluetooth` ended, after every
   call; the encrypted channel and the open wallets last until the next. If
-  the Safe 7 acknowledges the signer's first question but does not answer
-  it within 3 seconds, it is asked again, up to five times. If it sends
-  nothing at all for 5 seconds (60 on a channel kept, as it may be asleep;
-  ✕ stops the wait), or answers none of the five, the signer connects anew:
-  with a new channel in place of the kept one, and once more if that stays
-  silent too, before it says so. If the Safe 7 has
+  the Safe 7 acknowledges the signer's first question on a channel kept but
+  does not answer it within 2 seconds, or sends nothing at all for 5 (60 on
+  a channel kept, as it may be asleep; ✕ stops the wait), the signer
+  connects anew: with a new channel in place of the kept one, and once more
+  if that stays silent too, before it says so. If the Safe 7 has
   forgotten the Mac but not the other way round, the signer says to forget it
   in macOS's Bluetooth settings too.
-- **A locked Safe 7** (USB and Bluetooth): the signer says to unlock it and
-  asks every second whether it is, before it asks for anything else. It
-  does not open the PIN screen on the Trezor: the user does, and one they
-  are typing in already is left alone. Firmware before 2.13.0 opens its PIN
-  screen itself on a channel kept (it would start over at every question).
+- **A locked Safe 7** (USB and Bluetooth): the signer says to unlock it, the
+  Trezor opens its PIN screen itself, and nothing is sent to it until the
+  PIN is in. A PIN screen the user opened before that starts over.
 - **Bluetooth window** (macOS, `crates/bluetooth`): while Bluetooth is used,
   a small window in the signer's colors and width, a fifth of its height,
   in the top right corner of the screen and movable. It shows what is

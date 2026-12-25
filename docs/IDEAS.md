@@ -238,3 +238,55 @@ with "can send / can receive"; costs shown before the QR appears;
 and days ("412 000 sat back on-chain at block 981 240, ≈ 13 days, nothing
 to do"); visible backup status.
 
+## From other wallets (agreed 2026-12-25)
+
+What other wallets have and Gallium does not. "Who has it" is what their
+websites and release notes said on 2026-12-25, not tested, and not a full
+list. Problems and usefulness (high, medium, low) are Claude's subjective
+estimate, asked for by the author; not an order of work.
+
+### Inheritance and recovery
+
+| Idea | Who has it | Problems it might bring | Useful |
+|---|---|---|---|
+| **Timelocked recovery key**: a second key that can spend only after the coins have not moved for a set time | Liana, Nunchuk, Bitcoin Keeper | needs miniscript (see "Multisig" above) in the signer's review and policy; not every hardware wallet can sign it; coins must be moved to themselves before the time runs out, which costs fees and links them; restoring needs the descriptor, not only the seed | High |
+| **Pre-signed recovery transaction**: the same aim with a time-locked transaction, no special wallet type | Electrum (Timelock Recovery) | covers only the coins it was made for, and spending one of them breaks it; its fee is fixed years ahead; whoever holds it can start it; the signer has to explain a transaction not meant to be sent now | Medium |
+| **Printable backup sheet**: descriptor as text and QR code | Bitcoin-Safe | the paper shows the whole balance and history to whoever finds it; printers and PDF files keep copies; must never hold seed words | High for multisig, low otherwise |
+| **Inheritance overview**: which wallets exist and which devices sign for them | Bitcoin-Safe | a map for a thief; out of date as soon as something changes | Medium |
+| **Key health**: when each key last signed, with reminders | Bitcoin-Safe, Bitcoin Keeper, Nunchuk | asks for device approvals, so it has to stay optional; the dates are kept in the wallet file; a key that signed once can still fail later | High for multisig, medium otherwise |
+| **Setup backup encrypted to the wallet's own keys** (BIP138) | Liana | the BIP is a draft and the format may change; one more parser of outside data in need of fuzzing; hardware wallets need a way to give the key | Medium |
+
+### Paying and receiving
+
+| Idea | Who has it | Problems it might bring | Useful |
+|---|---|---|---|
+| **Silent payments** (BIP352): one public address, a new output each time | Sparrow (send and receive), Wasabi (send) | sending: the output depends on the inputs' private keys, so the signer has to compute or prove it, and few hardware wallets can; receiving: needs a server made for it or heavy scanning, and such a server may learn which payments are ours | High for sending, medium for receiving |
+| **Pay to a name** like `user@domain` (BIP353) | Sparrow | a DNS lookup tells others who is paid (Tor helps); whoever controls the domain can change the address; the signer has no network, so it has to check the DNSSEC proof itself or it only sees the address | Medium |
+| **Add a payment to one still unconfirmed** | Electrum | replaces the first payment, so its txid changes and its recipient may be confused; links the two recipients; the signer has to show what is old and what is new | Medium |
+| **Payjoin** (BIP77, BIP78) | Sparrow, BlueWallet; removed from Wasabi in 2.8.5 (2026-10-27) to reduce complexity and attack surface | the recipient's inputs come into our transaction, against the signer's rule that it signs what was reviewed; a second review; one more network protocol; few recipients support it | Low |
+| **Reusable payment codes** (BIP47, PayNym) | Sparrow, BlueWallet, Ashigaru | needs a notification transaction on the chain, which can link the two sides; more keys to look up when restoring; silent payments do the same without it | Low |
+| **Warning before paying an address never paid before** | Trezor Suite | most payments go to new addresses, so it may be clicked away; best together with "Address warnings" above | Medium |
+| **Scheduled and recurring payments** | Bitcoin-Safe | reusing a recipient's address harms privacy; each payment still has to be approved on the signer; amounts in fiat need a price source | Low |
+
+### Everyday use
+
+| Idea | Who has it | Problems it might bring | Useful |
+|---|---|---|---|
+| **Amounts in fiat** | Electrum, BlueWallet, Trezor Suite | an outside price source learns that the user runs a wallet, and a wrong price misleads; off by default, over the proxy, never on the signer | High for most users |
+| **CSV export of the history** | Electrum, Bitcoin-Safe | an unencrypted file with the whole history; labels beginning with `=` can run as formulas in a spreadsheet | High (taxes) |
+| **Hide amounts on screen** | Sparrow, Trezor Suite | must cover every place, the chart and tooltips included; never the signer's review | Medium |
+| **Block screenshots of secrets** | Electrum (Windows), Envoy | does not work the same on every system, Linux least; a false sense of safety; must not break `make shots` | Medium |
+| **Notifications of new transactions** | BlueWallet, Bitcoin-Safe | amounts on a locked screen and in the system's notification history; a server can cause false ones for unconfirmed payments | Medium |
+| **Suggest merging coins when fees are low** | Bitcoin-Safe | merging links the coins, so only within a compartment and with a warning | Medium |
+| **Click through inputs and outputs to earlier transactions** | Sparrow, Bitcoin-Safe | the server learns which other transactions interest the user; those are not the wallet's own and need the same checks | Medium |
+| **Decoy wallet under a second password** | BlueWallet, Cove, Nunchuk | wallet files are listed by name, so another one is visible; hard to make believable; people may rely on it under threat | Low |
+| **Other languages** | Liana, Bitcoin-Safe | a wrong translation of a warning can cost coins; every text change needs all languages; longer texts in the signer's small window | Medium |
+| **Screen reader support** | Sparrow | other programs with accessibility rights could read what the signer shows: seed words must stay out; depends on what Slint supports | High for those who need it |
+
+### Bigger directions
+
+| Idea | Who has it | Problems it might bring | Useful |
+|---|---|---|---|
+| **Compact block filters** (BIP157, BIP158): sync from Bitcoin's own network, no Electrum server | Wasabi, Bitcoin-Safe | a second backend beside Electrum; slow first sync and more data; unconfirmed payments are not in the filters; more code that reads outside data | High for privacy, much work |
+| **Cosigners exchange PSBTs over Nostr**, encrypted | Electrum, Bitcoin-Safe | relays see who talks to whom and when; one more network protocol and set of keys; PSBTs from outside arrive by themselves | Medium, for multisig with several people |
+| **Coinjoin** | Wasabi; ended in Trezor Suite in 2024 with its coordinator | depends on a coordinator, some have shut down; signs often and without a person, against the signer's design; legal risk; some services refuse such coins | Low |

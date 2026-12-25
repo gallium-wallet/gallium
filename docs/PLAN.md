@@ -10,6 +10,16 @@ here.
 
 The fixes are in; left: run the app on Windows.
 
+## Bitcoin rules (agreed 2026-12-25)
+
+From `BITCOIN.md`; what Gallium cannot read exactly it refuses, saying why.
+
+- **B1**: a descriptor for one chain or one key is not read as two chains.
+- **B2**: a Coldcard setup file without `Format` is not taken as P2WSH.
+- **B4**: signed payments that are not sent use up no change addresses.
+- **B6**: accounts past the fifth are looked for.
+- **B7**: the script type of a custom path is not guessed.
+
 ## Bluetooth hardware wallets (agreed 2026-12-24)
 
 The Trezor Safe 7 over Bluetooth, on macOS first. A program of its own,

@@ -98,30 +98,25 @@ class Site(unittest.TestCase):
         s.source({}, "w")
         self.assertEqual(len(s.problems), 4)
 
-    def flow(self, *steps):
+    def flow(self, panels, arrows):
         return {"title": "F", "text": "", "source": "FEATURES.md#Wallets",
-                "lanes": [{"name": n, "kind": "app"} for n in ("A", "B", "C")],
-                "steps": [{"from": a, "to": b, "text": "x"} for a, b in steps]}
+                "panels": [{"name": n, "kind": "app", "tag": "", "text": "", "shot": ""} for n in panels],
+                "arrows": arrows}
 
-    def test_flow_steps_span_their_lanes(self):
+    def test_flow_puts_an_arrow_between_panels(self):
         s = self.site()
-        html = s.flow(self.flow(("A", "C"), ("C", "B"), ("B", "B")), "f")
+        html = s.flow(self.flow("AB", [{"text": "x", "both": True}]), "f")
         self.assertEqual(s.problems, [])
-        across, back, stay = html.split("<li ")[1:]
-        self.assertIn('class="right"', across)
-        self.assertIn("grid-column: 1 / 4; --span: 3", across)
-        self.assertIn("A → C", across)
-        self.assertEqual(across.count('class="pass"'), 1)
-        self.assertIn('class="left"', back)
-        self.assertIn("grid-column: 2 / 4; --span: 2", back)
-        self.assertNotIn('class="pass"', back)
-        self.assertIn('class="stay"', stay)
-        self.assertIn("grid-column: 2 / 3; --span: 1", stay)
+        self.assertLess(html.index("<h4>A</h4>"), html.index('class="arrow both"'))
+        self.assertLess(html.index('class="arrow both"'), html.index("<h4>B</h4>"))
 
-    def test_flow_refuses_an_unknown_lane(self):
+    def test_flow_needs_its_arrows_and_screenshots(self):
         s = self.site()
-        s.flow(self.flow(("A", "D")), "f")
-        self.assertEqual(s.problems, ["f.steps[0]: no lane 'D'"])
+        f = self.flow("ABC", [{"text": "x"}])
+        f["panels"][0]["shot"] = "shots/gone.png"
+        s.flow(f, "f")
+        self.assertEqual(s.problems, ["f: 3 panels need 2 arrows, not 1",
+                                      "f.panels[0]: dist/shots/gone.png is missing (make shots)"])
 
     def test_since_is_next_or_a_release(self):
         s = self.site()

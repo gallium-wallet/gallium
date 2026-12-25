@@ -63,81 +63,107 @@
   ],
 
   "separation": {
-    "title": "Three programs, kept apart",
-    "text": "A typical wallet is one program that goes online, keeps your keys and signs. Gallium splits that work between separate programs, each running on its own with only what its job needs. They talk to each other in messages of a fixed format, and anything malformed is refused.",
+    "title": "How it works: three programs, kept apart",
+    "text": "A typical wallet is one program that goes online, keeps your keys and signs. Gallium splits that up: the part that is online never gets your keys, and the part with your keys never goes online.",
     "source": "ARCHITECTURE.md#1. Processes",
+    "flows": [
+      {
+        "title": "Sending a payment",
+        "text": "With the keys on this computer.",
+        "source": "FEATURES.md#Signer (trusted side)",
+        "panels": [
+          {
+            "kind": "app",
+            "name": "Gallium",
+            "tag": "online, no keys",
+            "shot": "shots/send.png",
+            "text": "You fill in the payment."
+          },
+          {
+            "kind": "signer",
+            "name": "Gallium Signer",
+            "tag": "has the keys, offline",
+            "shot": "signer-shots/signer-hold.png",
+            "text": "It works out by itself where the coins go and shows you. You hold ✓ to sign."
+          },
+          {
+            "kind": "app",
+            "name": "Gallium",
+            "tag": "online, no keys",
+            "shot": "shots/history.png",
+            "text": "It sends the signed payment to the Bitcoin network."
+          }
+        ],
+        "arrows": [
+          { "text": "the payment, not signed yet" },
+          { "text": "the signed payment, never a key" }
+        ]
+      },
+      {
+        "title": "With a Trezor over Bluetooth",
+        "text": "The signer has no Bluetooth either. A third, small program does that, and what the signer and the Trezor say to each other is encrypted all the way: the two programs in between pass it on without being able to read it.",
+        "source": "ARCHITECTURE.md#1. Processes",
+        "panels": [
+          {
+            "kind": "signer",
+            "name": "Gallium Signer",
+            "tag": "checks the payment first",
+            "shot": "signer-shots/signer-bluetooth-4.png",
+            "text": "You check the payment here, then it goes to the Trezor."
+          },
+          {
+            "kind": "app",
+            "name": "Gallium",
+            "tag": "passes it on",
+            "shot": "shots/history.png",
+            "text": "Of all this, it sees only encrypted data."
+          },
+          {
+            "kind": "bluetooth",
+            "name": "Gallium Bluetooth",
+            "tag": "passes it on",
+            "shot": "signer-shots/bluetooth-connected-0.png",
+            "text": "The only one that uses Bluetooth. No keys, no internet."
+          },
+          {
+            "kind": "device",
+            "name": "Trezor Safe 7",
+            "tag": "has the keys",
+            "shot": "",
+            "text": "You check the payment again on its screen, and confirm there."
+          }
+        ],
+        "arrows": [
+          { "text": "encrypted", "both": true },
+          { "text": "encrypted", "both": true },
+          { "text": "encrypted", "both": true }
+        ]
+      }
+    ],
     "programs": [
       {
         "name": "Gallium",
-        "role": "The app you look at",
         "kind": "app",
-        "does": "Shows your history and balances, prepares payments, talks to Bitcoin servers.",
-        "has": "The internet, and your addresses and history. It is never sent a key or a password.",
-        "attacked": "The signer still checks every payment itself and signs only after you approve. But the app runs under your user account and could read the wallet files: those with a password stay encrypted, while the keys in a wallet without one are exposed.",
+        "has": ["Internet", "Your addresses and history"],
+        "not": ["Your keys", "Your passwords"],
+        "attacked": "The signer still shows where the coins really go, and signs only after you approve. But the app could read the wallet files on your disk: with a password they stay encrypted, without one the keys in them are exposed.",
         "source": "SECURITY.md#S1 — The main app is not kept out of the signer's files; encrypted ones stay sealed (high)"
       },
       {
         "name": "Gallium Signer",
-        "role": "The one with the keys",
         "kind": "signer",
-        "does": "Asks for your password, checks every payment, signs, and talks to hardware wallets.",
-        "has": "Your keys and wallet files, and no internet: it has no networking code, and macOS and Linux block it from opening internet connections or starting programs. Windows does not enforce this yet.",
-        "attacked": "The keys of unlocked wallets are in its memory, but it has no internet connection of its own to send them out. The gaps still open in its sandbox are listed under Security.",
+        "has": ["Your keys and passwords", "Hardware wallets"],
+        "not": ["Internet", "Starting other programs"],
+        "attacked": "The keys of unlocked wallets are in its memory, but it has no internet connection of its own to send them out. macOS and Linux enforce that, Windows not yet; the gaps still open are listed under Security.",
         "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"
       },
       {
         "name": "Gallium Bluetooth",
-        "role": "The messenger",
         "kind": "bluetooth",
-        "does": "Carries packets to and from a Trezor Safe 7. It runs only while Bluetooth is in use, and only on macOS.",
-        "has": "The Bluetooth radio. No keys, no internet, no access to your files, and it connects to no other type of device.",
-        "attacked": "It sees encrypted packets, when they pass, and the names of devices nearby. It can break the connection, but not read or change what the Trezor and the signer tell each other.",
+        "has": ["Bluetooth, on macOS only", "Runs only while it is needed"],
+        "not": ["Keys or internet", "Your files"],
+        "attacked": "It could break the connection and see the names of devices nearby, but not read or change what the Trezor and the signer tell each other.",
         "source": "ARCHITECTURE.md#What the trust model accepts"
-      }
-    ],
-    "flows": [
-      {
-        "title": "Sending a payment",
-        "text": "With the keys kept in Gallium Signer.",
-        "source": "FEATURES.md#Signer (trusted side)",
-        "lanes": [
-          { "name": "Bitcoin server", "kind": "outside" },
-          { "name": "Gallium", "kind": "app" },
-          { "name": "Gallium Signer", "kind": "signer" },
-          { "name": "You", "kind": "you" }
-        ],
-        "steps": [
-          { "from": "Bitcoin server", "to": "Gallium", "text": "Your history, which the app checks instead of trusting" },
-          { "from": "Gallium", "to": "Gallium", "text": "Prepares the payment, without any key" },
-          { "from": "Gallium", "to": "Gallium Signer", "text": "The unsigned payment" },
-          { "from": "Gallium Signer", "to": "Gallium Signer", "text": "Works out for itself what is paid, what comes back to you and the fee, and applies your limits" },
-          { "from": "Gallium Signer", "to": "You", "text": "Shows the payment in its own window" },
-          { "from": "You", "to": "Gallium Signer", "text": "You hold ✓ to sign" },
-          { "from": "Gallium Signer", "to": "Gallium", "text": "The signed payment. The keys stay behind" },
-          { "from": "Gallium", "to": "Bitcoin server", "text": "Sent to the Bitcoin network" }
-        ]
-      },
-      {
-        "title": "Signing on a Trezor over Bluetooth",
-        "text": "With the keys on a Trezor Safe 7. The signer may not start programs or use Bluetooth itself, so its packets travel through the other two, which cannot read them.",
-        "source": "ARCHITECTURE.md#1. Processes",
-        "lanes": [
-          { "name": "Gallium Signer", "kind": "signer" },
-          { "name": "Gallium", "kind": "app" },
-          { "name": "Gallium Bluetooth", "kind": "bluetooth" },
-          { "name": "Trezor Safe 7", "kind": "outside" }
-        ],
-        "steps": [
-          { "from": "Gallium", "to": "Gallium Signer", "text": "The unsigned payment" },
-          { "from": "Gallium Signer", "to": "Gallium Signer", "text": "Checks the payment and shows it to you first" },
-          { "from": "Gallium Signer", "to": "Gallium", "text": "Asks for Bluetooth" },
-          { "from": "Gallium", "to": "Gallium Bluetooth", "text": "Starts the Bluetooth program" },
-          { "from": "Gallium Signer", "to": "Trezor Safe 7", "text": "The payment, encrypted for the Trezor and passed on unread" },
-          { "from": "Trezor Safe 7", "to": "Trezor Safe 7", "text": "Shows the payment on its own screen. You confirm there" },
-          { "from": "Trezor Safe 7", "to": "Gallium Signer", "text": "The signature, encrypted for the signer" },
-          { "from": "Gallium Signer", "to": "Gallium Signer", "text": "Checks that it signs exactly the payment you reviewed" },
-          { "from": "Gallium Signer", "to": "Gallium", "text": "The signed payment, ready to send" }
-        ]
       }
     ]
   },

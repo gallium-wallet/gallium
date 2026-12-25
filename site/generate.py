@@ -280,17 +280,17 @@ class Site:
         return "".join(out)
 
     def separation(self):
-        """The programs, and what passes between them as sequence diagrams:
-        a step goes from one lane to another, or stays in one."""
+        """How it works: screenshots with what goes from one to the next,
+        then what each program has."""
         s = self.data.get("separation") or {}
         programs = []
         for i, p in enumerate(s.get("programs", [])):
             what = f"separation.programs[{i}]"
+            lines = [render("program-line.html", kind=k, mark=m, text=inline(t))
+                     for k, m in (("has", "✓"), ("not", "✕")) for t in p.get(k, [])]
             programs.append(render(
-                "program.html", kind=self.need(p, "kind", what),
-                name=self.need(p, "name", what), role=self.need(p, "role", what),
-                does=inline(self.need(p, "does", what)), has=inline(self.need(p, "has", what)),
-                attacked=inline(self.need(p, "attacked", what)),
+                "program.html", kind=self.need(p, "kind", what), name=self.need(p, "name", what),
+                lines="".join(lines), attacked=inline(self.need(p, "attacked", what)),
                 source=self.source_link(self.source(p, what))))
         flows = [self.flow(f, f"separation.flows[{i}]") for i, f in enumerate(s.get("flows", []))]
         return render("separation.html", title=self.need(s, "title", "separation"),
@@ -299,29 +299,31 @@ class Site:
                       programs="".join(programs), flows="".join(flows))
 
     def flow(self, f, what):
-        lanes = [self.need(l, "name", f"{what}.lanes[{i}]") for i, l in enumerate(f.get("lanes", []))]
-        steps = []
-        for i, s in enumerate(f.get("steps", [])):
-            where = f"{what}.steps[{i}]"
-            ends = [self.need(s, k, where) for k in ("from", "to")]
-            unknown = [e for e in ends if e not in lanes]
-            if unknown:
-                self.problems.append(f"{where}: no lane {unknown[0]!r}")
-                continue
-            a, b = (lanes.index(e) for e in ends)
-            steps.append(render(
-                "flow-step.html", number=i + 1, text=inline(self.need(s, "text", where)),
-                kind="stay" if a == b else "right" if a < b else "left",
-                through="pass-through" if abs(a - b) > 1 else "direct",
-                who=ends[0] if a == b else f"{ends[0]} → {ends[1]}",
-                first=min(a, b) + 1, end=max(a, b) + 2, span=abs(a - b) + 1,
-                # a dot on each lane the step only passes through
-                passes='<i class="pass"></i>' * (abs(a - b) - 1)))
+        """Panels in a row with an arrow between each two."""
+        panels, arrows = f.get("panels", []), f.get("arrows", [])
+        if len(arrows) != len(panels) - 1:
+            self.problems.append(f"{what}: {len(panels)} panels need {len(panels) - 1} arrows, not {len(arrows)}")
+        row = []
+        for i, p in enumerate(panels):
+            where = f"{what}.panels[{i}]"
+            name, kind, shot = (self.need(p, k, where) for k in ("name", "kind", "shot"))
+            if shot:
+                src = self.repo / "dist" / shot
+                if not src.is_file():
+                    self.problems.append(f"{where}: dist/{shot} is missing (make shots)")
+                self.copies.append((src, f"img/{src.name}"))
+                picture = render("panel-shot.html", src=f"img/{src.name}", name=name)
+            else:
+                picture = render("panel-device.html", name=name)
+            row.append(render("panel.html", kind=kind, name=name, tag=self.need(p, "tag", where),
+                              text=inline(self.need(p, "text", where)), picture=picture))
+            if i < len(arrows) and i < len(panels) - 1:
+                a = arrows[i]
+                row.append(render("arrow.html", kind="both" if a.get("both") else "one",
+                                  text=inline(self.need(a, "text", f"{what}.arrows[{i}]"))))
         return render("flow.html", title=self.need(f, "title", what),
-                      text=inline(self.need(f, "text", what)), count=len(lanes),
-                      lanes="".join(render("flow-lane.html", name=n, kind=self.need(l, "kind", what))
-                                    for n, l in zip(lanes, f.get("lanes", []))),
-                      steps="".join(steps), source=self.source_link(self.source(f, what)))
+                      text=inline(self.need(f, "text", what)), row="".join(row),
+                      source=self.source_link(self.source(f, what)))
 
     def shots(self):
         out, names = [], set()

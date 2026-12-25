@@ -84,44 +84,47 @@ article h3 { font-size: 1.1rem; }
 article h4 { font-size: 1.02rem; }
 .why { border-top: 3px solid var(--amber); }
 
-/* Separation: the programs, and what passes between them */
-.band.dark { background: var(--graphite); color: #e9e9ee; --app: #a99be8; --signer: var(--amber); --bluetooth: #6ea3f5; }
+/* How it works: screenshots with arrows between them */
+.band.dark { background: var(--graphite); color: #e9e9ee; }
 .dark .intro { color: #b4b7c3; }
 .dark .src { color: #9a9eab; }
 .dark .intro .src { margin: 0; }
-.programs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app { --tone: #a99be8; }
+.signer { --tone: var(--amber); }
+.bluetooth { --tone: #6ea3f5; }
+.device { --tone: #b4b7c3; }
+.flow-title { font-size: 1.35rem; margin: 56px 0 0.4em; }
+.flow { display: flex; align-items: stretch; gap: 10px; }
+.panel { flex: 1 1 0; min-width: 0; text-align: center; }
+.panel.app { flex-grow: 1.35; }
+.panel h4 { margin: 16px 0 2px; font-size: 1.05rem; }
+.panel p { margin: 6px auto 0; color: #d5d7df; font-size: 0.95rem; line-height: 1.45; max-width: 300px; }
+.panel .tag { margin: 0 auto; color: var(--tone); font-weight: 600; font-size: 0.88rem; }
+.picture { height: 280px; display: flex; align-items: center; justify-content: center; }
+/* The app's top left part, large enough to make out. */
+.app .crop { display: block; width: 100%; height: 230px; overflow: hidden; border-radius: 10px; text-align: left; }
+.app .crop img { width: 165%; }
+/* Only the device of the signer's opaque 800 × 1680 screenshot. */
+.signer .picture { overflow: hidden; align-items: flex-start; }
+.signer .picture img { width: 200px; margin-top: -10px; clip-path: inset(2.5% 7.75% 31.2% 7.75% round 8.5% / 4%); }
+.bluetooth .picture img { width: 100%; max-width: 280px; display: block; clip-path: inset(1% round 7% / 21%); }
+.hardware { width: 118px; height: 200px; border-radius: 20px; border: 2px solid #6d717d; background: #2b2e35; padding: 14px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #e9e9ee; font-weight: 600; box-shadow: inset 0 0 0 9px #1f2127; }
+.hardware b { width: 44px; height: 44px; line-height: 44px; border-radius: 50%; background: var(--green); color: #fff; font-size: 1.2rem; }
+.arrow { flex: 0 0 118px; height: 280px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; text-align: center; color: #fff; font-size: 0.9rem; line-height: 1.35; font-weight: 600; }
+.arrow svg { width: 100%; max-width: 120px; }
+.arrow .line { stroke: #fff; stroke-width: 4; }
+.arrow .head, .arrow .tail { fill: #fff; }
+.arrow.one .tail { display: none; }
+.programs { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; }
 .dark article.program { background: var(--graphite-2); border-color: #363a43; border-top: 3px solid var(--tone); }
-.app { --tone: var(--app); }
-.signer { --tone: var(--signer); }
-.bluetooth { --tone: var(--bluetooth); }
-.outside, .you { --tone: #8f93a0; }
-.program h3 { margin: 0; }
-.program .role { color: var(--tone); font-weight: 600; margin: 0 0 12px; }
-.program dt { color: #9a9eab; font-size: 0.82rem; font-weight: 600; margin-top: 12px; }
-.program dd { margin: 0; color: #d5d7df; }
-.flow { margin-top: 64px; }
-.flow h3 { font-size: 1.35rem; margin-bottom: 0.3em; }
-.flow .intro { margin: 0 0 24px; }
-.flow .lanes, .flow li { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); }
-.lane { justify-self: center; padding: 7px 18px; border: 1px solid var(--tone); border-radius: 999px; background: var(--graphite-2); font-weight: 600; font-size: 0.93rem; text-align: center; }
-/* One line down the middle of each lane. */
-.flow ol { list-style: none; margin: 0; padding: 18px 0 10px; background: linear-gradient(to right, transparent calc(50% - 1px), #3f434d calc(50% - 1px), #3f434d 50%, transparent 50%) 0 0 / calc(100% / var(--lanes)) 100%; }
-.flow li { padding: 9px 0; }
-.step { display: flex; flex-direction: column; }
-.who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.what { color: #d5d7df; font-size: 0.93rem; line-height: 1.45; text-align: center; }
-.what b { color: var(--amber); }
-/* From the middle of the first lane to the middle of the last. */
-.arrow { position: relative; height: 2px; margin: 6px calc(50% / var(--span)); background: #b4b7c3; display: flex; justify-content: space-evenly; align-items: center; }
-.arrow::after { content: ""; position: absolute; top: -4px; border: 5px solid transparent; }
-.right .arrow::after { right: 0; border-right-width: 0; border-left: 9px solid #b4b7c3; }
-.left .arrow::after { left: 0; border-left-width: 0; border-right: 9px solid #b4b7c3; }
-.pass { width: 11px; height: 11px; margin: 0 -5.5px; border-radius: 50%; border: 2px solid #b4b7c3; background: var(--graphite); }
-.right .what, .left .what { margin: 0 calc(50% / var(--span)); padding: 2px 12px; }
-/* Under a long arrow, the text covers the lines it crosses. */
-.pass-through .what { align-self: center; margin: 0; background: var(--graphite); }
-.stay .arrow { display: none; }
-.stay .what { align-self: center; max-width: 94%; padding: 8px 14px; background: var(--graphite-2); border: 1px solid #4a4e58; border-radius: 10px; }
+.program h4 { color: var(--tone); font-size: 1.1rem; }
+.program ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.program li { padding: 2px 0; }
+.program li b { display: inline-block; width: 1.3em; }
+.program .has b { color: #5fd08d; }
+.program .not b { color: #ff8478; }
+.program p { color: #b4b7c3; font-size: 0.93rem; }
+.program p strong { color: #e9e9ee; }
 
 /* Gallery */
 .gallery { display: grid; gap: 22px; grid-template-columns: repeat(6, 1fr); }
@@ -214,10 +217,13 @@ footer .small { font-size: 0.85rem; color: #7e8290; }
   .shot.signer { grid-column: span 1; }
   .links a:not(.button) { display: none; }
   .steps, .platforms, .programs { grid-template-columns: 1fr; }
-  /* The diagrams become lists that name both ends of each step. */
-  .flow .lanes, .flow .arrow { display: none; }
-  .flow ol { background: none; padding: 0; }
-  .flow li { display: block; padding: 12px 0; border-top: 1px solid #363a43; }
-  .who { position: static; width: auto; height: auto; clip-path: none; color: var(--amber); font-size: 0.88rem; font-weight: 600; }
-  .right .what, .left .what, .stay .what, .pass-through .what { margin: 0; padding: 0; max-width: none; align-self: auto; text-align: left; background: none; border: none; }
+  /* The pictures go below each other, the arrows point down. */
+  .flow { flex-direction: column; align-items: center; }
+  .panel { width: 100%; }
+  .app .picture { height: auto; }
+  .app .crop { height: auto; aspect-ratio: 16 / 10; }
+  .bluetooth .picture { height: auto; }
+  .hardware { margin: 0 auto; }
+  .arrow { flex: none; height: auto; width: 240px; padding: 10px 0; }
+  .arrow svg { width: 64px; height: 64px; transform: rotate(90deg); }
 }

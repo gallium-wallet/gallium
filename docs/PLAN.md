@@ -10,6 +10,11 @@ here.
 
 The fixes are in; left: run the app on Windows.
 
+## Reading more accounts (agreed 2026-12-25)
+
+The wizard's button for the next accounts is always there after a lookup,
+not only when the last account has history.
+
 ## Bluetooth hardware wallets (agreed 2026-12-24)
 
 The Trezor Safe 7 over Bluetooth, on macOS first. A program of its own,

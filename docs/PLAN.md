@@ -52,11 +52,3 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
-
-## Screen readers and keyboard, basic use (agreed 2026-12-25)
-
-Built (`FEATURES.md`, "History and display" and "Signer (trusted side)").
-Left: the author tries it with VoiceOver: open, receive, send, sign.
-
-Not in this step: a text version of the flow view and the chart, Windows and
-Linux screen readers, speed with very long lists.

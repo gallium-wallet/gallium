@@ -116,3 +116,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-23 | 4636243 | macOS: a new key in a wallet of private keys, its address listed | works |
 | 2026-12-23 | 30f9ac3 | macOS: a wallet made from a new seed; a seed imported and a message signed with its wallet; a wallet with its seed in a key file closed, opened and signed with; a multisig of the same seeds made; each closed and opened several times | works |
 | 2026-12-23 | 2e8f5f0 | macOS: a multisig made with "+ Existing wallet" from two open wallets (one's seed in a key file): the same addresses as the multisig made from their seeds before; the message window empty after closing it | works |
+| 2026-12-25 | 4efb1dc | macOS with VoiceOver: a wallet opened, receiving, sending, signing | works; after the signer closed, the app had no focus until Cmd-Tab |

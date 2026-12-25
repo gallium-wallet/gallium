@@ -10,6 +10,11 @@ here.
 
 The fixes are in; left: run the app on Windows.
 
+## The rest of the Bitcoin audit (agreed 2026-12-25)
+
+What is left in `BITCOIN.md`: B4, B5, B8, B9, B13, B16, B18, B19, B20.
+B17 (Electrum's paths) is not an issue of this wallet: dropped.
+
 ## Bluetooth hardware wallets (agreed 2026-12-24)
 
 The Trezor Safe 7 over Bluetooth, on macOS first. A program of its own,

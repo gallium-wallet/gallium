@@ -574,6 +574,9 @@ export component WalletWizard inherits Window {
     callback ms-paste(string);
     callback copy-descriptor();
     callback toggle-account(int);
+    // The last account of a type has history: reading the next ones.
+    in property <bool> more-accounts;
+    callback read-more-accounts();
     callback other-path-edited();
     callback finish();
     callback dismiss();
@@ -617,7 +620,7 @@ export component WalletWizard inherits Window {
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
     // Devices whose accounts the signer reads so far.
-    property <bool> device-reads: root.device >= 1 && root.device <= 5;
+    property <bool> device-reads: root.device >= 1 && root.device <= 6;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 || root.source == 8 ? root.wallets.length > 0 : true)
         : root.page == 3 ? root.ms-ready
@@ -1547,8 +1550,16 @@ export component WalletWizard inherits Window {
                     if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                     Text {
                         text: root.scan-status;
-                        color: root.scanning ? Theme.warning : Theme.muted;
+                        color: root.scanning || root.more-accounts ? Theme.warning : Theme.muted;
                         wrap: word-wrap;
+                    }
+                    if root.more-accounts: HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.source == 2 ? "Read the next accounts from the device" : "Look for the next accounts";
+                            enabled: !root.scanning;
+                            clicked => { root.read-more-accounts(); }
+                        }
                     }
                     for a[i] in root.found: HorizontalLayout {
                         spacing: Theme.s2;
@@ -1572,7 +1583,7 @@ export component WalletWizard inherits Window {
                             edited => { root.other-path-edited(); }
                         }
                     }
-                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Accounts 1 to 4 of a type are looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
+                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Each type's next account is looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
                 }
 
                 // ---- finish

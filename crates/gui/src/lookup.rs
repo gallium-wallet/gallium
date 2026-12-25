@@ -5,7 +5,8 @@
 //! The signer sends the extended public keys of accounts 0 to 4 of every
 //! script type. Account 0 of each type is looked up first (its first 20
 //! receive and 20 change addresses); account n+1 only when account n has
-//! history. What the server says is unverified: it only decides which
+//! history (BIP44). When the last one has, the app asks the signer for the
+//! next ones ([`missing`]) and looks those up. What the server says is unverified: it only decides which
 //! boxes start ticked.
 
 use std::str::FromStr;
@@ -109,6 +110,100 @@ pub fn found(keys: Vec<AccountKey>) -> Vec<Found> {
         .collect()
 }
 
+/// How many accounts of a type are asked for at once when the ones so far
+/// all have history.
+const MORE: u32 = 5;
+/// Account number the search stops at, whatever the server says: it could
+/// claim history without end.
+pub const LAST: u32 = 100;
+
+/// The accounts to look at next: those after each type's last known one, if
+/// that has history. Empty: every type ended with an unused account (or at
+/// [`LAST`], or has just one).
+pub fn missing(found: &[Found]) -> Vec<AccountSpec> {
+    let mut out = Vec::new();
+    for f in found {
+        let next = f.key.account.saturating_add(1);
+        if !f.used()
+            || f.single.is_some()
+            || f.key.old_mpk.is_some()
+            || next >= LAST
+            || found
+                .iter()
+                .any(|o| o.script == f.script && o.key.account == next)
+        {
+            continue;
+        }
+        out.extend((next..(next + MORE).min(LAST)).map(|account| AccountSpec {
+            script_type: f.key.script_type.clone(),
+            account,
+            path: None,
+        }));
+    }
+    out
+}
+
+/// Whether the search ended at [`LAST`], with history to the end.
+pub fn stopped(found: &[Found]) -> bool {
+    found.iter().any(|f| f.used() && f.key.account + 1 >= LAST)
+}
+
+/// Adds the accounts the signer sent for `asked`: the first one of each type
+/// is looked up next. Returns whether there is one.
+pub fn add(found: &mut Vec<Found>, asked: &[AccountSpec], keys: Vec<AccountKey>) -> bool {
+    let mut any = false;
+    for key in keys {
+        let known = |n: u32, found: &[Found]| {
+            found
+                .iter()
+                .position(|f| f.key.script_type == key.script_type && f.key.account == n)
+        };
+        let wanted = asked
+            .iter()
+            .any(|a| a.script_type == key.script_type && a.account == key.account);
+        let (Some(script), true, None) = (
+            ScriptType::parse(&key.script_type),
+            wanted,
+            known(key.account, found),
+        ) else {
+            continue;
+        };
+        let next = key
+            .account
+            .checked_sub(1)
+            .and_then(|n| known(n, found))
+            .is_some_and(|i| found[i].used());
+        any |= next;
+        found.push(Found {
+            script,
+            look: if next { Look::Pending } else { Look::Skipped },
+            checked: false,
+            single: None,
+            key,
+        });
+    }
+    // Shown type by type, in order.
+    let types: Vec<ScriptType> = found.iter().fold(Vec::new(), |mut t, f| {
+        if !t.contains(&f.script) {
+            t.push(f.script);
+        }
+        t
+    });
+    found.sort_by_key(|f| (types.iter().position(|t| *t == f.script), f.key.account));
+    any
+}
+
+/// How many entries were looked up, and how many of them have history.
+pub fn counts(found: &[Found]) -> (usize, usize) {
+    (
+        found
+            .iter()
+            .filter(|f| matches!(f.look, Look::Done { .. }))
+            .count(),
+        found.iter().filter(|f| f.used()).count(),
+    )
+}
+
 /// Kept private keys, each in every script type it can have (an
 /// uncompressed key: legacy only), none looked up yet.
 pub fn found_keys(keys: &[HeldKey]) -> Vec<Found> {
@@ -160,12 +255,16 @@ pub fn key_specs(found: &[Found]) -> Vec<KeySpec> {
 }
 
 /// Nothing to look up with (demo, no server): every account is
-/// "not looked up", and the default is ticked.
+/// "not looked up", and the default is ticked. After a first lookup its
+/// results and the ticks stay.
 pub fn skip_all(found: &mut [Found]) {
-    for f in found.iter_mut() {
+    let first = counts(found).0 == 0;
+    for f in found.iter_mut().filter(|f| f.look == Look::Pending) {
         f.look = Look::Skipped;
     }
-    default_ticks(found);
+    if first {
+        default_ticks(found);
+    }
 }
 
 /// Ticks the used accounts; with none, Native SegWit account 0 (or the
@@ -324,7 +423,9 @@ pub fn start_balances(
 fn run(target: &Target, chain: Chain, found: &[Found]) -> Result<Vec<Result1>, String> {
     let keys: Vec<&AccountKey> = found.iter().map(|f| &f.key).collect();
     let mut out = Vec::new();
-    let mut round: Vec<usize> = (0..keys.len()).filter(|&i| keys[i].account == 0).collect();
+    let mut round: Vec<usize> = (0..keys.len())
+        .filter(|&i| found[i].look == Look::Pending)
+        .collect();
     while !round.is_empty() {
         let mut all = Vec::new();
         let mut spans = Vec::new();
@@ -357,6 +458,18 @@ fn run(target: &Target, chain: Chain, found: &[Found]) -> Result<Vec<Result1>, S
         round = next;
     }
     Ok(out)
+}
+
+/// Applies the lookup of accounts added later ([`add`]) and ticks the used
+/// ones; the others stay as they are.
+pub fn apply_more(found: &mut [Found], results: &[Result1]) {
+    for &(i, txs, balance) in results {
+        if let Some(f) = found.get_mut(i) {
+            f.look = Look::Done { txs, balance };
+            f.checked = txs > 0;
+        }
+    }
+    skip_all(found);
 }
 
 /// Applies a finished lookup and ticks the used accounts.
@@ -518,6 +631,74 @@ mod tests {
             summary(&f, " m/84'/0'/9' "),
             "Native SegWit #1, Nested SegWit, m/84'/0'/9'"
         );
+    }
+
+    /// Accounts go on until one without history, at most to [`LAST`].
+    #[test]
+    fn looks_past_the_first_accounts() {
+        let mut f = found(
+            (0..5)
+                .map(|n| key("segwit", n))
+                .chain([key("nested", 0)])
+                .collect(),
+        );
+        apply(&mut f, &[(0, 1, 0), (1, 1, 0), (5, 0, 0)]);
+        assert!(missing(&f).is_empty());
+        apply(
+            &mut f,
+            &[
+                (0, 1, 0),
+                (1, 1, 0),
+                (2, 1, 0),
+                (3, 1, 0),
+                (4, 1, 9),
+                (5, 0, 0),
+            ],
+        );
+        let asked = missing(&f);
+        let numbers: Vec<u32> = asked.iter().map(|a| a.account).collect();
+        assert_eq!(numbers, [5, 6, 7, 8, 9]);
+        assert!(asked.iter().all(|a| a.script_type == "segwit"));
+        // The user unticks one meanwhile: it stays so.
+        f[0].checked = false;
+        // Nothing that was not asked for is added.
+        assert!(!add(
+            &mut f,
+            &asked,
+            vec![key("segwit", 20), key("taproot", 5), key("segwit", 0)]
+        ));
+        assert_eq!(f.len(), 6);
+        assert!(add(
+            &mut f,
+            &asked,
+            (5..10).map(|n| key("segwit", n)).collect()
+        ));
+        let order: Vec<u32> = f.iter().map(|f| f.key.account).collect();
+        assert_eq!(order, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]);
+        let pending: Vec<usize> = (0..f.len())
+            .filter(|&i| f[i].look == Look::Pending)
+            .collect();
+        assert_eq!(pending, [5]);
+        apply_more(&mut f, &[(5, 2, 7), (6, 0, 0)]);
+        assert!(missing(&f).is_empty() && !stopped(&f));
+        assert_eq!(counts(&f), (8, 6));
+        assert!(!f[0].checked && f[4].checked && f[5].checked && !f[6].checked);
+        // A failed further lookup keeps what the first one found.
+        skip_all(&mut f);
+        assert_eq!(counts(&f), (8, 6));
+        assert!(!f[0].checked && f[5].checked);
+        // A server that claims history without end.
+        let mut f = found(vec![key("segwit", 0)]);
+        apply(&mut f, &[(0, 1, 0)]);
+        while !missing(&f).is_empty() {
+            let asked = missing(&f);
+            let keys = asked.iter().map(|a| key("segwit", a.account)).collect();
+            assert!(add(&mut f, &asked, keys));
+            let all: Vec<Result1> = (0..f.len()).map(|i| (i, 1, 0)).collect();
+            apply_more(&mut f, &all);
+        }
+        assert_eq!(f.len(), LAST as usize);
+        assert!(stopped(&f));
     }
 
     #[test]

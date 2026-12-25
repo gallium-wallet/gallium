@@ -343,6 +343,17 @@ fn parse_watch(items: &[String], chain: Chain) -> Result<(Vec<WatchItem>, Vec<St
     Ok((ok, errors))
 }
 
+/// The way the user chose to connect `device`.
+fn hw_via(device: &str, via: Option<gallium_pipe::Via>) -> Result<Option<gallium_hw::Via>, String> {
+    if via.is_some() && device != "trezor" {
+        return Err("only a Trezor is connected in more than one way".into());
+    }
+    Ok(via.map(|v| match v {
+        gallium_pipe::Via::Usb => gallium_hw::Via::Usb,
+        gallium_pipe::Via::Bluetooth => gallium_hw::Via::Bluetooth,
+    }))
+}
+
 /// "2 accounts, 5 addresses".
 fn count_items(items: &[WatchItem]) -> String {
     let accts = items
@@ -1110,7 +1121,8 @@ impl Device {
                 | Request::WalletSeed { .. }
                 | Request::TestSigning { .. }
                 | Request::SetSwitch { on: true, .. }
-        );
+        ) || matches!(&call.req, Request::ReadAccounts { seed, .. }
+            if self.held_seed(*seed).is_ok_and(|h| h.device.is_some()));
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
             self.phrase_intro = false;
@@ -1282,6 +1294,11 @@ impl Device {
                 network,
                 dust,
             } => self.create_empty_keys(id, name, &network, dust),
+            Request::ReadAccounts {
+                seed,
+                accounts,
+                via,
+            } => self.read_accounts(id, seed, &accounts, via),
             Request::SeedKey { seed, path } => self.held_seed(seed).and_then(|h| {
                 let key = h.key_at(&path)?;
                 self.reply(id, Response::SeedKey { key });
@@ -5690,13 +5707,7 @@ private keys.",
         network: &str,
         via: Option<gallium_pipe::Via>,
     ) -> Result<(), String> {
-        if via.is_some() && device != "trezor" {
-            return Err("only a Trezor is connected in more than one way".into());
-        }
-        let via = via.map(|v| match v {
-            gallium_pipe::Via::Usb => gallium_hw::Via::Usb,
-            gallium_pipe::Via::Bluetooth => gallium_hw::Via::Bluetooth,
-        });
+        let via = hw_via(device, via)?;
         let chain = Chain::parse(network).ok_or("unknown network")?;
         self.room_to_hold()?;
         crate::hw::check_on(device)?;
@@ -5726,6 +5737,60 @@ private keys.",
                     d.device_read(call, id, name, accounts, chain, &update_note(&*driver))
                 }
                 Err(e) => d.finish(call, hw_failed(name, e), None),
+            },
+        );
+        Ok(())
+    }
+
+    /// More accounts of a kept seed: at once, or read from its hardware
+    /// wallet and kept with the others.
+    fn read_accounts(
+        &mut self,
+        call: u64,
+        seed: SeedId,
+        specs: &[AccountSpec],
+        via: Option<gallium_pipe::Via>,
+    ) -> Result<(), String> {
+        let held = self.free_seed(seed)?;
+        let wanted = wallets::wanted_accounts(specs)?;
+        let Some(dev) = &held.device else {
+            let accounts = held.accounts_at(&wanted)?;
+            self.reply(call, Response::Accounts { accounts });
+            return Ok(());
+        };
+        let via = hw_via(&dev.id, via)?;
+        crate::hw::check_on(&dev.id)?;
+        if gallium_hw_qr::profile(&dev.id).is_some() {
+            return Err("export more accounts on the device and scan them".into());
+        }
+        let driver = crate::hw::driver(&dev.id).ok_or(format!("unknown device {:?}", dev.id))?;
+        let name = driver.name();
+        let net = held.chain.network();
+        let fp =
+            bitcoin::bip32::Fingerprint::from_str(&held.fingerprint).map_err(|e| e.to_string())?;
+        self.on_device_via(
+            call,
+            driver,
+            Some(fp),
+            via,
+            "Confirm on the device\nif it asks.".into(),
+            move |dr, ui| dr.accounts(net, &wanted, ui),
+            move |d, call, r| {
+                let kept = r.map_err(|e| hw_failed(name, e)).and_then(|accounts| {
+                    d.held
+                        .iter_mut()
+                        .find(|(id, _)| *id == seed)
+                        .ok_or("the signer no longer has these accounts: read them again".into())
+                        .and_then(|(_, h)| h.add_device_accounts(accounts))
+                        .map_err(failed)
+                });
+                match kept {
+                    Ok(accounts) => {
+                        let page = result(true, &format!("{} more read.", accounts.len()));
+                        d.finish(call, Response::Accounts { accounts }, Some(page))
+                    }
+                    Err(e) => d.finish(call, e, None),
+                }
             },
         );
         Ok(())

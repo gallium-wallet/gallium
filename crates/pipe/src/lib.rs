@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -62,6 +62,9 @@ pub const MAX_HELD: usize = 16;
 
 /// Most keys in one [`Request::EnterKeys`].
 pub const MAX_KEYS: usize = 100;
+
+/// Most accounts in one [`Request::ReadAccounts`].
+pub const MAX_READ_ACCOUNTS: usize = 40;
 
 /// Most accounts in one [`Request::CreateFromSeed`].
 pub const MAX_ACCOUNTS: usize = 32;
@@ -311,6 +314,17 @@ pub enum Request {
     DeviceAccounts {
         device: String,
         network: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via: Option<Via>,
+    },
+    /// More standard accounts (no `path`) of a kept seed, answered with
+    /// [`Response::Accounts`]: the ones after those in
+    /// [`Response::SeedReady`], when the last of them has history. *Device*
+    /// for a hardware wallet's: it is read again, `via` as in
+    /// [`Request::DeviceAccounts`].
+    ReadAccounts {
+        seed: SeedId,
+        accounts: Vec<AccountSpec>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via: Option<Via>,
     },
@@ -656,6 +670,11 @@ pub enum Response {
         /// made from it has only that one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         electrum: Option<String>,
+    },
+    /// The accounts asked for with [`Request::ReadAccounts`]; a hardware
+    /// wallet leaves out the types it does not do.
+    Accounts {
+        accounts: Vec<AccountKey>,
     },
     /// Keys are kept on the signer as `seed`.
     KeysReady {

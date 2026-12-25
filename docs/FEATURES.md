@@ -61,7 +61,11 @@ SegWit.
   BIP86 (`bc1p…`). The app looks them up on the first server
   (`electrum::look_up`: its own connection and Tor circuit; 20 receive +
   20 change addresses; account n+1 only if n has history) and ticks the
-  used ones. Another path can be added as typed. Counts and balances are
+  used ones. While a type's last account has history, the app asks the
+  signer for five more (`ReadAccounts`) and looks those up, up to number
+  99, and says so if it stops there or cannot go on. A USB, Bluetooth or
+  NFC device is read again for them at the click of a button, and must be
+  the same wallet; a QR device has to export them. Another path can be added as typed. Counts and balances are
   the server's word, used only for the ticks. *New*: `NewSeed` → the
   signer collects randomness (200 mouse samples over a pad, 40 keys, each
   event with its nanosecond time hashed into a pool) and mixes it with 32

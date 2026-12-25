@@ -71,6 +71,11 @@ pub enum Purpose {
         types: Vec<ScriptType>,
         compartment: u32,
     },
+    /// More accounts of the wizard's seed, to look up.
+    MoreAccounts {
+        seed: gallium_pipe::SeedId,
+        asked: Vec<gallium_pipe::AccountSpec>,
+    },
     /// A new key (Receive, wallet of private keys): shown once added.
     NewKey {
         file: String,

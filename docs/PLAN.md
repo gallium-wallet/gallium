@@ -14,7 +14,6 @@ The fixes are in; left: run the app on Windows.
 
 From `BITCOIN.md`; what Gallium cannot read exactly it refuses, saying why.
 
-- **B6**: accounts past the fifth are looked for.
 - **B7**: the script type of a custom path is not guessed.
 
 ## Bluetooth hardware wallets (agreed 2026-12-24)

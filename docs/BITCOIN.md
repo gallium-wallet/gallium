@@ -26,7 +26,6 @@ real device was used.
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
 | B4 | Signed payments copied but never sent use up change addresses | low |
 | B5 | A payment given up after a server did not answer is not recorded | low |
-| B6 | Accounts from number 5 on are not looked for | medium |
 | B7 | Custom paths: script type guessed, hardening not checked | medium |
 | B8 | Immature coinbase coins are spent | low |
 | B9 | Transactions above the standard weight | low |
@@ -53,17 +52,6 @@ real device was used.
   in eight, for the next change to be past the gap limit.
 - **Consequence**: change sent there is not found by itself when the seed
   is restored with a gap limit of 20.
-
-### B6 — Accounts from number 5 on are not looked for (medium)
-
-- **Source**: `crates/signer/src/device.rs` (`LOOKUP_ACCOUNTS` = 5);
-  `crates/gui/src/lookup.rs`.
-- **Rule**: BIP44, "Account discovery": go on until an account without
-  history.
-- **Finding**: the signer sends accounts 0 to 4 of each type. When all
-  five have history the search stops there and does not say so.
-- **Consequence**: a restored wallet with more accounts shows too small a
-  balance; the user must know to add the others.
 
 ### B7 — Custom paths: script type guessed, hardening not checked (medium)
 

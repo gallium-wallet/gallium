@@ -762,22 +762,36 @@ impl HeldSeed {
         }
     }
 
+    /// More accounts read from the same device, kept with the others: all
+    /// of the wallet the first ones are from. Returns them for the app.
+    pub fn add_device_accounts(
+        &mut self,
+        accounts: Vec<gallium_core::device::Account>,
+    ) -> Result<Vec<gallium_pipe::AccountKey>, String> {
+        let d = self.device.as_mut().ok_or("not a hardware wallet")?;
+        if accounts
+            .iter()
+            .any(|a| a.key.fingerprint.to_string() != self.fingerprint)
+        {
+            return Err("this is another device, or another passphrase: \
+                        connect the one the first accounts are from"
+                .into());
+        }
+        let keys = account_list(&accounts);
+        for a in accounts {
+            if !d.accounts.iter().any(|o| o.key.path == a.key.path) {
+                d.accounts.push(a);
+            }
+        }
+        Ok(keys)
+    }
+
     /// The device's accounts in the form the app looks up.
     pub fn device_keys(&self) -> Vec<gallium_pipe::AccountKey> {
-        let Some(d) = &self.device else {
-            return Vec::new();
-        };
-        d.accounts
-            .iter()
-            .map(|a| gallium_pipe::AccountKey {
-                script_type: a.script_type.short().into(),
-                account: a.number(),
-                path: a.key.path.to_string(),
-                xpub: a.key.xpub.to_string(),
-                fingerprint: a.key.fingerprint.to_string(),
-                old_mpk: None,
-            })
-            .collect()
+        self.device
+            .as_ref()
+            .map(|d| account_list(&d.accounts))
+            .unwrap_or_default()
     }
 
     /// The wallet a hardware wallet's chosen accounts make: watched here,
@@ -916,33 +930,83 @@ impl HeldSeed {
     /// The standard accounts 0..`per_type` of every script type, for the
     /// main app to look up on the server.
     pub fn account_keys(&self, per_type: u32) -> Result<Vec<gallium_pipe::AccountKey>, String> {
+        let wanted: Vec<(ScriptType, u32)> = ScriptType::ALL
+            .into_iter()
+            .flat_map(|t| (0..per_type).map(move |n| (t, n)))
+            .collect();
+        self.accounts_at(&wanted)
+    }
+
+    /// The standard accounts `wanted` (type, number) of a BIP32 seed.
+    pub fn accounts_at(
+        &self,
+        wanted: &[(ScriptType, u32)],
+    ) -> Result<Vec<gallium_pipe::AccountKey>, String> {
         use bitcoin::bip32::{ChildNumber, DerivationPath, Xpub};
+        if self.seed_type.is_some() {
+            return Err("an Electrum seed has one account".into());
+        }
         let secrets = self.secrets()?;
         let master = secrets.master.as_ref().ok_or("no master key")?;
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let h = |i| ChildNumber::from_hardened_idx(i).map_err(err);
-        let mut out = Vec::new();
-        for t in ScriptType::ALL {
-            for account in 0..per_type {
+        wanted
+            .iter()
+            .map(|&(t, account)| {
                 let path = DerivationPath::from(vec![
                     h(t.purpose())?,
                     h(self.chain.coin_type())?,
                     h(account)?,
                 ]);
                 let xprv = derive_key(&secp, master, &path).map_err(err)?;
-                let xpub = Xpub::from_priv(&secp, &xprv);
-                out.push(gallium_pipe::AccountKey {
+                Ok(gallium_pipe::AccountKey {
                     script_type: t.short().into(),
                     account,
                     path: path.to_string(),
-                    xpub: xpub.to_string(),
+                    xpub: Xpub::from_priv(&secp, &xprv).to_string(),
                     fingerprint: self.fingerprint.clone(),
                     old_mpk: None,
-                });
-            }
-        }
-        Ok(out)
+                })
+            })
+            .collect()
     }
+}
+
+/// Accounts in the form the app looks up.
+fn account_list(accounts: &[gallium_core::device::Account]) -> Vec<gallium_pipe::AccountKey> {
+    accounts
+        .iter()
+        .map(|a| gallium_pipe::AccountKey {
+            script_type: a.script_type.short().into(),
+            account: a.number(),
+            path: a.key.path.to_string(),
+            xpub: a.key.xpub.to_string(),
+            fingerprint: a.key.fingerprint.to_string(),
+            old_mpk: None,
+        })
+        .collect()
+}
+
+/// The accounts of a [`gallium_pipe::Request::ReadAccounts`]: standard,
+/// single-key ones.
+pub fn wanted_accounts(
+    specs: &[gallium_pipe::AccountSpec],
+) -> Result<Vec<(ScriptType, u32)>, String> {
+    let max = gallium_pipe::MAX_READ_ACCOUNTS;
+    if specs.is_empty() || specs.len() > max {
+        return Err(format!("read 1 to {max} accounts at a time"));
+    }
+    specs
+        .iter()
+        .map(|s| {
+            let t = ScriptType::parse_single(&s.script_type)
+                .ok_or_else(|| format!("unknown script type {}", s.script_type))?;
+            if s.path.is_some() || s.account >= 1 << 31 {
+                return Err("only standard accounts".to_string());
+            }
+            Ok((t, s.account))
+        })
+        .collect()
 }
 
 /// A derivation path as typed: `m/84'/0'/0'` or `84h/0h/0h`. Returns it
@@ -1947,6 +2011,68 @@ mod tests {
         for bad in ["", " x", "x ", "a\nb", &"x".repeat(65)] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// Accounts past the first ones: from a seed as its wallet has them,
+    /// from a device only if it is the same one.
+    #[test]
+    fn more_accounts() {
+        let m = bip39::Mnemonic::parse(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        )
+        .unwrap();
+        let held = HeldSeed::new(&m, "", Chain::Mainnet).unwrap();
+        let spec = |n: u32, path: Option<&str>| gallium_pipe::AccountSpec {
+            script_type: "segwit".into(),
+            account: n,
+            path: path.map(String::from),
+        };
+        let wanted = wanted_accounts(&[spec(7, None)]).unwrap();
+        let more = held.accounts_at(&wanted).unwrap();
+        assert_eq!(more, vec![held.account_keys(8).unwrap()[7].clone()]);
+        let w = seed_wallet(
+            "w",
+            Chain::Mainnet,
+            &held.secrets().unwrap(),
+            &[spec(7, None)],
+        );
+        let w = w.unwrap();
+        let gallium_core::keys::KeychainKind::Account { xpub, .. } = &w.keychains()[0].kind else {
+            panic!("an account");
+        };
+        assert_eq!(xpub.to_string(), more[0].xpub);
+        assert!(wanted_accounts(&[]).is_err());
+        assert!(wanted_accounts(&[spec(0, Some("m/0'"))]).is_err());
+        assert!(wanted_accounts(&[spec(1 << 31, None)]).is_err());
+        assert!(wanted_accounts(&vec![spec(0, None); 41]).is_err());
+
+        let accounts = |h: &HeldSeed, n: u32| -> Vec<gallium_core::device::Account> {
+            h.accounts_at(&[(ScriptType::P2wpkh, n)])
+                .unwrap()
+                .iter()
+                .map(|k| gallium_core::device::Account {
+                    script_type: ScriptType::P2wpkh,
+                    key: gallium_core::device::AccountXpub {
+                        fingerprint: k.fingerprint.parse().unwrap(),
+                        path: k.path.parse().unwrap(),
+                        xpub: k.xpub.parse().unwrap(),
+                    },
+                })
+                .collect()
+        };
+        let mut dev = HeldSeed::from_device("ledger", accounts(&held, 0), Chain::Mainnet, false);
+        assert!(dev.device_wallet("w", &[spec(5, None)]).is_err());
+        for _ in 0..2 {
+            assert_eq!(
+                dev.add_device_accounts(accounts(&held, 5)).unwrap().len(),
+                1
+            );
+            assert_eq!(dev.device_keys().len(), 2);
+        }
+        assert!(dev.device_wallet("w", &[spec(5, None)]).is_ok());
+        let other = HeldSeed::new(&m, "other", Chain::Mainnet).unwrap();
+        assert!(dev.add_device_accounts(accounts(&other, 6)).is_err());
+        assert_eq!(dev.device_keys().len(), 2);
     }
 
     #[test]

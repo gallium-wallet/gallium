@@ -700,6 +700,13 @@ fn device_keys(w: &Wallet) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Said when only the first accounts could be looked up.
+fn further_failed(e: &str) -> String {
+    format!(
+        "The last account of a type has history, but the ones after it could not be looked up: {e}. There may be more accounts than these."
+    )
+}
+
 /// The review dialog's button for a key holder's label.
 fn sign_button(label: &str) -> String {
     if label.starts_with("key file") {
@@ -778,6 +785,8 @@ pub struct App {
     /// Which entry of `found` each row of the wizard's list is.
     found_rows: Vec<usize>,
     lookup_rx: Option<Receiver<Result<Vec<lookup::Result1>, String>>>,
+    /// How the wizard's Trezor was connected, for reading it again.
+    wiz_via: Option<Via>,
     /// The multisig keys in the wizard.
     ms: Vec<MsRow>,
     /// The multisig's threshold follows the number of keys (a majority)
@@ -915,6 +924,7 @@ pub fn start(
             found: Vec::new(),
             found_rows: Vec::new(),
             lookup_rx: None,
+            wiz_via: None,
             ms: Vec::new(),
             ms_threshold_auto: true,
             sweep_rx: None,
@@ -2075,6 +2085,9 @@ impl App {
                 accounts,
                 electrum.as_deref(),
             ),
+            (Purpose::MoreAccounts { seed, asked }, Response::Accounts { accounts }) => {
+                self.more_accounts(seed, &asked, accounts)
+            }
             (
                 Purpose::CreateSeed,
                 Response::Opened {
@@ -2152,6 +2165,7 @@ impl App {
                             d.set_seed_status(e.into());
                         }
                     }
+                    Purpose::MoreAccounts { seed, .. } => self.more_accounts_failed(seed, &e),
                     Purpose::CreateSeed | Purpose::SweepSign => {
                         self.sweep = None;
                         if let Some(d) = &self.wizard {
@@ -5159,6 +5173,7 @@ impl App {
         }));
         d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
         d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
+        d.on_read_more_accounts(with_app!(self.me, |a| a.read_more_accounts()));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
         d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
@@ -5320,6 +5335,7 @@ impl App {
         self.wiz_electrum = false;
         if let Some(d) = &self.wizard {
             d.set_electrum_seed(false);
+            d.set_more_accounts(false);
         }
         self.found.clear();
         self.lookup_rx = None;
@@ -5500,6 +5516,7 @@ impl App {
         };
         let chain = Self::wizard_chain(&d);
         self.wizard_reset_seed();
+        self.wiz_via = via;
         d.set_seed_busy(true);
         d.set_seed_ok(false);
         d.set_seed_status("".into());
@@ -5736,6 +5753,7 @@ impl App {
         match self.wizard_target(chain) {
             Ok(t) => {
                 d.set_scanning(true);
+                d.set_more_accounts(false);
                 d.set_scan_status(format!("Looking up on {}:{}…", t.host, t.port).into());
                 self.lookup_rx = Some(lookup::start(t, chain, self.found.clone()));
             }
@@ -5845,28 +5863,122 @@ impl App {
         } else {
             "accounts"
         };
+        let first = lookup::counts(&self.found).0 == 0;
         match r {
             Ok(results) => {
-                lookup::apply(&mut self.found, &results);
-                let used = self
-                    .found
-                    .iter()
-                    .filter(|f| matches!(f.look, lookup::Look::Done { txs, .. } if txs > 0))
-                    .count();
-                d.set_scan_status(
-                    match used {
-                        0 => format!("Looked up {} {what}: none has history.", results.len()),
-                        n => format!("Looked up {} {what}: {n} with history.", results.len()),
-                    }
-                    .into(),
-                );
+                if first {
+                    lookup::apply(&mut self.found, &results);
+                } else {
+                    lookup::apply_more(&mut self.found, &results);
+                }
+                let status = match lookup::counts(&self.found) {
+                    (n, 0) => format!("Looked up {n} {what}: none has history."),
+                    (n, used) => format!("Looked up {n} {what}: {used} with history."),
+                };
+                d.set_scan_status(status.as_str().into());
+                self.look_further(&d, &status);
             }
-            Err(e) => {
+            Err(e) if first => {
                 lookup::skip_all(&mut self.found);
                 d.set_scan_status(
                     format!("The lookup failed: {e}. Tick the {what} yourself.").into(),
                 );
             }
+            Err(e) => {
+                lookup::skip_all(&mut self.found);
+                d.set_scan_status(further_failed(&e).into());
+            }
+        }
+        self.refresh_found();
+    }
+
+    /// BIP44: when a type's last account has history, the next ones are
+    /// looked at too. A seed's at once; a device has to be read again, when
+    /// the user says so.
+    fn look_further(&mut self, d: &WalletWizard, status: &str) {
+        if self.wiz_electrum {
+            return;
+        }
+        if lookup::stopped(&self.found) {
+            d.set_scan_status(
+                format!(
+                    "{status} The search stopped at account {}: there may be more.",
+                    lookup::LAST - 1
+                )
+                .into(),
+            );
+        }
+        if lookup::missing(&self.found).is_empty() {
+            return;
+        }
+        if d.get_source() != 2 {
+            self.read_more_accounts();
+            return;
+        }
+        let qr = wizard_device(d.get_device()) == Some("passport");
+        d.set_more_accounts(!qr);
+        d.set_scan_status(
+            format!(
+                "{status} The last account of a type has history, so there may be more: {}.",
+                if qr {
+                    "export them on the device and scan again"
+                } else {
+                    "read the next ones too"
+                }
+            )
+            .into(),
+        );
+    }
+
+    /// Asks the signer for the accounts after the ones it sent.
+    fn read_more_accounts(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let asked = lookup::missing(&self.found);
+        let Some((seed, _)) = self.wiz_seed.filter(|_| !asked.is_empty()) else {
+            return;
+        };
+        d.set_more_accounts(false);
+        d.set_scanning(true);
+        d.set_scan_status("Every account of a type has history: getting the next ones…".into());
+        self.signer.call(
+            Request::ReadAccounts {
+                seed,
+                accounts: asked.clone(),
+                via: self.wiz_via.filter(|_| d.get_source() == 2),
+            },
+            Purpose::MoreAccounts { seed, asked },
+        );
+    }
+
+    fn more_accounts(
+        &mut self,
+        seed: SeedId,
+        asked: &[AccountSpec],
+        accounts: Vec<gallium_pipe::AccountKey>,
+    ) {
+        let Some((_, chain)) = self.wiz_seed.filter(|(s, _)| *s == seed) else {
+            // Another seed, or the wizard was closed, meanwhile.
+            return;
+        };
+        if !lookup::add(&mut self.found, asked, accounts) {
+            self.more_accounts_failed(seed, "the signer sent none");
+            return;
+        }
+        if let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) {
+            self.start_lookup(&d, chain);
+        }
+    }
+
+    fn more_accounts_failed(&mut self, seed: SeedId, e: &str) {
+        if self.wiz_seed.is_none_or(|(s, _)| s != seed) {
+            return;
+        }
+        if let Some(d) = &self.wizard {
+            d.set_scanning(false);
+            d.set_more_accounts(true);
+            d.set_scan_status(further_failed(e).into());
         }
         self.refresh_found();
     }

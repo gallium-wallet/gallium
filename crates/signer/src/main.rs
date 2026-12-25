@@ -7,6 +7,8 @@
 
 slint::include_modules!();
 
+#[cfg(test)]
+mod a11y;
 mod approvals;
 mod device;
 mod entropy;
@@ -24,6 +26,7 @@ mod shot;
 mod skin_choice;
 mod skins;
 mod slip39;
+mod spoken;
 mod vault;
 mod wallets;
 
@@ -100,6 +103,7 @@ fn page(kind: i32, title: &str) -> Page {
         tone: 0,
         qr: slint::Image::default(),
         choices: ModelRc::default(),
+        spoken: SharedString::new(),
     }
 }
 
@@ -749,8 +753,7 @@ impl Preview {
             self.ui.set_entropy_mouse(0.7);
             self.ui.set_entropy_keys(0.2);
             self.ui.set_page(0);
-            self.ui
-                .set_pages(ModelRc::new(VecModel::from(pages.clone())));
+            self.ui.set_pages(spoken::pages(pages.clone()));
             self.ui.set_led(*led);
             // Every request names its wallet; the idle screen does not.
             self.ui
@@ -822,7 +825,7 @@ impl Preview {
             }
         });
         self.ui.set_page(0);
-        self.ui.set_pages(ModelRc::new(VecModel::from(vec![page])));
+        self.ui.set_pages(spoken::pages(vec![page]));
     }
 
     pub fn enter_word(&self, typed: &str) {

@@ -319,6 +319,16 @@ without it).
   opens Server certificates, what the signer does. Other changes take
   effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
+- **Keyboard and screen readers**: every button, tab, choice card, column
+  header, list and field of the app has a name and a role for screen
+  readers. Tab reaches them, with a ring around the drawn ones; Space or
+  Enter presses them. A list is one Tab stop: ↑ ↓, Page Up/Down, Home and
+  End go through its rows, Space chooses one (ticks a coin), Enter opens
+  it, and the menu key, Shift-F10 or Ctrl/⌘-Enter opens its menu. A row is
+  read as one sentence, an address line by line, and errors, warnings and
+  progress are announced when they appear. The flow view and the balance
+  chart have no text version of their own. The signer: see "Signer
+  (trusted side)".
 - **Server certificates** (Tools): see "Server trust model".
 - **Performance**: per-transaction summaries (net per compartment, fee,
   running balance) computed in memory when a wallet loads; virtualized
@@ -433,6 +443,13 @@ Gallium runs as two processes, and a third that only does Bluetooth
   cache as an opaque blob the signer seals without parsing (server data
   never reaches the signer's parsers). Saves cannot change a wallet's
   keys, devices or policy.
+- **Keyboard and screen readers**: each new page is announced as one text
+  (title, amount, address, seed word or question, the page number and the
+  keys that answer it). Enter or → is ✓, Esc or ← is ✕, holding Enter
+  signs, and ↑ ↓ and Enter take one of several choices. ✓ and ✕ have
+  names but cannot be pressed through the accessibility interface, which
+  other programs may use too. The PIN grid of the Trezor Model One needs
+  the mouse.
 - **Review**: every outgoing transaction is reviewed on the signer,
   whatever signs it, from the PSBT alone (`core::device`): ownership by
   derivation, amounts from full parents, change proven by derivation.

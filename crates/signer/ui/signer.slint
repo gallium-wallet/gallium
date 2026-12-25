@@ -35,6 +35,8 @@ export struct Page {
     tone: int, // 0 normal, 1 good, 2 bad
     qr: image,
     choices: [Choice],
+    // What a screen reader says for the page (`spoken.rs`).
+    spoken: string,
 }
 
 global Mono {
@@ -71,6 +73,8 @@ component Screen inherits Rectangle {
     callback pin-position(string);
     // One of the page's choices, by its place.
     callback choose(int);
+    // The choice the keyboard is on (-1: none).
+    in property <int> choice: -1;
     // Randomness for a new seed: progress (0..1) and pointer moves.
     in property <float> entropy-mouse;
     in property <float> entropy-keys;
@@ -79,6 +83,30 @@ component Screen inherits Rectangle {
     background: skin.screen;
     border-radius: 8px;
     clip: true;
+
+    // Said when it changes, so on every new page. The ✓ and ✕ of the
+    // device cannot be pressed through the accessibility interface: the
+    // answer comes from the keyboard or the mouse.
+    Rectangle {
+        x: 14px;
+        y: 14px;
+        width: parent.width - 28px;
+        height: 14px;
+        accessible-role: text;
+        accessible-live-region: polite;
+        accessible-label: root.page.kind == 14 && root.choice >= 0 && root.choice < root.page.choices.length
+            ? root.page.choices[root.choice].title + ". " + root.page.choices[root.choice].detail
+            : root.page.spoken
+                + (root.page.kind == 5 ? ". Security phrase: " + root.phrase : "")
+                + (root.wallet == "" || root.index > 0 ? "" : ". Wallet " + root.wallet)
+                + (root.count > 1 ? ". Page " + (root.index + 1) + " of " + root.count : "")
+                + (root.idle ? "" : root.page.kind == 4 ? ". Hold Enter to sign."
+                    : root.page.kind == 14 ? ". Up and down to go through them, Enter to choose."
+                    : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? ". Enter when it is typed."
+                    : root.page.kind == 6 ? ". Enter to close."
+                    : root.last ? ". Enter confirms." : ". Enter for the next page.")
+                + (root.idle || root.page.kind == 6 ? "" : root.index > 0 ? " Escape goes back." : " Escape cancels.");
+    }
 
     VerticalLayout {
         padding: 14px;
@@ -342,6 +370,7 @@ component Screen inherits Rectangle {
                         width: parent.width - 16px;
                         vertical-alignment: center;
                         input-type: InputType.password;
+                        accessible-label: "Password. Security phrase: " + root.phrase;
                         text <=> root.password;
                         color: root.skin.ink;
                         font-family: Mono.family;
@@ -389,6 +418,7 @@ component Screen inherits Rectangle {
                         x: 8px;
                         width: parent.width - 16px;
                         vertical-alignment: center;
+                        accessible-label: root.page.big;
                         text <=> root.word;
                         color: root.skin.ink;
                         font-family: Mono.family;
@@ -512,7 +542,7 @@ component Screen inherits Rectangle {
                     font-weight: 700;
                     horizontal-alignment: center;
                 }
-                Flickable {
+                choice-list := Flickable {
                     vertical-stretch: 1;
                     content-height: list.preferred-height;
                     list := VerticalLayout {
@@ -520,11 +550,19 @@ component Screen inherits Rectangle {
                         alignment: start;
                         spacing: 8px;
                         for c[i] in root.page.choices: Rectangle {
+                            property <bool> on: root.choice == i;
+                            // The keyboard went to it: into view.
+                            changed on => {
+                                if self.on {
+                                    choice-list.content-y = min(0px, max(choice-list.content-y, -self.y));
+                                    choice-list.content-y = min(choice-list.content-y, choice-list.height - self.y - self.height);
+                                }
+                            }
                             height: c.detail == "" ? 36px : 58px;
                             border-radius: 6px;
                             border-width: 1px;
-                            border-color: choice-ta.has-hover ? root.skin.accent : root.skin.dim;
-                            background: choice-ta.pressed ? root.skin.accent.transparentize(0.6) : choice-ta.has-hover ? root.skin.accent.transparentize(0.88) : transparent;
+                            border-color: self.on || choice-ta.has-hover ? root.skin.accent : root.skin.dim;
+                            background: choice-ta.pressed ? root.skin.accent.transparentize(0.6) : self.on || choice-ta.has-hover ? root.skin.accent.transparentize(0.88) : transparent;
                             VerticalLayout {
                                 alignment: center;
                                 padding-left: 10px;
@@ -851,6 +889,12 @@ component HwButton inherits Rectangle {
     in property <float> progress;
     in property <bool> enabled: true;
     out property <bool> pressed: ta.pressed;
+    // For screen readers: named, but not pressed through the
+    // accessibility interface, which any program may use.
+    in property <string> name;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
     opacity: root.enabled ? 1 : 0.4;
     callback clicked();
     // The button went down (before any `clicked`, which comes on release).
@@ -916,6 +960,7 @@ component Key inherits Rectangle {
     drop-shadow-offset-y: ta.pressed ? 0px : 1px;
     drop-shadow-color: #00000055;
     Text {
+        accessible-role: none;
         text: root.label;
         color: root.skin.button-ink;
         font-family: Mono.family;
@@ -1069,6 +1114,7 @@ component Device inherits Rectangle {
     // sent again on every keystroke (new completions): taking the focus
     // then would empty the field's keyboard after each letter.
     changed current => {
+        root.choice = -1;
         if self.current.kind != 5 && self.current.kind != 8 {
             keys.focus();
         }
@@ -1084,6 +1130,10 @@ component Device inherits Rectangle {
     // A hold-to-sign just completed: the release of that same press (or
     // key) must not also act on the next screen.
     property <bool> hold-fired;
+    // The choice the keyboard is on (page kind 14; -1: none yet).
+    property <int> choice: -1;
+    // Is a text field on the page, which has the keyboard?
+    property <bool> typing: root.current.kind == 5 || root.current.kind == 8;
 
     width: 340px;
     height: root.base-height + (root.drawer ? root.drawer-height : 0px);
@@ -1138,6 +1188,10 @@ component Device inherits Rectangle {
     // (a FocusScope uses a press to grab focus, which would swallow the
     // first ✓ after typing a password). It takes focus back itself.
     keys := FocusScope {
+        // Not away from the text field with Tab, or by a screen reader
+        // that goes to another part of the page.
+        focus-on-tab-navigation: !root.typing;
+        focus-on-click: !root.typing;
         key-pressed(e) => {
             // Auto-repeat of a key still held (e.g. after hold-to-sign)
             // must not act on the next screen.
@@ -1146,6 +1200,20 @@ component Device inherits Rectangle {
             if root.current.kind == 11 && e.text != "" && e.text != Key.Return && e.text != Key.Escape && e.text != Key.LeftArrow && e.text != Key.RightArrow {
                 root.key(e.text);
                 return accept;
+            }
+            if root.current.kind == 14 {
+                if e.text == Key.DownArrow {
+                    root.choice = min(root.current.choices.length - 1, root.choice + 1);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    root.choice = max(0, root.choice - 1);
+                    return accept;
+                }
+                if e.text == Key.Return && root.choice >= 0 && root.choice < root.current.choices.length {
+                    root.choose(root.choice);
+                    return accept;
+                }
             }
             if e.text == Key.Return || e.text == Key.RightArrow || e.text == " " {
                 if root.current.kind == 4 { root.key-hold = true; } else if root.current.kind != 5 && root.current.kind != 8 { root.next(); }
@@ -1225,7 +1293,11 @@ component Device inherits Rectangle {
         background: menu-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
         border-width: 1px;
         border-color: root.skin.button-edge;
+        accessible-role: button;
+        accessible-label: "Menu";
+        accessible-action-default => { menu.show(); }
         Text {
+            accessible-role: none;
             text: "≡";
             color: root.skin.button-ink;
             font-size: 12px;
@@ -1244,6 +1316,9 @@ component Device inherits Rectangle {
         background: min-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
         border-width: 1px;
         border-color: root.skin.button-edge;
+        accessible-role: button;
+        accessible-label: "Minimize";
+        accessible-action-default => { root.minimize(); }
         Rectangle {
             y: 12px;
             width: 8px;
@@ -1281,7 +1356,16 @@ component Device inherits Rectangle {
                 height: 24px;
                 border-radius: 4px;
                 background: item-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                accessible-role: radio-button;
+                accessible-label: "Theme " + s;
+                accessible-checkable: true;
+                accessible-checked: i == root.skin-index;
+                accessible-action-default => {
+                    root.pick-skin(i);
+                    menu.close();
+                }
                 Text {
+                    accessible-role: none;
                     x: 8px;
                     text: (i == root.skin-index ? "✓ " : "   ") + s;
                     color: root.skin.ink;
@@ -1300,7 +1384,14 @@ component Device inherits Rectangle {
                 height: 24px;
                 border-radius: 4px;
                 background: set-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                accessible-role: button;
+                accessible-label: "Settings…";
+                accessible-action-default => {
+                    root.open-settings();
+                    menu.close();
+                }
                 Text {
+                    accessible-role: none;
                     x: 8px;
                     text: "   Settings…";
                     color: root.skin.ink;
@@ -1315,7 +1406,14 @@ component Device inherits Rectangle {
                 height: 24px;
                 border-radius: 4px;
                 background: appr-ta.has-hover ? root.skin.accent.transparentize(0.75) : transparent;
+                accessible-role: button;
+                accessible-label: "Approvals…";
+                accessible-action-default => {
+                    root.open-approvals();
+                    menu.close();
+                }
                 Text {
+                    accessible-role: none;
                     x: 8px;
                     text: "   Approvals…";
                     color: root.skin.ink;
@@ -1328,7 +1426,7 @@ component Device inherits Rectangle {
             }
         }
     }
-    // Power: hides the device (closes the preview).
+    // Power: switches the signer off (closes the preview).
     Rectangle {
         x: parent.width - 40px;
         y: 17px;
@@ -1338,6 +1436,9 @@ component Device inherits Rectangle {
         background: power-ta.pressed ? root.skin.button-bottom : root.skin.button-top;
         border-width: 1px;
         border-color: root.skin.button-edge;
+        accessible-role: button;
+        accessible-label: "Switch the signer off";
+        accessible-action-default => { root.power(); }
         // ⏻, drawn: not every system has a font with it (and Slint draws
         // a box rather than falling back to another font).
         Path {
@@ -1386,6 +1487,7 @@ component Device inherits Rectangle {
             word-entered(w) => { root.word-entered(w); }
             pin-position(p) => { root.key(p); }
             choose(i) => { root.choose(i); }
+            choice: root.choice;
             entropy-mouse: root.entropy-mouse;
             entropy-keys: root.entropy-keys;
             entropy-move(x, y) => { root.entropy-move(x, y); }
@@ -1413,6 +1515,7 @@ component Device inherits Rectangle {
         y: 384px;
         skin: root.skin;
         icon: "x";
+        name: root.page > 0 && root.current.kind != 6 ? "Back: press Escape" : "Cancel: press Escape";
         enabled: !root.idle;
         clicked => { root.back(); }
     }
@@ -1421,6 +1524,7 @@ component Device inherits Rectangle {
         y: 384px;
         skin: root.skin;
         icon: "check";
+        name: root.current.kind == 4 ? "Sign: hold Enter" : "OK: press Enter";
         enabled: !root.idle;
         ring: root.current.kind == 4;
         progress: root.hold;
@@ -1465,7 +1569,33 @@ component Chip inherits Rectangle {
     background: root.active ? root.ink.transparentize(0.8) : ta.has-hover ? root.ink.transparentize(0.9) : transparent;
     border-width: 1px;
     border-color: root.ink.transparentize(0.6);
+    accessible-role: button;
+    // No action for the accessibility interface, as for ✓ and ✕.
+    accessible-label: root.text;
+    forward-focus: chip-keys;
+    chip-keys := FocusScope {
+        x: 0;
+        // No width: not reached by the mouse.
+        width: 0;
+        key-pressed(e) => {
+            if e.text == Key.Space || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    if chip-keys.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: 11px;
+        border-width: 1px;
+        border-color: root.ink;
+    }
     label := Text {
+        accessible-role: none;
         text: root.text;
         color: root.ink;
         font-size: 12px;
@@ -1603,6 +1733,7 @@ component Limit inherits HorizontalLayout {
         width: 150px;
     }
     field := LineEdit {
+        accessible-label: root.label + ", in " + root.unit;
         horizontal-stretch: 1;
         input-type: decimal;
         placeholder-text: "no limit";
@@ -1663,6 +1794,7 @@ export component SignerSettings inherits Window {
             for c in root.checks: HorizontalLayout {
                 spacing: 8px;
                 Text {
+                    accessible-label: c.state == 0 ? "Enforced:" : c.state == 1 ? "Partly enforced:" : "Not enforced:";
                     text: c.state == 0 ? "✓" : c.state == 1 ? "!" : "✕";
                     font-family: Mono.family;
                     color: c.state == 0 ? #5fd38d : c.state == 1 ? #f0b44c : #ff6b6b;
@@ -1693,6 +1825,7 @@ export component SignerSettings inherits Window {
                 text: "Reads QR codes from air-gapped devices (Passport). An iPhone near this Mac can be the camera (Continuity Camera).";
             }
             ComboBox {
+                accessible-label: "Camera";
                 enabled: root.camera-on;
                 model: root.cameras;
                 current-index <=> root.camera-index;
@@ -1732,6 +1865,7 @@ export component SignerSettings inherits Window {
             if root.wallets.length > 0: VerticalLayout {
                 spacing: 8px;
                 ComboBox {
+                    accessible-label: "Wallet";
                     model: root.wallets;
                     current-index <=> root.wallet-index;
                     selected => { root.pick-wallet(self.current-index); }
@@ -1766,6 +1900,7 @@ export component SignerSettings inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     Text {
+                        accessible-live-region: polite;
                         text: root.status;
                         color: root.status-bad ? #ff6b6b : #9a9a9a;
                         font-size: 11px;
@@ -1805,6 +1940,8 @@ component ColHead inherits Text {
 }
 
 component Cell inherits Text {
+    // The row says it all in its own name.
+    accessible-role: none;
     color: #d0d0d0;
     font-size: 12px;
     vertical-alignment: center;
@@ -1840,18 +1977,11 @@ export component SignerApprovals inherits Window {
         Palette.color-scheme = ColorScheme.dark;
         keys.focus();
     }
-    keys := FocusScope {
+    // Escape closes from anywhere in the window.
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
         key-pressed(e) => {
-            if e.text == Key.UpArrow {
-                root.selected = max(0, root.selected - 1);
-                list.content-y = min(0px, max(list.content-y, -root.selected * 30px));
-                return accept;
-            }
-            if e.text == Key.DownArrow {
-                root.selected = min(root.rows.length - 1, root.selected + 1);
-                list.content-y = min(list.content-y, -(root.selected + 1) * 30px + list.visible-height);
-                return accept;
-            }
             if e.text == Key.Escape {
                 root.dismiss();
                 return accept;
@@ -1869,6 +1999,7 @@ export component SignerApprovals inherits Window {
                 }
                 Rectangle { }
                 ComboBox {
+                    accessible-label: "Wallet";
                     width: 200px;
                     model: root.wallets;
                     current-index <=> root.wallet-index;
@@ -1879,6 +2010,7 @@ export component SignerApprovals inherits Window {
                     }
                 }
                 ComboBox {
+                    accessible-label: "Show";
                     width: 150px;
                     model: ["Everything", "Transactions", "Messages"];
                     current-index <=> root.kind-index;
@@ -1911,27 +2043,63 @@ export component SignerApprovals inherits Window {
                             ColHead { text: "What was signed"; horizontal-stretch: 1; }
                         }
                     }
-                    list := ListView {
+                    keys := FocusScope {
                         vertical-stretch: 1;
-                        for r[i] in root.rows: Rectangle {
-                            height: 30px;
-                            background: i == root.selected ? #3d4f75 : ta.has-hover ? #2c2d33 : Math.mod(i, 2) == 1 ? #212227 : transparent;
-                            ta := TouchArea {
-                                clicked => {
+                        accessible-role: AccessibleRole.list;
+                        accessible-label: "Approvals";
+                        accessible-item-count: root.rows.length;
+                        accessible-delegate-focus: root.selected;
+                        key-pressed(e) => {
+                            if root.rows.length > 0 && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                                root.selected = Math.clamp(root.selected + (e.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1);
+                                list.content-y = min(0px, max(list.content-y, -root.selected * 30px));
+                                list.content-y = min(list.content-y, max(-root.selected * 30px, list.visible-height - (root.selected + 1) * 30px));
+                                return accept;
+                            }
+                            reject
+                        }
+                        list := ListView {
+                            // `keys` is the list for screen readers.
+                            accessible-role: none;
+                            for r[i] in root.rows: Rectangle {
+                                height: 30px;
+                                background: i == root.selected ? #3d4f75 : ta.has-hover ? #2c2d33 : Math.mod(i, 2) == 1 ? #212227 : transparent;
+                                accessible-role: list-item;
+                                accessible-label: r.time + ", " + r.kind + ", " + r.wallet + (r.sent == "" ? "" : ", sent " + r.sent) + (r.fee == "" ? "" : ", fee " + r.fee) + ", " + r.summary;
+                                accessible-item-index: i;
+                                accessible-item-selectable: true;
+                                accessible-item-selected: i == root.selected;
+                                accessible-action-default => {
                                     root.selected = i;
                                     keys.focus();
                                 }
-                            }
-                            HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                spacing: 10px;
-                                Cell { text: r.time; width: root.w-time; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
-                                Cell { text: r.wallet; width: root.w-wallet; }
-                                Cell { text: r.kind; width: root.w-kind; color: r.kind == "Message" ? #b9a8e6 : #8fc7e8; }
-                                Cell { text: r.sent; width: root.w-amount; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; }
-                                Cell { text: r.fee; width: root.w-fee; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
-                                Cell { text: r.summary; horizontal-stretch: 1; }
+                                // Where a screen reader's focus lands.
+                                FocusScope {
+                                    x: 0;
+                                    width: 0;
+                                    focus-on-tab-navigation: false;
+                                    focus-gained => {
+                                        root.selected = i;
+                                        keys.focus();
+                                    }
+                                }
+                                ta := TouchArea {
+                                    clicked => {
+                                        root.selected = i;
+                                        keys.focus();
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    Cell { text: r.time; width: root.w-time; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
+                                    Cell { text: r.wallet; width: root.w-wallet; }
+                                    Cell { text: r.kind; width: root.w-kind; color: r.kind == "Message" ? #b9a8e6 : #8fc7e8; }
+                                    Cell { text: r.sent; width: root.w-amount; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; }
+                                    Cell { text: r.fee; width: root.w-fee; horizontal-alignment: right; font-family: Mono.family; font-size: 11px; color: #a8a8a8; }
+                                    Cell { text: r.summary; horizontal-stretch: 1; }
+                                }
                             }
                         }
                     }
@@ -1972,6 +2140,7 @@ export component SignerApprovals inherits Window {
                             width: 100px;
                         }
                         LineEdit {
+                            accessible-label: root.rows[root.selected].kind == "Transaction" ? "Transaction ID" : "Wallet";
                             read-only: true;
                             font-size: 11px;
                             text: root.rows[root.selected].kind == "Transaction" ? root.rows[root.selected].txid : root.rows[root.selected].wallet;
@@ -2042,6 +2211,7 @@ export component SignerExport inherits Window {
                 wrap: word-wrap;
             }
             te := TextEdit {
+                accessible-label: "Private keys, one address and its key per line";
                 vertical-stretch: 1;
                 read-only: true;
                 font-size: 12px;
@@ -2050,6 +2220,7 @@ export component SignerExport inherits Window {
             HorizontalLayout {
                 spacing: 10px;
                 Note {
+                    accessible-live-region: polite;
                     text: root.copied != "" ? root.copied : "Address, then the key as Electrum imports it (type:WIF). Esc or Close forgets them here.";
                     vertical-alignment: center;
                     horizontal-stretch: 1;

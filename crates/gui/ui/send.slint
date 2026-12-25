@@ -17,6 +17,7 @@ export component SendTab inherits VerticalLayout {
             VerticalLayout {
                 spacing: Theme.s1;
                 TextEdit {
+                    accessible-label: "Pay to";
                     height: 64px;
                     font-size: Theme.font;
                     font-family: Theme.mono;
@@ -29,6 +30,7 @@ export component SendTab inherits VerticalLayout {
         Row {
             Rectangle { }
             Text {
+                accessible-live-region: polite;
                 text: WalletUi.send-check;
                 color: WalletUi.send-check-ok ? Theme.positive : Theme.negative;
                 font-family: Theme.mono;
@@ -38,6 +40,7 @@ export component SendTab inherits VerticalLayout {
         Row {
             FieldLabel { text: "Description"; }
             LineEdit {
+                accessible-label: "Description";
                 placeholder-text: "Label in your history";
                 text <=> WalletUi.send-desc;
             }
@@ -47,6 +50,7 @@ export component SendTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.s2;
                 LineEdit {
+                    accessible-label: "Amount";
                     width: 200px;
                     enabled: !WalletUi.send-max && !WalletUi.send-pay-many;
                     text <=> WalletUi.send-amount;
@@ -71,6 +75,7 @@ export component SendTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.s2;
                 ComboBox {
+                    accessible-label: "From";
                     width: 220px;
                     model: WalletUi.compartment-names;
                     current-index <=> WalletUi.send-comp;
@@ -103,6 +108,7 @@ export component SendTab inherits VerticalLayout {
             VerticalLayout {
                 spacing: Theme.s1;
                 Text {
+                    accessible-live-region: polite;
                     text: "⚠ Some selected coins belong to other compartments. Spending them together links the compartments on-chain, permanently.";
                     color: Theme.warning;
                     wrap: word-wrap;
@@ -114,6 +120,7 @@ export component SendTab inherits VerticalLayout {
                         checked <=> WalletUi.send-allow-mixing;
                     }
                     if WalletUi.send-allow-mixing: LineEdit {
+                        accessible-label: "Type MIX to allow mixing";
                         width: 160px;
                         placeholder-text: "type MIX";
                         text <=> WalletUi.send-mix-confirm;
@@ -127,6 +134,7 @@ export component SendTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.s2;
                 Slider {
+                    accessible-label: "Fee rate";
                     width: 260px;
                     minimum: 1;
                     maximum: 300;
@@ -171,6 +179,7 @@ export component SendTab inherits VerticalLayout {
                     vertical-alignment: center;
                 }
                 SpinBox {
+                    accessible-label: "Split change into this many outputs";
                     width: 90px;
                     minimum: 1;
                     maximum: 8;
@@ -202,6 +211,7 @@ export component SendTab inherits VerticalLayout {
         Row {
             Rectangle { }
             Text {
+                accessible-live-region: polite;
                 text: WalletUi.send-error;
                 color: Theme.negative;
                 wrap: word-wrap;

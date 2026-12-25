@@ -6,7 +6,7 @@ import { Theme } from "theme.slint";
 import { WalletTab } from "types.slint";
 import { WalletChooser, WalletFileRow } from "dialogs.slint";
 import { AppMenus, WalletUi } from "bridge.slint";
-import { Badge, LockIcon, Muted } from "widgets.slint";
+import { Badge, LockIcon, Muted, Press } from "widgets.slint";
 import { HistoryTab } from "history.slint";
 import { SendTab } from "send.slint";
 import { ReceiveTab } from "receive.slint";
@@ -26,6 +26,12 @@ component MenuButton inherits Rectangle {
     height: 30px;
     border-radius: 4px;
     background: ta.pressed ? Theme.line : (ta.has-hover ? Theme.card : transparent);
+    accessible-role: button;
+    accessible-label: "Menu";
+    accessible-action-default => { root.clicked(); }
+    Press {
+        pressed => { root.clicked(); }
+    }
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
@@ -53,6 +59,21 @@ component WalletTabButton inherits Rectangle {
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
+    // For the keyboard and screen readers the tab ends before its ×: two
+    // controls side by side.
+    Rectangle {
+        x: 0;
+        width: parent.width - 28px;
+        accessible-role: AccessibleRole.tab;
+        accessible-label: root.tab.name + (root.tab.demo ? ", demo" : "") + (root.tab.lock != "" ? ", encrypted" : "")
+            + (root.tab.network != "Mainnet" ? ", " + root.tab.network : "");
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        accessible-action-default => { root.clicked(); }
+        Press {
+            pressed => { root.clicked(); }
+        }
+    }
     HorizontalLayout {
         padding-left: Theme.s3;
         padding-right: Theme.s2;
@@ -69,6 +90,7 @@ component WalletTabButton inherits Rectangle {
             LockIcon { }
         }
         Text {
+            accessible-role: none;
             text: root.tab.name;
             vertical-alignment: center;
             font-weight: root.active ? 600 : 400;
@@ -76,6 +98,7 @@ component WalletTabButton inherits Rectangle {
             horizontal-stretch: 1;
         }
         if root.tab.network != "Mainnet": Text {
+            accessible-role: none;
             text: root.tab.network;
             vertical-alignment: center;
             color: Theme.muted;
@@ -85,7 +108,15 @@ component WalletTabButton inherits Rectangle {
             width: 18px;
             border-radius: 9px;
             background: close-ta.has-hover ? Theme.line : transparent;
+            accessible-role: button;
+            accessible-label: "Close " + root.tab.name;
+            accessible-action-default => { root.close(); }
+            Press {
+                radius: 9px;
+                pressed => { root.close(); }
+            }
             Text {
+                accessible-role: none;
                 text: "×";
                 color: Theme.muted;
             }
@@ -105,7 +136,16 @@ component ViewTab inherits Rectangle {
     width: 128px;
     height: 34px;
     background: root.active ? Theme.card : (ta.has-hover ? Theme.header : transparent);
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        pressed => { root.clicked(); }
+    }
     Text {
+        accessible-role: none;
         text: root.text;
         font-weight: root.active ? 600 : 400;
         color: root.active ? Theme.text : Theme.muted;
@@ -267,6 +307,7 @@ export component MainWindow inherits Window {
                         // Right after the last tab.
                         Button {
                             text: "+";
+                            accessible-label: "Open or make a wallet";
                             width: 36px;
                             clicked => { root.menu("open"); }
                         }
@@ -474,7 +515,15 @@ export component MainWindow inherits Window {
                     background: alert-ta.has-hover ? Theme.negative : Theme.negative.transparentize(0.15);
                     y: (parent.height - 20px) / 2;
                     height: 20px;
+                    accessible-role: button;
+                    accessible-label: root.alerts + " security alert" + (root.alerts == 1 ? "" : "s");
+                    accessible-live-region: polite;
+                    accessible-action-default => { root.menu("alerts"); }
+                    Press {
+                        pressed => { root.menu("alerts"); }
+                    }
                     alert-text := Text {
+                        accessible-role: none;
                         text: "⚠ " + root.alerts + " security alert" + (root.alerts == 1 ? "" : "s");
                         color: white;
                         font-weight: 700;
@@ -487,6 +536,8 @@ export component MainWindow inherits Window {
                 if root.demo: VerticalLayout {
                     alignment: center;
                     Badge {
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text: "DEMO · nothing is broadcast";
                         tint: Theme.demo;
                     }
@@ -494,14 +545,23 @@ export component MainWindow inherits Window {
                 // The signer's state; click: show (or restart) the signer.
                 Rectangle {
                     width: signer-row.preferred-width;
+                    accessible-role: button;
+                    accessible-label: root.signer-text;
+                    accessible-description: root.signer-ok ? "Shows the signer" : "The signer is not running";
+                    accessible-action-default => { root.menu("signer"); }
+                    Press {
+                        pressed => { root.menu("signer"); }
+                    }
                     signer-row := HorizontalLayout {
                         spacing: 4px;
                         Text {
+                            accessible-role: none;
                             text: "●";
                             color: root.signer-ok ? Theme.positive : Theme.negative;
                             vertical-alignment: center;
                         }
                         Text {
+                            accessible-role: none;
                             text: root.signer-text;
                             color: signer-ta.has-hover ? Theme.text : Theme.muted;
                             vertical-alignment: center;
@@ -513,6 +573,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
+                    accessible-role: none;
                     text: "●";
                     color: root.connected ? Theme.positive : Theme.negative;
                     vertical-alignment: center;

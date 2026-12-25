@@ -1,7 +1,7 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, RowBase, RowKeys, Say, TableHeader, Swatch, Muted } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
@@ -190,12 +190,14 @@ export component HistoryTab inherits VerticalLayout {
     HorizontalLayout {
         spacing: Theme.s2;
         ComboBox {
+            accessible-label: "Compartment";
             width: 200px;
             model: WalletUi.compartment-filter-names;
             current-index <=> WalletUi.history-filter;
             selected => { WalletUi.history-filter-changed(); }
         }
         LineEdit {
+            accessible-label: "Search label, address or transaction ID";
             width: 280px;
             placeholder-text: "Search label, address or txid";
             text <=> WalletUi.history-search;
@@ -223,77 +225,99 @@ export component HistoryTab inherits VerticalLayout {
                 HeaderCell { text: "Balance"; width: root.w-amount; numeric: true; }
             }
         }
-        ListView {
+        keys := RowKeys {
             vertical-stretch: 1;
-            for row[i] in WalletUi.history: ContextMenuArea {
-                height: Theme.row-height;
-                Menu {
-                    MenuItem {
-                        title: "Details…";
-                        activated => { WalletUi.open-tx(row.txid); }
-                    }
-                    MenuItem {
-                        title: "Copy transaction ID";
-                        activated => { WalletUi.copy(row.txid); }
-                    }
-                    if Math.mod(row.bump, 2) == 1: MenuItem {
-                        title: "Increase fee…";
-                        activated => { WalletUi.tx-bump(row.txid, "rbf"); }
-                    }
-                    if Math.mod(row.bump, 2) == 1: MenuItem {
-                        title: "Cancel transaction…";
-                        activated => { WalletUi.tx-bump(row.txid, "cancel"); }
-                    }
-                    if row.bump >= 2: MenuItem {
-                        title: "Speed up with a child (CPFP)…";
-                        activated => { WalletUi.tx-bump(row.txid, "cpfp"); }
-                    }
-                }
-                RowBase {
-                    index: i;
-                    selected: WalletUi.history-selected == i;
-                    clicked => { WalletUi.history-selected = i; }
-                    double-clicked => { WalletUi.open-tx(row.txid); }
-                    HorizontalLayout {
-                        padding-left: Theme.s2;
-                        padding-right: Theme.s2;
-                        spacing: Theme.s3;
-                        Cell {
-                            width: root.w-status;
-                            text: row.status;
-                            color: row.state == 3 ? Theme.negative : (row.state == 0 ? Theme.pending : (row.state == 1 ? Theme.warning : Theme.muted));
+            label: "Transactions";
+            count: WalletUi.history.length;
+            offset <=> list.content-y;
+            view: list.visible-height;
+            moved(i, shift) => { WalletUi.history-selected = i; }
+            toggled(i) => { WalletUi.history-selected = i; }
+            opened(i) => { WalletUi.open-tx(WalletUi.history[i].txid); }
+            list := ListView {
+                // `keys` is the list for screen readers.
+                accessible-role: none;
+                for row[i] in WalletUi.history: row-menu := ContextMenuArea {
+                    height: Theme.row-height;
+                    Menu {
+                        MenuItem {
+                            title: "Details…";
+                            activated => { WalletUi.open-tx(row.txid); }
                         }
-                        Cell { width: root.w-conf; text: row.confirmations; numeric: true; dim: true; }
-                        Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
+                        MenuItem {
+                            title: "Copy transaction ID";
+                            activated => { WalletUi.copy(row.txid); }
+                        }
+                        if Math.mod(row.bump, 2) == 1: MenuItem {
+                            title: "Increase fee…";
+                            activated => { WalletUi.tx-bump(row.txid, "rbf"); }
+                        }
+                        if Math.mod(row.bump, 2) == 1: MenuItem {
+                            title: "Cancel transaction…";
+                            activated => { WalletUi.tx-bump(row.txid, "cancel"); }
+                        }
+                        if row.bump >= 2: MenuItem {
+                            title: "Speed up with a child (CPFP)…";
+                            activated => { WalletUi.tx-bump(row.txid, "cpfp"); }
+                        }
+                    }
+                    RowBase {
+                        label: row.amount + " " + WalletUi.unit + Say.part("", row.description) + Say.part("", row.icon == "✕" ? "cancelled" : row.icon == "↩" ? "a cancel" : "")
+                                + Say.part("", row.date) + Say.part("", row.state == 2 ? "confirmed" : row.state == 1 ? row.status + " confirmations" : row.status)
+                                + Say.part("", row.mixed ? "mixed compartments" : row.compartment) + Say.part("balance", row.balance);
+                        marked: keys.marked == i;
+                        put => { keys.put(i); }
+                        toggled => { keys.toggled(i); }
+                        menu-wanted: keys.menu-row == i;
+                        menu => {
+                            keys.menu-shown();
+                            row-menu.show({ x: Theme.s6, y: self.height });
+                        }
+                        index: i;
+                        selected: WalletUi.history-selected == i;
+                        clicked => { WalletUi.history-selected = i; }
+                        double-clicked => { WalletUi.open-tx(row.txid); }
                         HorizontalLayout {
-                            width: root.w-comp;
-                            spacing: Theme.s1 + 2px;
-                            alignment: start;
-                            VerticalLayout {
-                                alignment: center;
-                                Swatch { tint: row.color; }
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            Cell {
+                                width: root.w-status;
+                                text: row.status;
+                                color: row.state == 3 ? Theme.negative : (row.state == 0 ? Theme.pending : (row.state == 1 ? Theme.warning : Theme.muted));
+                            }
+                            Cell { width: root.w-conf; text: row.confirmations; numeric: true; dim: true; }
+                            Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
+                            HorizontalLayout {
+                                width: root.w-comp;
+                                spacing: Theme.s1 + 2px;
+                                alignment: start;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Swatch { tint: row.color; }
+                                }
+                                Cell {
+                                    text: row.mixed ? "⚠ mixed" : row.compartment;
+                                    color: row.mixed ? Theme.warning : Theme.text;
+                                }
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                if row.icon != "": Glyph {
+                                    text: row.icon;
+                                    color: row.icon == "✕" ? Theme.muted : Theme.positive;
+                                }
+                                Cell { text: row.description; horizontal-stretch: 1; }
                             }
                             Cell {
-                                text: row.mixed ? "⚠ mixed" : row.compartment;
-                                color: row.mixed ? Theme.warning : Theme.text;
+                                width: root.w-amount;
+                                text: row.amount;
+                                numeric: true;
+                                color: row.negative ? Theme.negative : Theme.positive;
                             }
+                            Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
                         }
-                        HorizontalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 4px;
-                            if row.icon != "": Glyph {
-                                text: row.icon;
-                                color: row.icon == "✕" ? Theme.muted : Theme.positive;
-                            }
-                            Cell { text: row.description; horizontal-stretch: 1; }
-                        }
-                        Cell {
-                            width: root.w-amount;
-                            text: row.amount;
-                            numeric: true;
-                            color: row.negative ? Theme.negative : Theme.positive;
-                        }
-                        Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
                     }
                 }
             }

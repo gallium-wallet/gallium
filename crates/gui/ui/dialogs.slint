@@ -2,7 +2,7 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
-import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, SectionTitle, TableHeader } from "widgets.slint";
+import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader } from "widgets.slint";
 
 component FieldRow inherits HorizontalLayout {
     in property <Field> field;
@@ -59,6 +59,7 @@ export component AddressTxDialog inherits Window {
         HorizontalLayout {
             spacing: Theme.s3;
             LineEdit {
+                accessible-label: "Address";
                 text: root.address;
                 read-only: true;
                 font-family: Theme.mono;
@@ -87,30 +88,45 @@ export component AddressTxDialog inherits Window {
                         HeaderCell { text: "This address (" + root.unit + ")"; width: 160px; numeric: true; }
                     }
                 }
-                ListView {
+                keys := RowKeys {
                     vertical-stretch: 1;
-                    for row[i] in root.rows: RowBase {
-                        index: i;
-                        selected: root.selected == i;
-                        clicked => { root.selected = i; }
-                        double-clicked => { root.open-tx(row.txid); }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2;
-                            spacing: Theme.s3;
-                            Cell {
-                                width: 86px;
-                                text: row.status;
-                                color: row.state == 0 || row.state == 1 ? Theme.pending : row.state == 3 ? Theme.negative : Theme.muted;
-                            }
-                            Cell { width: 130px; text: row.date; font-family: Theme.mono; }
-                            Cell { text: row.description; horizontal-stretch: 1; }
-                            Cell {
-                                width: 160px;
-                                text: row.amount;
-                                numeric: true;
-                                font-family: Theme.mono;
-                                color: row.negative ? Theme.negative : Theme.positive;
+                    label: "Transactions of this address";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { root.open-tx(root.rows[i].txid); }
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for row[i] in root.rows: RowBase {
+                            label: row.amount + " " + root.unit + Say.part("", row.description) + Say.part("", row.date) + Say.part("", row.status);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => { root.selected = i; }
+                            double-clicked => { root.open-tx(row.txid); }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell {
+                                    width: 86px;
+                                    text: row.status;
+                                    color: row.state == 0 || row.state == 1 ? Theme.pending : row.state == 3 ? Theme.negative : Theme.muted;
+                                }
+                                Cell { width: 130px; text: row.date; font-family: Theme.mono; }
+                                Cell { text: row.description; horizontal-stretch: 1; }
+                                Cell {
+                                    width: 160px;
+                                    text: row.amount;
+                                    numeric: true;
+                                    font-family: Theme.mono;
+                                    color: row.negative ? Theme.negative : Theme.positive;
+                                }
                             }
                         }
                     }
@@ -167,6 +183,7 @@ export component TxDialog inherits Window {
             spacing: Theme.s3;
             FieldLabel { text: "Transaction ID"; }
             LineEdit {
+                accessible-label: "Transaction ID";
                 text: root.txid;
                 read-only: true;
                 font-family: Theme.mono;
@@ -185,6 +202,7 @@ export component TxDialog inherits Window {
             spacing: Theme.s3;
             FieldLabel { text: "Label"; }
             LineEdit {
+                accessible-label: "Label";
                 text <=> root.label;
                 accepted => { root.save-label(); }
             }
@@ -194,6 +212,7 @@ export component TxDialog inherits Window {
             }
         }
         if root.mixed: Text {
+            accessible-live-region: polite;
             text: "⚠ This transaction spent coins from several compartments together.";
             color: Theme.warning;
         }
@@ -266,6 +285,7 @@ export component BumpDialog inherits Window {
             HorizontalLayout {
                 spacing: Theme.s2;
                 Slider {
+                    accessible-label: "New fee rate";
                     width: 220px;
                     minimum: root.min-rate;
                     maximum: max(300, root.min-rate * 2);
@@ -292,6 +312,7 @@ export component BumpDialog inherits Window {
         Rectangle { height: Theme.s1; }
         for f in root.preview: FieldRow { field: f; }
         if root.error != "": Text {
+            accessible-live-region: polite;
             text: root.error;
             color: Theme.negative;
             wrap: word-wrap;
@@ -371,9 +392,10 @@ export component ReviewDialog inherits Window {
         HorizontalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Label"; }
-            LineEdit { text <=> root.label; }
+            LineEdit { accessible-label: "Label"; text <=> root.label; }
         }
         for w in root.warnings: Text {
+            accessible-live-region: polite;
             text: "⚠ " + w;
             color: Theme.warning;
             wrap: word-wrap;
@@ -388,11 +410,13 @@ export component ReviewDialog inherits Window {
             show-address(id) => { root.show-address(id); }
         }
         if root.error != "": Text {
+            accessible-live-region: polite;
             text: root.error;
             color: Theme.negative;
             wrap: word-wrap;
         }
         if root.busy: Text {
+            accessible-live-region: polite;
             text: "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign, or ✓ to send it to the hardware wallet.";
             color: Theme.warning;
             wrap: word-wrap;
@@ -400,7 +424,7 @@ export component ReviewDialog inherits Window {
         if root.busy: HorizontalLayout {
             spacing: 4px;
             Glyph { text: "✕"; color: Theme.warning; }
-            Text { text: "on the signer cancels."; color: Theme.warning; horizontal-stretch: 1; }
+            Text { accessible-label: "The cross on the signer, or Escape there, cancels."; text: "on the signer cancels."; color: Theme.warning; horizontal-stretch: 1; }
         }
         if root.steps.length > 0 && !root.signed: VerticalLayout {
             spacing: Theme.s1;
@@ -408,6 +432,7 @@ export component ReviewDialog inherits Window {
                 spacing: Theme.s2;
                 Text {
                     width: 22px;
+                    accessible-role: none;
                     text: st.state == 2 ? "✓" : st.state == 1 ? "→" : st.state == 3 ? "⇄" : "" + (i + 1);
                     // ⇄ is not in the system font.
                     font-family: Theme.mono;
@@ -415,6 +440,7 @@ export component ReviewDialog inherits Window {
                     font-weight: 700;
                 }
                 Text {
+                    accessible-label: st.label + (st.state == 2 ? ", done" : st.state == 1 ? ", now" : "");
                     text: st.label;
                     color: st.state == 1 ? Theme.text : Theme.muted;
                     font-weight: st.state == 1 ? 600 : 400;
@@ -434,6 +460,7 @@ export component ReviewDialog inherits Window {
             wrap: word-wrap;
         }
         if root.signed && !root.failed: Text {
+            accessible-live-region: polite;
             text: "✓ Signed. Not sent yet: Broadcast sends it to the network.";
             color: Theme.positive;
             wrap: word-wrap;
@@ -523,12 +550,14 @@ export component CosignDialog inherits Window {
         SectionTitle { text: "Paste a transaction"; }
         Muted { text: "A PSBT (base64 or hex), unsigned, partly signed (a cosigner's) or fully signed, or a raw transaction (hex). Gallium shows where every coin goes; then it can sign what is missing, or broadcast it once it is complete."; }
         TextEdit {
+            accessible-label: "Transaction";
             vertical-stretch: 1;
             text <=> root.psbt;
             wrap: char-wrap;
             font-family: Theme.mono;
         }
         if root.error != "": Text {
+            accessible-live-region: polite;
             text: root.error;
             color: Theme.negative;
             wrap: word-wrap;
@@ -581,6 +610,7 @@ export component MessageDialog inherits Window {
             spacing: Theme.s3;
             FieldLabel { text: "Address"; }
             LineEdit {
+                accessible-label: "Address";
                 text <=> root.address;
                 font-family: Theme.mono;
                 edited(t) => { root.address-edited(t); }
@@ -601,6 +631,7 @@ export component MessageDialog inherits Window {
             vertical-stretch: 1;
             FieldLabel { text: "Message"; vertical-alignment: top; }
             TextEdit {
+                accessible-label: "Message";
                 text <=> root.message;
             }
         }
@@ -608,6 +639,7 @@ export component MessageDialog inherits Window {
             spacing: Theme.s3;
             FieldLabel { text: "Signature"; vertical-alignment: top; }
             TextEdit {
+                accessible-label: "Signature";
                 text <=> root.signature;
                 height: 70px;
                 font-size: Theme.font;
@@ -622,6 +654,7 @@ export component MessageDialog inherits Window {
                 vertical-alignment: top;
             }
             Text {
+                accessible-live-region: polite;
                 text: root.result;
                 color: root.ok ? Theme.positive : Theme.negative;
                 wrap: word-wrap;
@@ -793,6 +826,7 @@ export component WalletInfoDialog inherits Window {
                     alignment: start;
                     spacing: Theme.s2;
                     if root.drives.length > 0: ComboBox {
+                        accessible-label: "Drive";
                         width: 260px;
                         model: root.drives;
                         current-index <=> root.drive;
@@ -819,6 +853,7 @@ export component WalletInfoDialog inherits Window {
                 SectionTitle { text: "Backup / use elsewhere"; }
                 Muted { text: "The public keys in the forms other wallets take: to watch this wallet in Electrum or Sparrow, or to register a multisig on a hardware wallet. They cannot spend."; }
                 TextEdit {
+                    accessible-label: "Backup text";
                     height: 220px;
                     text: root.backup;
                     read-only: true;
@@ -846,6 +881,7 @@ export component WalletInfoDialog inherits Window {
                 HorizontalLayout {
                     spacing: Theme.s2;
                     LineEdit {
+                        accessible-label: "Public key " + (i + 1);
                         text: k.origin;
                         read-only: true;
                         font-family: Theme.mono;
@@ -865,6 +901,7 @@ export component WalletInfoDialog inherits Window {
                 spacing: Theme.s2;
                 FieldLabel { text: "Type"; }
                 ComboBox {
+                    accessible-label: "Type";
                     width: 260px;
                     model: root.types;
                     current-index <=> root.acct-type;
@@ -875,6 +912,7 @@ export component WalletInfoDialog inherits Window {
                 spacing: Theme.s2;
                 FieldLabel { text: "Account"; }
                 SpinBox {
+                    accessible-label: "Account";
                     width: 120px;
                     minimum: 0;
                     maximum: 1000;
@@ -890,6 +928,7 @@ export component WalletInfoDialog inherits Window {
                 spacing: Theme.s2;
                 FieldLabel { text: "Custom path"; }
                 LineEdit {
+                    accessible-label: "Custom path";
                     width: 260px;
                     placeholder-text: "m/84'/0'/7'";
                     text <=> root.custom-path;
@@ -902,6 +941,7 @@ export component WalletInfoDialog inherits Window {
                 Rectangle { }
             }
             Text {
+                accessible-live-region: polite;
                 text: root.message;
                 color: root.ok ? Theme.positive : Theme.negative;
                 wrap: word-wrap;
@@ -951,12 +991,14 @@ export component ImportKeysDialog inherits Window {
                 alignment: start;
                 FieldLabel { text: "Compartment"; }
                 ComboBox {
+                    accessible-label: "Compartment";
                     width: 220px;
                     model: root.compartments;
                     current-index <=> root.compartment;
                 }
             }
             if root.message != "": Text {
+                accessible-live-region: polite;
                 text: root.message;
                 color: root.ok ? Theme.positive : Theme.negative;
                 wrap: word-wrap;
@@ -1003,12 +1045,13 @@ export component WatchDialog inherits Window {
         if root.create: HorizontalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Name"; width: 150px; }
-            LineEdit { text <=> root.name; }
+            LineEdit { accessible-label: "Name"; text <=> root.name; }
         }
         if root.create: HorizontalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Network"; width: 150px; }
             ComboBox {
+                accessible-label: "Network";
                 width: 220px;
                 model: root.networks;
                 current-index <=> root.network;
@@ -1019,6 +1062,7 @@ export component WatchDialog inherits Window {
             text: "One per line: extended public keys (zpub → bc1q…, ypub → 3…, xpub → choose below), descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*), or addresses. Never paste private keys or seed words here.";
         }
         TextEdit {
+            accessible-label: "Keys or addresses, one per line";
             text <=> root.items;
             vertical-stretch: 1;
         }
@@ -1026,6 +1070,7 @@ export component WatchDialog inherits Window {
             spacing: Theme.s3;
             FieldLabel { text: "Plain xpubs derive"; width: 150px; }
             ComboBox {
+                accessible-label: "Plain xpubs derive";
                 width: 260px;
                 model: root.types;
                 current-index <=> root.xpub-type;
@@ -1036,6 +1081,7 @@ export component WatchDialog inherits Window {
             text: "Gallium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
         }
         Text {
+            accessible-live-region: polite;
             text: root.message;
             color: root.ok ? Theme.positive : Theme.negative;
             wrap: word-wrap;
@@ -1145,6 +1191,7 @@ export component CertDialog inherits Window {
             wrap: word-wrap;
         }
         if root.warning != "": Text {
+            accessible-live-region: polite;
             text: root.warning;
             color: Theme.negative;
             font-weight: 600;
@@ -1245,21 +1292,36 @@ export component CertsDialog inherits Window {
                         HeaderCell { text: "SHA-256"; width: 170px; }
                     }
                 }
-                ListView {
+                keys := RowKeys {
                     vertical-stretch: 1;
-                    for c[i] in root.rows: RowBase {
-                        index: i;
-                        selected: root.selected == i;
-                        clicked => { root.selected = i; }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2;
-                            spacing: Theme.s3;
-                            Cell { text: c.server; font-family: Theme.mono; width: 240px; }
-                            Cell { text: c.status; width: 140px; dim: !c.trusted; }
-                            Cell { text: c.until; width: 130px; }
-                            Cell { text: c.subject; horizontal-stretch: 1; }
-                            Cell { text: c.short; font-family: Theme.mono; width: 170px; }
+                    label: "Certificates";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { root.view(i); }
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for c[i] in root.rows: RowBase {
+                            label: c.server + Say.part("", c.status) + Say.part("valid until", c.until) + Say.part("subject", c.subject) + Say.part("SHA-256", c.short);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => { root.selected = i; }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell { text: c.server; font-family: Theme.mono; width: 240px; }
+                                Cell { text: c.status; width: 140px; dim: !c.trusted; }
+                                Cell { text: c.until; width: 130px; }
+                                Cell { text: c.subject; horizontal-stretch: 1; }
+                                Cell { text: c.short; font-family: Theme.mono; width: 170px; }
+                            }
                         }
                     }
                 }
@@ -1401,75 +1463,68 @@ export component AlertsDialog inherits Window {
     property <length> w-date: 150px;
     property <length> w-wallet: 130px;
     property <length> w-tx: 150px;
-    property <length> row-h: Theme.row-height;
     init => { keys.focus(); }
-    keys := FocusScope {
-        key-pressed(e) => {
-            if e.text == Key.UpArrow && root.rows.length > 0 {
-                root.selected = max(0, root.selected - 1);
-                list.content-y = min(0px, max(list.content-y, -root.selected * root.row-h));
-                return accept;
-            }
-            if e.text == Key.DownArrow && root.rows.length > 0 {
-                root.selected = min(root.rows.length - 1, root.selected + 1);
-                list.content-y = min(list.content-y, -(root.selected + 1) * root.row-h + list.visible-height);
-                return accept;
-            }
-            if e.text == Key.Return && root.selected >= 0 && root.rows[root.selected].txid != "" {
-                root.open-tx(root.selected);
-                return accept;
-            }
-            reject
-        }
-        VerticalLayout {
-            padding: Theme.s4;
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        HorizontalLayout {
             spacing: Theme.s3;
-            HorizontalLayout {
-                spacing: Theme.s3;
-                Muted {
-                    text: "Data from a server that failed verification, and coin movements this wallet did not make.";
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    wrap: word-wrap;
-                }
-                ComboBox {
-                    width: 220px;
-                    model: root.wallets;
-                    current-index <=> root.wallet-index;
-                    selected => {
-                        root.selected = -1;
-                        root.filter-changed();
-                        keys.focus();
-                    }
+            Muted {
+                text: "Data from a server that failed verification, and coin movements this wallet did not make.";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            ComboBox {
+                accessible-label: "Wallet";
+                width: 220px;
+                model: root.wallets;
+                current-index <=> root.wallet-index;
+                selected => {
+                    root.selected = -1;
+                    root.filter-changed();
+                    keys.focus();
                 }
             }
-            Rectangle {
-                vertical-stretch: 1;
-                border-width: 1px;
-                border-color: Theme.line;
-                border-radius: 4px;
-                clip: true;
-                VerticalLayout {
-                    TableHeader {
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2 + 12px;
-                            spacing: Theme.s3;
-                            HeaderCell { text: "Date"; width: root.w-date; }
-                            HeaderCell { text: "Wallet"; width: root.w-wallet; }
-                            HeaderCell { text: "Transaction"; width: root.w-tx; }
-                            HeaderCell { text: "Alert"; horizontal-stretch: 1; }
-                        }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Date"; width: root.w-date; }
+                        HeaderCell { text: "Wallet"; width: root.w-wallet; }
+                        HeaderCell { text: "Transaction"; width: root.w-tx; }
+                        HeaderCell { text: "Alert"; horizontal-stretch: 1; }
                     }
+                }
+                keys := RowKeys {
+                    vertical-stretch: 1;
+                    label: "Security alerts";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { if root.rows[i].txid != "" { root.open-tx(i); } }
                     list := ListView {
-                        vertical-stretch: 1;
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
                         for r[i] in root.rows: RowBase {
+                            label: r.text + Say.part("", r.date) + Say.part("wallet", r.wallet) + Say.part("transaction", r.tx);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
                             index: i;
                             selected: root.selected == i;
-                            clicked => {
-                                root.selected = i;
-                                keys.focus();
-                            }
+                            clicked => { root.selected = i; }
                             double-clicked => {
                                 if r.txid != "" {
                                     root.open-tx(i);
@@ -1487,52 +1542,53 @@ export component AlertsDialog inherits Window {
                         }
                     }
                 }
-                if root.rows.length == 0: Muted {
-                    text: root.empty-text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
             }
-            // The selected alert in full.
-            Rectangle {
-                height: 120px;
-                border-width: 1px;
-                border-color: Theme.line;
-                border-radius: 4px;
-                if root.selected < 0 || root.selected >= root.rows.length: Muted {
-                    text: "Select an alert to read it in full.";
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                if root.selected >= 0 && root.selected < root.rows.length: VerticalLayout {
-                    padding: Theme.s3;
-                    spacing: Theme.s2;
-                    Text {
-                        text: root.rows[root.selected].text;
-                        wrap: word-wrap;
-                        vertical-stretch: 1;
-                    }
-                    if root.rows[root.selected].txid != "": HorizontalLayout {
-                        spacing: Theme.s2;
-                        LineEdit {
-                            read-only: true;
-                            text: root.rows[root.selected].txid;
-                            font-family: Theme.mono;
-                        }
-                        Button {
-                            text: "Copy ID";
-                            clicked => { root.copy(root.rows[root.selected].txid); }
-                        }
-                        Button {
-                            text: "Open transaction";
-                            primary: true;
-                            clicked => { root.open-tx(root.selected); }
-                        }
-                    }
-                }
+            if root.rows.length == 0: Muted {
+                text: root.empty-text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
-            Muted { text: "Newest first. ↑ ↓ to move; Enter or double-click opens the transaction."; }
         }
+        // The selected alert in full.
+        Rectangle {
+            height: 120px;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            if root.selected < 0 || root.selected >= root.rows.length: Muted {
+                text: "Select an alert to read it in full.";
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.selected >= 0 && root.selected < root.rows.length: VerticalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s2;
+                Text {
+                    text: root.rows[root.selected].text;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                if root.rows[root.selected].txid != "": HorizontalLayout {
+                    spacing: Theme.s2;
+                    LineEdit {
+                        accessible-label: "Transaction ID";
+                        read-only: true;
+                        text: root.rows[root.selected].txid;
+                        font-family: Theme.mono;
+                    }
+                    Button {
+                        text: "Copy ID";
+                        clicked => { root.copy(root.rows[root.selected].txid); }
+                    }
+                    Button {
+                        text: "Open transaction";
+                        primary: true;
+                        clicked => { root.open-tx(root.selected); }
+                    }
+                }
+            }
+        }
+        Muted { text: "Newest first. ↑ ↓ to move; Enter or double-click opens the transaction."; }
     }
 }
 
@@ -1562,7 +1618,7 @@ export component NewWalletDialog inherits Window {
         HorizontalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Name"; width: 150px; }
-            LineEdit { text <=> root.name; }
+            LineEdit { accessible-label: "Name"; text <=> root.name; }
         }
         HorizontalLayout {
             spacing: Theme.s3;
@@ -1573,6 +1629,7 @@ export component NewWalletDialog inherits Window {
             }
         }
         Text {
+            accessible-live-region: polite;
             text: root.message;
             color: Theme.negative;
             wrap: word-wrap;
@@ -1644,36 +1701,51 @@ export component WalletChooser inherits VerticalLayout {
                     HeaderCell { text: "Last saved"; width: 130px; }
                 }
             }
-            ListView {
+            keys := RowKeys {
                 vertical-stretch: 1;
-                for w[i] in root.wallets: RowBase {
-                    index: i;
-                    selected: root.selected == i;
-                    clicked => {
-                        root.selected = i;
-                        root.mode = 0;
-                    }
-                    double-clicked => {
-                        root.selected = i;
-                        root.mode = 0;
-                        if !w.is-open && !root.busy { root.open(); }
-                    }
-                    HorizontalLayout {
-                        padding-left: Theme.s2;
-                        padding-right: Theme.s2;
-                        spacing: Theme.s3;
-                        VerticalLayout {
-                            width: 20px;
-                            alignment: center;
-                            if w.encrypted: LockIcon { }
+                label: "Wallets";
+                count: root.wallets.length;
+                offset <=> list.content-y;
+                view: list.visible-height;
+                moved(i, shift) => { root.selected = i; root.mode = 0; }
+                toggled(i) => { root.selected = i; root.mode = 0; }
+                opened(i) => { root.selected = i; root.mode = 0; if !root.wallets[i].is-open && !root.busy { root.open(); } }
+                list := ListView {
+                    // `keys` is the list for screen readers.
+                    accessible-role: none;
+                    for w[i] in root.wallets: RowBase {
+                        label: w.name + (w.demo ? ", demo" : "") + (w.is-open ? ", open" : "") + (w.encrypted ? ", encrypted" : "") + Say.part("", w.network) + Say.part("last saved", w.modified);
+                        marked: keys.marked == i;
+                        put => { keys.put(i); }
+                        toggled => { keys.toggled(i); }
+                        index: i;
+                        selected: root.selected == i;
+                        clicked => {
+                            root.selected = i;
+                            root.mode = 0;
                         }
-                        Cell {
-                            text: w.name + (w.demo ? "  (demo)" : "") + (w.is-open ? "  — open" : "");
-                            horizontal-stretch: 1;
-                            dim: w.is-open;
+                        double-clicked => {
+                            root.selected = i;
+                            root.mode = 0;
+                            if !w.is-open && !root.busy { root.open(); }
                         }
-                        Cell { text: w.network; width: 90px; dim: true; }
-                        Cell { text: w.modified; width: 130px; dim: true; }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                width: 20px;
+                                alignment: center;
+                                if w.encrypted: LockIcon { }
+                            }
+                            Cell {
+                                text: w.name + (w.demo ? "  (demo)" : "") + (w.is-open ? "  — open" : "");
+                                horizontal-stretch: 1;
+                                dim: w.is-open;
+                            }
+                            Cell { text: w.network; width: 90px; dim: true; }
+                            Cell { text: w.modified; width: 130px; dim: true; }
+                        }
                     }
                 }
             }
@@ -1687,6 +1759,7 @@ export component WalletChooser inherits VerticalLayout {
     }
     if root.folder != "": Muted { text: "Folder: " + root.folder + " · encrypted wallets (with a padlock) ask for their password on the signer."; }
     if root.message != "": Text {
+        accessible-live-region: polite;
         text: root.message;
         color: Theme.negative;
         wrap: word-wrap;
@@ -1697,6 +1770,7 @@ export component WalletChooser inherits VerticalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "New name"; width: 150px; }
             name-edit := LineEdit {
+                accessible-label: "New name";
                 text <=> root.new-name;
                 accepted => {
                     if root.new-name != "" && root.new-name != root.chosen-name {
@@ -1738,6 +1812,7 @@ export component WalletChooser inherits VerticalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Type its name"; width: 150px; }
             LineEdit {
+                accessible-label: "Type its name";
                 text <=> root.typed;
                 placeholder-text: root.chosen-name;
             }

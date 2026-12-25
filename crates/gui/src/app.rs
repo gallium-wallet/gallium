@@ -7905,7 +7905,7 @@ fn spendable_text(
 
 /// A whole address in groups of 4, on as few lines of at most `most`
 /// groups as hold it, shared out evenly (11 groups: 6 and 5, not 8 and 3).
-fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
+pub(crate) fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
     let mut groups = fmt::groups(addr)
         .into_iter()
         .map(|(text, strong)| AddrGroup {
@@ -7917,8 +7917,11 @@ fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
         .map(|i| {
             // What is left, over the lines left: the longer ones first.
             let n = groups.len().div_ceil(lines - i);
+            let line: Vec<AddrGroup> = groups.by_ref().take(n).collect();
+            let text: Vec<&str> = line.iter().map(|g| g.text.as_str()).collect();
             AddrLine {
-                groups: vm(groups.by_ref().take(n).collect()),
+                text: text.join(" ").into(),
+                groups: vm(line),
             }
         })
         .collect()

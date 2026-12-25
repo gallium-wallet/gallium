@@ -235,7 +235,8 @@
     { "area": "Builds", "title": "Reproducible builds", "text": "Two builds of one commit are the same, byte for byte, on any machine. `make verify` checks an app, a .dmg or a build folder against your own build; `make repro-check` builds a commit twice from nothing and compares every file.", "source": "FEATURES.md#Build and release", "since": "1.0.2" },
     { "area": "Builds", "title": "One command for every platform", "text": "Plain `make` builds macOS, Linux and Windows in Docker; `make macos`, `make linux` and `make windows` one each.", "source": "FEATURES.md#Build and release", "since": "1.0.2" },
     { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
-    { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" }
+    { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" },
+    { "area": "Everyday", "title": "Without a mouse, and with a screen reader", "text": "Every button, tab and list works from the keyboard and has a name a screen reader can say. The signer reads out each new page and what to press; signing takes Enter held down.", "source": "FEATURES.md#History and display", "since": "next" }
   ],
 
   "fixes": [

@@ -37,6 +37,10 @@ demo = []
 # checking the layout without a display.
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
+[dev-dependencies]
+# Slint's own test backend: the same release as `slint`, always.
+i-slint-backend-testing = "=1.19.1"
+
 [build-dependencies]
 slint-build.workspace = true
 

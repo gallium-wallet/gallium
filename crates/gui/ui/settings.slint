@@ -3,7 +3,7 @@
 // beside it.
 import { Button, ComboBox, LineEdit, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Muted } from "widgets.slint";
+import { Muted, Press } from "widgets.slint";
 
 export struct ServerRow {
     host: string,
@@ -44,6 +44,15 @@ component NavItem inherits Rectangle {
     callback clicked();
     height: 36px;
     border-radius: 18px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 18px;
+        pressed => { root.clicked(); }
+    }
     background: root.active
         ? Palette.accent-background.transparentize(0.82)
         : ta.has-hover ? Theme.header : transparent;
@@ -59,6 +68,7 @@ component NavItem inherits Rectangle {
             }
         }
         Text {
+            accessible-role: none;
             text: root.text;
             vertical-alignment: center;
             font-weight: root.active ? 600 : 400;
@@ -103,6 +113,15 @@ component SettingRow inherits Rectangle {
     in property <bool> link;
     callback clicked();
     background: root.link && ta.has-hover ? Theme.stripe : transparent;
+    if root.link: Rectangle {
+        accessible-role: button;
+        accessible-label: root.title;
+        accessible-action-default => { root.clicked(); }
+        Press {
+            radius: 8px;
+            pressed => { root.clicked(); }
+        }
+    }
     ta := TouchArea {
         enabled: root.link;
         clicked => { root.clicked(); }
@@ -151,8 +170,17 @@ component SettingRow inherits Rectangle {
 // A round button holding an icon.
 component IconButton inherits Rectangle {
     in property <string> icon;
+    // What it does, for screen readers.
+    in property <string> name;
     in property <color> tint: Theme.muted;
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 16px;
+        pressed => { root.clicked(); }
+    }
     width: 32px;
     height: 32px;
     border-radius: 16px;
@@ -285,6 +313,7 @@ export component SettingsDialog inherits Window {
                                 title: "Show amounts in";
                                 description: "Everywhere in Gallium.";
                                 ComboBox {
+                                    accessible-label: "Show amounts in";
                                     width: 160px;
                                     model: ["BTC", "satoshis"];
                                     current-index <=> root.unit;
@@ -303,6 +332,7 @@ export component SettingsDialog inherits Window {
                                 title: "Default fee";
                                 description: "The fee rate new transactions start with.";
                                 ComboBox {
+                                    accessible-label: "Default fee";
                                     width: 160px;
                                     model: ["Slow", "Normal", "Fast"];
                                     current-index <=> root.fee-preset;
@@ -312,6 +342,7 @@ export component SettingsDialog inherits Window {
                                 title: "Replaceable (RBF)";
                                 description: "New transactions can later have their fee raised or be cancelled.";
                                 Switch {
+                                    accessible-label: "Replaceable (RBF)";
                                     checked <=> root.rbf;
                                 }
                             }
@@ -319,6 +350,7 @@ export component SettingsDialog inherits Window {
                                 title: "Change outputs";
                                 description: "Split the change over this many fresh addresses, in uneven amounts, so it is not one obvious output. Each costs a little fee. Send can change it.";
                                 SpinBox {
+                                    accessible-label: "Change outputs";
                                     width: 100px;
                                     minimum: 1;
                                     maximum: 8;
@@ -329,6 +361,7 @@ export component SettingsDialog inherits Window {
                                 title: "Spend unconfirmed payments from others";
                                 description: "Until confirmed, such coins exist only on the server's word. Your own unconfirmed change is always spendable.";
                                 Switch {
+                                    accessible-label: "Spend unconfirmed payments from others";
                                     checked <=> root.spend-unconfirmed;
                                 }
                             }
@@ -341,6 +374,7 @@ export component SettingsDialog inherits Window {
                                 title: "Fee rate above";
                                 description: "In sat/vB.";
                                 SpinBox {
+                                    accessible-label: "Fee rate above";
                                     width: 130px;
                                     minimum: 1;
                                     maximum: 10000;
@@ -351,6 +385,7 @@ export component SettingsDialog inherits Window {
                                 title: "Fee above";
                                 description: "As a percentage of the amount sent.";
                                 SpinBox {
+                                    accessible-label: "Fee above";
                                     width: 130px;
                                     minimum: 1;
                                     maximum: 100;
@@ -366,6 +401,7 @@ export component SettingsDialog inherits Window {
                                 title: "Freeze small incoming coins";
                                 description: "Coins from others below this many satoshis are frozen once, when first seen; you can unfreeze them. 0: never.";
                                 SpinBox {
+                                    accessible-label: "Freeze small incoming coins";
                                     width: 130px;
                                     minimum: 0;
                                     maximum: 1000000;
@@ -393,10 +429,12 @@ export component SettingsDialog inherits Window {
                                 HorizontalLayout {
                                     spacing: Theme.s2;
                                     Switch {
+                                        accessible-label: srv.host;
                                         checked: srv.on;
                                         toggled => { root.server-on(i, self.checked); }
                                     }
                                     IconButton {
+                                        name: "Remove " + srv.host;
                                         // A cross.
                                         icon: "M6 6 L18 18 M18 6 L6 18";
                                         clicked => { root.remove-server(i); }
@@ -427,17 +465,20 @@ export component SettingsDialog inherits Window {
                                     HorizontalLayout {
                                         spacing: Theme.s2;
                                         LineEdit {
+                                            accessible-label: "Server name or address";
                                             placeholder-text: "host name or address";
                                             text <=> root.new-host;
                                             font-family: Theme.mono;
                                         }
                                         LineEdit {
+                                            accessible-label: "Port";
                                             width: 80px;
                                             placeholder-text: "port";
                                             text <=> root.new-port;
                                             horizontal-alignment: right;
                                         }
                                         ComboBox {
+                                            accessible-label: "Network";
                                             width: 120px;
                                             model: ["Mainnet", "Testnet4", "Signet", "Regtest"];
                                             current-index <=> root.new-network;
@@ -446,6 +487,7 @@ export component SettingsDialog inherits Window {
                                     HorizontalLayout {
                                         spacing: Theme.s2;
                                         Switch {
+                                            accessible-label: "TLS";
                                             text: "TLS";
                                             checked <=> root.new-tls;
                                         }
@@ -477,6 +519,7 @@ export component SettingsDialog inherits Window {
                                 title: "Servers per wallet";
                                 description: "How many of the list a wallet uses at once.";
                                 SpinBox {
+                                    accessible-label: "Servers per wallet";
                                     width: 100px;
                                     minimum: 1;
                                     maximum: 5;
@@ -490,6 +533,7 @@ export component SettingsDialog inherits Window {
                                     ? "Split: no server learns all of the wallet's addresses; the same server is asked about the same address every time."
                                     : "Compare: one server can no longer hide a transaction, and blocks are checked against each other.";
                                 ComboBox {
+                                    accessible-label: "How they are used";
                                     width: 160px;
                                     enabled: root.servers-at-once > 1;
                                     model: ["Compare", "Split"];
@@ -519,6 +563,7 @@ export component SettingsDialog inherits Window {
                                 title: sw.name;
                                 description: sw.detail;
                                 Switch {
+                                    accessible-label: sw.name;
                                     checked: sw.on;
                                     toggled => { root.switch-on(i, self.checked); }
                                 }
@@ -553,6 +598,7 @@ export component SettingsDialog inherits Window {
                                 title: "SOCKS5 proxy (Tor)";
                                 description: "Empty: connect directly. Tor: 127.0.0.1:9050 (Tor service) or 127.0.0.1:9150 (Tor Browser), a circuit per wallet. Others: host:port or user:password@host:port. The proxy resolves host names; .onion servers need it.";
                                 LineEdit {
+                                    accessible-label: "SOCKS5 proxy (Tor)";
                                     width: 220px;
                                     placeholder-text: "127.0.0.1:9050";
                                     text <=> root.tor-proxy;
@@ -590,6 +636,7 @@ export component SettingsDialog inherits Window {
             padding-left: Theme.s4;
             spacing: Theme.s2;
             Text {
+                accessible-live-region: polite;
                 text: root.message;
                 color: root.ok ? Theme.muted : Theme.negative;
                 font-size: root.ok ? Theme.font-small : Theme.font;

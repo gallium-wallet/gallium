@@ -45,23 +45,23 @@ const MAX_IMPORT: usize = 100;
 // ------------------------------------------------------------ pages
 
 const TEXT: i32 = 0;
-const AMOUNT: i32 = 1;
-const ADDRESS: i32 = 2;
+pub(crate) const AMOUNT: i32 = 1;
+pub(crate) const ADDRESS: i32 = 2;
 const WORD: i32 = 3;
 const HOLD: i32 = 4;
 const PASSWORD: i32 = 5;
-const RESULT: i32 = 6;
+pub(crate) const RESULT: i32 = 6;
 const QR: i32 = 7;
 /// A blank 3×3 grid for a Trezor One's PIN (positions only).
 const PIN_GRID: i32 = 9;
 /// Randomness for a new seed: a pad for the mouse, bars for progress.
-const ENTROPY: i32 = 11;
+pub(crate) const ENTROPY: i32 = 11;
 /// A large QR code for a device's camera.
 const BIG_QR: i32 = 12;
 /// The camera, reading a device's QR codes.
-const CAMERA: i32 = 13;
+pub(crate) const CAMERA: i32 = 13;
 /// Several things to pick one of.
-const CHOICE: i32 = 14;
+pub(crate) const CHOICE: i32 = 14;
 /// Longest plain-text code read as an answer (a signature is ~88).
 const MAX_TEXT_CODE: usize = 1024;
 /// Longest message sent to a QR device to sign: it has to fit one code.
@@ -805,7 +805,7 @@ impl Device {
         self.ui.set_idle(false);
         self.ui.set_password(SharedString::new());
         self.ui.set_page(0);
-        self.ui.set_pages(ModelRc::new(VecModel::from(pages)));
+        self.ui.set_pages(crate::spoken::pages(pages));
         self.ui.set_led(led);
         self.ui.set_bluetooth(false);
     }
@@ -1523,7 +1523,7 @@ impl Device {
             return;
         };
         self.ui.set_page(0);
-        self.ui.set_pages(ModelRc::new(VecModel::from(vec![page])));
+        self.ui.set_pages(crate::spoken::pages(vec![page]));
         self.ui.set_led(LED_WAITING);
     }
 
@@ -1976,7 +1976,7 @@ impl Device {
         self.ui.set_entropy_mouse(m);
         self.ui.set_entropy_keys(k);
         self.ui.set_page(0);
-        self.ui.set_pages(ModelRc::new(VecModel::from(vec![p])));
+        self.ui.set_pages(crate::spoken::pages(vec![p]));
         self.ui.set_led(LED_WAITING);
     }
 

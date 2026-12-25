@@ -123,7 +123,8 @@ not a risk beyond that of a typical wallet.
   word, is a `Text`; kind 8, a typed seed word, a `TextInput` without
   `input-type: password`; the exported private keys a `TextEdit`). Slint
   gives each of these an accessible label or value by itself
-  (`lower_accessibility.rs` in `i-slint-compiler` 1.19.1).
+  (`lower_accessibility.rs` in `i-slint-compiler` 1.19.1). `Screen` also
+  offers each page as one text, a live region that says it when it changes.
 - **Issue**: while such a page is open, its text is offered to every
   program the system lets use the accessibility interface, whether or not
   the user has a screen reader, and the signer neither asks nor says so.
@@ -148,8 +149,10 @@ not a risk beyond that of a typical wallet.
   "Devices on or off").
 - **Issue**: a program that may use that interface (as in S19) can change
   an open wallet's limits, allow mixing and turn devices, the camera, NFC
-  and Bluetooth on, without the mouse or the keyboard. Read from the
-  source, not tried on a running signer.
+  and Bluetooth on, without the mouse or the keyboard. On the device
+  itself it can press ≡ and its items, minimize and switching the signer
+  off, but not ✓, ✕ or a choice (`a11y.rs`). Read from the source, not
+  tried on a running signer.
 - **Impact**: a compromised app can take away the limits the policy sets
   it. Each payment still needs ✓ held on the signer, or the device.
 

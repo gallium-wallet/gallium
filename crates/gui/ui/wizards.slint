@@ -8,7 +8,7 @@
 // wallets are still mock-ups. The step logic lives in this file.
 import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Badge, FieldLabel, Muted, SectionTitle } from "widgets.slint";
+import { Badge, FieldLabel, Muted, Press, SectionTitle } from "widgets.slint";
 
 export struct WizOption {
     mark: string,
@@ -55,10 +55,25 @@ export struct MsKey {
 /// Removes a row: a trash can, red while hovered.
 component TrashButton inherits Rectangle {
     in property <bool> enabled: true;
+    // What it removes, for screen readers.
+    in property <string> what;
     callback clicked();
     width: 32px;
     height: 32px;
     border-radius: 6px;
+    accessible-role: button;
+    accessible-label: "Remove " + root.what;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    Press {
+        enabled: root.enabled;
+        radius: 6px;
+        pressed => { root.clicked(); }
+    }
     background: touch.has-hover && root.enabled ? Theme.negative.transparentize(0.88) : transparent;
     Path {
         width: 18px;
@@ -88,6 +103,22 @@ component OptionCard inherits Rectangle {
     border-color: root.selected ? Theme.accent : Theme.line;
     background: root.selected ? Theme.accent.transparentize(0.9) : Theme.card;
     opacity: root.option.enabled ? 1 : 0.5;
+    accessible-role: radio-button;
+    accessible-label: root.option.title + (root.option.badge == "" ? "" : ", " + root.option.badge);
+    accessible-description: root.option.detail;
+    accessible-enabled: root.option.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => {
+        if root.option.enabled {
+            root.picked();
+        }
+    }
+    Press {
+        enabled: root.option.enabled;
+        radius: 6px;
+        pressed => { root.picked(); }
+    }
     TouchArea {
         enabled: root.option.enabled;
         mouse-cursor: root.option.enabled ? pointer : default;
@@ -103,6 +134,7 @@ component OptionCard inherits Rectangle {
             border-radius: 18px;
             background: root.selected ? Theme.accent : Theme.header;
             Text {
+                accessible-role: none;
                 text: root.option.mark;
                 font-weight: 700;
                 font-size: Theme.font-small;
@@ -114,10 +146,11 @@ component OptionCard inherits Rectangle {
             spacing: 2px;
             horizontal-stretch: 1;
             Text {
+                accessible-role: none;
                 text: root.option.title;
                 font-weight: 600;
             }
-            Muted { text: root.option.detail; }
+            Muted { accessible-role: none; text: root.option.detail; }
         }
         if root.option.badge != "": VerticalLayout {
             alignment: center;
@@ -143,6 +176,7 @@ component StepBar inherits Rectangle {
         for s[i] in root.steps: HorizontalLayout {
             spacing: Theme.s2;
             if i > 0: Text {
+                accessible-role: none;
                 text: "›";
                 color: Theme.faint;
                 vertical-alignment: center;
@@ -154,6 +188,7 @@ component StepBar inherits Rectangle {
                 border-radius: 10px;
                 background: i == root.current ? Theme.accent : (i < root.current ? Theme.positive : Theme.line);
                 Text {
+                    accessible-role: none;
                     text: i < root.current ? "✓" : "" + (i + 1);
                     color: i <= root.current ? white : Theme.muted;
                     font-size: Theme.font-small;
@@ -161,6 +196,7 @@ component StepBar inherits Rectangle {
                 }
             }
             Text {
+                accessible-label: "Step " + (i + 1) + ", " + s + (i == root.current ? ", current step" : i < root.current ? ", done" : "");
                 text: s;
                 vertical-alignment: center;
                 font-weight: i == root.current ? 700 : 400;
@@ -246,6 +282,7 @@ component DevicePanel inherits VerticalLayout {
                 background: Theme.warning;
             }
             Text {
+                accessible-live-region: polite;
                 text: root.status;
                 vertical-alignment: center;
                 color: Theme.muted;
@@ -684,6 +721,7 @@ export component WalletWizard inherits Window {
                     spacing: Theme.s3;
                     FieldLabel { text: "Network"; width: 120px; }
                     ComboBox {
+                        accessible-label: "Network";
                         width: 220px;
                         model: Kinds.networks;
                         current-index <=> root.network;
@@ -715,6 +753,7 @@ export component WalletWizard inherits Window {
                             spacing: Theme.s3;
                             FieldLabel { text: "Account"; width: 120px; }
                             SpinBox {
+                                accessible-label: "Account";
                                 width: 120px;
                                 minimum: 0;
                                 maximum: 999;
@@ -729,6 +768,7 @@ export component WalletWizard inherits Window {
                             spacing: Theme.s3;
                             FieldLabel { text: "Derivation path"; width: 120px; }
                             LineEdit {
+                                accessible-label: "Derivation path";
                                 placeholder-text: root.standard-path;
                                 text <=> root.custom-path;
                                 font-family: Theme.mono;
@@ -755,6 +795,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Kind"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Kind";
                             width: 360px;
                             model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file", "Electrum seed (Electrum's own format)"];
                             current-index <=> root.seed-format;
@@ -765,6 +806,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Words"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Words";
                             width: 220px;
                             model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
                             current-index <=> root.words;
@@ -775,6 +817,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Length"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Length";
                             width: 220px;
                             model: ["12 words", "13 words", "24 words", "25 words", "32 hex digits (1.x)", "64 hex digits (1.x)"];
                             current-index <=> root.electrum-words;
@@ -793,6 +836,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Each share"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Each share";
                             width: 220px;
                             model: ["20 words", "33 words"];
                             current-index <=> root.share-words;
@@ -807,6 +851,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Key file"; width: 120px; }
                         if root.key-files.length > 0: ComboBox {
+                            accessible-label: "Key file";
                             width: 360px;
                             model: root.key-files;
                             current-index <=> root.key-file;
@@ -874,6 +919,7 @@ export component WalletWizard inherits Window {
                     FactBox { facts: Facts.watch; }
                     Muted { text: "One per line: zpub → bc1q…, ypub → 3…, xpub → choose below; descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*); or addresses."; }
                     TextEdit {
+                        accessible-label: "Keys or addresses, one per line";
                         height: 160px;
                         text <=> root.items;
                         font-family: Theme.mono;
@@ -882,6 +928,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Plain xpubs derive"; width: 140px; }
                         ComboBox {
+                            accessible-label: "Plain xpubs derive";
                             width: 280px;
                             model: root.xpub-types;
                             current-index <=> root.xpub-type;
@@ -908,6 +955,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Sweep to"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Sweep to";
                             width: 300px;
                             model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
                             current-index <=> root.destination;
@@ -934,6 +982,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Sweep to"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Sweep to";
                             width: 300px;
                             model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
                             current-index <=> root.destination;
@@ -953,6 +1002,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Network"; width: 60px; }
                         ComboBox {
+                            accessible-label: "Network";
                             width: 220px;
                             model: Kinds.networks;
                             current-index <=> root.network;
@@ -979,6 +1029,7 @@ export component WalletWizard inherits Window {
                         if k.pasted: VerticalLayout {
                             alignment: center;
                             ComboBox {
+                                accessible-label: "Where key " + (i + 1) + " is";
                                 width: 230px;
                                 model: ["Elsewhere (Copy PSBT)", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Key file here"];
                                 current-index: k.place;
@@ -1006,6 +1057,7 @@ export component WalletWizard inherits Window {
                         if k.source == 0 || k.source == 1: VerticalLayout {
                             alignment: center;
                             ComboBox {
+                                accessible-label: "Where the seed of key " + (i + 1) + " is kept";
                                 width: k.pasted ? 140px : 220px;
                                 model: ["in the wallet file", "in its own key file"];
                                 current-index: k.own-file ? 1 : 0;
@@ -1016,6 +1068,7 @@ export component WalletWizard inherits Window {
                         if !k.pasted && k.wallet == "" && k.source == 4: VerticalLayout {
                             alignment: center;
                             ComboBox {
+                                accessible-label: "Key file for key " + (i + 1);
                                 width: 370px;
                                 model: root.key-files;
                                 current-index: k.file;
@@ -1026,6 +1079,7 @@ export component WalletWizard inherits Window {
                         if !k.pasted && k.wallet == "" && k.source == 3: VerticalLayout {
                             alignment: center;
                             ComboBox {
+                                accessible-label: "Device for key " + (i + 1);
                                 width: 230px;
                                 model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
                                 current-index: k.device;
@@ -1036,6 +1090,7 @@ export component WalletWizard inherits Window {
                         if !k.pasted && k.source == 2: VerticalLayout {
                             alignment: center;
                             LineEdit {
+                                accessible-label: "Extended public key " + (i + 1);
                                 placeholder-text: "[fingerprint/48h/0h/0h/2h]xpub…";
                                 text: k.text;
                                 font-family: Theme.mono;
@@ -1067,6 +1122,7 @@ export component WalletWizard inherits Window {
                         VerticalLayout {
                             alignment: center;
                             TrashButton {
+                                what: "key " + (i + 1);
                                 enabled: !root.ms-busy;
                                 clicked => { root.ms-remove(i); }
                             }
@@ -1082,6 +1138,7 @@ export component WalletWizard inherits Window {
                             clicked => { root.ms-add(0); }
                         }
                         ComboBox {
+                            accessible-label: "Length of the new seed";
                             width: 120px;
                             model: ["12 words", "24 words"];
                             current-index <=> root.new-words;
@@ -1094,6 +1151,7 @@ export component WalletWizard inherits Window {
                             clicked => { root.ms-add(1); }
                         }
                         ComboBox {
+                            accessible-label: "Length of the imported seed";
                             width: 120px;
                             model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
                             current-index <=> root.words;
@@ -1130,6 +1188,7 @@ export component WalletWizard inherits Window {
                             clicked => { root.ms-add-wallet(root.ms-wallet); }
                         }
                         ComboBox {
+                            accessible-label: "Existing wallet to add";
                             width: 260px;
                             model: root.ms-wallets.length > 0 ? root.ms-wallets : ["(open a wallet first)"];
                             current-index <=> root.ms-wallet;
@@ -1142,6 +1201,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Spending needs"; width: 120px; }
                         SpinBox {
+                            accessible-label: "Spending needs";
                             width: 100px;
                             minimum: 1;
                             maximum: max(root.keys, 1);
@@ -1158,6 +1218,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Or import"; width: 120px; }
                         LineEdit {
+                            accessible-label: "Or import";
                             placeholder-text: "a descriptor: wsh(sortedmulti(2,[…]xpub…,…)) — fills in every key";
                             text <=> root.pasted-descriptor;
                             font-family: Theme.mono;
@@ -1186,6 +1247,7 @@ export component WalletWizard inherits Window {
                             spacing: Theme.s3;
                             FieldLabel { text: "Address type"; width: 120px; }
                             ComboBox {
+                                accessible-label: "Address type";
                                 width: 260px;
                                 model: ["Native SegWit (bc1q…)", "Nested SegWit (3…)"];
                                 current-index <=> root.ms-script;
@@ -1200,6 +1262,7 @@ export component WalletWizard inherits Window {
                             spacing: Theme.s3;
                             FieldLabel { text: "Vault number"; width: 120px; }
                             SpinBox {
+                                accessible-label: "Vault number";
                                 width: 100px;
                                 minimum: 0;
                                 maximum: 999;
@@ -1223,11 +1286,13 @@ export component WalletWizard inherits Window {
                         }
                     }
                     Text {
+                        accessible-live-region: polite;
                         text: root.ms-status;
                         color: root.ms-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
                     }
                     for w in root.ms-warnings: Text {
+                        accessible-live-region: polite;
                         text: "⚠ " + w;
                         color: Theme.warning;
                         wrap: word-wrap;
@@ -1246,6 +1311,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Format"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Format";
                             width: 320px;
                             model: ["BIP39 (most wallets)", "Electrum seed (Electrum's own format)"];
                             current-index <=> root.new-format;
@@ -1265,6 +1331,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Length"; width: 120px; }
                         ComboBox {
+                            accessible-label: "Length";
                             width: 200px;
                             model: ["12 words", "24 words"];
                             current-index <=> root.new-words;
@@ -1346,6 +1413,7 @@ export component WalletWizard inherits Window {
                         extra: "Unsealing reveals the slot's key and cannot be undone: the card no longer protects those coins, so they are swept at once. The code is the CVC on the back of the card, typed on the signer.";
                     }
                     if root.satscard-status != "": Text {
+                        accessible-live-region: polite;
                         text: root.satscard-status;
                         wrap: word-wrap;
                     }
@@ -1405,6 +1473,7 @@ export component WalletWizard inherits Window {
                         }
                     }
                     if root.sweeping && root.sweep-status != "": Text {
+                        accessible-live-region: polite;
                         text: root.sweep-status;
                         color: root.sweep-ready ? Theme.positive : Theme.muted;
                         wrap: word-wrap;
@@ -1549,6 +1618,7 @@ export component WalletWizard inherits Window {
                         }
                     }
                     if root.genuine-status != "": Text {
+                        accessible-live-region: polite;
                         text: root.genuine-status;
                         wrap: word-wrap;
                         color: root.genuine-busy ? Theme.warning : root.genuine-verdict == 1 ? Theme.positive : Theme.negative;
@@ -1572,6 +1642,7 @@ export component WalletWizard inherits Window {
                     if root.electrum-seed: Muted { text: "An Electrum seed's wallet has the one account Electrum gives it; it was looked up on the server."; }
                     if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                     Text {
+                        accessible-live-region: polite;
                         text: root.scan-status;
                         color: root.scanning ? Theme.warning : Theme.muted;
                         wrap: word-wrap;
@@ -1600,11 +1671,13 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Other path"; width: 120px; }
                         LineEdit {
+                            accessible-label: "Other path";
                             placeholder-text: "e.g. m/84'/" + root.coin + "/7' (optional)";
                             text <=> root.custom-path;
                             font-family: Theme.mono;
                         }
                         ComboBox {
+                            accessible-label: "Address type of the other path";
                             width: 280px;
                             model: ["Choose the address type", "Native SegWit", "Taproot", "Nested SegWit", "Legacy"];
                             current-index <=> root.other-type;
@@ -1612,6 +1685,7 @@ export component WalletWizard inherits Window {
                         }
                     }
                     if root.source != 3 && root.source != 2 && !root.electrum-seed && root.path-note != "": Text {
+                        accessible-live-region: polite;
                         text: "⚠ " + root.path-note;
                         color: root.path-ok ? Theme.warning : Theme.negative;
                         wrap: word-wrap;
@@ -1626,7 +1700,7 @@ export component WalletWizard inherits Window {
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Wallet name"; width: 150px; }
-                        LineEdit { text <=> root.name; }
+                        LineEdit { accessible-label: "Wallet name"; text <=> root.name; }
                     }
                     Rectangle { height: Theme.s2; }
                     SummaryRow {
@@ -1653,6 +1727,7 @@ export component WalletWizard inherits Window {
                         spacing: Theme.s3;
                         FieldLabel { text: "Keep the seed in"; width: 150px; vertical-alignment: center; }
                         ComboBox {
+                            accessible-label: "Keep the seed in";
                             width: 320px;
                             model: ["the wallet file", "a key file of its own (own password)"];
                             current-index <=> root.seed-place;
@@ -1678,6 +1753,7 @@ export component WalletWizard inherits Window {
                             vertical-alignment: top;
                         }
                         TextEdit {
+                            accessible-label: "Descriptor";
                             height: 90px;
                             text: root.ms-descriptor;
                             read-only: true;
@@ -1746,6 +1822,7 @@ export component WalletWizard inherits Window {
                             vertical-alignment: center;
                         }
                         Slider {
+                            accessible-label: "Fee rate";
                             width: 240px;
                             minimum: 1;
                             maximum: root.sweep-max-rate;
@@ -1785,6 +1862,7 @@ export component WalletWizard inherits Window {
                         value: root.sweep-arrives;
                     }
                     for w in root.sweep-warnings: Text {
+                        accessible-live-region: polite;
                         text: "⚠ " + w;
                         color: Theme.warning;
                         wrap: word-wrap;

@@ -1,0 +1,365 @@
+//! Every window as a screen reader and the keyboard meet it: each control
+//! has a name, lists and drawn controls work without a mouse.
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, ElementRoot};
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, VecModel};
+
+use crate::*;
+
+fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn names(v: &[&str]) -> ModelRc<SharedString> {
+    vm(v.iter().map(|s| SharedString::from(*s)).collect())
+}
+
+/// Shows a window at a size that holds all of it.
+fn open<T: ComponentHandle>(w: &T) {
+    w.show().unwrap();
+    w.window().set_size(PhysicalSize::new(1240, 2400));
+}
+
+fn press(w: &impl ComponentHandle, key: impl Into<SharedString>) {
+    let text: SharedString = key.into();
+    w.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    w.window().dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+/// A control: something a screen reader has to be able to name.
+fn is_control(role: AccessibleRole) -> bool {
+    matches!(
+        role,
+        AccessibleRole::Button
+            | AccessibleRole::Checkbox
+            | AccessibleRole::Combobox
+            | AccessibleRole::List
+            | AccessibleRole::ListItem
+            | AccessibleRole::RadioButton
+            | AccessibleRole::Slider
+            | AccessibleRole::Spinbox
+            | AccessibleRole::Switch
+            | AccessibleRole::Tab
+            | AccessibleRole::TextInput
+    )
+}
+
+/// Checks that every control shown has a name; returns how many there are.
+fn all_named(w: &(impl ElementRoot + ComponentHandle), what: &str) -> usize {
+    let controls = ElementQuery::from_root(w)
+        .match_descendants()
+        .match_predicate(|e| e.accessible_role().is_some_and(is_control))
+        .find_all();
+    for e in &controls {
+        assert!(
+            e.accessible_label().is_some_and(|l| !l.trim().is_empty()),
+            "{what}: a {:?} without a name: {:?} {:?}",
+            e.accessible_role(),
+            e.type_name(),
+            e.id()
+        );
+    }
+    controls.len()
+}
+
+fn control(w: &impl ElementRoot, role: AccessibleRole, label: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(w, label)
+        .find(|e| e.accessible_role() == Some(role))
+        .unwrap_or_else(|| panic!("no {role:?} named {label:?}"))
+}
+
+fn main_window() -> MainWindow {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = MainWindow::new().unwrap();
+    w.set_wallets(vm(vec![
+        WalletTab {
+            name: "Savings".into(),
+            network: "Mainnet".into(),
+            lock: "🔒".into(),
+            demo: false,
+        },
+        WalletTab {
+            name: "Test".into(),
+            network: "Signet".into(),
+            lock: "".into(),
+            demo: true,
+        },
+    ]));
+    w.set_signer_text("Signer ready".into());
+    w.set_alerts(2);
+    let g = w.global::<WalletUi>();
+    g.set_compartment_names(names(&["Default"]));
+    g.set_compartment_filter_names(names(&["All", "Default"]));
+    g.set_history(vm((0..200)
+        .map(|i| HistoryRow {
+            txid: format!("tx{i}").into(),
+            date: "2026-01-02".into(),
+            amount: format!("+0.{i}").into(),
+            description: format!("Payment {i}").into(),
+            ..Default::default()
+        })
+        .collect()));
+    g.set_coins(vm((0..3)
+        .map(|i| CoinRow {
+            key: format!("coin{i}").into(),
+            amount: "0.1".into(),
+            address: "bc1q".into(),
+            spendable: true,
+            ..Default::default()
+        })
+        .collect()));
+    g.set_addresses(vm((0..3)
+        .map(|id| AddrRow {
+            id,
+            address: format!("bc1q{id}").into(),
+            ..Default::default()
+        })
+        .collect()));
+    g.set_addr_selected_id(0);
+    g.set_recv_has_address(true);
+    g.set_recv_list(vm(vec![RecvRow {
+        id: 1,
+        address: "bc1q".into(),
+        ..Default::default()
+    }]));
+    g.set_comp_rows(vm(vec![CompRow {
+        name: "Default".into(),
+        ..Default::default()
+    }]));
+    g.set_comp_selected(0);
+    g.set_send_allow_mixing(true);
+    g.set_send_mixing_needed(true);
+    open(&w);
+    w
+}
+
+#[test]
+fn main_window_controls_have_names() {
+    let w = main_window();
+    for tab in 0..6 {
+        w.global::<WalletUi>().set_tab(tab);
+        // The strip and the bars alone have more than ten.
+        assert!(all_named(&w, &format!("tab {tab}")) > 12, "tab {tab}");
+    }
+    w.set_files(vm(vec![WalletFileRow {
+        name: "Savings".into(),
+        ..Default::default()
+    }]));
+    w.set_start_tab(true);
+    w.set_start_active(true);
+    assert!(all_named(&w, "start screen") > 6);
+    control(&w, AccessibleRole::ListItem, "Savings");
+}
+
+#[test]
+fn drawn_controls_can_be_pressed() {
+    let w = main_window();
+    let g = w.global::<WalletUi>();
+    let send = control(&w, AccessibleRole::Tab, "Send");
+    assert_eq!(send.accessible_item_selected(), Some(false));
+    send.invoke_accessible_default_action();
+    assert_eq!(g.get_tab(), 1);
+    assert_eq!(send.accessible_item_selected(), Some(true));
+
+    let closed = std::rc::Rc::new(std::cell::Cell::new(-1));
+    w.on_close_wallet({
+        let closed = closed.clone();
+        move |i| closed.set(i)
+    });
+    control(&w, AccessibleRole::Button, "Close Test").invoke_accessible_default_action();
+    assert_eq!(closed.get(), 1);
+    control(&w, AccessibleRole::Tab, "Test, demo, Signet");
+
+    // By keyboard: the first Tab stop is the first wallet's tab.
+    let picked = std::rc::Rc::new(std::cell::Cell::new(-1));
+    w.on_select_wallet({
+        let picked = picked.clone();
+        move |i| picked.set(i)
+    });
+    press(&w, Key::Tab);
+    press(&w, Key::Space);
+    assert_eq!(picked.get(), 0);
+}
+
+#[test]
+fn lists_work_by_keyboard() {
+    let w = main_window();
+    let g = w.global::<WalletUi>();
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    g.on_open_tx({
+        let opened = opened.clone();
+        move |id| *opened.borrow_mut() = id.into()
+    });
+    // A screen reader's press selects the row and puts the keyboard there.
+    let row = ElementQuery::from_root(&w)
+        .match_descendants()
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_first()
+        .unwrap();
+    assert_eq!(
+        row.accessible_label().unwrap(),
+        "+0.0 BTC, Payment 0, 2026-01-02"
+    );
+    row.invoke_accessible_default_action();
+    assert_eq!(g.get_history_selected(), 0);
+    press(&w, Key::DownArrow);
+    press(&w, Key::DownArrow);
+    press(&w, Key::UpArrow);
+    assert_eq!(g.get_history_selected(), 1);
+    press(&w, Key::Return);
+    assert_eq!(*opened.borrow(), "tx1");
+    press(&w, Key::UpArrow);
+    press(&w, Key::UpArrow);
+    assert_eq!(g.get_history_selected(), 0, "stays in the list");
+    // The last row is scrolled into view, so it exists for a screen reader.
+    press(&w, Key::End);
+    assert_eq!(g.get_history_selected(), 199);
+    let last = control(
+        &w,
+        AccessibleRole::ListItem,
+        "+0.199 BTC, Payment 199, 2026-01-02",
+    );
+    assert_eq!(last.accessible_item_index(), Some(199));
+    press(&w, Key::PageUp);
+    let i = g.get_history_selected();
+    assert!((1..199).contains(&i), "{i}");
+
+    // Coins are ticked with Space; the arrows alone leave the ticks alone.
+    g.set_tab(4);
+    let picks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    g.on_coin_pick({
+        let picks = picks.clone();
+        move |i, mods| picks.borrow_mut().push((i, mods))
+    });
+    ElementQuery::from_root(&w)
+        .match_descendants()
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_first()
+        .unwrap()
+        .invoke_accessible_default_action();
+    press(&w, Key::DownArrow);
+    press(&w, Key::Space);
+    assert_eq!(*picks.borrow(), [(0, 1), (1, 1)]);
+}
+
+#[test]
+fn wizard_controls_have_names() {
+    i_slint_backend_testing::init_no_event_loop();
+    for importing in [false, true] {
+        let w = WalletWizard::new().unwrap();
+        w.set_importing(importing);
+        w.set_advanced(true);
+        w.set_key_files(names(&["a key file"]));
+        w.set_ms_wallets(names(&["Savings"]));
+        w.set_wallets(names(&["Savings"]));
+        w.set_ms_rows(vm((0..5)
+            .map(|source| MsKey {
+                source,
+                ..Default::default()
+            })
+            .chain([MsKey {
+                pasted: true,
+                ..Default::default()
+            }])
+            .collect()));
+        open(&w);
+        for choice in 0..9 {
+            w.set_choice(choice);
+            for page in 0..5 {
+                w.set_position(page);
+                for format in 0..4 {
+                    w.set_seed_format(format);
+                    all_named(&w, &format!("wizard {importing} {choice} {page} {format}"));
+                }
+            }
+        }
+        // A choice is a radio button that can be pressed.
+        w.set_choice(0);
+        w.set_position(0);
+        let cards = ElementQuery::from_root(&w)
+            .match_descendants()
+            .match_accessible_role(AccessibleRole::RadioButton)
+            .find_all();
+        assert!(cards.len() > 2);
+        assert_eq!(cards[0].accessible_checked(), Some(true));
+        cards[1].invoke_accessible_default_action();
+        assert_eq!(w.get_choice(), 1);
+    }
+}
+
+#[test]
+fn dialog_controls_have_names() {
+    i_slint_backend_testing::init_no_event_loop();
+    macro_rules! dialog {
+        ($t:ident, $fill:expr) => {{
+            let w = $t::new().unwrap();
+            let fill: fn(&$t) = $fill;
+            fill(&w);
+            open(&w);
+            assert!(all_named(&w, stringify!($t)) > 0, stringify!($t));
+        }};
+    }
+    dialog!(AddressTxDialog, |w| w.set_rows(vm(vec![HistoryRow {
+        amount: "0.1".into(),
+        ..Default::default()
+    }])));
+    dialog!(TxDialog, |_| ());
+    dialog!(BumpDialog, |_| ());
+    dialog!(ReviewDialog, |_| ());
+    dialog!(CosignDialog, |_| ());
+    dialog!(MessageDialog, |_| ());
+    dialog!(SigningTestDialog, |w| w
+        .set_rows(vm(vec![Default::default()])));
+    dialog!(WalletInfoDialog, |w| {
+        w.set_drives(names(&["CARD"]));
+        w.set_keychains(vm(vec![Default::default()]));
+    });
+    dialog!(ImportKeysDialog, |_| ());
+    dialog!(WatchDialog, |w| w.set_create(true));
+    dialog!(CertDialog, |_| ());
+    dialog!(CertsDialog, |w| w.set_rows(vm(vec![CertRow {
+        server: "example.org".into(),
+        ..Default::default()
+    }])));
+    dialog!(CertViewDialog, |_| ());
+    dialog!(AlertsDialog, |w| {
+        w.set_rows(vm(vec![AlertRow {
+            text: "Bad data".into(),
+            txid: "ab".into(),
+            ..Default::default()
+        }]));
+        w.set_selected(0);
+    });
+    dialog!(NewWalletDialog, |_| ());
+    let w = SettingsDialog::new().unwrap();
+    w.set_adding(true);
+    w.set_servers(vm(vec![ServerRow {
+        host: "example.org".into(),
+        ..Default::default()
+    }]));
+    w.set_switches(vm(vec![SwitchRow {
+        name: "Camera".into(),
+        ..Default::default()
+    }]));
+    open(&w);
+    for page in 0..5 {
+        w.set_page(page);
+        assert!(all_named(&w, &format!("settings {page}")) > 6);
+    }
+}
+
+#[test]
+fn an_address_is_read_line_by_line() {
+    let w = main_window();
+    let g = w.global::<WalletUi>();
+    g.set_tab(2);
+    let lines = crate::app::addr_lines("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 6);
+    let texts: Vec<SharedString> = lines.iter().map(|l| l.text.clone()).collect();
+    assert_eq!(texts[0], "bc1q w508 d6qe jxtd g4y5 r3za");
+    g.set_recv_lines(vm(lines));
+    for t in texts {
+        control(&w, AccessibleRole::Text, &t);
+    }
+}

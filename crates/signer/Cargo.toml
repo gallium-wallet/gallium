@@ -55,6 +55,8 @@ demo = ["gallium-harden/emulator", "gallium-hw-ledger?/emulator"]
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
 [dev-dependencies]
+# Slint's own test backend: the same release as `slint`, always.
+i-slint-backend-testing = "=1.19.1"
 serde_json.workspace = true
 # Writing a version-1 vault in a test.
 argon2.workspace = true

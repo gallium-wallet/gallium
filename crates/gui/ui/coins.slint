@@ -1,7 +1,7 @@
 import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, ResizableHeader, RowBase, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, ResizableHeader, RowBase, RowKeys, Say, TableHeader, Swatch, Muted } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
     property <length> w-check: 22px;
@@ -16,6 +16,7 @@ export component CoinsTab inherits VerticalLayout {
     HorizontalLayout {
         spacing: Theme.s2;
         ComboBox {
+            accessible-label: "Compartment";
             width: 200px;
             model: WalletUi.compartment-filter-names;
             current-index <=> WalletUi.coins-filter;
@@ -57,6 +58,7 @@ export component CoinsTab inherits VerticalLayout {
         }
         Rectangle { width: Theme.s3; }
         ComboBox {
+            accessible-label: "Compartment to move the selected coins to";
             width: 180px;
             model: WalletUi.compartment-names;
             current-index <=> WalletUi.coins-move-to;
@@ -76,6 +78,7 @@ export component CoinsTab inherits VerticalLayout {
         }
     }
     if WalletUi.coins-mixed: Text {
+        accessible-live-region: polite;
         text: "⚠ The selection contains coins from several compartments. Spending them together links the compartments.";
         color: Theme.warning;
         wrap: word-wrap;
@@ -96,102 +99,126 @@ export component CoinsTab inherits VerticalLayout {
                 ResizableHeader { text: "Notes"; left-handle: true; size <=> root.w-notes; }
             }
         }
-        ListView {
+        keys := RowKeys {
             vertical-stretch: 1;
-            for row[i] in WalletUi.coins: ContextMenuArea {
-                height: Theme.row-height;
-                Menu {
-                    if row.spendable: MenuItem {
-                        title: "Spend this coin…";
-                        activated => { WalletUi.coin-action(row.key, "spend"); }
-                    }
-                    if WalletUi.coins-any-selected: MenuItem {
-                        title: "Spend the selected coins…";
-                        activated => { WalletUi.coins-spend(); }
-                    }
-                    if row.spendable: MenuItem {
-                        title: row.frozen ? "Unfreeze" : "Freeze";
-                        activated => { WalletUi.coin-action(row.key, row.frozen ? "unfreeze" : "freeze"); }
-                    }
+            label: "Coins";
+            count: WalletUi.coins.length;
+            offset <=> list.content-y;
+            view: list.visible-height;
+            moved(i, shift) => { if shift { WalletUi.coin-pick(i, 2); } }
+            toggled(i) => { WalletUi.coin-pick(i, 1); }
+            opened(i) => { WalletUi.coin-pick(i, 1); }
+            list := ListView {
+                // `keys` is the list for screen readers.
+                accessible-role: none;
+                for row[i] in WalletUi.coins: row-menu := ContextMenuArea {
+                    height: Theme.row-height;
                     Menu {
-                        title: "Move to compartment";
-                        for c[ci] in WalletUi.compartment-names: MenuItem {
-                            title: c;
-                            activated => { WalletUi.coin-move(row.key, ci); }
+                        if row.spendable: MenuItem {
+                            title: "Spend this coin…";
+                            activated => { WalletUi.coin-action(row.key, "spend"); }
+                        }
+                        if WalletUi.coins-any-selected: MenuItem {
+                            title: "Spend the selected coins…";
+                            activated => { WalletUi.coins-spend(); }
+                        }
+                        if row.spendable: MenuItem {
+                            title: row.frozen ? "Unfreeze" : "Freeze";
+                            activated => { WalletUi.coin-action(row.key, row.frozen ? "unfreeze" : "freeze"); }
+                        }
+                        Menu {
+                            title: "Move to compartment";
+                            for c[ci] in WalletUi.compartment-names: MenuItem {
+                                title: c;
+                                activated => { WalletUi.coin-move(row.key, ci); }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Copy address";
+                            activated => { WalletUi.copy(row.address); }
+                        }
+                        MenuItem {
+                            title: "Copy outpoint";
+                            activated => { WalletUi.copy(row.key); }
                         }
                     }
-                    MenuSeparator { }
-                    MenuItem {
-                        title: "Copy address";
-                        activated => { WalletUi.copy(row.address); }
-                    }
-                    MenuItem {
-                        title: "Copy outpoint";
-                        activated => { WalletUi.copy(row.key); }
-                    }
-                }
-                RowBase {
-                    index: i;
-                    selected: row.selected;
-                    tint: row.color;
-                    picked(m) => { WalletUi.coin-pick(i, m); }
-                    HorizontalLayout {
-                        padding-left: Theme.s2;
-                        padding-right: Theme.s2;
-                        spacing: Theme.s3;
-                        // The checkbox toggles, like Ctrl/⌘-click.
-                        Rectangle {
-                            width: root.w-check;
+                    RowBase {
+                        label: row.amount + " " + WalletUi.unit + Say.part("", row.label) + Say.part("", row.watched ? "watched only" : "") + Say.part("", row.frozen ? "frozen" : "")
+                                + Say.part("", row.reused ? "address reused" : "") + Say.part("compartment", row.compartment) + Say.part("address", row.address)
+                                + Say.part("confirmations", row.conf) + Say.part("", row.kind);
+                        marked: keys.marked == i;
+                        put => { keys.put(i); }
+                        toggled => { keys.toggled(i); }
+                        menu-wanted: keys.menu-row == i;
+                        menu => {
+                            keys.menu-shown();
+                            if !row.selected { WalletUi.coin-pick(i, 4); }
+                            row-menu.show({ x: Theme.s6, y: self.height });
+                        }
+                        index: i;
+                        selected: row.selected;
+                        tint: row.color;
+                        picked(m) => { WalletUi.coin-pick(i, m); }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            // The checkbox toggles, like Ctrl/⌘-click.
                             Rectangle {
-                                width: 14px;
-                                height: 14px;
-                                border-radius: 3px;
-                                border-width: 1px;
-                                border-color: row.selected ? Theme.accent : Theme.faint;
-                                background: row.selected ? Theme.accent : transparent;
-                                if row.selected: Text {
-                                    text: "✓";
-                                    color: white;
-                                    font-size: 11px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                width: root.w-check;
+                                Rectangle {
+                                    width: 14px;
+                                    height: 14px;
+                                    border-radius: 3px;
+                                    border-width: 1px;
+                                    border-color: row.selected ? Theme.accent : Theme.faint;
+                                    background: row.selected ? Theme.accent : transparent;
+                                    if row.selected: Text {
+                                        accessible-role: none;
+                                        text: "✓";
+                                        color: white;
+                                        font-size: 11px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea {
+                                    clicked => { WalletUi.coin-pick(i, 1); }
                                 }
                             }
-                            TouchArea {
-                                clicked => { WalletUi.coin-pick(i, 1); }
+                            HorizontalLayout {
+                                width: root.w-comp;
+                                spacing: Theme.s1 + 2px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Swatch { tint: row.color; }
+                                }
+                                Cell { text: row.compartment; }
                             }
-                        }
-                        HorizontalLayout {
-                            width: root.w-comp;
-                            spacing: Theme.s1 + 2px;
-                            VerticalLayout {
-                                alignment: center;
-                                Swatch { tint: row.color; }
-                            }
-                            Cell { text: row.compartment; }
-                        }
-                        Cell {
-                            width: root.w-amount;
-                            text: row.amount;
-                            numeric: true;
-                            dim: row.frozen;
-                        }
-                        Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
-                        Cell {
-                            width: root.w-conf;
-                            text: row.conf;
-                            numeric: true;
-                            color: row.conf == "pending" ? Theme.pending : Theme.text;
-                        }
-                        Cell { width: root.w-type; text: row.kind; dim: true; }
-                        HorizontalLayout {
-                            width: root.w-notes;
-                            spacing: 4px;
-                            if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
                             Cell {
-                                horizontal-stretch: 1;
-                                text: (row.watched ? "watched only  " : "") + (row.frozen ? "frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
-                                color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
+                                width: root.w-amount;
+                                text: row.amount;
+                                numeric: true;
+                                dim: row.frozen;
+                            }
+                            Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
+                            Cell {
+                                width: root.w-conf;
+                                text: row.conf;
+                                numeric: true;
+                                color: row.conf == "pending" ? Theme.pending : Theme.text;
+                            }
+                            Cell { width: root.w-type; text: row.kind; dim: true; }
+                            HorizontalLayout {
+                                width: root.w-notes;
+                                spacing: 4px;
+                                if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
+                                Cell {
+                                    horizontal-stretch: 1;
+                                    text: (row.watched ? "watched only  " : "") + (row.frozen ? "frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
+                                    color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
+                                }
                             }
                         }
                     }

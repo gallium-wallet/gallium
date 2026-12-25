@@ -2,6 +2,8 @@
 
 slint::include_modules!();
 
+#[cfg(test)]
+mod a11y;
 mod app;
 mod chart;
 mod fmt;

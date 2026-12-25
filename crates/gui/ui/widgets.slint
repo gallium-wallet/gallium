@@ -14,7 +14,11 @@ export component AddressView inherits VerticalLayout {
     for l in root.lines: HorizontalLayout {
         spacing: 0.6 * root.size;
         alignment: start;
+        // Read as one text, not group by group.
+        accessible-role: text;
+        accessible-label: l.text;
         for g in l.groups: Text {
+            accessible-role: none;
             text: g.text;
             font-family: Theme.mono;
             font-size: root.size;
@@ -24,9 +28,136 @@ export component AddressView inherits VerticalLayout {
     }
 }
 
+// The keyboard's side of a control we draw ourselves: a Tab stop that
+// Space or Return presses, with a ring while it has the focus. It takes no
+// clicks (as on macOS, a click does not move the focus). The control gives
+// itself the role and name a screen reader needs.
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <length> radius: 4px;
+    callback pressed();
+    forward-focus: scope;
+    scope := FocusScope {
+        x: 0;
+        // No width: not reached by the mouse.
+        width: 0;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Space || e.text == Key.Return {
+                root.pressed();
+                return accept;
+            }
+            reject
+        }
+    }
+    if scope.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: Theme.accent;
+        border-radius: root.radius;
+    }
+}
+
+// Puts the parts of a sentence a screen reader says together.
+export global Say {
+    // ", name value", or nothing without a value.
+    public pure function part(name: string, value: string) -> string {
+        return value == "" ? "" : ", " + (name == "" ? "" : name + " ") + value;
+    }
+}
+
+// The keyboard's side of a list of `RowBase` rows, around its `ListView`
+// (which gets `accessible-role: none`: this is the list). One Tab stop;
+// ↑ ↓ Page Up/Down Home End go through the rows, Space chooses one, Return
+// opens it, and the menu key, Shift-F10 or Ctrl/⌘-Return opens its menu.
+export component RowKeys inherits FocusScope {
+    in property <string> label;
+    in property <int> count;
+    // The ListView's `content-y` and `visible-height`.
+    in-out property <length> offset;
+    in property <length> view;
+    // The row the keyboard is on (-1: none yet).
+    out property <int> at: -1;
+    // The same while it is to be shown: the keyboard is in use here.
+    out property <int> marked: root.has-focus && root.shown ? root.at : -1;
+    // The row whose menu was asked for (-1: none).
+    out property <int> menu-row: -1;
+    // The keyboard went to a row (with Shift: to select up to it).
+    callback moved(int, bool);
+    callback toggled(int);
+    callback opened(int);
+    property <bool> shown;
+
+    accessible-role: list;
+    accessible-label: root.label;
+    accessible-item-count: root.count;
+    accessible-delegate-focus: root.at;
+
+    // A row was clicked, or a screen reader went to it.
+    public function put(i: int) {
+        root.at = i;
+        root.shown = false;
+        self.focus();
+    }
+    public function menu-shown() {
+        root.menu-row = -1;
+    }
+    function bring(i: int) {
+        root.at = Math.clamp(i, 0, root.count - 1);
+        root.offset = min(0px, max(root.offset, -root.at * Theme.row-height));
+        root.offset = min(root.offset, max(-root.at * Theme.row-height, root.view - (root.at + 1) * Theme.row-height));
+    }
+    function go(i: int, shift: bool) {
+        root.bring(i);
+        root.moved(root.at, shift);
+    }
+    focus-gained(reason) => {
+        if reason == FocusReason.tab-navigation {
+            root.shown = true;
+            if root.count > 0 && (root.at < 0 || root.at >= root.count) {
+                root.bring(root.at < 0 ? Math.ceil(-root.offset / Theme.row-height) : root.count - 1);
+            }
+        }
+    }
+    key-pressed(e) => {
+        if root.count <= 0 {
+            return reject;
+        }
+        let page = max(1, Math.floor(root.view / Theme.row-height) - 1);
+        let on-row = root.at >= 0 && root.at < root.count;
+        let menu = e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift)
+            || (e.text == Key.Return && (e.modifiers.control || e.modifiers.meta));
+        if e.text == Key.UpArrow {
+            root.go(root.at - 1, e.modifiers.shift);
+        } else if e.text == Key.DownArrow {
+            root.go(root.at + 1, e.modifiers.shift);
+        } else if e.text == Key.PageUp {
+            root.go(root.at - page, e.modifiers.shift);
+        } else if e.text == Key.PageDown {
+            root.go(root.at + page, e.modifiers.shift);
+        } else if e.text == Key.Home {
+            root.go(0, e.modifiers.shift);
+        } else if e.text == Key.End {
+            root.go(root.count - 1, e.modifiers.shift);
+        } else if menu && on-row {
+            root.menu-row = root.at;
+        } else if e.text == Key.Space && on-row {
+            root.toggled(root.at);
+        } else if e.text == Key.Return && on-row {
+            root.opened(root.at);
+        } else {
+            return reject;
+        }
+        root.shown = true;
+        self.focus();
+        return accept;
+    }
+}
+
 // A symbol the system font lacks (❄ ✕ ↩ ✔ ✘ ⇄ …), in the bundled font,
 // which has them all: Slint draws a box instead of falling back.
 export component Glyph inherits Text {
+    // A decoration: what it means is in the text beside it.
+    accessible-role: none;
     font-family: Theme.mono;
     vertical-alignment: center;
 }
@@ -66,6 +197,8 @@ export component Swatch inherits Rectangle {
 
 // A table cell: fixed width unless stretched, single line, elided.
 export component Cell inherits Text {
+    // The row says it all in its own name (`RowBase.label`).
+    accessible-role: none;
     in property <bool> numeric;
     in property <bool> dim;
     font-size: Theme.font;
@@ -157,7 +290,15 @@ export component SortHeader inherits Rectangle {
     in property <bool> left-handle;
     in-out property <length> size;
     callback sort(int);
+    accessible-role: button;
+    accessible-label: "Sort by " + root.text;
+    accessible-description: root.sort-column != root.column ? "" : root.ascending ? "sorted, lowest first" : "sorted, highest first";
+    accessible-action-default => { root.sort(root.column); }
+    Press {
+        pressed => { root.sort(root.column); }
+    }
     HeaderCell {
+        accessible-role: none;
         x: root.resizable && root.left-handle ? 8px : 0;
         width: root.resizable ? parent.width - 8px : parent.width;
         height: 100%;
@@ -179,7 +320,9 @@ export component SortHeader inherits Rectangle {
 
 // Row background for list views: stripes, hover, selection.
 // `picked(mods)` reports a press for list selection: 1 = Ctrl/⌘ (toggle),
-// 2 = Shift (range), 4 = right button (context menu).
+// 2 = Shift (range), 4 = right button (context menu). `label` is what a
+// screen reader says for the whole row; `marked`, `menu-wanted`, `put` and
+// `menu` go to the list's `RowKeys`.
 export component RowBase inherits Rectangle {
     in property <int> index;
     in property <bool> selected;
@@ -188,6 +331,35 @@ export component RowBase inherits Rectangle {
     callback clicked();
     callback double-clicked();
     callback picked(int);
+    in property <string> label;
+    in property <bool> marked;
+    in property <bool> menu-wanted;
+    // The keyboard is to be on this row.
+    callback put();
+    // Pressed by a screen reader.
+    callback toggled();
+    callback menu();
+    changed menu-wanted => {
+        if root.menu-wanted {
+            root.menu();
+        }
+    }
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.put();
+        root.toggled();
+    }
+    // Where a screen reader's focus lands.
+    FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-tab-navigation: false;
+        focus-gained => { root.put(); }
+    }
     height: Theme.row-height;
     background: root.selected
         ? Theme.selection
@@ -199,6 +371,7 @@ export component RowBase inherits Rectangle {
         double-clicked => { root.double-clicked(); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
+                root.put();
                 if e.button == PointerEventButton.right {
                     root.picked(4);
                 } else if e.button == PointerEventButton.left {
@@ -208,6 +381,11 @@ export component RowBase inherits Rectangle {
         }
     }
     @children
+    if root.marked: Rectangle {
+        border-width: 2px;
+        border-color: Theme.accent;
+        border-radius: 3px;
+    }
 }
 
 // The address type ("segwit"), as "segwit change" on stripes in the
@@ -220,7 +398,16 @@ export component SubTab inherits Rectangle {
     min-width: 96px;
     height: 28px;
     background: root.active ? Theme.card : (ta.has-hover ? Theme.header : transparent);
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        pressed => { root.clicked(); }
+    }
     Text {
+        accessible-role: none;
         text: root.text;
         font-weight: root.active ? 600 : 400;
         color: root.active ? Theme.text : Theme.muted;
@@ -257,6 +444,8 @@ export component Badge inherits Rectangle {
         padding-left: 6px;
         padding-right: 6px;
         Text {
+            // Whatever holds the badge says it.
+            accessible-role: none;
             text: root.text;
             color: root.text-color;
             font-size: Theme.font-small;

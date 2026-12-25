@@ -52,3 +52,9 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
+
+## Website: the programs kept apart (agreed 2026-12-25)
+
+A section of its own on the website about security by separation: the app,
+the signer and the Bluetooth program as separate processes, what each has
+and does not have, and a workflow showing what passes between them.

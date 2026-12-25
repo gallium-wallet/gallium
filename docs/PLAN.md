@@ -52,3 +52,10 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
+
+## Whole addresses in the transaction flow (agreed 2026-12-25)
+
+The review before signing (and every window with the same flow view) cuts
+long addresses off. Show them whole, in groups of 4 with some groups
+bold, as on Receive; cards may be taller and take two lines. The same in
+the website's demo.

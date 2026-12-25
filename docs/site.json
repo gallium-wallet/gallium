@@ -83,6 +83,7 @@
     { "area": "Wallets", "title": "Old Electrum (1.x) seeds, marked legacy", "text": "Old Electrum seeds, as words or as hex digits, restore with a clear LEGACY warning before they are kept.", "source": "FEATURES.md#Wallets", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "Optional signing test", "text": "Before you send coins to a new wallet, let its hardware wallet sign a made-up payment back to the wallet: it can never be sent, and shows that the device can spend from it. It is explained first, and runs only if you choose to.", "source": "FEATURES.md#Wallets", "since": "1.0.3" },
     { "area": "Hardware wallets", "title": "Several Trezor wallets at once", "text": "A Trezor's standard and passphrase wallets stay open side by side, each passphrase asked once; closing a wallet forgets its session. Old firmware is noticed, and you are asked to update it.", "source": "FEATURES.md#Trezor", "since": "1.0.4" },
+    { "area": "Hardware wallets", "title": "Trezor hidden wallets in the wizard", "text": "After reading a Trezor the wizard says whether its passphrase is on, how to turn it on, and how to open another wallet.", "source": "FEATURES.md#Trezor", "since": "next" },
     { "area": "Hardware wallets", "title": "Trezor Safe 7 over Bluetooth", "text": "On macOS, without the cable: a separate small program does the Bluetooth, with no keys and no internet, and what the Trezor and the signer say to each other stays encrypted between them. The wallet wizard has a button for each way, USB and Bluetooth. A small window shows what is connected, with an ✕ that ends it at once.", "source": "FEATURES.md#Trezor", "since": "1.0.5" },
     { "area": "Wallets", "title": "Private keys and sweeps", "text": "WIF keys pasted only on the signer; Wallet → Sweep… moves private keys, a brain wallet or a SATSCARD's coins into an open wallet.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Watch-only", "text": "xpub/ypub/zpub, descriptors and single addresses; watch-only wallets build unsigned PSBTs.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
@@ -95,6 +96,9 @@
     { "area": "Sending", "title": "Fee bumps", "text": "Increase the fee or cancel with RBF, or speed up with a child (CPFP), built from the wallet's own copy of the transaction.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "PSBT everywhere", "text": "Copy and paste PSBTs, sign with another open wallet, load any transaction to preview or cosign; the broadcast txid must match the one computed.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "Fee warnings and BIP21", "text": "Warnings above a fee rate and a fee percentage; bitcoin: links fill in the Send form.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
+    { "area": "Sending", "title": "When a broadcast fails", "text": "Try again as often as you like, on the same server or the next one, or copy the signed transaction. A payment a server never answered for stays in History with its coins kept, until it is seen or you cancel it.", "source": "FEATURES.md#Sending", "since": "next" },
+    { "area": "Sending", "title": "Change a restored wallet finds", "text": "Change stays within 20 addresses of the last one used, where a wallet restored from the seed looks; the signer checks it for itself and warns.", "source": "FEATURES.md#Compartments and coin control", "since": "next" },
+    { "area": "Sending", "title": "Addresses without rules", "text": "Paying an address of a kind Bitcoin has no rules for yet brings a warning, in the review and on the signer.", "source": "FEATURES.md#Sending", "since": "next" },
 
     { "area": "Servers and privacy", "title": "SPV on mainnet", "text": "Merkle proofs against a header chain checked from a shipped checkpoint; a failing proof raises an alert naming the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Several servers: compare or split", "text": "Compare, so no single server can hide a transaction, or split addresses over servers so none sees the whole wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
@@ -129,6 +133,8 @@
   ],
 
   "fixes": [
+    { "text": "A locked Trezor with its passphrase on asks for it, instead of opening the standard wallet, and an open wallet's passphrase is not asked again when the connection is made anew.", "source": "FEATURES.md#Trezor", "since": "next" },
+    { "text": "Payments too large for the network are refused with the reason, and a sweep of too many coins is split.", "source": "FEATURES.md#Sending", "since": "next" },
     { "text": "Nested segwit coins can be signed on TAPSIGNER and Tangem: the transaction now carries the script they need.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.3" },
     { "text": "Release builds contain no demo mode and no Ledger emulator.", "source": "FEATURES.md#Demo mode", "since": "1.0.1" },
     { "text": "Changing a wallet's password leaves no backup file under the old password.", "source": "FEATURES.md#Key storage", "since": "1.0.1" },

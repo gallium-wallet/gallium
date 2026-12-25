@@ -33,6 +33,9 @@ None of them leaves Gallium below such a wallet:
   written in that folder gets.
 - **S14** and **S15** let a compromised app stop the devices or the
   signer; nothing is signed or revealed by them.
+- **S17** takes away the signer's review for wallets on a card without a
+  screen: a compromised app gets there what a typical wallet's own
+  process, which gives the card its digests itself, has anyway.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -146,6 +149,31 @@ not a risk beyond that of a typical wallet.
 - **Impact**: a compromised app can end the signer process at will; it
   is started again for the next call. Nothing is signed or revealed by
   it.
+
+### S17 — Cards without a screen sign with the sighash type the app asks for, unseen (high)
+
+- **Source**: `crates/hw-cktap/src/lib.rs` and
+  `crates/hw-tangem/src/lib.rs` (`sign_inputs`: digest and type from
+  `Psbt::sighash_ecdsa`, which obeys `PSBT_IN_SIGHASH_TYPE`);
+  `crates/signer/src/device.rs` (`sign_on_device`, `device_signed`);
+  `crates/core/src/device.rs` (`review_by`); `crates/hw/src/lib.rs`
+  (`check_signatures`).
+- **Issue**: the PSBT comes from the app, and nothing in the signer reads
+  or refuses its sighash type: the review does not show it, the TAPSIGNER
+  and Tangem drivers sign with it, and `check_signatures` accepts any
+  type (it verifies each signature under the type the signature itself
+  carries). With `SIGHASH_NONE` a signature commits to no output.
+  Checked on 2026-12-25 with the Tangem driver's mock card (not a real
+  one): inputs asking for `SIGHASH_NONE` were signed, and the signatures
+  still verified after the output was changed to another address and
+  amount. Keys the signer holds itself are not affected
+  (`core::device::sign` always signs `ALL`, or `DEFAULT` for taproot).
+- **Impact**: with a wallet whose key is on a TAPSIGNER or Tangem card, a
+  compromised app can show the user a payment they approve, then send
+  everything its inputs hold, the change included, to any address. The
+  policy's limits and the approval log see only the payment shown. In a
+  multisig it needs enough signatures of this kind: any cosigner's
+  signature with `ALL` fixes the outputs again.
 
 ## Limits of the design
 

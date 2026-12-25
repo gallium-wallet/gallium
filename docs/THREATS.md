@@ -19,6 +19,14 @@
 - **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on macOS as much as on Linux and Windows.
 - **Compared with a typical wallet**: everything above is what a compromised typical wallet (one program that talks to the network, keeps the files, asks for the password and signs) could do anyway; the issues take away Gallium's extra layer, they do not leave the user worse off than with such a wallet (`SECURITY.md`, "What the issues cost at worst"). Encrypted wallets stay sealed under their passwords until a password is given away.
 
+### Threat 2 — A payment by card that pays someone else
+- **Underlying Issue**: `SECURITY.md` S17 (`crates/hw-cktap`, `crates/hw-tangem`, `crates/hw/src/lib.rs`).
+- **Severity for Average User**: **High** for wallets on a TAPSIGNER or Tangem card, none for others
+- **Scenario**: A user pays from a wallet on a card without a screen, on a computer whose Gallium app is compromised. They check recipient, amount and change on Gallium Signer, all correct, and tap the card.
+- **Reality**: the app asked, in a field the signer does not show, for signatures that do not cover the outputs. It replaces the outputs and sends every coin the transaction spends, change included, to an address of its own.
+- **Impact**: what the signer showed is not what the card's signature binds; spending limits do not help.
+- **Compared with a typical wallet**: the same as with any wallet app using such a card without a separate signer.
+
 ---
 
 ## 2. Threat summary matrix
@@ -29,3 +37,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 |---|---|---|---|---|
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
+| **Compromised app, wallet on a card without a screen** | `SECURITY.md` S17 | Remote exploit of the app, and the user approving any payment by card | Everything the payment's inputs hold goes to the attacker | **High** for TAPSIGNER and Tangem wallets |

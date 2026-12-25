@@ -27,6 +27,11 @@ encrypted packets.
 - **Not now**: Ledger over Bluetooth. Its commands are not encrypted above
   the Bluetooth link, so a compromised app could change them on the way.
 
+- **Chosen in the app** (agreed 2026-12-25): the wallet wizard's Trezor
+  step has a button for each way, "Read via USB" and "Read via Bluetooth",
+  in place of "Read it on the signer". The signer's list of the Trezors
+  nearby stays as it is.
+
 Steps:
 
 1. Done (2026-12-24, macOS 27.2, the author's Safe 7): a trial helper with

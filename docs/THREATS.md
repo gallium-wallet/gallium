@@ -27,6 +27,13 @@
 - **Impact**: what the signer showed is not what the card's signature binds; spending limits do not help.
 - **Compared with a typical wallet**: the same as with any wallet app using such a card without a separate signer.
 
+### Threat 3 — Change that no wallet finds
+- **Underlying Issue**: `SECURITY.md` S18 (`crates/core/src/device.rs`).
+- **Severity for Average User**: **Medium**
+- **Scenario**: A compromised app builds a small payment from a large coin and sends the change to one of the user's own keys at a path no wallet uses. The signer says "change", with a long path in small print.
+- **Reality**: the balance is gone from Gallium and from every wallet restored from the seed. The attacker knows the path and can sell it.
+- **Impact**: coins out of reach, not stolen: who noted the path from the signer's page can still spend them.
+
 ---
 
 ## 2. Threat summary matrix
@@ -38,3 +45,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Compromised app, wallet on a card without a screen** | `SECURITY.md` S17 | Remote exploit of the app, and the user approving any payment by card | Everything the payment's inputs hold goes to the attacker | **High** for TAPSIGNER and Tangem wallets |
+| **Compromised app, change to a far path** | `SECURITY.md` S18 | Remote exploit of the app, and the user approving any payment | Change out of reach, ransom for its path | **Medium** |

@@ -36,6 +36,8 @@ None of them leaves Gallium below such a wallet:
 - **S17** takes away the signer's review for wallets on a card without a
   screen: a compromised app gets there what a typical wallet's own
   process, which gives the card its digests itself, has anyway.
+- **S18** lets a compromised app misplace change, which a typical
+  wallet's own process can do too; the keys stay the user's.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -174,6 +176,27 @@ not a risk beyond that of a typical wallet.
   policy's limits and the approval log see only the payment shown. In a
   multisig it needs enough signatures of this kind: any cosigner's
   signature with `ALL` fixes the outputs again.
+
+### S18 — Change to any path of ours is shown as change (medium)
+
+- **Source**: `crates/core/src/device.rs` (`owned_for`,
+  `multi_output_ours`, `Review::sending`, `Accounts::pubkey`);
+  `crates/core/src/multisig.rs` (`Policy::locate`);
+  `crates/signer/src/device.rs` (`review_pages`).
+- **Issue**: an output counts as change when its key derives from ours and
+  the path's last step but one is `1`. For seeds on the signer that is any
+  path under the master, whatever the purpose, coin, account, depth or
+  script type; for a hardware wallet's account, any unhardened steps below
+  it; for a multisig, any index. The path is written on the page, without
+  a warning. Checked on 2026-12-25: change to
+  `m/84'/7'/123456'/9/1/2000000000` is reviewed as change, with 0 sat
+  leaving. Gallium itself derives at most 1 000 000 addresses a chain
+  (`MAX_DERIVED`).
+- **Impact**: a compromised app can put a payment's change where neither
+  Gallium nor any other wallet looks; the coins are still the user's, but
+  unusable to one who did not write down the path (which the app can hold
+  to ransom). Such an output is not counted as leaving, so the policy's
+  spending limits do not stop it.
 
 ## Limits of the design
 

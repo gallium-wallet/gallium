@@ -21,7 +21,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Existing wallets as keys
 - **Builds**: Reproducible builds · One command for every platform
-- **Everyday**: Message signing · Settings, redesigned
+- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
 
@@ -36,7 +36,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 - **Reproducible builds**: One commit builds to the same bytes on any machine, so anyone can check that a copy of Gallium was built from the published source: `make verify` compares a build with your own, code signatures left out.
 - **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
 
-Known security issues: 9 open (4 high, 1 medium, 4 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
+Known security issues: 11 open (4 high, 3 medium, 4 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
 
 ## Hardware wallets
 

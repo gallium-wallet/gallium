@@ -37,8 +37,6 @@ real device was used.
 | B11 | Sweep fee is the server's, without a limit or warning | medium |
 | B12 | A bad cosigner signature is finalized | medium |
 | B13 | PSBT fields left after finalizing | low |
-| B14 | A refused `bitcoin:` link can still be paid | medium |
-| B15 | `+` in a `bitcoin:` link read as a space | low |
 | B16 | BSMS records without their last lines accepted | low |
 | B17 | Electrum's paths and keys | low |
 | B18 | Multisig key account not raised for a new multisig | low |
@@ -200,21 +198,6 @@ real device was used.
 - **Consequence**: a wrong or dishonest server can make a sweep pay most
   of its coins in fees if the user does not read the fee.
 
-### B14 — A refused `bitcoin:` link can still be paid (medium)
-
-- **Source**: `crates/gui/src/app.rs` (`apply_payment_link`, `parse_addr`
-  in `send_recipients`, `send_pay`); `crates/core/src/uri.rs` (`parse`).
-- **Rule**: BIP21: a client that does not know a `req-` parameter MUST
-  consider the whole URI invalid.
-- **Finding**: `parse` refuses such a link (and one with a wrong amount or
-  a parameter given twice) and the page shows the error, but the link
-  stays in the field. Pay then cuts off `bitcoin:` and everything from `?`
-  and pays the address, clearing the error. In a list of several
-  recipients links are never parsed: their amounts and `req-` parameters
-  are ignored without a word.
-- **Consequence**: a payment that leaves out a condition its receiver
-  declared required, or of an amount other than the link's.
-
 ## Scripts
 
 ### B19 — Addresses of future witness versions paid without a warning (low)
@@ -288,14 +271,6 @@ real device was used.
 - **Finding**: a finalized input keeps its scripts, sighash type, key
   origins and, for taproot, its signature.
 - **Consequence**: a finalized PSBT handed on still shows the keys' paths.
-
-### B15 — `+` in a `bitcoin:` link read as a space (low)
-
-- **Source**: `crates/core/src/uri.rs` (`percent_decode`).
-- **Rule**: BIP21 with RFC 3986: only `%XX` is encoding.
-- **Finding**: `+` becomes a space, as in web forms.
-- **Consequence**: a label such as "A+B" reads "A B". Addresses are not
-  affected.
 
 ### B16 — BSMS records without their last lines accepted (low)
 

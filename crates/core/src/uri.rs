@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use bitcoin::address::NetworkUnchecked;
-use bitcoin::{Address, Amount, Denomination};
+use bitcoin::{Address, Amount, Denomination, Network};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaymentUri {
@@ -44,13 +44,13 @@ fn percent_decode(s: &str) -> Result<String, UriError> {
     while i < b.len() {
         match b[i] {
             b'%' => {
-                let h = s.get(i + 1..i + 3).ok_or(UriError::Encoding)?;
+                // `from_str_radix` alone would take a sign.
+                let h = s
+                    .get(i + 1..i + 3)
+                    .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))
+                    .ok_or(UriError::Encoding)?;
                 out.push(u8::from_str_radix(h, 16).map_err(|_| UriError::Encoding)?);
                 i += 3;
-            }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
             }
             c => {
                 out.push(c);
@@ -100,16 +100,69 @@ pub fn parse(s: &str) -> Result<PaymentUri, UriError> {
     Ok(uri)
 }
 
+/// A payee as typed: an address, or a whole link with the amount it asks
+/// for. A link that cannot be followed in full is refused (BIP21), never
+/// cut down to its address.
+pub fn payee(s: &str, net: Network) -> Result<(Address, Option<Amount>), String> {
+    let s = s.trim();
+    let (address, amount) = if is_uri(s) {
+        let u = parse(s).map_err(|e| e.to_string())?;
+        (u.address, u.amount)
+    } else {
+        let a = Address::from_str(s).map_err(|e| format!("{s}: {e}"))?;
+        (a, None)
+    };
+    let shown = address.assume_checked_ref().to_string();
+    let address = address
+        .require_network(net)
+        .map_err(|_| format!("{shown}: address is for another network"))?;
+    Ok((address, amount))
+}
+
+/// A line of a list of payments, `payee, amount`, in its two parts. A
+/// link's own commas (in a label) stay with it.
+pub fn payment_line(line: &str) -> Option<(&str, &str)> {
+    if is_uri(line) {
+        line.rsplit_once(',')
+    } else {
+        line.split_once(',')
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const ADDR: &str = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2";
+
+    /// A link is followed in full or refused, wherever it is typed.
+    #[test]
+    fn a_refused_link_is_no_address() {
+        let net = Network::Bitcoin;
+        let ok = |s: &str| payee(s, net).map(|(a, v)| (a.to_string(), v));
+        assert_eq!(ok(ADDR), Ok((ADDR.into(), None)));
+        assert_eq!(ok(&format!("bitcoin:{ADDR}")), Ok((ADDR.into(), None)));
+        assert_eq!(
+            ok(&format!("BITCOIN:{ADDR}?amount=0.5&label=x")),
+            Ok((ADDR.into(), Some(Amount::from_sat(50_000_000))))
+        );
+        for bad in ["req-x=1", "amount=1,5", "amount=1&amount=1", "label=%+1"] {
+            assert!(ok(&format!("bitcoin:{ADDR}?{bad}")).is_err(), "{bad}");
+        }
+        // What is not a link has no parameters.
+        assert!(ok(&format!("{ADDR}?req-x=1")).is_err());
+        assert!(payee(ADDR, Network::Testnet).is_err());
+        let line = "bitcoin:x?label=a,b, 0.5";
+        assert_eq!(payment_line(line), Some(("bitcoin:x?label=a,b", " 0.5")));
+        assert_eq!(payment_line("x, 0,5"), Some(("x", " 0,5")));
+    }
+
     #[test]
     fn bip21() {
-        let u = parse("BITCOIN:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=0.0015&label=Rent%20Dec&message=Thanks+a+lot&foo=bar").unwrap();
+        let u = parse("BITCOIN:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=0.0015&label=Rent%20Dec&message=A+B%2BC&foo=bar").unwrap();
         assert_eq!(u.amount, Some(Amount::from_sat(150_000)));
         assert_eq!(u.label.as_deref(), Some("Rent Dec"));
-        assert_eq!(u.message.as_deref(), Some("Thanks a lot"));
+        assert_eq!(u.message.as_deref(), Some("A+B+C"));
         assert!(
             parse("bitcoin:1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2")
                 .unwrap()

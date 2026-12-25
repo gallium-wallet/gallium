@@ -203,7 +203,10 @@ without it).
 
 - **Send tab**: recipients, fee rate, coin choice, change split, RBF on by
   default (Settings). BIP21 `bitcoin:` links pasted into Send fill in
-  address, amount and label; unknown `req-` parameters are refused.
+  address, amount and label. A link with an unknown `req-` parameter, a
+  wrong amount or a parameter given twice is refused as a whole, on the
+  page, at Pay and in a list of payments; in a list, a link's own amount
+  must be the line's.
 - **Fee warnings**: above a fee rate and above a fee percentage (both in
   Settings) the builder warns; the signer's policy refuses past its own
   limits.

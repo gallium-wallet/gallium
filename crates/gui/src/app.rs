@@ -2936,19 +2936,21 @@ impl App {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .collect();
-        let parse_addr = |s: &str| -> Result<Address, String> {
-            let s = s.trim();
-            let s = s.strip_prefix("bitcoin:").unwrap_or(s);
-            let s = s.split('?').next().unwrap_or(s);
-            Address::from_str(s)
-                .map_err(|e| format!("{s}: {e}"))?
-                .require_network(w.network())
-                .map_err(|_| format!("{s}: address is for another network"))
+        let payee = |s: &str| gallium_core::uri::payee(s, w.network());
+        // A link's own amount is the one to pay, or none is paid.
+        let agrees = |asked: Option<Amount>, amount: Option<Amount>| match asked {
+            Some(a) if amount != Some(a) => Err(format!(
+                "the link asks for {}, not this amount",
+                fmt::amount(a.to_sat(), unit)
+            )),
+            _ => Ok(()),
         };
+        // A link with parameters is one payment, commas and all.
+        let link = |s: &str| gallium_core::uri::is_uri(s) && s.contains('?');
         match lines.as_slice() {
             [] => Err(String::new()),
-            [one] if !one.contains(',') => {
-                let address = parse_addr(one)?;
+            [one] if !one.contains(',') || link(one) => {
+                let (address, asked) = payee(one)?;
                 let amount = if g.get_send_max() {
                     None
                 } else {
@@ -2967,16 +2969,17 @@ impl App {
                             .ok_or_else(|| format!("invalid amount \"{a}\""))?,
                     ))
                 };
+                agrees(asked, amount)?;
                 Ok(vec![Recipient { address, amount }])
             }
             many => many
                 .iter()
                 .enumerate()
                 .map(|(i, l)| {
-                    let (a, v) = l
-                        .split_once(',')
+                    let (a, v) = gallium_core::uri::payment_line(l)
                         .ok_or(format!("line {}: expected \"address, amount\"", i + 1))?;
-                    let address = parse_addr(a).map_err(|e| format!("line {}: {e}", i + 1))?;
+                    let at = |e| format!("line {}: {e}", i + 1);
+                    let (address, asked) = payee(a).map_err(at)?;
                     let v = v.trim();
                     let amount = if v == "!" {
                         None
@@ -2986,6 +2989,7 @@ impl App {
                                 .ok_or(format!("line {}: invalid amount \"{v}\"", i + 1))?,
                         ))
                     };
+                    agrees(asked, amount).map_err(at)?;
                     Ok(Recipient { address, amount })
                 })
                 .collect(),

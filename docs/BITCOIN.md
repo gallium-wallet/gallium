@@ -24,148 +24,27 @@ real device was used.
 | | What | Severity |
 |---|---|---|
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
-| B4 | Signed payments copied but never sent use up change addresses | low |
-| B5 | A payment given up after a server did not answer is not recorded | low |
-| B8 | Immature coinbase coins are spent | low |
-| B9 | Transactions above the standard weight | low |
-| B13 | PSBT fields left after finalizing | low |
-| B16 | BSMS records without their last lines accepted | low |
-| B17 | Electrum's paths and keys | low |
 | B18 | Multisig key account not raised for a new multisig | low |
-| B19 | Addresses of future witness versions paid without a warning | low |
-| B20 | Private keys of another network imported | low |
 
 ## Derivation paths
 
-### B4 — Signed payments copied but never sent use up change addresses (low)
-
-- **Source**: `crates/core/src/sign.rs` (`Wallet::hand_out_change`);
-  `crates/gui/src/app.rs` (`review_left`, `review_broadcast`);
-  `crates/core/src/builder.rs` (`MAX_CHANGE_OUTPUTS`).
-- **Rule**: BIP44's gap limit of 20, which restoring wallets also use on
-  the change chain.
-- **Finding**: change addresses count as used once the signed payment is
-  sent, copied, or given to a server that did not answer. In the last two
-  cases it may never confirm, and nothing gives the addresses back or
-  counts them. It takes 20 such payments, or three with the change split
-  in eight, for the next change to be past the gap limit.
-- **Consequence**: change sent there is not found by itself when the seed
-  is restored with a gap limit of 20.
-
-### B17 — Electrum's paths and keys (low)
-
-- **Source**: `crates/core/src/electrum.rs`; `crates/core/src/keys.rs`
-  (`KeychainKind::ElectrumOld`); `crates/core/src/device.rs` (`old_step`).
-- **Rule**: BIP39, BIP32, BIP44, BIP84, BIP174.
-- **Finding**: for compatibility with Electrum, its standard seeds use
-  `m/0/n` and `m/1/n` (legacy), its segwit seeds `m/0'/0/n` and
-  `m/0'/1/n`, and its 1.x seeds keys that are not BIP32 at all, legacy and
-  uncompressed. A new wallet can be made with the first two kinds. For 1.x
-  seeds a PSBT's key origin is the master public key's fingerprint with
-  `change/index`, and its key is written compressed, though the address
-  uses the uncompressed one.
-- **Consequence**: these seeds restore only in Electrum and wallets that
-  know its seeds. A standard seed's account is the master key itself, with
-  no hardened step: its extended public key and one exported private key
-  give the whole wallet (B7).
-
 ### B18 — Multisig key account not raised for a new multisig (low)
 
-- **Source**: `crates/gui/src/app.rs` (`ms_path`);
+- **Source**: `crates/gui/src/app.rs` (`ms_path`, `ms_shared_keys`);
   `crates/gui/ui/wizards.slint` (`account`, 0 at first);
   `crates/core/src/multisig.rs` (`device_path`).
 - **Rule**: BIP87, "Account": the wallet must increment the account before
   it sends a new key record to a coordinator. BIP48 has no such rule.
-- **Finding**: the wizard starts every multisig at account 0. Tangem's
-  keys are at the BIP87 path `m/87'/coin'/account'` (its cards derive five
-  steps at most), all others at BIP48.
+- **Finding**: the wizard starts every multisig at account 0 ("Vault
+  number"). It warns when a key is also in another multisig that is open
+  at the time; one that is closed is not known to it. Tangem's keys are at
+  the BIP87 path `m/87'/coin'/account'` (its cards derive five steps at
+  most), all others at BIP48.
 - **Consequence**: two multisigs of one Tangem card share its key unless
-  the user changes the account, also across P2WSH and P2SH-P2WSH: linkable
+  the user changes the number, also across P2WSH and P2SH-P2WSH: linkable
   on the chain once spent. In a multisig with a Tangem key the cosigners'
   paths differ in form, so a restore needs the descriptor, not a
   convention.
-
-## Loss of money
-
-### B5 — A payment given up after a server did not answer is not recorded (low)
-
-- **Source**: `crates/gui/src/app.rs` (`review_broadcast`, `sweep_send`);
-  `crates/gui/src/sending.rs` (`Sending::send`).
-- **Rule**: none; a signed transaction that left the wallet can confirm at
-  any time.
-- **Finding**: the payment is recorded, and its coins taken as spent, only
-  after a server says it has it. When one was asked and did not answer, the
-  review says that the payment may be on its way, that trying again is safe
-  and that a new payment could go out as well; it can be sent again, through
-  another server too, or copied. Discarding it leaves its coins free.
-- **Consequence**: a user who discards it all the same and pays again before
-  the wallet sees the first one pays twice if other coins are selected.
-
-## Scripts
-
-### B19 — Addresses of future witness versions paid without a warning (low)
-
-- **Source**: `crates/gui/src/app.rs` (`send_recipients`);
-  `crates/core/src/builder.rs` (`Wallet::build`).
-- **Rule**: BIP173 and BIP350 allow sending to them; under BIP141 a
-  witness version without rules can be spent by anyone.
-- **Finding**: such an address is taken like any other, and nothing says
-  that its version has no rules yet.
-- **Consequence**: coins sent there before a soft fork gives the version a
-  meaning can be taken by anyone, a miner first.
-
-## What barely holds
-
-### B8 — Immature coinbase coins are spent (low)
-
-- **Source**: `crates/core/src/builder.rs` (`Wallet::build`),
-  `crates/core/src/sweep.rs` (`build`); the wallet's coins have no
-  coinbase mark.
-- **Rule**: consensus: a coinbase output needs 100 confirmations.
-- **Finding**: measured: a coinbase output with one confirmation is
-  selected, without a warning.
-- **Consequence**: servers refuse the transaction until the coin is
-  mature. This concerns only who mines to the wallet's address.
-
-### B9 — Transactions above the standard weight (low)
-
-- **Source**: `crates/core/src/builder.rs` (`Wallet::build`),
-  `crates/core/src/bump.rs`, `crates/core/src/sweep.rs` (`build`).
-- **Rule**: relay policy: at most 400 000 weight units.
-- **Finding**: no size limit anywhere. Measured: Max with 1 600 native
-  segwit coins gives 434 607 weight units, without a warning.
-- **Consequence**: nodes refuse it. The user must work out for themselves
-  to choose fewer coins; a sweep cannot be split.
-
-## BIPs
-
-### B13 — PSBT fields left after finalizing (low)
-
-- **Source**: `crates/core/src/device.rs` (`finalize_input`, `sign_input`).
-- **Rule**: BIP174: after finalizing, everything but the UTXO and unknown
-  fields should be cleared.
-- **Finding**: a finalized input keeps its scripts, sighash type, key
-  origins and, for taproot, its signature.
-- **Consequence**: a finalized PSBT handed on still shows the keys' paths.
-
-### B16 — BSMS records without their last lines accepted (low)
-
-- **Source**: `crates/core/src/multisig.rs` (`parse_bsms`).
-- **Rule**: BIP129: a descriptor record has four lines, and the signer
-  verifies the path restrictions and the first address.
-- **Finding**: both are checked when present; a record that ends after the
-  descriptor, or after the restrictions, is taken as well.
-- **Consequence**: a cut or altered record loses the check that shows it.
-
-### B20 — Private keys of another network imported (low)
-
-- **Source**: `crates/core/src/wallet.rs` (`import_wif`).
-- **Rule**: the WIF version byte names the network (0x80 mainnet, 0xEF
-  test networks).
-- **Finding**: the key's network is replaced by the wallet's, without a
-  word: a testnet key goes into a mainnet wallet.
-- **Consequence**: no loss by itself: a key made for tests can end up
-  receiving real coins.
 
 ## Checked and found to follow the rules
 
@@ -196,3 +75,9 @@ Read in the code, not a statement about any device:
   the future; on test networks it is the server's word.
 - **Formats**: descriptor checksums, SLIP-132 prefixes, SLIP-39 shares,
   BIP137 message headers.
+- **Mined coins**: spent from their 100th confirmation on
+  (`core::types::mature`).
+- **Size**: no transaction above the 400 000 weight units nodes pass on
+  (`core::types::MAX_STANDARD_VBYTES`).
+- **PSBT**: a finalized input keeps its UTXO, its final script and witness
+  and unknown fields only, as BIP174 has it (`core::device::clear_final`).

@@ -247,6 +247,7 @@ mod tests {
         Review {
             inputs: Vec::new(),
             outputs: vec![ReviewOutput {
+                no_rules: false,
                 address: "bc1q…".into(),
                 amount: sending,
                 ours: None,

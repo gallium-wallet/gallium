@@ -3372,6 +3372,11 @@ impl App {
         d.on_cancel(with_app!(self.me, |a| {
             if let Some(r) = a.review.take() {
                 let _ = r.dialog.hide();
+                if r.sending.unsure() {
+                    // Recorded: not to be paid again from the form.
+                    a.send_clear();
+                    a.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
+                }
             }
         }));
         let session = self.active;
@@ -4152,10 +4157,21 @@ impl App {
                 self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
             }
             Err(f) => {
+                let mut text = f.text;
                 if f.unsure {
-                    s.wallet.borrow_mut().hand_out_change(&r.draft);
+                    // It may go through: its coins count as spent from now
+                    // on, whatever becomes of this window.
+                    let mut w = s.wallet.borrow_mut();
+                    w.hand_out_change(&r.draft);
+                    w.record_unsure(&tx, &r.draft.prevouts, gallium_chain::demo::now());
+                    let label = r.dialog.get_label();
+                    if !label.trim().is_empty() {
+                        w.set_tx_label(tx.compute_txid(), label.trim());
+                    }
+                    text += " It is in History as “not seen”, and its coins are kept for it: to use them for something else, cancel it there.";
+                    r.dialog.set_unsure(true);
                 }
-                r.dialog.set_error(f.text.into());
+                r.dialog.set_error(text.into());
                 r.dialog.set_failed(true);
                 r.dialog.set_other_server(f.other.into());
             }
@@ -6865,6 +6881,11 @@ impl App {
                 "{seeds} seeds on this signer go in one wallet file under one password: fine for trying, but for savings keep the keys on different devices, or each in a key file of its own."
             )));
         }
+        for name in self.ms_shared_keys() {
+            warnings.push(SharedString::from(format!(
+                "“{name}” uses one of these keys too: once coins are spent, anyone can see that the two belong together. Give this vault its own number (Advanced → Vault number)."
+            )));
+        }
         match self.ms_policy(&d) {
             Ok(p) => {
                 let here = self.ms.iter().filter(in_file).count();
@@ -6908,6 +6929,29 @@ impl App {
             }
         }
         d.set_ms_warnings(vm(warnings));
+    }
+
+    /// The open multisig wallets that have a key added here (not an imported
+    /// one, which must stay as it is).
+    fn ms_shared_keys(&self) -> Vec<String> {
+        let mine: Vec<_> = self
+            .ms
+            .iter()
+            .filter(|r| r.expected.is_none())
+            .filter_map(|r| gallium_core::multisig::parse_key(r.key.as_deref()?).ok())
+            .map(|k| k.xpub)
+            .collect();
+        self.sessions
+            .iter()
+            .filter_map(|s| {
+                let w = s.wallet.borrow();
+                w.keychains()
+                    .iter()
+                    .filter_map(|k| k.policy())
+                    .any(|p| p.keys.iter().any(|k| mine.contains(&k.xpub)))
+                    .then(|| w.name.clone())
+            })
+            .collect()
     }
 
     // ---- finish
@@ -7102,6 +7146,19 @@ impl App {
                 if p.unused >= RESTORE_GAP {
                     warnings.push(gap_warning(p.unused));
                 }
+                if p.sweep.left > 0 {
+                    warnings.push(format!(
+                        "Too many coins for one transaction: the {} largest go now, {} are left. Sweep again for those.",
+                        p.sweep.psbt.inputs.len(),
+                        p.sweep.left
+                    ));
+                }
+                if p.sweep.immature > 0 {
+                    warnings.push(format!(
+                        "{} newly mined coin(s) are left out: they can be spent after 100 blocks.",
+                        p.sweep.immature
+                    ));
+                }
                 (fmt::sats(p.sweep.fee), fmt::amount(arrives, unit), warnings)
             }
             Err(e) => (String::new(), String::new(), vec![e]),
@@ -7191,16 +7248,18 @@ impl App {
         let Some(s) = self.sessions.get_mut(*idx) else {
             return;
         };
-        match sending.send(s.client.as_mut(), tx, other) {
+        let sent = sending.send(s.client.as_mut(), tx, other);
+        if sent.is_ok() || sending.unsure() {
+            // The address is used now, before the server says so.
+            let mut w = s.wallet.borrow_mut();
+            let next = w.peek_fresh(*kc, false).map(|a| w.addr(a).spk.clone());
+            if next == tx.output.first().map(|o| o.script_pubkey.clone()) {
+                w.reveal(*kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT);
+            }
+        }
+        match sent {
             Ok(txid) => {
-                // The address is used now, before the server says so.
-                let mut w = s.wallet.borrow_mut();
-                let next = w.peek_fresh(*kc, false).map(|a| w.addr(a).spk.clone());
-                if next == tx.output.first().map(|o| o.script_pubkey.clone()) {
-                    w.reveal(*kc, false, gallium_core::wallet::DEFAULT_COMPARTMENT);
-                }
-                let name = w.name.clone();
-                drop(w);
+                let name = s.wallet.borrow().name.clone();
                 self.close_wizard();
                 self.set_note(format!("Swept to {name}: transaction {txid}."));
             }

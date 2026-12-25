@@ -219,6 +219,27 @@ pub fn tx_overhead_vbytes(segwit: bool, inputs: usize, outputs: usize) -> f64 {
     8.0 + marker + counts.iter().sum::<usize>() as f64
 }
 
+/// The largest transaction nodes pass on (400 000 weight units), less a
+/// little for the estimate.
+pub const MAX_STANDARD_VBYTES: f64 = 99_990.0;
+
+/// Whether a coin can be spent in the block after `tip`: a mined one (from a
+/// coinbase transaction) only from its 100th confirmation on.
+pub fn mature(coinbase: bool, height: Option<u32>, tip: u32) -> bool {
+    !coinbase || height.is_some_and(|h| tip.saturating_add(1) >= h.saturating_add(100))
+}
+
+/// Whether `spk` is a witness program Bitcoin has no rules for (yet):
+/// anyone can spend what it is paid (BIP141).
+pub fn no_rules_yet(spk: &Script) -> bool {
+    use bitcoin::WitnessVersion::{V0, V1};
+    match spk.witness_version() {
+        None | Some(V0) => false,
+        Some(V1) => !spk.is_p2tr(),
+        Some(_) => true,
+    }
+}
+
 /// A fee rate a transaction can be built with: at least 1 sat/vB, and a
 /// number.
 pub fn fee_rate_ok(rate: f64) -> bool {

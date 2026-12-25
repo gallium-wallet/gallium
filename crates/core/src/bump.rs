@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use bitcoin::{ScriptBuf, Txid};
 
 use crate::builder::{Assembly, BuildError, Draft, PlannedOutput, SendPolicy, split_change};
-use crate::types::{output_vbytes, tx_overhead_vbytes};
+use crate::types::{mature, output_vbytes, tx_overhead_vbytes};
 use crate::wallet::{AddrId, Utxo, Wallet};
 
 /// What can be done to speed up an unconfirmed transaction.
@@ -67,7 +67,7 @@ impl Wallet {
             && t.tx.input.iter().all(|i| {
                 self.outputs
                     .get(&i.previous_output)
-                    .is_some_and(|&(addr, _)| self.can_spend(addr))
+                    .is_some_and(|&(addr, _)| self.can_build(addr))
             });
         let cpfp = self
             .utxos
@@ -113,6 +113,7 @@ impl Wallet {
                 height: parent.status.height(),
                 frozen: false,
                 external: false,
+                coinbase: parent.tx.is_coinbase(),
             });
         }
         if inputs.is_empty() {
@@ -243,6 +244,7 @@ impl Wallet {
             .utxos
             .values()
             .filter(|u| !u.frozen && u.height.is_some())
+            .filter(|u| mature(u.coinbase, u.height, self.tip.0))
             .filter(|u| o.inputs.iter().any(|i| i.compartment == u.compartment))
             .filter(|u| self.can_spend(u.addr) && !o.doomed.contains(&u.outpoint.txid))
             .collect();
@@ -353,9 +355,11 @@ impl Wallet {
     /// A change address for a replacement that needs one: a fresh one of
     /// `coin`'s account, else `coin`'s own address (with a warning).
     fn new_change_slot(&self, coin: &Utxo, warnings: &mut Vec<String>) -> (AddrId, ScriptBuf) {
-        let id = self
-            .change_keychain(coin)
-            .and_then(|kc| self.peek_fresh(kc, true));
+        let id = self.change_keychain(coin).and_then(|kc| {
+            self.peek_change(kc, 1, coin.compartment, warnings)
+                .first()
+                .copied()
+        });
         match id {
             Some(id) => (id, self.addrs[id].spk.clone()),
             None => {

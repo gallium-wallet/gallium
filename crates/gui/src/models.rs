@@ -166,7 +166,7 @@ pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
             2,
         ),
         _ if s.conflicted => ("conflicted".to_string(), 3),
-        0 if s.server_dropped => ("dropped?".to_string(), 3),
+        0 if s.server_dropped => ("not seen".to_string(), 3),
         0 => ("unconfirmed".to_string(), 0),
         1..=5 => (format!("{conf}/6"), 1),
         _ => ("✓".to_string(), 2),

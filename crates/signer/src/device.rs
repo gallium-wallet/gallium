@@ -7074,6 +7074,10 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
                     Some(path) => format!(
                         "NOT an address of this wallet:\nno wallet finds coins there.\nYour key at {path}"
                     ),
+                    None if o.no_rules => {
+                        "Bitcoin has no rules yet for this\nkind of address: anyone could\ntake coins sent there."
+                            .to_string()
+                    }
                     None => "someone else's address".to_string(),
                 },
             )
@@ -7091,7 +7095,11 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
             String::new()
         };
         let p = address(&to, &amount, &o.address, &note, *own);
-        pages.push(if o.stray.is_some() { warn(p) } else { p });
+        pages.push(if o.stray.is_some() || o.no_rules {
+            warn(p)
+        } else {
+            p
+        });
     }
     for o in &changes {
         pages.push(address(

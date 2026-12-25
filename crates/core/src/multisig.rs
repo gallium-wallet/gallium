@@ -484,35 +484,34 @@ pub fn parse_import(text: &str, network: Network) -> Result<Imported, WatchError
 }
 
 /// BIP129: `BSMS 1.0`, the descriptor, the path restrictions, the first
-/// address (checked: it must be what the descriptor gives).
+/// address (checked: it must be what the descriptor gives). All four are
+/// needed: a record cut short has lost what shows that it was changed.
 fn parse_bsms(lines: &[&str], network: Network) -> Result<Imported, WatchError> {
     if lines.first() != Some(&"BSMS 1.0") {
         return Err(WatchError::Descriptor("only BSMS 1.0 records"));
     }
-    let desc = lines
-        .get(1)
-        .ok_or(WatchError::Descriptor("BSMS: no descriptor"))?;
-    if let Some(r) = lines.get(2)
-        && !matches!(
-            r.replace(' ', "").as_str(),
-            "/0/*,/1/*" | "No path restrictions"
-        )
-    {
+    let [_, desc, paths, addr] = lines else {
+        return Err(WatchError::Descriptor(
+            "BSMS: not a whole record: it has four lines, the last one the first address",
+        ));
+    };
+    if !matches!(
+        paths.replace(' ', "").as_str(),
+        "/0/*,/1/*" | "Nopathrestrictions"
+    ) {
         return Err(WatchError::Descriptor(
             "BSMS: only the receive and change paths /0/*,/1/*",
         ));
     }
     let policy = parse_descriptor(desc, network)?;
-    if let Some(addr) = lines.get(3) {
-        let secp = Secp256k1::verification_only();
-        let first = policy
-            .address(&secp, false, 0, network)
-            .ok_or(WatchError::Descriptor("BSMS: no first address"))?;
-        if first.to_string() != *addr {
-            return Err(WatchError::Descriptor(
-                "BSMS: its first address is not what its keys give",
-            ));
-        }
+    let secp = Secp256k1::verification_only();
+    let first = policy
+        .address(&secp, false, 0, network)
+        .ok_or(WatchError::Descriptor("BSMS: no first address"))?;
+    if first.to_string() != **addr {
+        return Err(WatchError::Descriptor(
+            "BSMS: its first address is not what its keys give",
+        ));
     }
     Ok(Imported { policy, name: None })
 }
@@ -706,6 +705,14 @@ mod tests {
             "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
         );
         assert!(parse_import(&wrong, Network::Bitcoin).is_err());
+        let free = bsms.replace("/0/*,/1/*", "No path restrictions");
+        assert_eq!(parse_import(&free, Network::Bitcoin).unwrap().policy, p);
+        // Cut short, or with more than a record has.
+        for n in 1..4 {
+            let cut: Vec<&str> = bsms.lines().take(n).collect();
+            assert!(parse_import(&cut.join("\n"), Network::Bitcoin).is_err());
+        }
+        assert!(parse_import(&format!("{bsms}x\n"), Network::Bitcoin).is_err());
 
         // A plain descriptor, with a comment line.
         let d = format!("# exported\n{}", p.descriptor());

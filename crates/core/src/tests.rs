@@ -480,6 +480,257 @@ fn own_transaction_survives_server_drop() {
     assert!(w.utxo(&op).is_none(), "input stays reserved");
 }
 
+/// A payment of `sats` to `to`, change in one output.
+fn pay(to: &str, sats: Option<u64>, coins: CoinChoice) -> SendRequest {
+    SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins,
+        recipients: vec![Recipient {
+            address: Address::from_str(to).unwrap().assume_checked(),
+            amount: sats.map(Amount::from_sat),
+        }],
+        fee_rate: 2.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: Default::default(),
+    }
+}
+
+const SOMEONE: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+
+/// A payment a server was given and did not answer: its coins are kept for
+/// it, it can be cancelled (also in a watch-only wallet), and a server that
+/// has it ends the doubt.
+#[test]
+fn unsure_payment_keeps_its_coins() {
+    let (mut w, op, _) = funded();
+    let d = w
+        .build(&pay(SOMEONE, Some(40_000), CoinChoice::Auto))
+        .unwrap();
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    let txid = tx.compute_txid();
+    w.record_unsure(&tx, &d.prevouts, 50);
+    assert!(w.summary(&txid).unwrap().server_dropped);
+    assert!(w.utxo(&op).is_none(), "coin kept for it");
+    assert!(w.bump_options(&txid).replace);
+    w.apply(vec![ChainEvent::Tx {
+        tx: tx.clone(),
+        parents: vec![],
+        status: TxStatus::Mempool,
+        seen: 60,
+    }]);
+    assert!(!w.summary(&txid).unwrap().server_dropped);
+    // Tried again, unsure again: a server has it all the same.
+    w.record_unsure(&tx, &d.prevouts, 70);
+    assert!(!w.summary(&txid).unwrap().server_dropped);
+
+    let (full, op, _) = funded();
+    let k = &full.keychains()[full.utxo(&op).map(|u| full.addr(u.addr).keychain).unwrap() as usize];
+    let crate::keys::KeychainKind::Account {
+        xpub,
+        path,
+        master_fingerprint,
+        script_type,
+        ..
+    } = &k.kind
+    else {
+        panic!("an account")
+    };
+    let mut w = Wallet::watch_only("w", full.chain);
+    w.add_account_xpub("a", *xpub, path.clone(), *master_fingerprint, *script_type);
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let op = fund(&mut w, &spk, 100_000, 7);
+    let d = w
+        .build(&pay(SOMEONE, Some(40_000), CoinChoice::Auto))
+        .unwrap();
+    let tx = d.psbt.unsigned_tx.clone();
+    w.record_unsure(&tx, &d.prevouts, 50);
+    assert!(w.utxo(&op).is_none());
+    let txid = tx.compute_txid();
+    assert!(w.bump_options(&txid).replace, "not stuck");
+    w.replace(&txid, crate::bump::Replace::Cancel, 5.0, Default::default())
+        .expect("cancelled");
+}
+
+/// Signed payments that never went out do not push the change further than
+/// a restored wallet looks.
+#[test]
+fn change_stays_within_the_gap() {
+    use crate::wallet::RESTORE_GAP;
+    let (mut w, op, _) = funded();
+    let req = pay(SOMEONE, Some(40_000), CoinChoice::Manual(vec![op]));
+    let index = |w: &Wallet, d: &crate::builder::Draft| match w.addr(d.change[0].1).path {
+        crate::keys::AddrPath::Derived { index, .. } => index as usize,
+        _ => panic!("derived"),
+    };
+    for n in 0..RESTORE_GAP {
+        let d = w.build(&req).unwrap();
+        assert_eq!(index(&w, &d), n);
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        w.hand_out_change(&d);
+    }
+    // All given out: the oldest again, in this payment's compartment.
+    let other = w.add_compartment("other");
+    w.set_utxos_compartment(&[op], other);
+    let mut moved = req.clone();
+    moved.compartment = other;
+    let d = w.build(&moved).unwrap();
+    assert_eq!(index(&w, &d), 0);
+    assert!(d.warnings.iter().any(|w| w.contains("restored")));
+    w.hand_out_change(&d);
+    assert_eq!(w.addr(d.change[0].1).compartment, other);
+    // Seen on the network: fresh ones again, counted from there.
+    let tx = w
+        .sign_draft(&d, &SoftwareSigner { secrets: &sec() })
+        .unwrap();
+    w.record_own(&tx, &d.prevouts, 50);
+    let mut next = moved.clone();
+    next.coins = CoinChoice::Auto;
+    next.recipients[0].amount = Some(Amount::from_sat(10_000));
+    let d = w.build(&next).unwrap();
+    assert_eq!(index(&w, &d), RESTORE_GAP);
+}
+
+/// A mined coin is not spent before its 100th confirmation.
+#[test]
+fn mined_coins_mature() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let mut tx = spend_of(OutPoint::null(), 100_000);
+    tx.output[0].script_pubkey = spk;
+    let op = OutPoint::new(tx.compute_txid(), 0);
+    let tip = |height| ChainEvent::Tip { height, time: 1 };
+    w.apply(vec![
+        tip(1_098),
+        ChainEvent::Tx {
+            tx,
+            parents: vec![],
+            status: TxStatus::Confirmed {
+                height: 1_000,
+                time: 1,
+            },
+            seen: 1,
+        },
+    ]);
+    let auto = pay(SOMEONE, Some(10_000), CoinChoice::Auto);
+    let manual = pay(SOMEONE, Some(10_000), CoinChoice::Manual(vec![op]));
+    let confirmed = |w: &Wallet| w.balance(DEFAULT_COMPARTMENT).confirmed;
+    assert!(matches!(w.build(&auto), Err(BuildError::NoCoins)));
+    let e = w.build(&manual).unwrap_err();
+    assert!(e.to_string().contains("from block 1100 on"), "{e}");
+    assert_eq!(confirmed(&w), 0);
+    w.apply(vec![tip(1_099)]);
+    assert!(w.build(&auto).is_ok() && w.build(&manual).is_ok());
+    assert_eq!(confirmed(&w), 100_000);
+}
+
+/// Larger than nodes pass on: refused, and said.
+#[test]
+fn too_large_for_the_network() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let mut tx = spend_of(OutPoint::new(Txid::from_byte_array([1; 32]), 0), 10_000);
+    tx.output = vec![
+        TxOut {
+            value: Amount::from_sat(10_000),
+            script_pubkey: spk,
+        };
+        1_600
+    ];
+    w.apply(vec![ChainEvent::Tx {
+        tx,
+        parents: vec![],
+        status: TxStatus::Confirmed { height: 1, time: 1 },
+        seen: 1,
+    }]);
+    let max = |coins| pay(SOMEONE, None, coins);
+    assert!(matches!(
+        w.build(&max(CoinChoice::Auto)),
+        Err(BuildError::TooLarge { inputs: 1_600, .. })
+    ));
+    let some: Vec<_> = w.utxos().take(1_400).map(|u| u.outpoint).collect();
+    let d = w.build(&max(CoinChoice::Manual(some))).unwrap();
+    let mut p = d.psbt.clone();
+    crate::device::sign(&mut p, &sec(), w.network()).unwrap();
+    let tx = w.finish_signed(&d, p).unwrap();
+    assert!(tx.weight().to_wu() <= 400_000);
+}
+
+/// Addresses of witness versions without rules: paid, with a warning here
+/// and on the signer.
+#[test]
+fn unknown_witness_versions_are_said() {
+    let (w, _, _) = funded();
+    let build = |to: &str| {
+        let d = w.build(&pay(to, Some(40_000), CoinChoice::Auto)).unwrap();
+        let r = crate::device::review(&d.psbt, &sec(), w.network()).unwrap();
+        let said = d.warnings.iter().any(|w| w.contains("no rules for yet"));
+        assert_eq!(said, r.outputs.iter().any(|o| o.no_rules), "{to}");
+        said
+    };
+    // BIP350's examples: version 16 and 2; and a version 1 of two bytes.
+    assert!(build("BC1SW50QGDZ25J"));
+    assert!(build("bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs"));
+    assert!(build("bc1pfeessrawgf"));
+    assert!(!build(SOMEONE));
+    assert!(!build(
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
+    ));
+}
+
+/// A key made for a test network is not taken into a real wallet.
+#[test]
+fn keys_of_another_network_refused() {
+    let mut w = test_wallet();
+    let r = w.import_wif(
+        "cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy",
+        &[ScriptType::P2wpkh],
+        DEFAULT_COMPARTMENT,
+        &mut crate::secrets::Secrets::empty(),
+    );
+    assert!(r.unwrap_err().to_string().contains("another network"));
+}
+
+/// Finished inputs keep what they spend, their signature and unknown
+/// fields only (BIP174).
+#[test]
+fn final_inputs_are_cleared() {
+    for t in ScriptType::ALL {
+        let mut w = test_wallet();
+        let spk = w.addr(first_receive(&w, t)).spk.clone();
+        fund(&mut w, &spk, 100_000, 7);
+        let d = w
+            .build(&pay(SOMEONE, Some(40_000), CoinChoice::Auto))
+            .unwrap();
+        let mut p = d.psbt.clone();
+        let key = bitcoin::psbt::raw::Key {
+            type_value: 0xf0,
+            key: vec![1],
+        };
+        p.inputs[0].unknown.insert(key, vec![2]);
+        let before = p.inputs[0].clone();
+        crate::device::sign(&mut p, &sec(), w.network()).unwrap();
+        // The app's copy still has them: gone after merging too.
+        let mut app = d.psbt.clone();
+        assert!(crate::device::merge(&mut app, p.clone()).unwrap().complete);
+        for p in [p, app] {
+            let i = &p.inputs[0];
+            assert!(i.final_script_sig.is_some() || i.final_script_witness.is_some());
+            let want = bitcoin::psbt::Input {
+                non_witness_utxo: before.non_witness_utxo.clone(),
+                witness_utxo: before.witness_utxo.clone(),
+                unknown: before.unknown.clone(),
+                final_script_sig: i.final_script_sig.clone(),
+                final_script_witness: i.final_script_witness.clone(),
+                ..Default::default()
+            };
+            assert_eq!(*i, want, "{t:?}");
+        }
+    }
+}
+
 #[test]
 fn unconfirmed_incoming_is_not_spent_automatically() {
     let mut w = test_wallet();

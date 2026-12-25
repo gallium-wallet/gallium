@@ -210,14 +210,19 @@ without it).
   signer's policy refuses mixing as well unless that rule is off.
 - A change address counts as used once the signed payment is sent, copied
   or given to a server that does not answer, not when it is signed
-  (`Wallet::hand_out_change`).
+  (`Wallet::hand_out_change`). Change never goes further than 20 addresses
+  past the last one seen on the network, where a wallet restored from the
+  seed still finds it: when payments that never went out used all of those
+  up, one of them is used again, with a warning (`Wallet::peek_change`).
 - Change goes to a fresh change address of the source compartment, same
   script type as the inputs where possible. It can be split into N
   outputs (fresh addresses, uneven random amounts; default in Settings,
   per transaction in Send).
 - Coin control is the default send flow; automatic selection never
   crosses a compartment. Unconfirmed payments from others are not spent
-  unless Settings allows it (own unconfirmed change is).
+  unless Settings allows it (own unconfirmed change is). Newly mined coins
+  are not spent before their 100th confirmation, and count as unconfirmed
+  until then.
 - Freeze coins and addresses; incoming coins from others below a
   threshold (Settings, "Freeze small incoming coins"; 0 turns it off) are
   frozen once when first seen.
@@ -237,9 +242,17 @@ without it).
   goes to one server. If that fails it says why and offers to try again, as
   often as wanted, or the next server by name when several are on, and to
   copy the raw signed transaction (a loaded one was pasted). If a server did
-  not answer it says that the payment may be on its way all the same. A
+  not answer it says that the payment may be on its way all the same, and
+  records it: History shows it as "not seen" until a server has it, and its
+  coins stay kept for it unless it is cancelled there (`record_unsure`). A
   server that has the transaction already counts as sent; otherwise the
   txid it returns must equal the computed one.
+- **Too large**: a payment above what nodes pass on (400 000 weight units)
+  is refused with its size and number of coins; a sweep of too many coins
+  takes the largest and says how many are left for another one.
+- **Address types without rules**: paying a witness version Bitcoin has no
+  rules for yet brings a warning in the review and on the signer that
+  anyone could take the coins (`core::types::no_rules_yet`).
 - **Fee warnings**: above a fee rate and above a fee percentage (both in
   Settings) the builder warns; the signer's policy refuses past its own
   limits.
@@ -496,7 +509,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Trezor, Ledger, Passport; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
-  Warned: m = n, 1 of n, several signer seeds in one file.
+  Warned: m = n, 1 of n, several signer seeds in one file, a key that
+  another open multisig has too (give each vault its own number).
 - **Existing wallets as keys** (pipe 24, `WalletSeed`): the open wallets
   on the vault's network that can give a key are listed. One with a seed
   (its own or in a key file) is confirmed and unlocked on the signer,
@@ -510,7 +524,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   wallet is locked or closed.
 - **Import** (`multisig::parse_import`): descriptors (Sparrow, Specter,
   Nunchuk, Bitcoin Core; `/**` too), Coldcard-style setup files (Coldcard,
-  Passport, Keystone) and BSMS 1.0 records (first address checked). A
+  Passport, Keystone) and BSMS 1.0 records (whole ones only, first address checked). A
   receive and a change descriptor are taken together, one alone or a key
   without a range is refused, and so are a setup file without a `Format`
   line (legacy P2SH to a Coldcard) and one whose `Format`, or a descriptor

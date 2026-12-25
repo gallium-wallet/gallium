@@ -390,6 +390,7 @@ pub fn start_coins(
                             parent: c.parent,
                             key: f.single?.1,
                             script_type: f.script,
+                            height: c.height,
                         })
                     })
                     .collect()

@@ -23,6 +23,11 @@ pub struct Failed {
 }
 
 impl Sending {
+    /// Whether it may have gone out though no server said so.
+    pub fn unsure(&self) -> bool {
+        self.unsure
+    }
+
     /// Sends `tx`; with `other`, through the server offered last time.
     pub fn send(
         &mut self,

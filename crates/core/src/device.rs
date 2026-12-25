@@ -86,6 +86,8 @@ pub struct ReviewOutput {
     /// The derivation path of a key of ours that is not an address of the
     /// wallet ([`Review::only_known`]): not `ours`, as no wallet looks there.
     pub stray: Option<String>,
+    /// Bitcoin has no rules for this kind of address yet.
+    pub no_rules: bool,
 }
 
 /// What the device shows before signing.
@@ -671,6 +673,7 @@ fn review_by(
                 ours,
                 change,
                 stray: None,
+                no_rules: crate::types::no_rules_yet(&o.script_pubkey),
             }
         })
         .collect();
@@ -749,6 +752,7 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
         );
         sk.inner.non_secure_erase();
         r.map_err(|e| DeviceError::Sign(i, e))?;
+        clear_final(&mut psbt.inputs[i]);
         signed += 1;
     }
     Ok(signed)
@@ -1087,12 +1091,33 @@ pub fn finalize(psbt: &mut Psbt) -> bool {
     all
 }
 
+/// Leaves a final input what BIP174 says it keeps: what it spends, its
+/// final script and witness, and fields not known here.
+fn clear_final(input: &mut Input) {
+    let old = std::mem::take(input);
+    *input = Input {
+        non_witness_utxo: old.non_witness_utxo,
+        witness_utxo: old.witness_utxo,
+        final_script_sig: old.final_script_sig,
+        final_script_witness: old.final_script_witness,
+        proprietary: old.proprietary,
+        unknown: old.unknown,
+        ..Input::default()
+    };
+}
+
 /// Multisig with enough signatures, or a single key with its signature:
 /// the final script and witness.
 fn finalize_input(input: &mut Input, spk: &ScriptBuf) {
-    if input.final_script_witness.is_some() || input.final_script_sig.is_some() {
-        return;
+    if input.final_script_witness.is_none() && input.final_script_sig.is_none() {
+        write_final(input, spk);
     }
+    if input.final_script_witness.is_some() || input.final_script_sig.is_some() {
+        clear_final(input);
+    }
+}
+
+fn write_final(input: &mut Input, spk: &ScriptBuf) {
     if let Some((st, ws, m, keys)) = multi_of(input.witness_script.as_ref(), spk) {
         let sigs: Vec<Vec<u8>> = keys
             .iter()
@@ -1115,7 +1140,6 @@ fn finalize_input(input: &mut Input, spk: &ScriptBuf) {
             let redeem = PushBytesBuf::try_from(wsh.to_bytes()).expect("34 bytes");
             input.final_script_sig = Some(Builder::new().push_slice(redeem).into_script());
         }
-        input.partial_sigs.clear();
         return;
     }
     if spk.is_p2tr() {
@@ -1155,7 +1179,6 @@ fn finalize_input(input: &mut Input, spk: &ScriptBuf) {
             input.final_script_sig = Some(Builder::new().push_slice(redeem).into_script());
         }
     }
-    input.partial_sigs.clear();
 }
 
 /// Signs one input of type `st` with `sk` and writes the final script/witness.

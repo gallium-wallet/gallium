@@ -329,6 +329,8 @@ export component ReviewDialog inherits Window {
     in property <bool> failed;
     in property <string> other-server;
     callback broadcast-other();
+    // It may have been sent all the same, and is in History.
+    in property <bool> unsure;
     // Multisig: "1 of 2 signatures …"; empty otherwise.
     in property <string> progress;
     // The wallet holds keys the signer can sign with.
@@ -452,7 +454,7 @@ export component ReviewDialog inherits Window {
             }
             Rectangle { }
             Button {
-                text: root.signed ? "Discard" : "Cancel";
+                text: root.unsure ? "Close" : root.signed ? "Discard" : "Cancel";
                 clicked => { root.cancel(); }
             }
             if root.steps.length == 0: HorizontalLayout {

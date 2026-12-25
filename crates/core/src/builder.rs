@@ -11,8 +11,11 @@ use bitcoin::{
 };
 
 use crate::keys::{AddrPath, KeychainId};
-use crate::types::{CompartmentId, ScriptType, fee_rate_ok, output_vbytes, tx_overhead_vbytes};
-use crate::wallet::{AddrId, Flow, FlowItem, Owner, Utxo, Wallet};
+use crate::types::{
+    CompartmentId, MAX_STANDARD_VBYTES, ScriptType, fee_rate_ok, mature, no_rules_yet,
+    output_vbytes, tx_overhead_vbytes,
+};
+use crate::wallet::{AddrId, Flow, FlowItem, Owner, RESTORE_GAP, Utxo, Wallet};
 
 #[derive(Clone, Debug)]
 pub enum CoinChoice {
@@ -151,6 +154,19 @@ pub enum BuildError {
         "coin {0} is an unconfirmed payment from someone else; wait for a confirmation or allow it in Settings"
     )]
     Unconfirmed(OutPoint),
+    #[error(
+        "coin {0} was mined in block {1}: it can be spent from block {next} on",
+        next = .1.saturating_add(100)
+    )]
+    Immature(OutPoint, u32),
+    #[error(
+        "the transaction would be too large for the network ({vsize} vB, at most 100000), with {inputs} coins and {outputs} outputs: choose fewer coins in Coins, or pay in several transactions"
+    )]
+    TooLarge {
+        vsize: u64,
+        inputs: usize,
+        outputs: usize,
+    },
     #[error("coin {0} is frozen; unfreeze it first")]
     Frozen(OutPoint),
     #[error("coin {0} is on a watched address: this wallet has no key for it")]
@@ -219,6 +235,9 @@ impl Wallet {
                     if !self.can_build(u.addr) {
                         return Err(BuildError::Watched(*op));
                     }
+                    if !mature(u.coinbase, u.height, self.tip.0) {
+                        return Err(BuildError::Immature(*op, u.height.unwrap_or(self.tip.0)));
+                    }
                     if u.height.is_none() && u.external && !req.policy.spend_unconfirmed {
                         return Err(BuildError::Unconfirmed(*op));
                     }
@@ -235,6 +254,7 @@ impl Wallet {
                     .values()
                     .filter(|u| u.compartment == req.compartment && !u.frozen)
                     .filter(|u| self.can_build(u.addr))
+                    .filter(|u| mature(u.coinbase, u.height, self.tip.0))
                     // Unconfirmed payments from others only exist on the server's word.
                     .filter(|u| u.height.is_some() || !u.external || req.policy.spend_unconfirmed)
                     .collect();
@@ -268,10 +288,10 @@ impl Wallet {
         // the (first) input where possible, owned by the source compartment.
         let wanted = req.policy.change_outputs.clamp(1, MAX_CHANGE_OUTPUTS) as usize;
         let change_kc = self.change_keychain(coins[0]);
-        let change_addrs: Vec<AddrId> = change_kc
-            .map(|kc| self.peek_fresh_n(kc, true, wanted))
-            .unwrap_or_default();
         let mut warnings = Vec::new();
+        let change_addrs: Vec<AddrId> = change_kc
+            .map(|kc| self.peek_change(kc, wanted, req.compartment, &mut warnings))
+            .unwrap_or_default();
         // (address, script) of each possible change output.
         let change_slots: Vec<(AddrId, ScriptBuf)> = if change_addrs.is_empty() {
             warnings.push(
@@ -451,6 +471,21 @@ impl Wallet {
         };
         if inputs.is_empty() {
             return Err(BuildError::NoCoins);
+        }
+        if vsize > MAX_STANDARD_VBYTES {
+            return Err(BuildError::TooLarge {
+                vsize: vsize.ceil() as u64,
+                inputs: inputs.len(),
+                outputs: outs.len(),
+            });
+        }
+        for o in outs.iter().filter(|o| no_rules_yet(&o.spk)) {
+            let to = Address::from_script(&o.spk, self.network())
+                .map(|a| a.to_string())
+                .unwrap_or_default();
+            warnings.push(format!(
+                "{to} is of a kind Bitcoin has no rules for yet: anyone could take coins sent there. Check it with who gave it to you."
+            ));
         }
         inputs.shuffle(&mut thread_rng());
         outs.shuffle(&mut thread_rng());
@@ -939,18 +974,56 @@ impl Wallet {
         ))
     }
 
-    /// Up to `n` fresh addresses on a chain, in order.
-    fn peek_fresh_n(&self, kc: KeychainId, change: bool, n: usize) -> Vec<AddrId> {
-        self.chains
-            .get(&(kc, change))
-            .map(|ids| {
-                ids.iter()
-                    .copied()
-                    .filter(|&id| !self.addrs[id].revealed && self.addrs[id].tx_count == 0)
-                    .take(n)
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// Up to `n` change addresses for a payment, fresh ones in order, none
+    /// further from the last one the network knows of than a wallet restored
+    /// from the seed looks ([`RESTORE_GAP`]). Signed payments that never went
+    /// out can use up all of those: then one of them is used again, with a
+    /// warning.
+    pub(crate) fn peek_change(
+        &self,
+        kc: KeychainId,
+        n: usize,
+        compartment: CompartmentId,
+        warnings: &mut Vec<String>,
+    ) -> Vec<AddrId> {
+        let Some(ids) = self.chains.get(&(kc, true)) else {
+            return Vec::new();
+        };
+        let paid: std::collections::HashSet<AddrId> = self
+            .txs
+            .values()
+            .filter(|t| !t.conflicted && !t.server_dropped)
+            .flat_map(|t| &t.tx.output)
+            .filter_map(|o| self.by_spk.get(&o.script_pubkey).copied())
+            .collect();
+        let known = ids
+            .iter()
+            .rposition(|id| paid.contains(id))
+            .map_or(0, |i| i + 1);
+        let near = || {
+            ids.iter()
+                .copied()
+                .take(known + RESTORE_GAP)
+                .filter(|&id| self.addrs[id].tx_count == 0)
+        };
+        let fresh: Vec<AddrId> = near()
+            .filter(|&id| !self.addrs[id].revealed)
+            .take(n)
+            .collect();
+        if !fresh.is_empty() {
+            return fresh;
+        }
+        // The same compartment's first, then the oldest.
+        let again = near().min_by_key(|&id| {
+            let a = &self.addrs[id];
+            (a.compartment != compartment, a.revealed_seq)
+        });
+        if again.is_some() {
+            warnings.push(format!(
+                "The next {RESTORE_GAP} change addresses went to payments that were signed but not seen on the network. The change goes to one of them again, so that a wallet restored from the seed finds it."
+            ));
+        }
+        again.into_iter().collect()
     }
 
     /// The account that receives change for a spend starting with `coin`:

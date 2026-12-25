@@ -106,7 +106,10 @@ impl Wallet {
     pub fn hand_out_change(&mut self, draft: &Draft) {
         let mut any = false;
         for &(_, addr) in &draft.change {
-            if !self.addrs[addr].revealed {
+            // One handed out before to a payment that never went out goes to
+            // this one's compartment.
+            let a = &self.addrs[addr];
+            if !a.revealed || (a.tx_count == 0 && a.compartment != draft.compartment) {
                 self.mark_revealed(addr, draft.compartment);
                 any = true;
             }

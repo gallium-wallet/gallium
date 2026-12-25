@@ -119,7 +119,8 @@ pub struct WalletTx {
     pub seen: u64,
     /// Signed by this wallet. The server cannot remove or replace it.
     pub ours: bool,
-    /// The server claims this transaction of ours is gone; kept anyway.
+    /// No server has this transaction of ours (it is gone, or none said it
+    /// got it); kept anyway.
     pub server_dropped: bool,
     /// Loses a conflict (double spend) with another transaction; its effects
     /// are not counted.
@@ -158,6 +159,8 @@ pub struct Utxo {
     pub frozen: bool,
     /// Received from someone else (as opposed to our own change).
     pub external: bool,
+    /// Mined: see [`crate::types::mature`].
+    pub coinbase: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,9 +508,13 @@ impl Wallet {
         compartment: CompartmentId,
         secrets: &mut Secrets,
     ) -> Result<KeychainId, WalletError> {
-        let mut key =
-            PrivateKey::from_wif(wif.trim()).map_err(|e| WalletError::Key(e.to_string()))?;
-        key.network = self.chain.network().into();
+        let key = PrivateKey::from_wif(wif.trim()).map_err(|e| WalletError::Key(e.to_string()))?;
+        if key.network != self.chain.network().into() {
+            return Err(WalletError::Key(format!(
+                "a key for another network than {}",
+                self.chain.name()
+            )));
+        }
         let pk = key.public_key(&self.secp);
         let id = self.import_pubkey(pk, types, compartment)?;
         secrets.add_keys(&[key]);
@@ -1247,6 +1254,19 @@ impl Wallet {
         self.recompute();
     }
 
+    /// Records a transaction of ours that a server was given and did not
+    /// answer: it may go through, so its coins count as spent. Until a server
+    /// says it has it, it is marked like one a server no longer has.
+    pub fn record_unsure(&mut self, tx: &Transaction, prevouts: &[TxOut], now: u64) {
+        let txid = tx.compute_txid();
+        let seen = self.txs.get(&txid).is_some_and(|t| !t.server_dropped);
+        self.record_own(tx, prevouts, now);
+        if !seen && let Some(t) = self.txs.get_mut(&txid) {
+            t.server_dropped = true;
+            self.recompute();
+        }
+    }
+
     /// Input values of `tx`, from wallet transactions and from those
     /// `parents` whose computed txid matches the input. Returns the values and
     /// how many supplied parents matched nothing (tampered or irrelevant).
@@ -1687,6 +1707,7 @@ impl Wallet {
                     height: t.status.height(),
                     frozen: self.frozen.contains(op) || self.addrs[addr].frozen,
                     external,
+                    coinbase: t.tx.is_coinbase(),
                 },
             );
         }
@@ -1711,7 +1732,7 @@ impl Wallet {
                 &mut e.watched
             } else if u.frozen {
                 &mut e.frozen
-            } else if u.height.is_some() {
+            } else if u.height.is_some() && crate::types::mature(u.coinbase, u.height, self.tip.0) {
                 &mut e.confirmed
             } else {
                 &mut e.unconfirmed

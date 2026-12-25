@@ -201,13 +201,17 @@ impl ChainSource for ElectrumClient {
         self.events.try_iter().collect()
     }
 
-    fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String> {
+    fn servers(&self, _: &Transaction) -> Vec<String> {
+        vec![self.server.clone()]
+    }
+
+    fn broadcast(&mut self, tx: &Transaction, _: usize) -> Result<Txid, String> {
         let (tx_r, rx) = channel();
         self.input
             .send(Input::Broadcast(tx.clone(), tx_r))
             .map_err(|_| "the connection thread stopped".to_string())?;
         rx.recv_timeout(Duration::from_secs(30))
-            .map_err(|_| "no answer from the server".to_string())?
+            .map_err(|_| crate::NO_ANSWER.to_string())?
     }
 
     fn connected(&self) -> bool {
@@ -1295,13 +1299,32 @@ impl Worker {
         let hex = serialize(tx).to_lower_hex_string();
         let r = self.call("blockchain.transaction.broadcast", json!([hex]))?;
         let txid = tx.compute_txid();
-        Ok(
-            r.and_then(|v| match v.as_str().and_then(|s| Txid::from_str(s).ok()) {
+        Ok(match r {
+            Ok(v) => match v.as_str().and_then(|s| Txid::from_str(s).ok()) {
                 Some(t) if t == txid => Ok(t),
                 _ => Err(format!("unexpected answer {v}")),
-            }),
-        )
+            },
+            Err(e) if already_there(&e) => Ok(txid),
+            Err(e) => Err(e),
+        })
     }
+}
+
+/// Whether a server refused a transaction because its node has this very one,
+/// waiting or confirmed (the messages of Bitcoin Core, old and new): sent
+/// again, it is sent.
+fn already_there(e: &str) -> bool {
+    let e = e.to_ascii_lowercase();
+    [
+        "txn-already-in-mempool",
+        "txn-already-known",
+        "txn-same-nonwitness-data-in-mempool",
+        "transaction already in block chain",
+        "transaction outputs already in utxo set",
+        "transaction already in mempool",
+    ]
+    .iter()
+    .any(|m| e.contains(m))
 }
 
 /// What the server says about one script: the transactions in its
@@ -1798,6 +1821,25 @@ pub mod scripted {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sent_again_is_sent() {
+        for e in [
+            "the transaction was rejected by network rules.\n\ntxn-already-in-mempool",
+            "Transaction already in block chain",
+            "Transaction outputs already in utxo set",
+        ] {
+            assert!(already_there(e), "{e}");
+        }
+        for e in [
+            "txn-mempool-conflict",
+            "bad-txns-inputs-missingorspent",
+            "min relay fee not met",
+            crate::NO_ANSWER,
+        ] {
+            assert!(!already_there(e), "{e}");
+        }
+    }
 
     #[test]
     fn script_hash_matches_the_protocol_docs() {

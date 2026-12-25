@@ -207,6 +207,13 @@ without it).
   wrong amount or a parameter given twice is refused as a whole, on the
   page, at Pay and in a list of payments; in a list, a link's own amount
   must be the line's.
+- **Broadcast** (`sending.rs`; a payment, a loaded transaction, a sweep):
+  goes to one server. If that fails it says why and offers to try again, as
+  often as wanted, or the next server by name when several are on, and to
+  copy the raw signed transaction (a loaded one was pasted). If a server did
+  not answer it says that the payment may be on its way all the same. A
+  server that has the transaction already counts as sent; otherwise the
+  txid it returns must equal the computed one.
 - **Fee warnings**: above a fee rate and above a fee percentage (both in
   Settings) the builder warns; the signer's policy refuses past its own
   limits.
@@ -221,7 +228,6 @@ without it).
 - **Load transaction** (Tools): a PSBT (base64 or hex) or raw hex;
   previews any transaction, signs a cosigner's PSBT in its own window,
   copies raw hex. Raw hex is said to hold no partial signatures.
-- **Broadcast**: the returned txid must equal the computed one.
 
 ## History and display
 

@@ -19,7 +19,15 @@ pub trait ChainSource {
     fn watch(&mut self, scripts: &[ScriptBuf]);
     /// Events since the last call. Must not block.
     fn poll(&mut self) -> Vec<ChainEvent>;
-    fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String>;
+    /// The servers `tx` can be sent through, by name, the one to ask first
+    /// at the front (none: there is nothing to choose).
+    fn servers(&self, _tx: &Transaction) -> Vec<String> {
+        Vec::new()
+    }
+    /// Sends `tx` through one server, its place in [`ChainSource::servers`],
+    /// and no other. One that has it already counts as sent. See
+    /// [`unanswered`] for the errors.
+    fn broadcast(&mut self, tx: &Transaction, server: usize) -> Result<Txid, String>;
     fn fee_estimates(&self) -> FeeEstimates;
     /// Transactions the wallet already has (from its file), given before
     /// the first `watch`: a client may skip fetching and reporting them
@@ -34,4 +42,12 @@ pub trait ChainSource {
     fn connected(&self) -> bool {
         true
     }
+}
+
+/// What [`ChainSource::broadcast`] says when a server was asked and did not
+/// answer: unlike after any other error, it may have sent the transaction.
+pub const NO_ANSWER: &str = "no answer from the server";
+
+pub fn unanswered(e: &str) -> bool {
+    e == NO_ANSWER
 }

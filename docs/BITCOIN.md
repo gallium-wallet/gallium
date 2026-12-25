@@ -28,7 +28,7 @@ real device was used.
 | B2 | Coldcard setup file without `Format` read as P2WSH | medium |
 | B3 | Receive addresses past the gap limit, without a warning | medium |
 | B4 | Signed but unsent payments use up change addresses | medium |
-| B5 | A payment the server took but did not confirm is not recorded | medium |
+| B5 | A payment given up after a server did not answer is not recorded | low |
 | B6 | Accounts from number 5 on are not looked for | medium |
 | B7 | Custom paths: script type guessed, hardening not checked | medium |
 | B8 | Immature coinbase coins are spent | low |
@@ -167,21 +167,19 @@ real device was used.
 - **Consequence**: a legacy multisig is imported as another wallet, with
   no balance and addresses its other cosigners do not watch.
 
-### B5 — A payment the server took but did not confirm is not recorded (medium)
+### B5 — A payment given up after a server did not answer is not recorded (low)
 
-- **Source**: `crates/gui/src/app.rs` (`review_broadcast`,
-  `sweep_signed`); `crates/chain/src/electrum.rs` and
-  `crates/chain/src/multi.rs` (`broadcast`).
+- **Source**: `crates/gui/src/app.rs` (`review_broadcast`, `sweep_send`);
+  `crates/gui/src/sending.rs` (`Sending::send`).
 - **Rule**: none; a signed transaction that left the wallet can confirm at
   any time.
 - **Finding**: the payment is recorded, and its coins taken as spent, only
-  after the server answered with its id. No answer in 30 seconds, a lost
-  connection or an error leaves "Broadcast failed" and the coins free.
-  With several servers the next is then asked, and its "already known"
-  error counts as a failure too.
-- **Consequence**: the payment may still go through. A user who pays again
-  before the wallet sees the first one pays twice if other coins are
-  selected (with the same coins only one can confirm).
+  after a server says it has it. When one was asked and did not answer, the
+  review says that the payment may be on its way, that trying again is safe
+  and that a new payment could go out as well; it can be sent again, through
+  another server too, or copied. Discarding it leaves its coins free.
+- **Consequence**: a user who discards it all the same and pays again before
+  the wallet sees the first one pays twice if other coins are selected.
 
 ### B11 — Sweep fee is the server's, without a limit or warning (medium)
 

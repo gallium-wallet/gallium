@@ -22,6 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::fmt::{self, Unit};
 use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
+use crate::sending::Sending;
 use crate::settings::{Server, Settings};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
@@ -62,7 +63,7 @@ impl ChainSource for NoServer {
     fn poll(&mut self) -> Vec<gallium_core::events::ChainEvent> {
         Vec::new()
     }
-    fn broadcast(&mut self, _: &bitcoin::Transaction) -> Result<Txid, String> {
+    fn broadcast(&mut self, _: &bitcoin::Transaction, _: usize) -> Result<Txid, String> {
         Err("no Electrum server configured (Settings)".into())
     }
     fn fee_estimates(&self) -> gallium_core::events::FeeEstimates {
@@ -544,6 +545,7 @@ struct Review {
     psbt: bitcoin::Psbt,
     /// Signed by the signer, not broadcast yet.
     signed: Option<bitcoin::Transaction>,
+    sending: Sending,
     /// The multisig keys on hardware wallets still to sign (fingerprints,
     /// as the dialog's `devices`).
     devices: Vec<String>,
@@ -729,7 +731,7 @@ pub struct App {
     review: Option<Review>,
     cosign: Option<CosignDialog>,
     /// A loaded signed transaction that is not this wallet's.
-    cosign_tx: Option<bitcoin::Transaction>,
+    cosign_tx: Option<(bitcoin::Transaction, Sending)>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
@@ -773,6 +775,8 @@ pub struct App {
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
     /// A sweep signed on the signer: its draft and destination session.
     sweep: Option<(bitcoin::Psbt, usize)>,
+    /// A signed sweep that could not be sent yet, and its session.
+    sweep_tx: Option<(bitcoin::Transaction, usize, Sending)>,
     about: Option<AboutDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
@@ -895,6 +899,7 @@ pub fn start(
             sweep_rx: None,
             sweep_coins: Vec::new(),
             sweep: None,
+            sweep_tx: None,
             satscard: None,
             satscard_rx: None,
             tangem_rx: None,
@@ -3321,7 +3326,8 @@ impl App {
                 a.review_sign_with(i);
             }
         }));
-        d.on_broadcast(with_app!(self.me, |a| a.review_broadcast()));
+        d.on_broadcast(with_app!(self.me, |a| a.review_broadcast(false)));
+        d.on_broadcast_other(with_app!(self.me, |a| a.review_broadcast(true)));
         d.on_copy_raw(with_app!(self.me, |a| {
             let hex = a.review.as_ref().map(|r| {
                 // Inputs signed so far carry their signatures.
@@ -3367,6 +3373,7 @@ impl App {
             draft,
             session: self.active,
             signed: None,
+            sending: Sending::default(),
             devices: Vec::new(),
             here_done: false,
             pending: None,
@@ -3612,7 +3619,8 @@ impl App {
         }
         let d = CosignDialog::new().expect("dialog");
         d.on_review(with_app!(self.me, |a| a.cosign_review()));
-        d.on_broadcast(with_app!(self.me, |a| a.cosign_broadcast()));
+        d.on_broadcast(with_app!(self.me, |a| a.cosign_broadcast(false)));
+        d.on_broadcast_other(with_app!(self.me, |a| a.cosign_broadcast(true)));
         d.on_cancel(with_app!(self.me, |a| {
             if let Some(d) = a.cosign.take() {
                 let _ = d.hide();
@@ -3629,6 +3637,8 @@ impl App {
         let text: String = d.get_psbt().split_whitespace().collect();
         self.cosign_tx = None;
         d.set_can_broadcast(false);
+        d.set_failed(false);
+        d.set_other_server("".into());
         let psbt = match parse_tx_text(&text) {
             Ok(p) => p,
             Err(e) => return d.set_error(e.into()),
@@ -3680,7 +3690,7 @@ impl App {
                 }
             }
             Err(e) if complete => {
-                self.cosign_tx = Some(psbt.extract_tx_unchecked_fee_rate());
+                self.cosign_tx = Some((psbt.extract_tx_unchecked_fee_rate(), Sending::default()));
                 d.set_can_broadcast(true);
                 d.set_error(
                     format!("Not this wallet's: {e}. It is fully signed: Broadcast as is sends it unchanged.")
@@ -3692,8 +3702,8 @@ impl App {
     }
 
     /// Sends a loaded signed transaction that is not this wallet's.
-    fn cosign_broadcast(&mut self) {
-        let Some(tx) = self.cosign_tx.clone() else {
+    fn cosign_broadcast(&mut self, other: bool) {
+        let Some((tx, mut sending)) = self.cosign_tx.clone() else {
             return;
         };
         let Some(d) = self.cosign.as_ref().map(|d| d.clone_strong()) else {
@@ -3702,14 +3712,19 @@ impl App {
         let Some(s) = self.sessions.get_mut(self.active) else {
             return;
         };
-        match s.client.broadcast(&tx) {
+        match sending.send(s.client.as_mut(), &tx, other) {
             Ok(txid) => {
                 let _ = d.hide();
                 self.cosign = None;
                 self.cosign_tx = None;
                 self.set_note(format!("Broadcast: {txid}"));
             }
-            Err(e) => d.set_error(format!("Broadcast failed: {e}").into()),
+            Err(f) => {
+                self.cosign_tx = Some((tx, sending));
+                d.set_error(f.text.into());
+                d.set_failed(true);
+                d.set_other_server(f.other.into());
+            }
         }
     }
 
@@ -4025,13 +4040,14 @@ impl App {
     }
 
     /// Sends the signed transaction and records it as our own.
-    fn review_broadcast(&mut self) {
-        let Some(r) = &self.review else { return };
+    /// `other`: through the server offered after a failure.
+    fn review_broadcast(&mut self, other: bool) {
+        let Some(r) = &mut self.review else { return };
         let Some(tx) = r.signed.clone() else { return };
         let Some(s) = self.sessions.get_mut(r.session) else {
             return;
         };
-        match s.client.broadcast(&tx) {
+        match r.sending.send(s.client.as_mut(), &tx, other) {
             Ok(server_txid) => {
                 // Keep our own copy: nothing the server says later can
                 // make the wallet forget or swap this transaction.
@@ -4055,7 +4071,11 @@ impl App {
                 self.send_clear();
                 self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
             }
-            Err(e) => r.dialog.set_error(format!("Broadcast failed: {e}").into()),
+            Err(f) => {
+                r.dialog.set_error(f.text.into());
+                r.dialog.set_failed(true);
+                r.dialog.set_other_server(f.other.into());
+            }
         }
     }
 
@@ -5079,6 +5099,13 @@ impl App {
         d.on_check_genuine(with_app!(self.me, |a, tor: bool| a.wizard_check_genuine(tor)));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
+        d.on_sweep_send(with_app!(self.me, |a, other: bool| a.sweep_send(other)));
+        d.on_sweep_copy(with_app!(self.me, |a| {
+            if let Some((tx, ..)) = &a.sweep_tx {
+                let hex = bitcoin::consensus::encode::serialize_hex(tx);
+                a.copy(&hex);
+            }
+        }));
         d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
         d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
@@ -5223,6 +5250,7 @@ impl App {
         self.sweep_rx = None;
         self.sweep_coins.clear();
         self.sweep = None;
+        self.sweep_tx = None;
         self.satscard = None;
         self.satscard_rx = None;
         self.tangem_rx = None;
@@ -5246,6 +5274,7 @@ impl App {
         self.lookup_rx = None;
         self.sweep_rx = None;
         self.sweep_coins.clear();
+        self.sweep_forget_tx();
         self.refresh_found();
     }
 
@@ -6753,6 +6782,7 @@ impl App {
         let sweep = gallium_core::sweep::build(&self.sweep_coins, &to, rate, tip)?;
         let psbt = sweep.psbt.to_string();
         let dest_wallet = s.wallet_id;
+        self.sweep_forget_tx();
         self.sweep = Some((sweep.psbt, idx));
         d.set_busy(true);
         d.set_ok(true);
@@ -6775,8 +6805,7 @@ impl App {
         Ok(())
     }
 
-    /// The signed sweep: checked against what was built, then sent
-    /// through the destination wallet's server.
+    /// The signed sweep: checked against what was built, then sent.
     fn sweep_signed(&mut self, psbt: &str) {
         let Some((built, idx)) = self.sweep.take() else {
             return;
@@ -6789,18 +6818,12 @@ impl App {
             if !gallium_core::device::finalize(&mut p) {
                 return Err("not every input is signed".into());
             }
-            let tx = p.extract_tx_unchecked_fee_rate();
-            let s = self.sessions.get_mut(idx).ok_or("the wallet was closed")?;
-            let txid = s
-                .client
-                .broadcast(&tx)
-                .map_err(|e| format!("broadcast: {e}"))?;
-            Ok::<_, String>((txid, s.wallet.borrow().name.clone()))
+            Ok(p.extract_tx_unchecked_fee_rate())
         })();
         match r {
-            Ok((txid, name)) => {
-                self.close_wizard();
-                self.set_note(format!("Swept to {name}: transaction {txid}."));
+            Ok(tx) => {
+                self.sweep_tx = Some((tx, idx, Sending::default()));
+                self.sweep_send(false);
             }
             Err(e) => {
                 if let Some(d) = &self.wizard {
@@ -6809,6 +6832,42 @@ impl App {
                     d.set_message(format!("Not swept: {e}").into());
                 }
             }
+        }
+    }
+
+    /// Sends the signed sweep through the destination wallet's server, or
+    /// (`other`) the one offered after a failure. It is kept until it is
+    /// sent, another is made or the wizard is closed.
+    fn sweep_send(&mut self, other: bool) {
+        let Some((tx, idx, sending)) = &mut self.sweep_tx else {
+            return;
+        };
+        let Some(s) = self.sessions.get_mut(*idx) else {
+            return;
+        };
+        match sending.send(s.client.as_mut(), tx, other) {
+            Ok(txid) => {
+                let name = s.wallet.borrow().name.clone();
+                self.close_wizard();
+                self.set_note(format!("Swept to {name}: transaction {txid}."));
+            }
+            Err(f) => {
+                if let Some(d) = &self.wizard {
+                    d.set_busy(false);
+                    d.set_ok(false);
+                    d.set_message("Signed, but not sent.".into());
+                    d.set_sweep_failed(f.text.into());
+                    d.set_other_server(f.other.into());
+                }
+            }
+        }
+    }
+
+    fn sweep_forget_tx(&mut self) {
+        self.sweep_tx = None;
+        if let Some(d) = &self.wizard {
+            d.set_sweep_failed("".into());
+            d.set_other_server("".into());
         }
     }
 
@@ -8294,6 +8353,17 @@ impl App {
     }
     pub fn shot_review(&mut self) {
         self.send_pay();
+    }
+
+    /// The same review, signed and refused by the server.
+    pub fn shot_review_failed(&mut self) {
+        if let Some(r) = &self.review {
+            r.dialog.set_signed(true);
+            r.dialog.set_failed(true);
+            r.dialog
+                .set_other_server("electrum.example.org:50002".into());
+            r.dialog.set_error("Broadcast failed (node.example.org:50002): no answer from the server. A server that does not answer may have sent the payment all the same. Trying again is safe: this same payment can only go through once. A new payment could go out as well as this one.".into());
+        }
     }
 
     pub fn shot_tx(&mut self) {

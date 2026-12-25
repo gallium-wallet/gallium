@@ -1204,14 +1204,20 @@ impl Wallet {
     /// nothing the server says later can make the wallet forget or replace it.
     pub fn record_own(&mut self, tx: &Transaction, prevouts: &[TxOut], now: u64) {
         let txid = tx.compute_txid();
+        // Sent after a failed try that went out: it may be known already,
+        // and confirmed.
+        let (status, seen) = match self.txs.get(&txid) {
+            Some(t) => (t.status, t.seen),
+            None => (TxStatus::Mempool, now),
+        };
         self.txs.insert(
             txid,
             WalletTx {
                 txid,
                 tx: tx.clone(),
                 prevouts: prevouts.iter().cloned().map(Some).collect(),
-                status: TxStatus::Mempool,
-                seen: now,
+                status,
+                seen,
                 ours: true,
                 server_dropped: false,
                 conflicted: false,

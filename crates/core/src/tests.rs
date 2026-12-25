@@ -2255,3 +2255,20 @@ fn fee_covers_many_inputs() {
         assert!(w.build(&req).is_err(), "{rate}");
     }
 }
+
+/// A payment that went out although sending it failed, sent again: what
+/// the wallet knows of it by then stays.
+#[test]
+fn sent_again_after_it_confirmed() {
+    let (mut w, op, txout) = funded();
+    let tx = spend_of(op, 90_000);
+    let txid = tx.compute_txid();
+    w.record_own(&tx, std::slice::from_ref(&txout), 50);
+    let status = TxStatus::Confirmed {
+        height: 800_000,
+        time: 60,
+    };
+    w.apply(vec![ChainEvent::Status { txid, status }]);
+    w.record_own(&tx, &[txout], 70);
+    assert_eq!(w.summary(&txid).unwrap().height, Some(800_000));
+}

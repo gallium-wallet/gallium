@@ -8,6 +8,7 @@ mod fmt;
 mod lookup;
 mod models;
 mod qr;
+mod sending;
 mod settings;
 #[cfg(feature = "screenshot")]
 mod shot;

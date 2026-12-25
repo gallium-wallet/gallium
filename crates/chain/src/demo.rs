@@ -391,6 +391,9 @@ impl DemoChain {
             return Err("not connected".into());
         }
         let txid = tx.compute_txid();
+        if self.txs.contains_key(&txid) {
+            return Ok(txid);
+        }
         let mut replaced = Vec::new();
         for i in &tx.input {
             let op = i.previous_output;
@@ -522,7 +525,7 @@ impl ChainSource for DemoClient {
         out
     }
 
-    fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String> {
+    fn broadcast(&mut self, tx: &Transaction, _: usize) -> Result<Txid, String> {
         self.chain.borrow_mut().broadcast(tx)
     }
 
@@ -702,7 +705,9 @@ mod tests {
                 },
             )
             .unwrap();
-        client.broadcast(&tx).unwrap();
+        client.broadcast(&tx, 0).unwrap();
+        // Once more: there already, so sent.
+        client.broadcast(&tx, 0).unwrap();
         w.apply(client.poll());
         let after_first = w.total_balance().total();
         assert_eq!(after_first, 1_000_000 - 300_000 - d.fee);
@@ -788,7 +793,7 @@ mod tests {
                 },
             )
             .unwrap();
-        ca.broadcast(&tx).unwrap();
+        ca.broadcast(&tx, 0).unwrap();
         a.apply(ca.poll());
         b.apply(cb.poll());
         assert_eq!(b.total_balance().unconfirmed, 100_000);
@@ -847,7 +852,7 @@ mod tests {
                 },
             )
             .unwrap();
-        c.broadcast(&tx).expect("the new chain knows the coin");
+        c.broadcast(&tx, 0).expect("the new chain knows the coin");
         chain.borrow_mut().mine(1);
         w.apply(c.poll());
         assert_eq!(w.total_balance().confirmed, 700_000 - d.fee);

@@ -300,6 +300,20 @@ impl MultiClient {
     }
 }
 
+impl MultiClient {
+    fn send_order(&self, tx: &Transaction) -> Vec<usize> {
+        let first = tx
+            .output
+            .iter()
+            .find(|o| self.watched.contains(&o.script_pubkey))
+            .map(|o| owner(&self.key, &self.names, &o.script_pubkey))
+            .unwrap_or(0);
+        let mut order = vec![first];
+        order.extend((0..self.servers.len()).filter(|i| *i != first));
+        order
+    }
+}
+
 impl ChainSource for MultiClient {
     fn description(&self) -> String {
         let n = self.servers.len();
@@ -361,27 +375,17 @@ impl ChainSource for MultiClient {
         out
     }
 
-    /// Through the server already asked about the transaction's first
-    /// output of ours (it learns nothing new about the wallet), the others
-    /// only when that one is not reachable.
-    fn broadcast(&mut self, tx: &Transaction) -> Result<Txid, String> {
-        let first = tx
-            .output
-            .iter()
-            .find(|o| self.watched.contains(&o.script_pubkey))
-            .map(|o| owner(&self.key, &self.names, &o.script_pubkey))
-            .unwrap_or(0);
-        let mut order: Vec<usize> = vec![first];
-        order.extend((0..self.servers.len()).filter(|i| *i != first));
-        let mut last = String::new();
-        for i in order {
-            match self.servers[i].broadcast(tx) {
-                Ok(t) => return Ok(t),
-                Err(e) if is_offline(&e) => last = format!("{}: {e}", self.names[i]),
-                Err(e) => return Err(e),
-            }
-        }
-        Err(last)
+    /// First the server already asked about the transaction's first output
+    /// of ours: it learns nothing new about the wallet.
+    fn servers(&self, tx: &Transaction) -> Vec<String> {
+        let order = self.send_order(tx);
+        order.into_iter().map(|i| self.names[i].clone()).collect()
+    }
+
+    fn broadcast(&mut self, tx: &Transaction, server: usize) -> Result<Txid, String> {
+        let order = self.send_order(tx);
+        let i = order.get(server).ok_or("no such server")?;
+        self.servers[*i].broadcast(tx, 0)
     }
 
     fn fee_estimates(&self) -> FeeEstimates {
@@ -408,10 +412,6 @@ impl ChainSource for MultiClient {
     fn connected(&self) -> bool {
         self.servers.iter().any(|s| s.connected())
     }
-}
-
-fn is_offline(e: &str) -> bool {
-    e.contains("not connected") || e.contains("no answer") || e.contains("thread stopped")
 }
 
 /// Sends requests to several servers' workers at once; returns a receiver

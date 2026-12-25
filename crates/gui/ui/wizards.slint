@@ -475,6 +475,12 @@ export component WalletWizard inherits Window {
     // Brain wallet sweep: the coins found, and whether they can be swept.
     in property <string> sweep-status;
     in property <bool> sweep-ready;
+    // A signed sweep that could not be sent (why; "": none): again (false)
+    // or through the other server (true, "": none).
+    in property <string> sweep-failed;
+    in property <string> other-server;
+    callback sweep-send(bool);
+    callback sweep-copy();
     // SATSCARD: the card as read (its slots and their coins), whether its
     // active slot can be unsealed, whether unsealed slots hold coins.
     in property <string> satscard-status;
@@ -1681,6 +1687,33 @@ export component WalletWizard inherits Window {
                     Note {
                         title: "When you click Sweep";
                         text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. " + (root.source == 5 ? "The phrase is" : "The keys are") + " not saved anywhere.";
+                    }
+                    if root.sweep-failed != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        Text {
+                            text: root.sweep-failed;
+                            color: Theme.negative;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: "Try again";
+                                primary: true;
+                                enabled: !root.busy;
+                                clicked => { root.sweep-send(false); }
+                            }
+                            if root.other-server != "": Button {
+                                text: "Try " + root.other-server;
+                                enabled: !root.busy;
+                                clicked => { root.sweep-send(true); }
+                            }
+                            Button {
+                                text: "Copy raw signed transaction";
+                                clicked => { root.sweep-copy(); }
+                            }
+                        }
                     }
                 }
             }

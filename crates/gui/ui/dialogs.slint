@@ -325,6 +325,10 @@ export component ReviewDialog inherits Window {
     in property <bool> busy;
     // Signed by the signer, not broadcast yet.
     in property <bool> signed;
+    // Sending it failed: again, or through this other server ("" none).
+    in property <bool> failed;
+    in property <string> other-server;
+    callback broadcast-other();
     // Multisig: "1 of 2 signatures …"; empty otherwise.
     in property <string> progress;
     // The wallet holds keys the signer can sign with.
@@ -439,7 +443,7 @@ export component ReviewDialog inherits Window {
                 clicked => { root.paste-psbt(); }
             }
             if root.signed: Button {
-                text: "Copy signed transaction";
+                text: "Copy raw signed transaction";
                 clicked => { root.copy-signed(); }
             }
             if !root.signed: Button {
@@ -476,8 +480,12 @@ export component ReviewDialog inherits Window {
                 enabled: !root.busy;
                 clicked => { root.sign(); }
             }
+            if root.signed && root.other-server != "": Button {
+                text: "Try " + root.other-server;
+                clicked => { root.broadcast-other(); }
+            }
             if root.signed: Button {
-                text: "Broadcast";
+                text: root.failed ? "Try again" : "Broadcast";
                 primary: true;
                 clicked => { root.broadcast(); }
             }
@@ -494,6 +502,10 @@ export component CosignDialog inherits Window {
     in property <string> error;
     // A signed transaction that is not this wallet's: can be sent as is.
     in property <bool> can-broadcast;
+    // Sending it failed: again, or through this other server ("" none).
+    in property <bool> failed;
+    in property <string> other-server;
+    callback broadcast-other();
     callback review();
     callback broadcast();
     callback cancel();
@@ -521,8 +533,12 @@ export component CosignDialog inherits Window {
                 text: "Cancel";
                 clicked => { root.cancel(); }
             }
+            if root.can-broadcast && root.other-server != "": Button {
+                text: "Try " + root.other-server;
+                clicked => { root.broadcast-other(); }
+            }
             if root.can-broadcast: Button {
-                text: "Broadcast as is";
+                text: root.failed ? "Try again" : "Broadcast as is";
                 clicked => { root.broadcast(); }
             }
             Button {

@@ -108,6 +108,8 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_review();
     if let Some(w) = windows.borrow().get(before) {
         save(w, (980, 700), &dir.join("review.png"));
+        app.borrow_mut().shot_review_failed();
+        save(w, (980, 700), &dir.join("review-failed.png"));
     }
     let before = windows.borrow().len();
     app.borrow_mut().shot_tx();

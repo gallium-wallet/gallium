@@ -57,9 +57,6 @@ Steps:
 
 From `BITCOIN.md`:
 
-- **B5, a payment that could not be sent**: it says "Broadcast failed" and
-  offers to try again, as often as wanted, to copy the raw signed
-  transaction, and to try a different server.
 - **B11, sweep fee**: the rate is shown in the wizard and can be changed,
   with a warning when it is high, by the limits in Settings.
 - **B3, unused receive addresses**: past 20 unused in a row, a warning that

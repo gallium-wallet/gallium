@@ -8,7 +8,7 @@
 // wallets are still mock-ups. The step logic lives in this file.
 import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Badge, FieldLabel, Muted, Press, SectionTitle } from "widgets.slint";
+import { Badge, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
 
 export struct WizOption {
     mark: string,
@@ -445,7 +445,7 @@ global Starts {
     out property <[string]> source-names: ["New seed", "Seed words", "Hardware wallet", "Private keys", "Watch-only", "Brain wallet", "Multisig vault", "Sweep private keys", "SATSCARD"];
 }
 
-export component WalletWizard inherits Window {
+export component WalletWizard inherits Dialog {
     title: root.sweep-only ? "Sweep" : root.importing ? "Import wallet" : "New wallet";
     // Wide enough for a multisig key's row on one line.
     preferred-width: 920px;
@@ -626,6 +626,12 @@ export component WalletWizard inherits Window {
     in-out property <int> other-type;
     callback finish();
     callback dismiss();
+    // Later pages hold keys and entries: only their button drops them.
+    escaped => {
+        if root.position == 0 && !root.busy {
+            root.dismiss();
+        }
+    }
 
     function seed-changed() {
         if root.seed-ok {

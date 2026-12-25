@@ -363,3 +363,99 @@ fn an_address_is_read_line_by_line() {
         control(&w, AccessibleRole::Text, &t);
     }
 }
+
+#[test]
+fn escape_closes_dialogs() {
+    i_slint_backend_testing::init_no_event_loop();
+    macro_rules! escapes {
+        ($t:ident, $on:ident, $fill:expr, $closes:expr) => {{
+            let w = $t::new().unwrap();
+            let fill: fn(&$t) = $fill;
+            fill(&w);
+            let n = std::rc::Rc::new(std::cell::Cell::new(0));
+            w.$on({
+                let n = n.clone();
+                move || n.set(n.get() + 1)
+            });
+            open(&w);
+            // At once, then from every control Tab reaches.
+            for i in 1..=12 {
+                press(&w, Key::Escape);
+                let want = if $closes { i } else { 0 };
+                assert_eq!(n.get(), want, "{} after {} Tabs", stringify!($t), i - 1);
+                press(&w, Key::Tab);
+            }
+        }};
+    }
+    escapes!(AboutDialog, on_dismiss, |_| (), true);
+    escapes!(AddressTxDialog, on_dismiss, |_| (), true);
+    escapes!(TxDialog, on_dismiss, |_| (), true);
+    escapes!(WalletInfoDialog, on_dismiss, |_| (), true);
+    escapes!(CertDialog, on_dismiss, |_| (), true);
+    escapes!(CertsDialog, on_dismiss, |_| (), true);
+    escapes!(AlertsDialog, on_dismiss, |_| (), true);
+    escapes!(BumpDialog, on_cancel, |_| (), true);
+    escapes!(CosignDialog, on_cancel, |_| (), true);
+    escapes!(SettingsDialog, on_cancel, |_| (), true);
+    escapes!(MessageDialog, on_dismiss, |_| (), true);
+    escapes!(SigningTestDialog, on_dismiss, |_| (), true);
+    escapes!(ImportKeysDialog, on_dismiss, |_| (), true);
+    escapes!(WatchDialog, on_dismiss, |_| (), true);
+    escapes!(CertViewDialog, on_dismiss, |_| (), true);
+    escapes!(NewWalletDialog, on_dismiss, |_| (), true);
+    // A signed transaction, and what the wizard holds, are not dropped.
+    escapes!(ReviewDialog, on_cancel, |_| (), true);
+    escapes!(ReviewDialog, on_cancel, |w| w.set_signed(true), false);
+    escapes!(WalletWizard, on_dismiss, |_| (), true);
+    escapes!(WalletWizard, on_dismiss, |w| w.set_position(1), false);
+}
+
+#[test]
+fn escape_closes_an_open_list_first() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = AlertsDialog::new().unwrap();
+    w.set_wallets(names(&["All open wallets", "Savings"]));
+    let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+    w.on_dismiss({
+        let closed = closed.clone();
+        move || closed.set(closed.get() + 1)
+    });
+    open(&w);
+    let list = control(&w, AccessibleRole::Combobox, "Wallet");
+    list.invoke_accessible_expand_action();
+    press(&w, Key::Escape);
+    assert_eq!(closed.get(), 0, "the list");
+    press(&w, Key::Escape);
+    assert_eq!(closed.get(), 1, "the window");
+}
+
+#[test]
+fn escape_works_after_the_pressed_button_is_gone() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ReviewDialog::new().unwrap();
+    w.set_can_sign(true);
+    let done = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
+    w.on_sign({
+        let done = done.clone();
+        move || done.set((done.get().0 + 1, done.get().1))
+    });
+    w.on_cancel({
+        let done = done.clone();
+        move || done.set((done.get().0, done.get().1 + 1))
+    });
+    open(&w);
+    for _ in 0..20 {
+        press(&w, Key::Tab);
+        press(&w, Key::Space);
+        if done.get().0 == 1 {
+            break;
+        }
+    }
+    let before = done.get();
+    assert_eq!(before.0, 1);
+    w.set_signed(true);
+    w.set_unsure(true);
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
+    press(&w, Key::Escape);
+    assert_eq!(done.get().1, before.1 + 1);
+}

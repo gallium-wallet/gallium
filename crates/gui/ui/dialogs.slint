@@ -2,7 +2,7 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
-import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader } from "widgets.slint";
+import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader, Dialog } from "widgets.slint";
 
 component FieldRow inherits HorizontalLayout {
     in property <Field> field;
@@ -39,9 +39,11 @@ component FlowScroll inherits ScrollView {
 
 // The transactions that paid to or spent from one address. Amounts are
 // this address's share; double-click a row for the transaction itself.
-export component AddressTxDialog inherits Window {
+export component AddressTxDialog inherits Dialog {
     in property <string> window-title: "Address transactions";
     title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 860px;
     preferred-height: 460px;
     in property <string> address;
@@ -154,9 +156,11 @@ export component AddressTxDialog inherits Window {
     }
 }
 
-export component TxDialog inherits Window {
+export component TxDialog inherits Dialog {
     in property <string> window-title: "Transaction";
     title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 980px;
     // The flow view's, and the padding.
     min-width: 940px;
@@ -251,7 +255,7 @@ export component TxDialog inherits Window {
 // (RBF), a replacement paying ourselves (cancel), or a child paying for
 // both (CPFP). The preview updates as the rate changes; Review opens the
 // usual review and signing.
-export component BumpDialog inherits Window {
+export component BumpDialog inherits Dialog {
     in property <string> heading;
     title: root.heading;
     preferred-width: 640px;
@@ -268,6 +272,7 @@ export component BumpDialog inherits Window {
     callback changed();
     callback review();
     callback cancel();
+    escaped => { root.cancel(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -335,7 +340,7 @@ export component BumpDialog inherits Window {
     }
 }
 
-export component ReviewDialog inherits Window {
+export component ReviewDialog inherits Dialog {
     title: "Review transaction";
     preferred-width: 980px;
     // The flow view's, and the padding.
@@ -376,6 +381,14 @@ export component ReviewDialog inherits Window {
     callback sign-device(int);
     callback broadcast();
     callback cancel();
+    // Signed but not sent: only its button throws that away.
+    escaped => {
+        if !root.signed || root.unsure {
+            root.cancel();
+        }
+    }
+    changed signed => { root.take-keys(); }
+    changed next-step => { root.take-keys(); }
     callback copy-psbt();
     callback paste-psbt();
     callback copy-signed();
@@ -528,7 +541,7 @@ export component ReviewDialog inherits Window {
 }
 
 // A cosigner's PSBT, pasted to review and sign.
-export component CosignDialog inherits Window {
+export component CosignDialog inherits Dialog {
     title: "Load transaction";
     preferred-width: 620px;
     preferred-height: 400px;
@@ -543,6 +556,8 @@ export component CosignDialog inherits Window {
     callback review();
     callback broadcast();
     callback cancel();
+    escaped => { root.cancel(); }
+    changed can-broadcast => { root.take-keys(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -587,7 +602,7 @@ export component CosignDialog inherits Window {
     }
 }
 
-export component MessageDialog inherits Window {
+export component MessageDialog inherits Dialog {
     title: "Sign / verify message";
     preferred-width: 680px;
     preferred-height: 460px;
@@ -602,6 +617,7 @@ export component MessageDialog inherits Window {
     callback sign();
     callback verify();
     callback dismiss();
+    escaped => { root.dismiss(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -694,7 +710,7 @@ export struct TestRow {
     status: string,
 }
 
-export component SigningTestDialog inherits Window {
+export component SigningTestDialog inherits Dialog {
     title: "Signing test";
     preferred-width: 640px;
     preferred-height: 420px;
@@ -707,6 +723,7 @@ export component SigningTestDialog inherits Window {
     in property <bool> busy;
     callback test(int);
     callback dismiss();
+    escaped => { root.dismiss(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -751,9 +768,11 @@ export component SigningTestDialog inherits Window {
     }
 }
 
-export component WalletInfoDialog inherits Window {
+export component WalletInfoDialog inherits Dialog {
     in property <string> window-title: "Wallet information";
     title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 780px;
     preferred-height: 620px;
     in property <[Field]> fields;
@@ -950,7 +969,7 @@ export component WalletInfoDialog inherits Window {
     }
 }
 
-export component ImportKeysDialog inherits Window {
+export component ImportKeysDialog inherits Dialog {
     title: "Import private keys";
     preferred-width: 640px;
     preferred-height: 300px;
@@ -964,6 +983,7 @@ export component ImportKeysDialog inherits Window {
     in property <bool> ok;
     callback import();
     callback dismiss();
+    escaped => { root.dismiss(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -1022,7 +1042,7 @@ export component ImportKeysDialog inherits Window {
 }
 
 // New watch-only wallet (`create`), or more to watch in the open one.
-export component WatchDialog inherits Window {
+export component WatchDialog inherits Dialog {
     title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
     preferred-width: 720px;
     preferred-height: 520px;
@@ -1038,6 +1058,7 @@ export component WatchDialog inherits Window {
     in property <bool> ok;
     callback submit();
     callback dismiss();
+    escaped => { root.dismiss(); }
 
     VerticalLayout {
         padding: Theme.s4;
@@ -1108,8 +1129,10 @@ export component WatchDialog inherits Window {
     }
 }
 
-export component AboutDialog inherits Window {
+export component AboutDialog inherits Dialog {
     title: "About Gallium";
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 400px;
     preferred-height: 400px;
     VerticalLayout {
@@ -1156,13 +1179,22 @@ export component AboutDialog inherits Window {
             horizontal-alignment: center;
             font-size: Theme.font-small;
         }
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
     }
 }
 
 // A server certificate no CA vouches for (or an expired one): shown, and
 // the user decides. One at a time; `waiting` more after it.
-export component CertDialog inherits Window {
+export component CertDialog inherits Dialog {
     title: "Server certificate not verified";
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 640px;
     min-width: 480px;
     in property <string> server;
@@ -1253,8 +1285,10 @@ export struct CertRow {
 }
 
 // The decisions on server certificates no CA vouches for.
-export component CertsDialog inherits Window {
+export component CertsDialog inherits Dialog {
     title: "Server certificates";
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 900px;
     preferred-height: 420px;
     min-width: 560px;
@@ -1373,7 +1407,7 @@ export struct CertDetail {
 }
 
 // A certificate in full, field by field, as browsers show it.
-export component CertViewDialog inherits Window {
+export component CertViewDialog inherits Dialog {
     title: "Certificate";
     preferred-width: 720px;
     preferred-height: 640px;
@@ -1385,6 +1419,7 @@ export component CertViewDialog inherits Window {
     in property <bool> has-pem;
     callback copy-pem();
     callback dismiss();
+    escaped => { root.dismiss(); }
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
@@ -1445,8 +1480,10 @@ export struct AlertRow {
 
 // Security alerts as a list: data from a server that failed verification,
 // and coin movements a wallet did not make. Newest first.
-export component AlertsDialog inherits Window {
+export component AlertsDialog inherits Dialog {
     title: "Security alerts";
+    callback dismiss();
+    escaped => { root.dismiss(); }
     preferred-width: 900px;
     preferred-height: 520px;
     min-width: 560px;
@@ -1603,7 +1640,7 @@ export struct WalletFileRow {
 }
 
 // Shared by New wallet and Change password.
-export component NewWalletDialog inherits Window {
+export component NewWalletDialog inherits Dialog {
     title: "New demo wallet";
     preferred-width: 560px;
     in-out property <string> name;
@@ -1611,6 +1648,7 @@ export component NewWalletDialog inherits Window {
     in property <string> message;
     callback create();
     callback dismiss();
+    escaped => { root.dismiss(); }
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;

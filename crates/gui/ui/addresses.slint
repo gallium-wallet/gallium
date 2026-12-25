@@ -226,9 +226,9 @@ export component AddressesTab inherits VerticalLayout {
                         toggled => { keys.toggled(i); }
                         menu-wanted: keys.menu-row == i;
                         menu => {
-                            keys.menu-shown();
                             WalletUi.addr-pick(i, 4);
                             row-menu.show({ x: Theme.s6, y: self.height });
+                            keys.menu-shown();
                         }
                         index: i;
                         selected: row.selected;

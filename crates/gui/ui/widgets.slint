@@ -65,6 +65,28 @@ export global Say {
     }
 }
 
+// A window that Escape closes, wherever the keyboard is in it (an open
+// list or menu closes first). `escaped`: what its Close or Cancel does.
+export component Dialog inherits Window {
+    callback escaped();
+    // The keyboard back to the window, when the control that had it goes.
+    public function take-keys() {
+        scope.focus();
+    }
+    forward-focus: scope;
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.escaped();
+                return accept;
+            }
+            reject
+        }
+        @children
+    }
+}
+
 // The keyboard's side of a list of `RowBase` rows, around its `ListView`
 // (which gets `accessible-role: none`: this is the list). One Tab stop;
 // ↑ ↓ Page Up/Down Home End go through the rows, Space chooses one, Return
@@ -89,6 +111,7 @@ export component RowKeys inherits FocusScope {
 
     accessible-role: list;
     accessible-label: root.label;
+    accessible-description: "Control Enter opens the menu of a row.";
     accessible-item-count: root.count;
     accessible-delegate-focus: root.at;
 
@@ -98,6 +121,9 @@ export component RowKeys inherits FocusScope {
         root.shown = false;
         self.focus();
     }
+    // Only once the menu's `show` is over: on macOS that is when the menu
+    // closes, and the window goes on meanwhile. Clearing the row before
+    // would have Slint run `changed menu-wanted` inside itself: it panics.
     public function menu-shown() {
         root.menu-row = -1;
     }

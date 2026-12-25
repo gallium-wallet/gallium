@@ -265,6 +265,18 @@ macro_rules! with_app {
     }};
 }
 
+/// Escape closes the window, as its title bar's button does.
+macro_rules! escape_hides {
+    ($d:expr) => {{
+        let weak = $d.as_weak();
+        $d.on_dismiss(move || {
+            if let Some(d) = weak.upgrade() {
+                let _ = d.hide();
+            }
+        });
+    }};
+}
+
 mod certs;
 
 /// Per-wallet state of the main window's forms, filters and selections:
@@ -1351,9 +1363,11 @@ impl App {
             "alerts" => self.open_alerts(),
             "certs" => self.open_certs(),
             "about" => {
-                let d = self
-                    .about
-                    .get_or_insert_with(|| AboutDialog::new().expect("dialog"));
+                let d = self.about.get_or_insert_with(|| {
+                    let d = AboutDialog::new().expect("dialog");
+                    escape_hides!(d);
+                    d
+                });
                 let _ = d.show();
             }
             "unit-btc" => {
@@ -4483,6 +4497,7 @@ impl App {
         drop(w);
         let d = self.addr_txs.get_or_insert_with(|| {
             let d = AddressTxDialog::new().expect("dialog");
+            escape_hides!(d);
             d.on_open_tx(with_app!(self.me, |a, txid: SharedString| a.open_tx(txid.as_str())));
             d.on_copy(with_app!(self.me, |a, t: SharedString| a.copy(t.as_str())));
             d
@@ -4510,6 +4525,7 @@ impl App {
             return;
         };
         let d = TxDialog::new().expect("dialog");
+        escape_hides!(d);
         d.window().set_size(slint::LogicalSize::new(980.0, 660.0));
         let conf = w.confirmations(sum.height);
         let comps: Vec<_> = sum
@@ -4817,6 +4833,7 @@ impl App {
             return;
         }
         let d = WalletInfoDialog::new().expect("dialog");
+        escape_hides!(d);
         d.set_types(vm(ScriptType::ALL
             .iter()
             .map(|t| SharedString::from(t.label()))
@@ -7666,6 +7683,7 @@ impl App {
     fn open_alerts(&mut self) {
         if self.alerts_dialog.is_none() {
             let d = AlertsDialog::new().expect("dialog");
+            escape_hides!(d);
             d.on_filter_changed(with_app!(self.me, |a| a.fill_alerts()));
             d.on_copy(with_app!(self.me, |a, text: SharedString| {
                 a.copy(text.as_str());

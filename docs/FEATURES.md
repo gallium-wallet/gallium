@@ -326,7 +326,10 @@ without it).
   End go through its rows, Space chooses one (ticks a coin), Enter opens
   it, and the menu key, Shift-F10 or Ctrl/⌘-Enter opens its menu. A row is
   read as one sentence, an address line by line, and errors, warnings and
-  progress are announced when they appear. The flow view and the balance
+  progress are announced when they appear. Escape closes every window but
+  the main one (an open list first), as its Close or Cancel does; not the
+  review of a transaction that is signed and not sent, nor the wallet
+  wizard past its first page, which only their buttons drop. The flow view and the balance
   chart have no text version of their own. The signer: see "Signer
   (trusted side)".
 - **Server certificates** (Tools): see "Server trust model".

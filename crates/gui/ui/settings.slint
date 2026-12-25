@@ -3,7 +3,7 @@
 // beside it.
 import { Button, ComboBox, LineEdit, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Muted, Press } from "widgets.slint";
+import { Muted, Press, Dialog } from "widgets.slint";
 
 export struct ServerRow {
     host: string,
@@ -194,7 +194,7 @@ component IconButton inherits Rectangle {
     }
 }
 
-export component SettingsDialog inherits Window {
+export component SettingsDialog inherits Dialog {
     title: "Settings";
     preferred-width: 860px;
     preferred-height: 620px;
@@ -231,6 +231,7 @@ export component SettingsDialog inherits Window {
     callback switch-on(int, bool);
     callback save();
     callback cancel();
+    escaped => { root.cancel(); }
 
     VerticalLayout {
         HorizontalLayout {

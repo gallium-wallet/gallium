@@ -94,6 +94,7 @@ impl App {
             return;
         };
         let d = CertDialog::new().expect("dialog");
+        escape_hides!(d);
         d.set_server(info.server.as_str().into());
         d.set_problems(problems(&info).into());
         if info.was_trusted {
@@ -242,6 +243,7 @@ impl App {
     pub(super) fn open_certs(&mut self) {
         if self.certs_dialog.is_none() {
             let d = CertsDialog::new().expect("dialog");
+            escape_hides!(d);
             d.on_trust(with_app!(self.me, |a, i: i32| a.cert_row(i, Some(true))));
             d.on_reject(with_app!(self.me, |a, i: i32| a.cert_row(i, Some(false))));
             d.on_forget(with_app!(self.me, |a, i: i32| a.cert_row(i, None)));

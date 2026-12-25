@@ -700,6 +700,15 @@ fn device_keys(w: &Wallet) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `s` with a capital first letter.
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
 /// Said when only the first accounts could be looked up.
 fn further_failed(e: &str) -> String {
     format!(
@@ -785,6 +794,11 @@ pub struct App {
     /// Which entry of `found` each row of the wizard's list is.
     found_rows: Vec<usize>,
     lookup_rx: Option<Receiver<Result<Vec<lookup::Result1>, String>>>,
+    /// The path last typed for an existing seed, whose type was set.
+    other_path: String,
+    /// A path with something against it that was said (Information window):
+    /// asked again, it is added.
+    info_asked: Option<(String, i32)>,
     /// How the wizard's Trezor was connected, for reading it again.
     wiz_via: Option<Via>,
     /// The multisig keys in the wizard.
@@ -924,6 +938,8 @@ pub fn start(
             found: Vec::new(),
             found_rows: Vec::new(),
             lookup_rx: None,
+            other_path: String::new(),
+            info_asked: None,
             wiz_via: None,
             ms: Vec::new(),
             ms_threshold_auto: true,
@@ -5062,6 +5078,27 @@ impl App {
         let Some(d) = &self.info else { return };
         let t = ScriptType::ALL[d.get_acct_type().clamp(0, 3) as usize];
         let path = custom.then(|| d.get_custom_path().trim().to_string());
+        if let Some(typed) = &path {
+            let asked = (typed.clone(), d.get_acct_type());
+            let chain = self.session().map(|s| s.wallet.borrow().chain);
+            let problem = match gallium_core::path::parse(typed) {
+                _ if typed.is_empty() => Some("Type a path first.".to_string()),
+                Err(e) => Some(format!("{}.", capital(&e))),
+                Ok((_, p)) => {
+                    let c = chain.map(|c| gallium_core::path::cautions(&p, t, c));
+                    let c = c.unwrap_or_default().join(" ");
+                    let first = !c.is_empty() && self.info_asked.as_ref() != Some(&asked);
+                    self.info_asked = Some(asked);
+                    first.then(|| {
+                        format!("{c} If the coins are there all the same, add it once more.")
+                    })
+                }
+            };
+            if let Some(p) = problem {
+                self.info_message(&p, false);
+                return;
+            }
+        }
         let account = d.get_acct_number().max(0) as u32;
         self.wallet_call(
             self.active,
@@ -5175,7 +5212,7 @@ impl App {
         d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
         d.on_read_more_accounts(with_app!(self.me, |a| a.read_more_accounts()));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
-        d.on_other_path_edited(with_app!(self.me, |a| a.refresh_found()));
+        d.on_path_edited(with_app!(self.me, |a| a.path_edited()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
         d.on_ms_add(with_app!(self.me, |a, v: i32| a.ms_add(v)));
         d.on_ms_add_wallet(with_app!(self.me, |a, v: i32| a.ms_add_wallet(v)));
@@ -6006,7 +6043,14 @@ impl App {
         } else {
             d.get_custom_path().to_string()
         };
-        d.set_any_account(self.found.iter().any(|f| f.checked) || !other.trim().is_empty());
+        let typed = !other.trim().is_empty();
+        d.set_any_account(
+            (typed || self.found.iter().any(|f| f.checked)) && (!typed || d.get_path_ok()),
+        );
+        let other = match Self::other_type(d) {
+            Some(t) if typed => format!("{} ({})", other.trim(), t.label()),
+            _ => other,
+        };
         d.set_accounts_summary(lookup::summary(&self.found, &other).into());
     }
 
@@ -6039,14 +6083,63 @@ impl App {
             .filter(|f| f.checked)
             .map(lookup::Found::spec)
             .collect();
-        if !other.is_empty() {
+        if let Some(t) = Self::other_type(d).filter(|_| !other.is_empty()) {
             v.push(AccountSpec {
-                script_type: lookup::path_type(&other).short().into(),
+                script_type: t.short().into(),
                 account: 0,
                 path: Some(other),
             });
         }
         v
+    }
+
+    /// The type chosen for the typed path of an existing seed.
+    fn other_type(d: &WalletWizard) -> Option<ScriptType> {
+        let i = usize::try_from(d.get_other_type()).ok()?.checked_sub(1)?;
+        ScriptType::ALL.get(i).copied()
+    }
+
+    /// The typed path, its type or the network changed. A new seed's path
+    /// must have nothing against it; for an existing seed, whose coins are
+    /// where they are, it is only said, and its type is the one the path
+    /// names or the user's choice.
+    fn path_edited(&mut self) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let typed = d.get_custom_path().trim().to_string();
+        let new = d.get_source() == 0;
+        let path = gallium_core::path::parse(&typed);
+        if !new {
+            if (self.other_path != typed || d.get_other_type() <= 0)
+                && let Ok((_, p)) = &path
+            {
+                let named = gallium_core::path::script_type(p)
+                    .and_then(|t| ScriptType::ALL.iter().position(|a| *a == t));
+                d.set_other_type(named.map_or(0, |i| i as i32 + 1));
+            }
+            self.other_path = typed.clone();
+        }
+        let t = if new {
+            Some(ScriptType::ALL[d.get_kind().clamp(0, 3) as usize])
+        } else {
+            Self::other_type(&d)
+        };
+        let (ok, note) = match (path, t) {
+            _ if typed.is_empty() => (true, String::new()),
+            (Err(e), _) => (false, format!("{}.", capital(&e))),
+            (Ok(_), None) => (
+                false,
+                "This path does not say which addresses it is for: choose their type.".into(),
+            ),
+            (Ok((_, p)), Some(t)) => {
+                let c = gallium_core::path::cautions(&p, t, Self::wizard_chain(&d));
+                (!new || c.is_empty(), c.join(" "))
+            }
+        };
+        d.set_path_ok(ok);
+        d.set_path_note(note.into());
+        self.refresh_found();
     }
 
     // ---- multisig keys
@@ -8189,6 +8282,7 @@ impl App {
             "new-2-type" => {
                 d.set_advanced(true);
                 d.set_custom_path("m/84'/0'/7'".into());
+                self.path_edited();
             }
             "import-2-seed" => d.set_passphrase(true),
             "import-3-enter" | "import-4-accounts" | "import-5-finish" => {

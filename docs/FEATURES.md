@@ -65,7 +65,13 @@ SegWit.
   signer for five more (`ReadAccounts`) and looks those up, up to number
   99, and says so if it stops there or cannot go on. A USB, Bluetooth or
   NFC device is read again for them at the click of a button, and must be
-  the same wallet; a QR device has to export them. Another path can be added as typed. Counts and balances are
+  the same wallet; a QR device has to export them. Another path can be added as typed: the
+  purpose it begins with (44', 49', 84', 86') names the address type,
+  which can be changed and for any other path has to be chosen; what
+  speaks against it (`core::path::cautions`: another type's or multisig's
+  purpose, another network's coin type, a step that is not hardened) is
+  said, and in the Information window it has to be added twice. A path for
+  a new seed with any of these is refused. Counts and balances are
   the server's word, used only for the ticks. *New*: `NewSeed` → the
   signer collects randomness (200 mouse samples over a pad, 40 keys, each
   event with its nanosecond time hashed into a pool) and mixes it with 32

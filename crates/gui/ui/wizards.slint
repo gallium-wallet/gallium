@@ -508,12 +508,14 @@ export component WalletWizard inherits Window {
     in-out property <int> genuine-verdict;
     // Changing what the seed was made with means making it again.
     // The destination may have changed since.
-    changed page => { if root.page == 6 && root.sweeping { root.sweep-rate-changed(); } }
-    changed network => { root.seed-changed(); root.refresh-key-files(); }
+    changed page => { root.path-edited(); if root.page == 6 && root.sweeping { root.sweep-rate-changed(); } }
+    changed custom-path => { root.path-edited(); }
+    changed other-type => { root.path-edited(); }
+    changed network => { root.path-edited(); root.seed-changed(); root.refresh-key-files(); }
     changed words => { root.seed-changed(); }
     changed new-words => { root.seed-changed(); }
     changed new-format => { root.seed-changed(); }
-    changed kind => { if root.new-format == 1 { root.seed-changed(); } }
+    changed kind => { root.path-edited(); if root.new-format == 1 { root.seed-changed(); } }
     changed passphrase => { root.seed-changed(); }
     changed seed-format => { root.seed-changed(); }
     changed key-file => { root.seed-changed(); }
@@ -577,7 +579,12 @@ export component WalletWizard inherits Window {
     // The last account of a type has history: reading the next ones.
     in property <bool> more-accounts;
     callback read-more-accounts();
-    callback other-path-edited();
+    callback path-edited();
+    // The typed path: whether it can be used, and what there is to say.
+    in property <bool> path-ok: true;
+    in property <string> path-note;
+    // Its address type for an existing seed: 0 not chosen, then as `Kinds`.
+    in-out property <int> other-type;
     callback finish();
     callback dismiss();
 
@@ -623,6 +630,7 @@ export component WalletWizard inherits Window {
     property <bool> device-reads: root.device >= 1 && root.device <= 6;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 || root.source == 8 ? root.wallets.length > 0 : true)
+        : root.page == 1 ? root.path-ok
         : root.page == 3 ? root.ms-ready
         : root.page == 4 && (root.source == 0 || root.source == 1) ? root.seed-ok
         : root.page == 4 && root.source == 3 ? !root.seed-busy
@@ -724,11 +732,16 @@ export component WalletWizard inherits Window {
                                 font-family: Theme.mono;
                             }
                         }
-                        if root.custom-path != "" && root.custom-path != root.standard-path: Note {
+                        if root.path-ok && root.custom-path != "" && root.custom-path != root.standard-path: Note {
                             tint: Theme.warning;
                             title: "Non-standard path";
                             text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
                         }
+                    }
+                    if !root.path-ok: Note {
+                        tint: Theme.negative;
+                        title: "Not a path for a new wallet";
+                        text: root.path-note;
                     }
                 }
 
@@ -1580,10 +1593,20 @@ export component WalletWizard inherits Window {
                             placeholder-text: "e.g. m/84'/" + root.coin + "/7' (optional)";
                             text <=> root.custom-path;
                             font-family: Theme.mono;
-                            edited => { root.other-path-edited(); }
+                        }
+                        ComboBox {
+                            width: 280px;
+                            model: ["Choose the address type", "Native SegWit", "Taproot", "Nested SegWit", "Legacy"];
+                            current-index <=> root.other-type;
+                            enabled: root.custom-path != "";
                         }
                     }
-                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Each type's next account is looked up while the one before has history. Another path is added as typed (its type from the path's first number: 44 legacy, 49 nested, 86 taproot, else native segwit); it is not looked up first."; }
+                    if root.source != 3 && root.source != 2 && !root.electrum-seed && root.path-note != "": Text {
+                        text: "⚠ " + root.path-note;
+                        color: root.path-ok ? Theme.warning : Theme.negative;
+                        wrap: word-wrap;
+                    }
+                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Each type's next account is looked up while the one before has history. Another path is added as typed, not looked up first. Its first number names the address type (44' legacy, 49' nested, 84' native segwit, 86' taproot); for any other, choose the type the old wallet used."; }
                 }
 
                 // ---- finish

@@ -4524,14 +4524,7 @@ private keys.",
         path: Option<String>,
     ) -> Result<(), String> {
         let t = ScriptType::parse(&script_type).ok_or("unknown script type")?;
-        let path = path
-            .map(|p| {
-                let p = p.trim().trim_start_matches("m/").to_string();
-                bitcoin::bip32::DerivationPath::from_str(&format!("m/{p}"))
-                    .map(|d| (p, d))
-                    .map_err(|e| format!("invalid path: {e}"))
-            })
-            .transpose()?;
+        let path = path.map(|p| wallets::parse_path(&p)).transpose()?;
         self.unlocked(
             call,
             wallet,

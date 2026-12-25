@@ -26,7 +26,6 @@ real device was used.
 | `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
 | B4 | Signed payments copied but never sent use up change addresses | low |
 | B5 | A payment given up after a server did not answer is not recorded | low |
-| B7 | Custom paths: script type guessed, hardening not checked | medium |
 | B8 | Immature coinbase coins are spent | low |
 | B9 | Transactions above the standard weight | low |
 | B13 | PSBT fields left after finalizing | low |
@@ -52,25 +51,6 @@ real device was used.
   in eight, for the next change to be past the gap limit.
 - **Consequence**: change sent there is not found by itself when the seed
   is restored with a gap limit of 20.
-
-### B7 — Custom paths: script type guessed, hardening not checked (medium)
-
-- **Source**: `crates/gui/src/lookup.rs` (`path_type`);
-  `crates/gui/src/app.rs` (`wizard_accounts`);
-  `crates/signer/src/wallets.rs` (`parse_path`);
-  `crates/core/src/wallet.rs` (`add_account_path`).
-- **Rule**: BIP43/44/49/84/86 (the purpose names the script type, the
-  first three steps are hardened); BIP32, "Implications".
-- **Finding**: any path is taken. For a typed seed the type is guessed
-  from the first number, and everything but 44, 49 and 86 (also 48, 45, or
-  a path without a purpose) becomes native segwit. For a new seed the type
-  is the one picked, whatever the purpose: taproot at `m/84'/…` is
-  possible. The coin type and hardening are not checked. The wizard does
-  warn that other wallets will not find a custom path's coins.
-- **Consequence**: a restored legacy or taproot account at an unusual path
-  shows an empty native segwit wallet. With an unhardened account step,
-  the parent's extended public key and one exported private key give the
-  parent's private key, and so all accounts below it.
 
 ### B17 — Electrum's paths and keys (low)
 

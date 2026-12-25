@@ -897,6 +897,7 @@ export component WalletInfoDialog inherits Window {
             Text {
                 text: root.message;
                 color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
             }
         }
     }

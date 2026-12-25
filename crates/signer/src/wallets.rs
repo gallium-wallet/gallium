@@ -1009,24 +1009,7 @@ pub fn wanted_accounts(
         .collect()
 }
 
-/// A derivation path as typed: `m/84'/0'/0'` or `84h/0h/0h`. Returns it
-/// without `m/`, and parsed.
-pub fn parse_path(p: &str) -> Result<(String, bitcoin::bip32::DerivationPath), String> {
-    use std::str::FromStr;
-    let p = p.trim();
-    let p = if p == "m" {
-        ""
-    } else {
-        p.trim_start_matches("m/")
-    }
-    .to_string();
-    if p.is_empty() {
-        return Ok((p, bitcoin::bip32::DerivationPath::master()));
-    }
-    bitcoin::bip32::DerivationPath::from_str(&format!("m/{p}"))
-        .map(|d| (p, d))
-        .map_err(|e| format!("invalid path: {e}"))
-}
+pub use gallium_core::path::parse as parse_path;
 
 /// The wallet `accounts` of a seed make (for creating it, and for
 /// showing its accounts before that).

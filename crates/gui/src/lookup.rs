@@ -568,25 +568,6 @@ pub fn summary(found: &[Found], other: &str) -> String {
     parts.join(", ")
 }
 
-/// The script type of a typed path, from its first number (the BIP
-/// purpose): 44 legacy, 49 nested, 86 taproot, anything else native
-/// segwit.
-pub fn path_type(path: &str) -> ScriptType {
-    let first = path
-        .trim()
-        .trim_start_matches("m/")
-        .split('/')
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(['\'', 'h', 'H']);
-    match first {
-        "44" => ScriptType::P2pkh,
-        "49" => ScriptType::P2shP2wpkh,
-        "86" => ScriptType::P2tr,
-        _ => ScriptType::P2wpkh,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,13 +755,5 @@ mod tests {
         assert_eq!(r.len(), 5);
         assert!(r[0].title.starts_with("Key 1 Native SegWit · bc1q"));
         assert_eq!(summary(&f, ""), "Key 1 Taproot, Key 1 Legacy, Key 2 Legacy");
-    }
-
-    #[test]
-    fn path_types() {
-        assert_eq!(path_type("m/44'/0'/0'"), ScriptType::P2pkh);
-        assert_eq!(path_type("49h/0h/0h"), ScriptType::P2shP2wpkh);
-        assert_eq!(path_type("m/86'/1'/0'"), ScriptType::P2tr);
-        assert_eq!(path_type("m/0'/5"), ScriptType::P2wpkh);
     }
 }

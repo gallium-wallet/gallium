@@ -10,6 +10,7 @@ pub mod events;
 pub mod keys;
 pub mod message;
 pub mod multisig;
+pub mod path;
 pub mod persist;
 pub mod policy;
 pub mod secrets;

@@ -56,6 +56,14 @@ One fact, one place: a file links to another instead of repeating it.
   code it replaces) and is not agreed work until the author promotes it
   to `PLAN.md`. An issue stays until the code fixes it or the author
   drops it; remove it in the fixing commit.
+- `BITCOIN.md`: where the code departs from Bitcoin's rules or standards
+  (consensus, relay policy, BIPs, SLIPs), uses paths or scripts other
+  wallets do not, can cost the user coins, or only just holds. Issues are
+  numbered `B<n>` (numbers are never reused), grouped by area, each with a
+  severity and Source, Rule, Finding and Consequence, checked against the
+  code and the standard; no remediation. What a compromised app can do
+  belongs in `SECURITY.md`, fragile code in `CODE.md`: link to them. An
+  issue stays until the code changes it; then remove it in that commit.
 - `THREATS.md`: practical risk for users of the current build, as user
   scenarios, each built only on issues in `SECURITY.md` and citing their
   `S<n>`, with a severity for the average user and a summary matrix.

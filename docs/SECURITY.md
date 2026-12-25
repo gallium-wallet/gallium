@@ -132,6 +132,9 @@ not a risk beyond that of a typical wallet.
 - **Impact**: a compromised app or other program of the user can read the
   words of a seed as they are shown or typed, and exported private keys,
   without keystrokes or a picture of the screen.
+- **Note**: left as it is for now on purpose (the author, 2026-12-25):
+  people with impaired vision need their screen reader to read them the
+  seed words.
 
 ## Storage
 

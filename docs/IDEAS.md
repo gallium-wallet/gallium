@@ -45,7 +45,12 @@ and removed here; a dropped one is deleted.
   wallet).
 - **`bitcoin:` links from the OS**: macOS URL events, Windows registry,
   Linux `.desktop` MIME type.
-- **Seeds**: BIP38 paper wallets; discovery scan of more paths.
+- **Seeds**: discovery scan of more paths.
+- **BIP38 paper wallets** (agreed 2026-12-25): sweep a private key locked
+  with a passphrase (`6P…`); the signer decrypts it.
+- **BIP85** (agreed 2026-12-25): further seeds derived from a wallet's
+  seed, on the signer, so one backup covers several wallets; the user has
+  to note each one's number.
 - **Electrum 2FA seeds** (agreed 2026-12-20, postponed 2026-12-22: the
   author has none at hand and does not trust TrustedCoin, to be read up
   on first): prefixes `101` (2-of-3 P2SH) and `102` (P2WSH), two keys
@@ -55,9 +60,11 @@ and removed here; a dropped one is deleted.
   "disable 2FA" restore), TrustedCoin's key watch-only.
 - **BIP-329** label export/import.
 - **BIP-322** message signing (taproot included).
-- **Multisig**: unsorted `multi`, Taproot / miniscript, Electrum import
-  (keys without origins), BSMS export, adding a device key to an existing
-  multisig.
+- **Unsorted multisig** (BIP383 `multi`, agreed 2026-12-25): open vaults
+  from other wallets whose keys are in a fixed order, not sorted; check
+  which hardware wallets take them.
+- **Multisig**: Taproot / miniscript, Electrum import (keys without
+  origins), BSMS export, adding a device key to an existing multisig.
 - **Multisig set up on a hardware wallet** (2026-12-21): many devices
   have their own multisig setup. Is it compatible with ours: does a
   multisig made in Gallium give the same wallet as one made on the

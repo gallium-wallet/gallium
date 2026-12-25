@@ -52,3 +52,21 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
+
+## Screen readers and keyboard, basic use (agreed 2026-12-25)
+
+Open a wallet, read it, send and receive without seeing the screen and
+without a mouse. Seed words stay readable (`SECURITY.md` S19).
+
+1. Main window: view tabs, wallet tabs, sub-tabs, option cards, table rows,
+   column headers and the drawn buttons (☰, ×, trash) become controls with a
+   role, a name, an action and keyboard focus that can be seen.
+2. Signer: names for ✕, ✓ and the other drawn buttons; ✓ says that signing
+   needs Enter held. A screen reader's single "press" never signs.
+3. Signer: each new page is announced.
+4. Names for text fields, lists and switches whose label is a text beside
+   them.
+5. The author tries it with VoiceOver: open, receive, send, sign.
+
+Not in this step: a text version of the flow view and the chart, Windows and
+Linux screen readers, speed with very long lists.

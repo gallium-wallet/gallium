@@ -251,6 +251,7 @@ mod tests {
                 amount: sending,
                 ours: None,
                 change: false,
+                stray: None,
             }],
             fee,
             vsize,

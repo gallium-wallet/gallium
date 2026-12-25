@@ -23,8 +23,7 @@ real device was used.
 
 | | What | Severity |
 |---|---|---|
-| `SECURITY.md` S17 | TAPSIGNER and Tangem sign with any sighash type the app asks for | high |
-| `SECURITY.md` S18 | Change to any path of ours passes as change | medium |
+| `SECURITY.md` S18 | Change can be at a high address number the app chose | low |
 | B1 | Multisig descriptors for one chain or one key are read as two chains | medium |
 | B2 | Coldcard setup file without `Format` read as P2WSH | medium |
 | B3 | Receive addresses past the gap limit, without a warning | medium |
@@ -37,7 +36,7 @@ real device was used.
 | B10 | Fee just under 1 sat/vB with 253 or more taproot inputs | low |
 | B11 | Sweep fee is the server's, without a limit or warning | medium |
 | B12 | A bad cosigner signature is finalized | medium |
-| B13 | PSBT sighash type ignored; fields left after finalizing | low |
+| B13 | PSBT fields left after finalizing | low |
 | B14 | A refused `bitcoin:` link can still be paid | medium |
 | B15 | `+` in a `bitcoin:` link read as a space | low |
 | B16 | BSMS records without their last lines accepted | low |
@@ -281,20 +280,14 @@ real device was used.
   signed, which nodes refuse, and the good signatures are gone from that
   review: signing starts again.
 
-### B13 — PSBT sighash type ignored; fields left after finalizing (low)
+### B13 — PSBT fields left after finalizing (low)
 
-- **Source**: `crates/core/src/device.rs` (`sign`, `sign_input`,
-  `finalize_input`).
-- **Rule**: BIP174: a signer that cannot sign with the type named must not
-  give a signature; after finalizing, everything but the UTXO and unknown
+- **Source**: `crates/core/src/device.rs` (`finalize_input`, `sign_input`).
+- **Rule**: BIP174: after finalizing, everything but the UTXO and unknown
   fields should be cleared.
-- **Finding**: keys on the signer always sign `ALL` (taproot: `DEFAULT`),
-  whatever type the PSBT asks for: the safe choice, but not the BIP's. A
-  finalized input keeps its scripts, key origins and, for taproot, its
-  signature.
-- **Consequence**: a strict finalizer elsewhere may refuse the signature;
-  a finalized PSBT handed on still shows the keys' paths. The cards do the
-  opposite and obey the type: `SECURITY.md` S17.
+- **Finding**: a finalized input keeps its scripts, sighash type, key
+  origins and, for taproot, its signature.
+- **Consequence**: a finalized PSBT handed on still shows the keys' paths.
 
 ### B15 — `+` in a `bitcoin:` link read as a space (low)
 
@@ -334,8 +327,11 @@ Read in the code, not a statement about any device:
   path, BIP86 tweak) and sorted (BIP67) P2WSH and P2SH-P2WSH multisig of 2
   to 15 keys. No bare or legacy P2SH multisig, no `OP_RETURN`, no taproot
   scripts. Uncompressed keys are refused for segwit.
-- **Signatures** with keys on the signer: `ALL` or `DEFAULT` only,
-  multisig signatures in script order with the empty first element.
+- **Signatures**: `ALL` (taproot: `DEFAULT` or `ALL`) only; a PSBT asking
+  for another sighash type is refused, as BIP174 has it
+  (`core::device::check_sighash`), and so is such a signature from a
+  device (`gallium_hw::check_signatures`). Multisig signatures in script
+  order with the empty first element.
 - **Amounts**: outside taproot every input needs its whole parent
   transaction, whose id is checked (`core::device::prevout`), so a false
   amount cannot hide a fee. Dust limits are Bitcoin Core's

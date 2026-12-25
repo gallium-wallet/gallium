@@ -3270,6 +3270,8 @@ private keys.",
         if r.inputs.iter().any(|i| i.ours.is_none()) {
             return Err("an input that is not from the kept keys".into());
         }
+        // The kept keys are being emptied: only `to`'s addresses are ours.
+        r.only_known(&psbt, |_| false);
         if let Some(to) = to {
             let w = self.wallets.get(to)?;
             let name = w.name().to_string();
@@ -3280,6 +3282,7 @@ private keys.",
                     .map(|a| a.assume_checked().script_pubkey());
                 if spk.is_some_and(|spk| wl.addr_by_spk(&spk).is_some()) {
                     o.ours = Some(format!("wallet {name}"));
+                    o.stray = None;
                 }
             }
         }
@@ -6505,7 +6508,7 @@ private keys.",
             .iter()
             .filter_map(|k| k.policy().cloned())
             .collect();
-        let r = if let Some(k) = as_key {
+        let mut r = if let Some(k) = as_key {
             gallium_core::device::review_accounts(
                 psbt,
                 std::slice::from_ref(k),
@@ -6525,6 +6528,9 @@ private keys.",
         if r.inputs.iter().all(|i| i.ours.is_none()) {
             return Err("no input of this wallet to sign".into());
         }
+        // The PSBT is the app's: its word that an output is ours counts
+        // only for addresses in the signer's own copy of the wallet.
+        r.only_known(psbt, |spk| restored.addr_by_spk(spk).is_some());
         // The compartment of every coin of ours being spent.
         let compartments: Vec<_> = psbt
             .unsigned_tx
@@ -6938,7 +6944,12 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
             (
                 format!("SEND{tag}"),
                 format!("TO{tag}"),
-                "someone else's address".to_string(),
+                match &o.stray {
+                    Some(path) => format!(
+                        "NOT an address of this wallet:\nno wallet finds coins there.\nYour key at {path}"
+                    ),
+                    None => "someone else's address".to_string(),
+                },
             )
         };
         pages.push(Page {
@@ -6953,7 +6964,8 @@ pub(crate) fn review_pages(r: &gallium_core::device::Review) -> Vec<Page> {
         } else {
             String::new()
         };
-        pages.push(address(&to, &amount, &o.address, &note, *own));
+        let p = address(&to, &amount, &o.address, &note, *own);
+        pages.push(if o.stray.is_some() { warn(p) } else { p });
     }
     for o in &changes {
         pages.push(address(

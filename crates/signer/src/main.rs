@@ -144,8 +144,9 @@ fn sample_picture() -> slint::Image {
 
 /// Sample requests, as the wallet will send them.
 /// A 2-of-3 spend reviewed as one of its keys (test seeds), as
-/// `device::review_pages` shows it.
-fn multisig_review() -> Vec<Page> {
+/// `device::review_pages` shows it; with `stray`, as if its change were no
+/// address of the wallet.
+fn multisig_review(stray: bool) -> Vec<Page> {
     use gallium_hw::testing;
     let net = bitcoin::Network::Testnet;
     let words = "all all all all all all all all all all all all";
@@ -154,7 +155,10 @@ fn multisig_review() -> Vec<Page> {
     let mut s = gallium_core::secrets::Secrets::empty();
     s.master = Some(Box::new(testing::master(words, net)));
     match gallium_core::device::review_with(&psbt, &s, net, std::slice::from_ref(&p)) {
-        Ok(r) => device::review_pages(&r),
+        Ok(mut r) => {
+            r.only_known(&psbt, |_| !stray);
+            device::review_pages(&r)
+        }
         Err(_) => Vec::new(),
     }
 }
@@ -380,7 +384,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
         ),
         ("Watch", 1, watch),
         ("New key", 1, new_key),
-        ("Multisig", 0, multisig_review()),
+        ("Multisig", 0, multisig_review(false)),
+        ("Stray change", 0, multisig_review(true)),
         // As `device::show_entropy` shows it, part-way.
         (
             "Randomness",

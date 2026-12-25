@@ -182,6 +182,12 @@ pub fn run(dir: &str) {
         p.ui.set_page(last as i32);
         save(&window, &dir.join("signer-multisig-hold.png"));
     }
+    // Change to a key of ours that is no address of the wallet: a payment.
+    if let Some(i) = p.scenario_index("Stray change") {
+        p.set_scenario(i);
+        p.ui.set_page(5);
+        save(&window, &dir.join("signer-stray-change.png"));
+    }
     // A refusal: the broken rule.
     if let Some(i) = p.scenario_index("Policy refusal") {
         p.set_scenario(i);

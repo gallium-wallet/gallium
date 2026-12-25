@@ -33,11 +33,8 @@ None of them leaves Gallium below such a wallet:
   written in that folder gets.
 - **S14** and **S15** let a compromised app stop the devices or the
   signer; nothing is signed or revealed by them.
-- **S17** takes away the signer's review for wallets on a card without a
-  screen: a compromised app gets there what a typical wallet's own
-  process, which gives the card its digests itself, has anyway.
-- **S18** lets a compromised app misplace change, which a typical
-  wallet's own process can do too; the keys stay the user's.
+- **S18** lets a compromised app put change at a high address number, which
+  a typical wallet's own process can do too; the keys stay the user's.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -152,51 +149,19 @@ not a risk beyond that of a typical wallet.
   is started again for the next call. Nothing is signed or revealed by
   it.
 
-### S17 — Cards without a screen sign with the sighash type the app asks for, unseen (high)
+### S18 — The app decides how many addresses the wallet has (low)
 
-- **Source**: `crates/hw-cktap/src/lib.rs` and
-  `crates/hw-tangem/src/lib.rs` (`sign_inputs`: digest and type from
-  `Psbt::sighash_ecdsa`, which obeys `PSBT_IN_SIGHASH_TYPE`);
-  `crates/signer/src/device.rs` (`sign_on_device`, `device_signed`);
-  `crates/core/src/device.rs` (`review_by`); `crates/hw/src/lib.rs`
-  (`check_signatures`).
-- **Issue**: the PSBT comes from the app, and nothing in the signer reads
-  or refuses its sighash type: the review does not show it, the TAPSIGNER
-  and Tangem drivers sign with it, and `check_signatures` accepts any
-  type (it verifies each signature under the type the signature itself
-  carries). With `SIGHASH_NONE` a signature commits to no output.
-  Checked on 2026-12-25 with the Tangem driver's mock card (not a real
-  one): inputs asking for `SIGHASH_NONE` were signed, and the signatures
-  still verified after the output was changed to another address and
-  amount. Keys the signer holds itself are not affected
-  (`core::device::sign` always signs `ALL`, or `DEFAULT` for taproot).
-- **Impact**: with a wallet whose key is on a TAPSIGNER or Tangem card, a
-  compromised app can show the user a payment they approve, then send
-  everything its inputs hold, the change included, to any address. The
-  policy's limits and the approval log see only the payment shown. In a
-  multisig it needs enough signatures of this kind: any cosigner's
-  signature with `ALL` fixes the outputs again.
-
-### S18 — Change to any path of ours is shown as change (medium)
-
-- **Source**: `crates/core/src/device.rs` (`owned_for`,
-  `multi_output_ours`, `Review::sending`, `Accounts::pubkey`);
-  `crates/core/src/multisig.rs` (`Policy::locate`);
-  `crates/signer/src/device.rs` (`review_pages`).
-- **Issue**: an output counts as change when its key derives from ours and
-  the path's last step but one is `1`. For seeds on the signer that is any
-  path under the master, whatever the purpose, coin, account, depth or
-  script type; for a hardware wallet's account, any unhardened steps below
-  it; for a multisig, any index. The path is written on the page, without
-  a warning. Checked on 2026-12-25: change to
-  `m/84'/7'/123456'/9/1/2000000000` is reviewed as change, with 0 sat
-  leaving. Gallium itself derives at most 1 000 000 addresses a chain
-  (`MAX_DERIVED`).
-- **Impact**: a compromised app can put a payment's change where neither
-  Gallium nor any other wallet looks; the coins are still the user's, but
-  unusable to one who did not write down the path (which the app can hold
-  to ransom). Such an output is not counted as leaving, so the policy's
-  spending limits do not stop it.
+- **Source**: `crates/signer/src/wallets.rs` (`OpenWallet::update`);
+  `crates/signer/src/device.rs` (`Device::review`);
+  `crates/core/src/persist.rs` (`MAX_DERIVED`).
+- **Issue**: the signer takes an output as the wallet's own only if it is
+  an address in its own copy of the wallet, but how many addresses each
+  chain has comes with the app's saves (up to 1 000 000; a save cannot
+  lower it). An app can save a high number first, then send change to a
+  high address number of one of the wallet's own accounts.
+- **Impact**: a compromised app can place change where a restore from the
+  seed alone does not look (it stops at the gap limit). The wallet file
+  has the address, so opened in an honest Gallium it shows the coins.
 
 ## Limits of the design
 

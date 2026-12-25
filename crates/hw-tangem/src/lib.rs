@@ -683,6 +683,23 @@ mod tests {
         gallium_hw::check_signatures(&p).unwrap();
     }
 
+    /// The card signs any digest: signatures that leave the outputs open
+    /// are not passed on.
+    #[test]
+    fn no_signature_for_part_of_a_transaction() {
+        let fp = master().fingerprint(&Secp256k1::new());
+        for t in [
+            bitcoin::EcdsaSighashType::None,
+            bitcoin::EcdsaSighashType::Single,
+            bitcoin::EcdsaSighashType::AllPlusAnyoneCanPay,
+        ] {
+            let mut p = psbt(fp);
+            p.inputs[1].sighash_type = Some(t.into());
+            let e = with(mock::Mock::new()).sign(&mut p, Network::Bitcoin, &script(&[]));
+            assert!(matches!(e, Err(Error::Device(m)) if m.contains("does not verify")));
+        }
+    }
+
     #[test]
     fn refusals() {
         // Another wallet's transaction.

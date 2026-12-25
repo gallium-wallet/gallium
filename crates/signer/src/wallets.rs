@@ -211,6 +211,15 @@ impl OpenWallet {
             };
             return Err(format!("the signer does not know {what}: not saved"));
         }
+        // What an address of the wallet is (see `Device::review`) cannot be
+        // taken back: coins sent there would not be found again.
+        if d.keychains
+            .iter()
+            .zip(&self.public.keychains)
+            .any(|(new, old)| new.derived.iter().zip(&old.derived).any(|(n, o)| n < o))
+        {
+            return Err("the wallet's addresses cannot be removed".into());
+        }
         self.file_keys = keys;
         self.public = d;
         Ok(())
@@ -1797,6 +1806,12 @@ mod tests {
         let mut d = good.clone();
         d.keychains.pop();
         assert!(w.update(d).is_err());
+        // Fewer addresses than the signer has; more are fine.
+        let mut more = good.clone();
+        more.keychains[0].derived[1] += 5;
+        w.update(more.clone()).unwrap();
+        assert!(w.update(good.clone()).is_err());
+        let good = more;
         // Secrets or a vault from the main app.
         let mut d = good.clone();
         d.vault = Some(Default::default());

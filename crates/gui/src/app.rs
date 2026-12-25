@@ -1540,6 +1540,15 @@ impl App {
         let file = s.file.clone();
         let p = purpose(file.clone());
         if let Some(id) = s.wallet_id {
+            // The signer takes as the wallet's own only addresses it has
+            // been told of: a transaction may use ones not saved yet.
+            let save = matches!(p, Purpose::Psbt { .. })
+                .then(|| self.sessions.get_mut(idx).filter(|s| s.dirty()))
+                .flatten()
+                .and_then(Session::save_call);
+            if let Some((save, saved)) = save {
+                self.signer.call(save, saved);
+            }
             self.signer.call(req(id), p);
             return true;
         }

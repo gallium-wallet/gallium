@@ -526,7 +526,10 @@ anchor; a TAPSIGNER and a Tangem card have none (`core::types::has_screen`), so 
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`gallium_hw::check_signatures`)
-for exactly the reviewed transaction before it is kept.
+for exactly the reviewed transaction before it is kept. Only signatures
+covering the whole transaction are asked for or kept (sighash type `ALL`,
+taproot's `DEFAULT`): a PSBT asking for another is refused before the
+review (`core::device::check_sighash`).
 
 | Device | Transport | Library |
 |---|---|---|

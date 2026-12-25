@@ -48,6 +48,10 @@ pub enum DeviceError {
     Overspend,
     #[error("impossible amounts (above 21 million BTC)")]
     Amount,
+    #[error(
+        "input {0}: it asks for a signature that does not cover the whole transaction (its sighash type): refused"
+    )]
+    Sighash(usize),
     #[error("signing input {0}: {1}")]
     Sign(usize, String),
     #[error("the signed transaction is not the one that was reviewed")]
@@ -77,6 +81,9 @@ pub struct ReviewOutput {
     pub ours: Option<String>,
     /// Proven ours and on the internal (change) chain.
     pub change: bool,
+    /// The derivation path of a key of ours that is not an address of the
+    /// wallet ([`Review::only_known`]): not `ours`, as no wallet looks there.
+    pub stray: Option<String>,
 }
 
 /// What the device shows before signing.
@@ -111,6 +118,20 @@ impl Review {
 
     pub fn foreign_inputs(&self) -> usize {
         self.inputs.iter().filter(|i| i.ours.is_none()).count()
+    }
+
+    /// Keeps as ours (and as change) only outputs of `psbt`, the reviewed
+    /// one, that `known` says are the wallet's addresses. Any path under a
+    /// key derives to a key of ours, so whoever made the PSBT could
+    /// otherwise pass off as change coins sent where no wallet looks. The
+    /// others count as leaving.
+    pub fn only_known(&mut self, psbt: &Psbt, known: impl Fn(&ScriptBuf) -> bool) {
+        for (o, out) in self.outputs.iter_mut().zip(&psbt.unsigned_tx.output) {
+            if o.ours.is_some() && !known(&out.script_pubkey) {
+                o.stray = o.ours.take();
+                o.change = false;
+            }
+        }
     }
 }
 
@@ -429,6 +450,21 @@ fn prevout(psbt: &Psbt, i: usize) -> Result<TxOut, DeviceError> {
     }
 }
 
+/// Refuses an input that asks (`PSBT_IN_SIGHASH_TYPE`) for a signature not
+/// covering the whole transaction: what is reviewed would not be what is
+/// signed. Whoever signs, a card included, may obey that field.
+fn check_sighash(input: &Input, spk: &ScriptBuf, i: usize) -> Result<(), DeviceError> {
+    let whole = if spk.is_p2tr() {
+        matches!(
+            input.taproot_hash_ty(),
+            Ok(TapSighashType::Default | TapSighashType::All)
+        )
+    } else {
+        matches!(input.ecdsa_hash_ty(), Ok(EcdsaSighashType::All))
+    };
+    whole.then_some(()).ok_or(DeviceError::Sighash(i))
+}
+
 /// A multisig input or output: its type, witness script, threshold and
 /// keys (script order), if the PSBT's scripts match `spk`.
 fn multi_of(
@@ -537,6 +573,7 @@ fn review_by(
             .sum::<f64>();
     for i in 0..tx.input.len() {
         let prev = prevout(psbt, i)?;
+        check_sighash(&psbt.inputs[i], &prev.script_pubkey, i)?;
         if prev.value > bitcoin::Amount::MAX_MONEY {
             return Err(DeviceError::Amount);
         }
@@ -631,6 +668,7 @@ fn review_by(
                 amount: o.value.to_sat(),
                 ours,
                 change,
+                stray: None,
             }
         })
         .collect();
@@ -650,6 +688,9 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
     let prevouts = (0..n)
         .map(|i| prevout(psbt, i))
         .collect::<Result<Vec<_>, _>>()?;
+    for (i, prev) in prevouts.iter().enumerate() {
+        check_sighash(&psbt.inputs[i], &prev.script_pubkey, i)?;
+    }
     let unsigned = psbt.unsigned_tx.clone();
     let mut cache = SighashCache::new(&unsigned);
     let mut signed = 0;
@@ -894,19 +935,17 @@ pub(crate) fn sign_input(
             }
         }
         ScriptType::P2tr => {
+            // `Default`, or `All` where the PSBT asks for it.
+            let sighash_type = input.taproot_hash_ty().map_err(|e| e.to_string())?;
             let h = cache
-                .taproot_key_spend_signature_hash(
-                    i,
-                    &Prevouts::All(prevouts),
-                    TapSighashType::Default,
-                )
+                .taproot_key_spend_signature_hash(i, &Prevouts::All(prevouts), sighash_type)
                 .map_err(|e| e.to_string())?;
             let mut keypair = Keypair::from_secret_key(secp, &sk.inner);
             let mut tweaked = keypair.tap_tweak(secp, None).to_keypair();
             let sig = secp.sign_schnorr(&Message::from_digest(h.to_byte_array()), &tweaked);
             input.final_script_witness = Some(Witness::p2tr_key_spend(&taproot::Signature {
                 signature: sig,
-                sighash_type: TapSighashType::Default,
+                sighash_type,
             }));
             tweaked.non_secure_erase();
             keypair.non_secure_erase();

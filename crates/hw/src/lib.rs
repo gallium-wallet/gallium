@@ -323,12 +323,14 @@ fn p2wsh_of(ws: &bitcoin::Script) -> bitcoin::ScriptBuf {
 /// Checks every signature in the PSBT (ECDSA in `partial_sigs` for
 /// P2PKH, P2WPKH, P2SH-P2WPKH and multisig P2WSH / P2SH-P2WSH inputs, taproot key-path in
 /// `tap_key_sig`) against the PSBT's own transaction, so a device cannot
-/// slip in a signature for anything else. Inputs of other kinds are left
-/// to the finalizer. The index of the first bad input on failure.
+/// slip in a signature for anything else, and that it covers all of it
+/// (`ALL`, or taproot's `DEFAULT`): any other sighash type would let the
+/// outputs or inputs change after the review. Inputs of other kinds are
+/// left to the finalizer. The index of the first bad input on failure.
 pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
     use bitcoin::hashes::Hash;
     use bitcoin::secp256k1::{Message, Secp256k1, XOnlyPublicKey};
-    use bitcoin::sighash::{Prevouts, SighashCache};
+    use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
     let secp = Secp256k1::verification_only();
     let tx = &psbt.unsigned_tx;
     let utxo = |i: usize| -> Option<bitcoin::TxOut> {
@@ -351,6 +353,9 @@ pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
         };
         let spk = &spent.script_pubkey;
         for (pk, sig) in &pin.partial_sigs {
+            if sig.sighash_type != EcdsaSighashType::All {
+                return Err(i);
+            }
             let wpkh_program = if spk.is_p2wpkh() {
                 Some(spk.clone())
             } else if spk.is_p2sh() {
@@ -393,6 +398,12 @@ pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
             }
         }
         if let Some(sig) = &pin.tap_key_sig {
+            if !matches!(
+                sig.sighash_type,
+                TapSighashType::Default | TapSighashType::All
+            ) {
+                return Err(i);
+            }
             let Some(all) = &utxos else { return Err(i) };
             let b = spk.as_bytes();
             let key = (spk.is_p2tr() && b.len() == 34)

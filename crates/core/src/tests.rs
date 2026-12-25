@@ -1953,3 +1953,127 @@ fn nested_segwit_psbt_has_redeem_scripts() {
     w.fill_psbt(&mut bare);
     assert!(nested(&bare.inputs[0].redeem_script, &a.spk));
 }
+
+/// A PSBT asking for signatures that do not cover all of the transaction
+/// is refused before anything is shown or signed, for keys here and on a
+/// device.
+#[test]
+fn partial_sighash_types_refused() {
+    use crate::device::{DeviceError, review, review_accounts, sign};
+    use bitcoin::{EcdsaSighashType as E, TapSighashType as T};
+    let mut w = test_wallet();
+    let s = sec();
+    for (st, bad, good) in [
+        (
+            ScriptType::P2wpkh,
+            vec![
+                E::None.into(),
+                E::Single.into(),
+                E::AllPlusAnyoneCanPay.into(),
+                bitcoin::psbt::PsbtSighashType::from_u32(0),
+            ],
+            vec![E::All.into()],
+        ),
+        (
+            ScriptType::P2tr,
+            vec![
+                T::None.into(),
+                T::Single.into(),
+                T::AllPlusAnyoneCanPay.into(),
+            ],
+            vec![T::Default.into(), T::All.into()],
+        ),
+    ] {
+        let spk = w.addr(first_receive(&w, st)).spk.clone();
+        let op = fund(&mut w, &spk, 100_000, 40 + st.purpose() as u8);
+        let d = w
+            .build(&SendRequest {
+                compartment: DEFAULT_COMPARTMENT,
+                coins: CoinChoice::Manual(vec![op]),
+                recipients: vec![Recipient {
+                    address: w.addr(first_receive(&w, ScriptType::P2pkh)).address.clone(),
+                    amount: Some(Amount::from_sat(20_000)),
+                }],
+                fee_rate: 2.0,
+                rbf: true,
+                allow_mixing: false,
+                policy: Default::default(),
+            })
+            .unwrap();
+        for t in bad {
+            let mut p = d.psbt.clone();
+            p.inputs[0].sighash_type = Some(t);
+            let refused = |e| matches!(e, DeviceError::Sighash(0));
+            assert!(refused(review(&p, &s, w.network()).unwrap_err()));
+            assert!(refused(
+                review_accounts(&p, &w.device_accounts(), w.network(), &[]).unwrap_err()
+            ));
+            assert!(refused(sign(&mut p, &s, w.network()).unwrap_err()));
+        }
+        for t in good {
+            let mut p = d.psbt.clone();
+            p.inputs[0].sighash_type = Some(t);
+            review(&p, &s, w.network()).unwrap();
+            assert_eq!(sign(&mut p, &s, w.network()).unwrap(), 1);
+            let tx = p.extract_tx_unchecked_fee_rate();
+            let secp = bitcoin::secp256k1::Secp256k1::verification_only();
+            let prev = d.psbt.inputs[0].witness_utxo.clone();
+            crate::verify::verify_input(&secp, &tx, 0, &[prev], st, None).unwrap();
+        }
+    }
+}
+
+/// Change to a key of ours that is no address of the wallet counts as
+/// leaving, not as change.
+#[test]
+fn change_no_wallet_finds_is_not_change() {
+    let (w, op, _) = funded();
+    let s = sec();
+    let d = w
+        .build(&SendRequest {
+            compartment: DEFAULT_COMPARTMENT,
+            coins: CoinChoice::Manual(vec![op]),
+            recipients: vec![Recipient {
+                address: Address::from_str("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+                    .unwrap()
+                    .assume_checked(),
+                amount: Some(Amount::from_sat(10_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: Default::default(),
+        })
+        .unwrap();
+    let known = |spk: &ScriptBuf| w.addr_by_spk(spk).is_some();
+    let mut r = crate::device::review(&d.psbt, &s, w.network()).unwrap();
+    r.only_known(&d.psbt, known);
+    assert_eq!(r.sending(), 10_000, "the wallet's own change stays change");
+    assert!(r.outputs.iter().all(|o| o.stray.is_none()));
+
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let master = s.master.as_ref().unwrap();
+    let fp = master.fingerprint(&secp);
+    let i = r.outputs.iter().position(|o| o.change).unwrap();
+    for path in [
+        "m/84'/0'/0'/1/2000000000",
+        "m/84'/0'/77'/1/0",
+        "m/84'/7'/123456'/9/1/0",
+    ] {
+        let path = DerivationPath::from_str(path).unwrap();
+        let k = crate::secrets::derive_key(&secp, master, &path).unwrap();
+        let pk = k.private_key.public_key(&secp);
+        let mut p = d.psbt.clone();
+        p.unsigned_tx.output[i].script_pubkey =
+            ScriptBuf::new_p2wpkh(&bitcoin::CompressedPublicKey(pk).wpubkey_hash());
+        p.outputs[i] = Default::default();
+        p.outputs[i].bip32_derivation.insert(pk, (fp, path.clone()));
+        let mut r = crate::device::review(&p, &s, w.network()).unwrap();
+        assert!(r.outputs[i].change, "it is a key of ours");
+        r.only_known(&p, known);
+        let o = &r.outputs[i];
+        assert!(o.ours.is_none() && !o.change);
+        assert_eq!(o.stray.as_deref(), Some(format!("m/{path}").as_str()));
+        assert_eq!(r.sending(), 10_000 + o.amount);
+    }
+}

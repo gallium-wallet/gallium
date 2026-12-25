@@ -96,6 +96,45 @@ and removed here; a dropped one is deleted.
   its commands would pass through the app unencrypted).
 - **Linux**: udev rules note for users.
 
+## Camera and NFC in programs of their own (2026-12-25)
+
+Like `gallium-bluetooth`, the only program with Bluetooth: a small
+sandboxed helper each for the camera and for NFC, so that the signer has
+neither. Not through the app, as Bluetooth goes: that is safe only for
+devices whose own channel is encrypted and authenticated. The signer would
+start the helper itself, before its sandbox closes, over a direct pipe.
+
+**Camera** (macOS). The helper opens the camera and reads the QR codes; the
+signer gets small gray preview pictures of a fixed largest size and the
+codes' texts, both checked and fuzzed, and still parses the UR itself.
+
+- Pros: AVFoundation, Vision, `rqrr`, `crates/camera`'s `unsafe` code and
+  the camera entitlement leave the process that holds the keys, which is
+  where hostile pictures are read now; the helper can have a sandbox that
+  denies by default; the signer's own could be tightened further
+  (`SECURITY.md` S2) without having to allow for the camera.
+- Cons: one more program, protocol and fuzz target; QR codes are not
+  authenticated, so a compromised helper could swap the xpub in a
+  Passport's export (only comparing an address on the Passport shows it);
+  the app probably keeps its camera entitlement, as macOS judges by the
+  outermost bundle.
+- To test first: whether macOS gives the camera to a helper started this
+  way, and in whose name it asks.
+
+**NFC**. The helper talks to the card reader and passes the cards' commands
+and replies on.
+
+- Pros: the PC/SC calls (`crates/nfc`, `unsafe`) and the smart card
+  entitlement leave the signer.
+- Cons: little leaves it: the card protocols, where hostile replies are
+  parsed, stay in the signer, and the system's smart card service is a
+  process of its own already. The helper would sit between the signer and
+  cards that sign blind: a TAPSIGNER's digest is only XORed with the session
+  key, so whoever carries it and knows the transaction can work out that key
+  and the card's code, and have it sign something else; a Tangem card's
+  commands go in the clear unless it asks for encryption or its owner set a
+  code.
+
 ## Key storage backends (agreed 2026-12-19)
 
 Step 1 (slots and key files) is built, see `FEATURES.md`. The rest:

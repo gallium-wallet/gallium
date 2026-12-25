@@ -75,6 +75,8 @@ pub enum Purpose {
     MoreAccounts {
         seed: gallium_pipe::SeedId,
         asked: Vec<gallium_pipe::AccountSpec>,
+        /// Look all of them up, not only while there is history.
+        every: bool,
     },
     /// A new key (Receive, wallet of private keys): shown once added.
     NewKey {

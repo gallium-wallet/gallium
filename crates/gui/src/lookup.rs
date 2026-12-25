@@ -118,13 +118,14 @@ const MORE: u32 = 5;
 pub const LAST: u32 = 100;
 
 /// The accounts to look at next: those after each type's last known one, if
-/// that has history. Empty: every type ended with an unused account (or at
-/// [`LAST`], or has just one).
-pub fn missing(found: &[Found]) -> Vec<AccountSpec> {
+/// that has history or, with `every`, in any case (the user asked). Empty:
+/// every type ended with an unused account (or at [`LAST`], or has just
+/// one).
+pub fn missing(found: &[Found], every: bool) -> Vec<AccountSpec> {
     let mut out = Vec::new();
     for f in found {
         let next = f.key.account.saturating_add(1);
-        if !f.used()
+        if !(every || f.used())
             || f.single.is_some()
             || f.key.old_mpk.is_some()
             || next >= LAST
@@ -149,9 +150,14 @@ pub fn stopped(found: &[Found]) -> bool {
 }
 
 /// Adds the accounts the signer sent for `asked`: the first one of each type
-/// is looked up next. Returns whether there is one.
-pub fn add(found: &mut Vec<Found>, asked: &[AccountSpec], keys: Vec<AccountKey>) -> bool {
-    let mut any = false;
+/// is looked up next; with `every`, all not looked up yet, also those after
+/// an unused one. Returns whether there is one.
+pub fn add(
+    found: &mut Vec<Found>,
+    asked: &[AccountSpec],
+    keys: Vec<AccountKey>,
+    every: bool,
+) -> bool {
     for key in keys {
         let known = |n: u32, found: &[Found]| {
             found
@@ -173,7 +179,6 @@ pub fn add(found: &mut Vec<Found>, asked: &[AccountSpec], keys: Vec<AccountKey>)
             .checked_sub(1)
             .and_then(|n| known(n, found))
             .is_some_and(|i| found[i].used());
-        any |= next;
         found.push(Found {
             script,
             look: if next { Look::Pending } else { Look::Skipped },
@@ -190,7 +195,12 @@ pub fn add(found: &mut Vec<Found>, asked: &[AccountSpec], keys: Vec<AccountKey>)
         t
     });
     found.sort_by_key(|f| (types.iter().position(|t| *t == f.script), f.key.account));
-    any
+    if every {
+        for f in found.iter_mut().filter(|f| f.look == Look::Skipped) {
+            f.look = Look::Pending;
+        }
+    }
+    found.iter().any(|f| f.look == Look::Pending)
 }
 
 /// How many entries were looked up, and how many of them have history.
@@ -450,6 +460,8 @@ fn run(target: &Target, chain: Chain, found: &[Found]) -> Result<Vec<Result1>, S
                 if let Some(j) = keys
                     .iter()
                     .position(|o| o.script_type == k.script_type && o.account == k.account + 1)
+                    // Not one that is looked up anyway.
+                    && found[j].look != Look::Pending
                 {
                     next.push(j);
                 }
@@ -624,7 +636,7 @@ mod tests {
                 .collect(),
         );
         apply(&mut f, &[(0, 1, 0), (1, 1, 0), (5, 0, 0)]);
-        assert!(missing(&f).is_empty());
+        assert!(missing(&f, false).is_empty());
         apply(
             &mut f,
             &[
@@ -636,7 +648,7 @@ mod tests {
                 (5, 0, 0),
             ],
         );
-        let asked = missing(&f);
+        let asked = missing(&f, false);
         let numbers: Vec<u32> = asked.iter().map(|a| a.account).collect();
         assert_eq!(numbers, [5, 6, 7, 8, 9]);
         assert!(asked.iter().all(|a| a.script_type == "segwit"));
@@ -646,13 +658,15 @@ mod tests {
         assert!(!add(
             &mut f,
             &asked,
-            vec![key("segwit", 20), key("taproot", 5), key("segwit", 0)]
+            vec![key("segwit", 20), key("taproot", 5), key("segwit", 0)],
+            false
         ));
         assert_eq!(f.len(), 6);
         assert!(add(
             &mut f,
             &asked,
-            (5..10).map(|n| key("segwit", n)).collect()
+            (5..10).map(|n| key("segwit", n)).collect(),
+            false
         ));
         let order: Vec<u32> = f.iter().map(|f| f.key.account).collect();
         assert_eq!(order, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]);
@@ -661,7 +675,7 @@ mod tests {
             .collect();
         assert_eq!(pending, [5]);
         apply_more(&mut f, &[(5, 2, 7), (6, 0, 0)]);
-        assert!(missing(&f).is_empty() && !stopped(&f));
+        assert!(missing(&f, false).is_empty() && !stopped(&f));
         assert_eq!(counts(&f), (8, 6));
         assert!(!f[0].checked && f[4].checked && f[5].checked && !f[6].checked);
         // A failed further lookup keeps what the first one found.
@@ -671,15 +685,36 @@ mod tests {
         // A server that claims history without end.
         let mut f = found(vec![key("segwit", 0)]);
         apply(&mut f, &[(0, 1, 0)]);
-        while !missing(&f).is_empty() {
-            let asked = missing(&f);
+        while !missing(&f, false).is_empty() {
+            let asked = missing(&f, false);
             let keys = asked.iter().map(|a| key("segwit", a.account)).collect();
-            assert!(add(&mut f, &asked, keys));
+            assert!(add(&mut f, &asked, keys, false));
             let all: Vec<Result1> = (0..f.len()).map(|i| (i, 1, 0)).collect();
             apply_more(&mut f, &all);
         }
         assert_eq!(f.len(), LAST as usize);
         assert!(stopped(&f));
+    }
+
+    /// At the user's word also after accounts without history.
+    #[test]
+    fn looks_further_when_asked() {
+        let mut f = found((0..5).map(|n| key("segwit", n)).collect());
+        apply(&mut f, &[(0, 0, 0)]);
+        assert!(missing(&f, false).is_empty());
+        let asked = missing(&f, true);
+        assert_eq!(asked.len(), 5);
+        assert_eq!(asked[0].account, 5);
+        let keys = asked.iter().map(|a| key("segwit", a.account)).collect();
+        assert!(add(&mut f, &asked, keys, true));
+        // Accounts 1 to 4 too, which the first lookup left out.
+        assert_eq!(f[0].look, Look::Done { txs: 0, balance: 0 });
+        assert!(f[1..].iter().all(|f| f.look == Look::Pending));
+        let results: Vec<Result1> = (1..10).map(|i| (i, usize::from(i == 7), 0)).collect();
+        apply_more(&mut f, &results);
+        assert_eq!(counts(&f), (10, 1));
+        assert!(f[7].checked && !f[6].checked);
+        assert_eq!(missing(&f, true)[0].account, 10);
     }
 
     #[test]

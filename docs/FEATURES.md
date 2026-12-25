@@ -65,7 +65,10 @@ SegWit.
   signer for five more (`ReadAccounts`) and looks those up, up to number
   99, and says so if it stops there or cannot go on. A USB, Bluetooth or
   NFC device is read again for them at the click of a button, and must be
-  the same wallet; a QR device has to export them. Another path can be added as typed: the
+  the same wallet; a QR device has to export them. The button is there
+  after every lookup, for seeds too: it looks up the next five of each
+  type and those left out before, whether or not the ones before them
+  have history. Another path can be added as typed: the
   purpose it begins with (44', 49', 84', 86') names the address type,
   which can be changed and for any other path has to be chosen; what
   speaks against it (`core::path::cautions`: another type's or multisig's

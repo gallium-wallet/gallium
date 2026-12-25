@@ -576,7 +576,7 @@ export component WalletWizard inherits Window {
     callback ms-paste(string);
     callback copy-descriptor();
     callback toggle-account(int);
-    // The last account of a type has history: reading the next ones.
+    // Whether the next accounts can be read and looked up too.
     in property <bool> more-accounts;
     callback read-more-accounts();
     callback path-edited();
@@ -1563,13 +1563,13 @@ export component WalletWizard inherits Window {
                     if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                     Text {
                         text: root.scan-status;
-                        color: root.scanning || root.more-accounts ? Theme.warning : Theme.muted;
+                        color: root.scanning ? Theme.warning : Theme.muted;
                         wrap: word-wrap;
                     }
                     if root.more-accounts: HorizontalLayout {
                         alignment: start;
                         Button {
-                            text: root.source == 2 ? "Read the next accounts from the device" : "Look for the next accounts";
+                            text: root.source == 2 ? "Read 5 more accounts of each type" : "Look for 5 more accounts of each type";
                             enabled: !root.scanning;
                             clicked => { root.read-more-accounts(); }
                         }

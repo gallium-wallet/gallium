@@ -711,9 +711,7 @@ fn capital(s: &str) -> String {
 
 /// Said when only the first accounts could be looked up.
 fn further_failed(e: &str) -> String {
-    format!(
-        "The last account of a type has history, but the ones after it could not be looked up: {e}. There may be more accounts than these."
-    )
+    format!("The next accounts could not be looked up: {e}. There may be more accounts than these.")
 }
 
 /// The review dialog's button for a key holder's label.
@@ -2101,8 +2099,8 @@ impl App {
                 accounts,
                 electrum.as_deref(),
             ),
-            (Purpose::MoreAccounts { seed, asked }, Response::Accounts { accounts }) => {
-                self.more_accounts(seed, &asked, accounts)
+            (Purpose::MoreAccounts { seed, asked, every }, Response::Accounts { accounts }) => {
+                self.more_accounts(seed, &asked, every, accounts)
             }
             (
                 Purpose::CreateSeed,
@@ -5210,7 +5208,7 @@ impl App {
         }));
         d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
         d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
-        d.on_read_more_accounts(with_app!(self.me, |a| a.read_more_accounts()));
+        d.on_read_more_accounts(with_app!(self.me, |a| a.read_more_accounts(true)));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
         d.on_path_edited(with_app!(self.me, |a| a.path_edited()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
@@ -5923,6 +5921,7 @@ impl App {
             }
             Err(e) => {
                 lookup::skip_all(&mut self.found);
+                self.offer_more_accounts(&d);
                 d.set_scan_status(further_failed(&e).into());
             }
         }
@@ -5931,7 +5930,7 @@ impl App {
 
     /// BIP44: when a type's last account has history, the next ones are
     /// looked at too. A seed's at once; a device has to be read again, when
-    /// the user says so.
+    /// the user says so. The user can ask for more in any case.
     fn look_further(&mut self, d: &WalletWizard, status: &str) {
         if self.wiz_electrum {
             return;
@@ -5945,15 +5944,15 @@ impl App {
                 .into(),
             );
         }
-        if lookup::missing(&self.found).is_empty() {
+        self.offer_more_accounts(d);
+        if lookup::missing(&self.found, false).is_empty() {
             return;
         }
         if d.get_source() != 2 {
-            self.read_more_accounts();
+            self.read_more_accounts(false);
             return;
         }
-        let qr = wizard_device(d.get_device()) == Some("passport");
-        d.set_more_accounts(!qr);
+        let qr = Self::exports_by_qr(d);
         d.set_scan_status(
             format!(
                 "{status} The last account of a type has history, so there may be more: {}.",
@@ -5967,25 +5966,41 @@ impl App {
         );
     }
 
-    /// Asks the signer for the accounts after the ones it sent.
-    fn read_more_accounts(&mut self) {
+    /// Whether the wizard's accounts are a QR device's export: only the
+    /// device can give more.
+    fn exports_by_qr(d: &WalletWizard) -> bool {
+        d.get_source() == 2 && wizard_device(d.get_device()) == Some("passport")
+    }
+
+    /// Shows the button for the next accounts, if there can be any.
+    fn offer_more_accounts(&self, d: &WalletWizard) {
+        d.set_more_accounts(
+            !self.wiz_electrum
+                && !Self::exports_by_qr(d)
+                && !lookup::missing(&self.found, true).is_empty(),
+        );
+    }
+
+    /// Asks the signer for the accounts after the ones it sent: of types
+    /// whose last one has history, or (`every`) of all.
+    fn read_more_accounts(&mut self, every: bool) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        let asked = lookup::missing(&self.found);
+        let asked = lookup::missing(&self.found, every);
         let Some((seed, _)) = self.wiz_seed.filter(|_| !asked.is_empty()) else {
             return;
         };
         d.set_more_accounts(false);
         d.set_scanning(true);
-        d.set_scan_status("Every account of a type has history: getting the next ones…".into());
+        d.set_scan_status("Getting the next accounts…".into());
         self.signer.call(
             Request::ReadAccounts {
                 seed,
                 accounts: asked.clone(),
                 via: self.wiz_via.filter(|_| d.get_source() == 2),
             },
-            Purpose::MoreAccounts { seed, asked },
+            Purpose::MoreAccounts { seed, asked, every },
         );
     }
 
@@ -5993,13 +6008,14 @@ impl App {
         &mut self,
         seed: SeedId,
         asked: &[AccountSpec],
+        every: bool,
         accounts: Vec<gallium_pipe::AccountKey>,
     ) {
         let Some((_, chain)) = self.wiz_seed.filter(|(s, _)| *s == seed) else {
             // Another seed, or the wizard was closed, meanwhile.
             return;
         };
-        if !lookup::add(&mut self.found, asked, accounts) {
+        if !lookup::add(&mut self.found, asked, accounts, every) {
             self.more_accounts_failed(seed, "the signer sent none");
             return;
         }

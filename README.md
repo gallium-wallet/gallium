@@ -13,9 +13,9 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor Safe 7 over Bluetooth · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Trezor Safe 7 over Bluetooth · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
-- **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21
+- **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · When a broadcast fails · Change a restored wallet finds · Addresses without rules
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
@@ -27,6 +27,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 
 ## Security
 
+- **Audited against Bitcoin's rules**: Keys, transactions and signatures are handled by the widely used rust-bitcoin library with libsecp256k1, Bitcoin Core's signature library. Gallium's own code on top of it went through a deep analysis by an AI model (Claude) against Bitcoin's consensus rules, relay policy and BIPs: 22 findings, 19 of them fixed in 1.0.6, two narrowed and one dropped. What is left is public.
 - **Signer sandbox**: On macOS (Seatbelt) and Linux (seccomp) the signer cannot open internet sockets or start programs; no debugging and no core dumps. Windows does not enforce it yet (see the open issues below).
 - **Every server claim checked**: txids computed locally, amounts from verified parents, unconfirmed spends of your coins must be validly signed by your key, amounts above 21 M BTC refused.
 - **Every device signature checked**: Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.

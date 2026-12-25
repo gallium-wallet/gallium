@@ -8,14 +8,29 @@ use crate::{Check, State, was_applied};
 
 /// Everything a GUI process needs stays allowed; the network and starting
 /// other programs do not. The window server is reached over Mach ports,
-/// not sockets, so `deny network*` leaves the window alone.
+/// not sockets, so `deny network*` leaves the window alone. Having macOS
+/// open a program is denied like starting one ([`OPENING`]).
 const SIGNER_PROFILE: &str = "\
 (version 1)
 (allow default)
 (deny network*)
 (deny process-exec*)
 (deny process-fork)
+(deny lsopen)
+(deny mach-lookup (global-name \"com.apple.runningboard\"))
+(deny appleevent-send)
 ";
+
+/// The ways to have a program opened outside the sandbox, by operation and
+/// Mach service: LaunchServices, which itself checks `lsopen` in the
+/// process that asks, so that RunningBoard, which does the launching, must
+/// be out of reach too; and asking another program (Finder, Terminal) with
+/// an Apple Event.
+const OPENING: [(&CStr, Option<&CStr>); 3] = [
+    (c"lsopen", None),
+    (c"mach-lookup", Some(c"com.apple.runningboard")),
+    (c"appleevent-send", None),
+];
 
 /// `gallium-bluetooth`: everything is denied but what CoreBluetooth needs
 /// (its daemon, and the one that asks the user) and what every process does
@@ -38,6 +53,7 @@ const BLUETOOTH_PROFILE: &str = r#"
 (deny process-fork)
 (deny lsopen)
 (deny mach-lookup (global-name "com.apple.runningboard"))
+(deny appleevent-send)
 "#;
 
 /// What it needs besides to show a window: the window server, the graphics
@@ -55,6 +71,9 @@ unsafe extern "C" {
     // browsers use to sandbox their own processes.
     fn sandbox_init(profile: *const c_char, flags: u64, errorbuf: *mut *mut c_char) -> c_int;
     fn sandbox_free_error(errorbuf: *mut c_char);
+    // Whether a process's sandbox denies an operation (nonzero: it does);
+    // a string follows for a filter by name.
+    fn sandbox_check(pid: libc::pid_t, operation: *const c_char, filter: c_int, ...) -> c_int;
     // libsystem_kernel: the code-signing status of a process.
     fn csops(pid: libc::pid_t, ops: u32, useraddr: *mut c_void, usersize: usize) -> c_int;
 }
@@ -102,6 +121,36 @@ fn quoted(path: &str) -> Result<String, String> {
         return Err("the program's path has control characters".into());
     }
     Ok(path.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+const SANDBOX_FILTER_NONE: c_int = 0;
+const SANDBOX_FILTER_GLOBAL_NAME: c_int = 2;
+/// Asking is not to be logged as an attempt.
+const SANDBOX_CHECK_NO_REPORT: c_int = 0x4000_0000;
+
+/// Whether this process's sandbox denies every way of [`OPENING`] programs,
+/// as macOS answers it (nothing is opened to find out).
+pub fn opening_denied() -> bool {
+    OPENING.iter().all(|(operation, service)| {
+        // SAFETY: NUL-terminated strings that outlive the call; the name
+        // filter takes one string, no filter takes none.
+        let denied = unsafe {
+            match service {
+                None => sandbox_check(
+                    libc::getpid(),
+                    operation.as_ptr(),
+                    SANDBOX_FILTER_NONE | SANDBOX_CHECK_NO_REPORT,
+                ),
+                Some(name) => sandbox_check(
+                    libc::getpid(),
+                    operation.as_ptr(),
+                    SANDBOX_FILTER_GLOBAL_NAME | SANDBOX_CHECK_NO_REPORT,
+                    name.as_ptr(),
+                ),
+            }
+        };
+        denied != 0
+    })
 }
 
 fn apply(profile: String) -> Result<(), String> {

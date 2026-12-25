@@ -236,10 +236,20 @@ fn programs_check() -> Check {
         .stderr(std::process::Stdio::null())
         .status()
     {
+        #[cfg(target_os = "macos")]
+        Err(_) if !macos::opening_denied() => Check::new(
+            NAME,
+            State::Partial,
+            "Starting one is blocked, but not having macOS open one.",
+        ),
         Err(_) => Check::new(
             NAME,
             State::On,
-            "Blocked by the OS: a test program was refused.",
+            if cfg!(target_os = "macos") {
+                "Blocked by the OS: a test program was refused, and macOS opens none for it."
+            } else {
+                "Blocked by the OS: a test program was refused."
+            },
         ),
         Ok(_) => Check::new(NAME, State::Off, "Not blocked: a test program started."),
     }

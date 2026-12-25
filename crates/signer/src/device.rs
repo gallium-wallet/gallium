@@ -1883,6 +1883,7 @@ impl Device {
                             passphrase,
                             accounts,
                             electrum: kind.map(|t| t.name().to_string()),
+                            asks_passphrase: None,
                         },
                         Some(result(true, &body)),
                     )
@@ -2163,6 +2164,7 @@ impl Device {
                                 passphrase: false,
                                 accounts: Vec::new(),
                                 electrum: None,
+                                asks_passphrase: None,
                             },
                             Some(result(true, &body)),
                         )
@@ -2312,6 +2314,7 @@ impl Device {
                             passphrase,
                             accounts,
                             electrum: None,
+                            asks_passphrase: None,
                         },
                         Some(result(
                             true,
@@ -3552,6 +3555,7 @@ private keys.",
                                     passphrase,
                                     accounts,
                                     electrum: kind.map(|t| t.name().to_string()),
+                                    asks_passphrase: None,
                                 },
                                 Some(result(true, &body)),
                             )
@@ -5726,9 +5730,15 @@ private keys.",
                 Ok(accounts) if accounts.is_empty() => {
                     d.finish(call, failed(format!("{name} gave no accounts")), None)
                 }
-                Ok(accounts) => {
-                    d.device_read(call, id, name, accounts, chain, &update_note(&*driver))
-                }
+                Ok(accounts) => d.device_read(
+                    call,
+                    id,
+                    name,
+                    accounts,
+                    chain,
+                    &update_note(&*driver),
+                    driver.uses_passphrase(),
+                ),
                 Err(e) => d.finish(call, hw_failed(name, e), None),
             },
         );
@@ -5812,7 +5822,7 @@ private keys.",
                     &data,
                     chain.network(),
                 ) {
-                    Ok(accounts) => d.device_read(call, p.id, name, accounts, chain, ""),
+                    Ok(accounts) => d.device_read(call, p.id, name, accounts, chain, "", None),
                     Err(e) => d.finish(call, failed(format!("{name}'s export: {e}")), None),
                 },
             )
@@ -5822,6 +5832,7 @@ private keys.",
 
     /// A device's accounts are in: kept like a seed, sent to the app to
     /// look up.
+    #[allow(clippy::too_many_arguments)]
     fn device_read(
         &mut self,
         call: u64,
@@ -5830,6 +5841,7 @@ private keys.",
         accounts: Vec<gallium_core::device::Account>,
         chain: Chain,
         note: &str,
+        asks_passphrase: Option<bool>,
     ) {
         let held = HeldSeed::from_device(id, accounts, chain, crate::hw::is_emulated(id));
         let fingerprint = held.fingerprint.clone();
@@ -5845,6 +5857,7 @@ private keys.",
                 passphrase: false,
                 accounts: keys,
                 electrum: None,
+                asks_passphrase,
             },
             Some(page),
         )

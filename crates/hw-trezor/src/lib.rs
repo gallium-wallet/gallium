@@ -51,6 +51,8 @@ pub struct Trezor {
     kept: Mutex<Kept>,
     /// The last device's firmware, if it is an old one.
     old: Mutex<Option<OldFirmware>>,
+    /// Whether the Trezor last used has its passphrase on.
+    passphrase: Mutex<Option<bool>>,
     /// Calls that carried on a kept session (for tests).
     pub resumed: std::sync::atomic::AtomicUsize,
     #[cfg(feature = "emulator")]
@@ -74,6 +76,7 @@ impl Trezor {
             radio,
             kept: Default::default(),
             old: Default::default(),
+            passphrase: Default::default(),
             resumed: Default::default(),
             #[cfg(feature = "emulator")]
             emulator: None,
@@ -93,6 +96,7 @@ impl Trezor {
             radio,
             kept: Default::default(),
             old: Default::default(),
+            passphrase: Default::default(),
             resumed: Default::default(),
             emulator: Some(Emulator {
                 addr: addr.into(),
@@ -157,7 +161,12 @@ impl Trezor {
         // the next call only asks for that again.
         let good = r.is_ok() || matches!(r, Err(Error::Device(_)) if c.root.is_some());
         let r = match r {
-            Ok(()) => work(&mut c),
+            Ok(()) => {
+                c.learn_passphrase()?;
+                *self.passphrase.lock().unwrap_or_else(|p| p.into_inner()) =
+                    c.device.features.passphrase_protection;
+                work(&mut c)
+            }
             Err(e) if good => {
                 self.kept().channel = released(c);
                 return Err(e);
@@ -169,7 +178,7 @@ impl Trezor {
             if matches!(r, Ok(_) | Err(Error::Declined)) {
                 kept.channel = Some(channel);
             } else {
-                kept.thp.clear();
+                kept.channel_lost();
             }
         }
         r
@@ -187,7 +196,7 @@ impl Trezor {
             self.resumed
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         };
-        let (channel, number, free, id) = {
+        let (channel, number, free, id, other) = {
             let mut k = self.kept();
             let is = |f: &Fingerprint| Some(*f) == want;
             let number = k.thp.iter().find(|(f, _)| is(f)).map(|(_, n)| *n);
@@ -195,8 +204,10 @@ impl Trezor {
             // Over another kind of link, or with another Trezor, a channel
             // of its own.
             let same = |c: &thp::Channel| c.kind() == link.kind() && c.name() == link.name();
-            let channel = k.channel.take().filter(|(c, _)| same(c));
-            (channel, number, k.free_session(), id)
+            let was = k.channel.take();
+            let other = was.as_ref().is_some_and(|(c, _)| !same(c));
+            let channel = was.filter(|_| !other);
+            (channel, number, k.free_session(), id, other)
         };
         if let Some((channel, device)) = channel {
             ui.step("Resuming the encrypted channel");
@@ -215,14 +226,52 @@ impl Trezor {
                 // Gone (unplugged since, another Trezor): a new channel.
                 Err(_) => {}
             }
-            self.kept().thp.clear();
+            self.kept().channel_lost();
             ui.step("No answer: connecting again");
-            return self.connect(self.link(ui, name.as_deref())?, &pairings, ui, None);
+            let link = self.link(ui, name.as_deref())?;
+            return self.connect_moved(link, &pairings, ui, None);
         }
-        self.kept().thp.clear();
-        let mut c = self.connect(link, &pairings, ui, id.as_deref())?;
+        {
+            let mut k = self.kept();
+            if other {
+                k.thp.clear();
+                k.moved.clear();
+            }
+            k.channel_lost();
+        }
+        let mut c = self.connect_moved(link, &pairings, ui, id.as_deref())?;
         if id.is_some() && c.device.features.session_id == id {
             resumed(&mut c);
+        }
+        Ok(c)
+    }
+
+    /// Connects on a new channel, in the session moved there from the last
+    /// one if it still opens the wallet asked for.
+    fn connect_moved<'a>(
+        &self,
+        link: Box<dyn link::Link>,
+        pairings: &store::Store,
+        ui: &'a dyn Ui,
+        id: Option<&[u8]>,
+    ) -> Result<Client<'a>, Error> {
+        let wallet = {
+            let k = self.kept();
+            let want = ui.wallet();
+            thp::Open {
+                moved: k.moved.iter().find(|(f, _)| Some(*f) == want).copied(),
+                free: k.free_session(),
+            }
+        };
+        let c = self.connect(link, pairings, ui, id, wallet)?;
+        if let Some((fp, n)) = wallet.moved {
+            let mut k = self.kept();
+            k.moved.retain(|(f, _)| *f != fp);
+            if c.root == Some(fp) {
+                k.thp.push((fp, n));
+                self.resumed
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         Ok(c)
     }
@@ -234,13 +283,14 @@ impl Trezor {
         pairings: &store::Store,
         ui: &'a dyn Ui,
         id: Option<&[u8]>,
+        wallet: thp::Open,
     ) -> Result<Client<'a>, Error> {
         let name = link.name().map(str::to_string);
-        match connect(link, pairings, ui, self.hook(), true, id) {
+        match connect(link, pairings, ui, self.hook(), Some(wallet), id) {
             Err(e) if e == thp::silent() => {
                 ui.step("No answer: connecting again");
                 let link = self.link(ui, name.as_deref())?;
-                connect(link, pairings, ui, self.hook(), true, id)
+                connect(link, pairings, ui, self.hook(), Some(wallet), id)
             }
             r => r,
         }
@@ -282,6 +332,18 @@ impl Trezor {
         .map(drop)
     }
 
+    /// Turns the emulator's passphrase setting on or off.
+    #[cfg(feature = "emulator")]
+    pub fn use_passphrase(&self, ui: &dyn Ui, on: bool) -> Result<(), Error> {
+        self.session(ui, |c| {
+            let m = proto::ApplySettings {
+                use_passphrase: Some(on),
+            };
+            c.call::<proto::Empty>(ty::APPLY_SETTINGS, &m, ty::SUCCESS)
+        })
+        .map(drop)
+    }
+
     /// Puts a test seed on the emulator (which starts without one).
     #[cfg(feature = "emulator")]
     pub fn load_test_seed(
@@ -297,7 +359,7 @@ impl Trezor {
             &store::Store(self.pairing.clone()),
             ui,
             self.hook(),
-            false,
+            None,
             None,
         )?;
         if c.device.features.initialized != Some(true) {
@@ -371,7 +433,7 @@ fn connect<'a>(
     pairings: &store::Store,
     ui: &'a dyn Ui,
     hook: Option<&thp::PairingHook>,
-    wallet: bool,
+    wallet: Option<thp::Open>,
     session_id: Option<&[u8]>,
 ) -> Result<Client<'a>, Error> {
     if link.kind() == link::Kind::Bluetooth {
@@ -412,7 +474,7 @@ fn connect<'a>(
         ty::FEATURES,
     )?;
     c.device = Device::from_features(features);
-    check_ready(&c.device, wallet)?;
+    check_ready(&c.device, wallet.is_some())?;
     // Newer models take the PIN on the device when the first request
     // needs the wallet; the Model One asks for it (see Client::call_raw).
     if c.device.features.unlocked == Some(false) && !c.device.model_one {
@@ -436,6 +498,10 @@ impl Driver for Trezor {
 
     fn old_firmware(&self) -> Option<OldFirmware> {
         self.old.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn uses_passphrase(&self) -> Option<bool> {
+        *self.passphrase.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn forget(&self, wallet: Fingerprint) {

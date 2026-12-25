@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bitcoin::bip32::Fingerprint;
 use gallium_hw::{Ask, Error, Prompt, Ui};
 use prost::Message;
 use trezor_thp::ChannelIO;
@@ -286,13 +287,24 @@ impl CredentialStore for &mut Lookup {
 /// code over the debug link.
 pub type PairingHook = Arc<Mutex<Option<(u16, [u8; 32])>>>;
 
+/// The wallet to open on a new channel.
+#[derive(Debug, Clone, Copy)]
+pub struct Open {
+    /// A session of the last channel that opened this wallet: tried first,
+    /// as the Trezor moves them to the new one.
+    pub moved: Option<(Fingerprint, u8)>,
+    /// The number of a new session.
+    pub free: u8,
+}
+
 /// Opens the channel on `link`, pairs if needed, and starts a session.
+/// Without `wallet` the device need not have a seed.
 pub fn open<'a>(
     link: Box<dyn Link>,
     pairings: &store::Store,
     ui: &'a dyn Ui,
     hook: Option<&PairingHook>,
-    wallet: bool,
+    wallet: Option<Open>,
 ) -> Result<Client<'a>, Error> {
     let config = blocking::Config {
         response_timeout: SLICE,
@@ -547,30 +559,59 @@ fn ready(client: &mut Client, limit: Duration, wallet: bool) -> Result<(), Error
     Ok(())
 }
 
-/// Reads the features (no seed needed) and opens a wallet session. Without `wallet`, a
+/// Reads the features (no seed needed) and opens a wallet session (then
+/// `Client::root` is set if it is the one moved here). Without `wallet`, a
 /// device with no seed stays in the seedless session.
-fn session(client: &mut Client, wallet: bool) -> Result<(), Error> {
+fn session(client: &mut Client, wallet: Option<Open>) -> Result<(), Error> {
     client.ui.step("Reading its firmware version");
-    ready(client, SILENCE, wallet)?;
+    ready(client, SILENCE, wallet.is_some())?;
     if client.device.features.initialized != Some(true) {
         return Ok(());
     }
     client.ui.step("Opening the wallet");
-    new_session(client, 1)
+    if let Some((want, n)) = wallet.and_then(|w| w.moved) {
+        channel(client).session = n;
+        match crate::btc::root_fingerprint(client, bitcoin::Network::Bitcoin) {
+            Ok(root) if root == want => {
+                client.root = Some(root);
+                return Ok(());
+            }
+            Err(e) if e == Error::Cancelled || e == crate::air::closed() => return Err(e),
+            // Not there any more: opened anew.
+            _ => {}
+        }
+    }
+    new_session(client, wallet.map_or(1, |w| w.free))
 }
 
 /// Opens a wallet as session `n` of the channel: with the passphrase typed
 /// on the Trezor if it uses one.
 pub fn new_session(client: &mut Client, n: u8) -> Result<(), Error> {
+    let passphrase = client.device.features.passphrase_protection;
     channel(client).session = n;
-    let on_device = client.device.features.passphrase_protection == Some(true);
-    client.call::<proto::Empty>(
-        ty::THP_CREATE_NEW_SESSION,
-        &proto::ThpCreateNewSession {
-            passphrase: None,
-            on_device: on_device.then_some(true),
-        },
-        ty::SUCCESS,
-    )?;
-    Ok(())
+    let mut create = |on_device: bool| {
+        client.call::<proto::Empty>(
+            ty::THP_CREATE_NEW_SESSION,
+            &proto::ThpCreateNewSession {
+                passphrase: None,
+                on_device: on_device.then_some(true),
+            },
+            ty::SUCCESS,
+        )?;
+        Ok::<_, Error>(())
+    };
+    if let Some(on) = passphrase {
+        return create(on);
+    }
+    // Locked, it does not say. Opening the standard wallet unlocks it; if
+    // it uses a passphrase, that wallet's session is replaced.
+    create(false)?;
+    client.learn_passphrase()?;
+    match client.device.features.passphrase_protection {
+        Some(true) => new_session(client, n),
+        Some(false) => Ok(()),
+        None => Err(Error::Device(
+            "the Trezor does not say whether it uses a passphrase: unlock it and try again".into(),
+        )),
+    }
 }

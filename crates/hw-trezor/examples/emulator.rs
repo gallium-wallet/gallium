@@ -95,6 +95,9 @@ static TYPING: AtomicUsize = AtomicUsize::new(0);
 /// PIN screens that were replaced by another while the user typed.
 static RESTARTED: AtomicUsize = AtomicUsize::new(0);
 
+/// Passphrases typed on the Safe 7 (always the same one).
+static TYPED: AtomicUsize = AtomicUsize::new(0);
+
 /// The digits of a PIN screen in their scrambled order: another one for
 /// every screen.
 fn digits(screen: &str) -> String {
@@ -375,6 +378,7 @@ fn main() {
         port: port.parse().unwrap(),
     });
     let radio = air.map(|a| Arc::new(a) as Arc<dyn Radio>);
+    let radio2 = radio.clone();
     let (trezor, hook) = Trezor::emulator(dir.join("trezor.json"), &addr, radio.clone());
     let model_one = model == "T1B1";
     let ui = TestUi {
@@ -456,6 +460,23 @@ fn main() {
                 continue;
             }
             pin_since = None;
+            // Its passphrase, typed there.
+            if ["PassphraseKeyboard", "StringKeyboard"]
+                .iter()
+                .any(|k| screen.contains(k))
+            {
+                println!("  passphrase typed");
+                TYPED.fetch_add(1, Ordering::Relaxed);
+                presser.send(
+                    ty::DEBUG_DECISION,
+                    &proto::DebugLinkDecision {
+                        button: None,
+                        swipe: None,
+                        input: Some("hidden".into()),
+                    },
+                );
+                continue;
+            }
             if pressing.load(Ordering::Relaxed) {
                 presser.send(
                     ty::DEBUG_DECISION,
@@ -600,6 +621,10 @@ fn main() {
     }
     multisig(&trezor, &ui);
     gallium_hw::testing::signing_test(&trezor, NET, &wanted, &ui);
+    if model == "T3W1" {
+        let again = || Trezor::emulator(dir.join("trezor.json"), &addr, radio2.clone()).0;
+        hidden(&trezor, &again, &ui, fp);
+    }
     let _ = std::fs::remove_dir_all(dir);
     match trezor.old_firmware() {
         Some(o) => println!("old firmware {}: {}", o.version, o.app),
@@ -715,7 +740,7 @@ fn bluetooth(trezor: &Trezor, ui: &TestUi, keys: &Keys) {
     let took = t.elapsed();
     println!("found its way back ({:.1}s)", took.as_secs_f32());
     assert_eq!(DEAF.load(Ordering::Relaxed), 0);
-    assert_eq!(resumed(), n, "a new channel");
+    assert_eq!(resumed(), n + 1, "its session moved to a new channel");
     assert!(took < Duration::from_secs(80), "{took:?}");
     assert_eq!(
         ui.codes_asked.load(Ordering::Relaxed),
@@ -783,6 +808,80 @@ fn locked(trezor: &Trezor, again: &Trezor, ui: &TestUi) {
     trezor.emulator_unplugged(false);
     assert!(bad.is_empty(), "{bad:#?}");
     println!("locked: the PIN typed slowly, once");
+}
+
+/// A Safe 7 with its passphrase on: typed on it, also when it was locked
+/// (it says that the passphrase is on only once unlocked), and never its
+/// standard wallet `a` without asking.
+fn hidden(trezor: &Trezor, again: &dyn Fn() -> Trezor, ui: &TestUi, a: Fingerprint) {
+    let wanted = [(ScriptType::P2wpkh, 0)];
+    let is = |fp| *ui.wallet.lock().unwrap() = fp;
+    let read = |t: &Trezor| t.accounts(NET, &wanted, ui).map(|a| a[0].key.fingerprint);
+    is(Some(a));
+    trezor.use_passphrase(ui, true).expect("passphrase on");
+    is(None);
+    let b = read(trezor).expect("hidden wallet");
+    assert_ne!(a, b, "a wallet of its own");
+    assert_eq!(TYPED.load(Ordering::Relaxed), 1, "typed on the Trezor");
+    is(Some(b));
+    assert_eq!(read(trezor), Ok(b));
+    assert_eq!(TYPED.load(Ordering::Relaxed), 1, "kept open");
+    println!("hidden wallet {b}, typed on the Trezor");
+    // (what, the driver, the wallet asked for, locked, no answer on the kept
+    // channel, passphrases typed)
+    let new = again();
+    let cases = [
+        (
+            "kept channel, locked, another wallet",
+            trezor,
+            None,
+            true,
+            false,
+            1,
+        ),
+        ("kept channel, locked", trezor, Some(b), true, false, 0),
+        ("no answer", trezor, Some(b), false, true, 0),
+        ("no answer, locked", trezor, Some(b), true, true, 0),
+        (
+            "no answer, the standard wallet",
+            trezor,
+            Some(a),
+            false,
+            true,
+            0,
+        ),
+        ("no answer, another wallet", trezor, None, false, true, 1),
+        ("new channel, locked", &new, Some(b), true, false, 1),
+        (
+            "new channel, locked, another wallet",
+            &again(),
+            None,
+            true,
+            false,
+            1,
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (what, t, want, lock, silent, typed) in cases {
+        println!("-- hidden: {what}");
+        is(Some(b));
+        read(trezor).expect("before");
+        if lock {
+            trezor.lock(ui).expect("locked");
+        }
+        is(want);
+        let n = TYPED.load(Ordering::Relaxed);
+        thp::UNANSWERED.store(usize::from(silent), Ordering::Relaxed);
+        let got = read(t);
+        thp::UNANSWERED.store(0, Ordering::Relaxed);
+        let n = TYPED.load(Ordering::Relaxed) - n;
+        println!("-- {got:?}, typed {n}");
+        if got != Ok(want.unwrap_or(b)) || n != typed {
+            bad.push(format!("{what}: {got:?}, typed {n}, not {typed}"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+    println!("hidden wallet: locked before, and on a new channel");
 }
 
 /// The standard wallet `a` (open already) and one with a passphrase: kept

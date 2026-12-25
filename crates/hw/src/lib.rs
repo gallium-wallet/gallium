@@ -231,6 +231,11 @@ pub trait Driver: Send + Sync {
     fn forget(&self, wallet: Fingerprint) {
         let _ = wallet;
     }
+    /// Whether the device last used asks for a passphrase, a wallet of its
+    /// own for each; `None`: the driver does not know.
+    fn uses_passphrase(&self) -> Option<bool> {
+        None
+    }
     /// The single-key accounts `wanted` (type, number) on `network`, with
     /// their origin (master fingerprint, path). Types the device does not
     /// do are left out.

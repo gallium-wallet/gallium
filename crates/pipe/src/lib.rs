@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 30;
 
 /// Where the app asks Tangem for a card's certificates
 /// ([`Request::TangemCard`]): `GET https://TANGEM_HOST TANGEM_PATH` with
@@ -670,6 +670,10 @@ pub enum Response {
         /// made from it has only that one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         electrum: Option<String>,
+        /// Whether the hardware wallet asks for a passphrase, each opening
+        /// a wallet of its own (none: not known, or no device).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asks_passphrase: Option<bool>,
     },
     /// The accounts asked for with [`Request::ReadAccounts`]; a hardware
     /// wallet leaves out the types it does not do.

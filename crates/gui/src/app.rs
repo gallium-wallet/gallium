@@ -2089,16 +2089,22 @@ impl App {
                     passphrase,
                     accounts,
                     electrum,
+                    asks_passphrase,
                 },
-            ) => self.wizard_seed_ready(
-                typed,
-                chain,
-                seed,
-                &fingerprint,
-                passphrase,
-                accounts,
-                electrum.as_deref(),
-            ),
+            ) => {
+                if let Some(d) = &self.wizard {
+                    d.set_device_passphrase(asks_passphrase.map_or(0, |on| 1 + i32::from(on)));
+                }
+                self.wizard_seed_ready(
+                    typed,
+                    chain,
+                    seed,
+                    &fingerprint,
+                    passphrase,
+                    accounts,
+                    electrum.as_deref(),
+                )
+            }
             (Purpose::MoreAccounts { seed, asked, every }, Response::Accounts { accounts }) => {
                 self.more_accounts(seed, &asked, every, accounts)
             }
@@ -5371,6 +5377,7 @@ impl App {
         if let Some(d) = &self.wizard {
             d.set_electrum_seed(false);
             d.set_more_accounts(false);
+            d.set_device_passphrase(0);
         }
         self.found.clear();
         self.lookup_rx = None;
@@ -8207,7 +8214,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 35] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 36] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -8216,6 +8223,7 @@ impl App {
         ("new-3-seed", false, 0, 2),
         ("new-hw-2-details", false, 3, 1),
         ("new-hw-3-connect", false, 3, 2),
+        ("new-hw-3-read", false, 3, 2),
         ("new-hw-4-accounts", false, 2, 3),
         ("new-hw-passport", false, 5, 2),
         ("import-1-start", true, 0, 0),
@@ -8340,6 +8348,12 @@ impl App {
             }
             // As on macOS.
             "new-hw-3-connect" => d.set_bluetooth(true),
+            "new-hw-3-read" => {
+                d.set_bluetooth(true);
+                d.set_seed_ok(true);
+                d.set_seed_status("Read from Trezor · fingerprint 73c5da0a · 15 accounts".into());
+                d.set_device_passphrase(2);
+            }
             "import-brain" => d.set_brain_understood(true),
             "new-ms-keys" | "new-ms-finish" => {
                 d.set_name("Family vault".into());

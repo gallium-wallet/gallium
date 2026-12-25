@@ -10,13 +10,6 @@ here.
 
 The fixes are in; left: run the app on Windows.
 
-## Trezor hidden wallets (agreed 2026-12-25)
-
-- **A locked Safe 7 with its passphrase on** opens its standard wallet
-  without asking: it says whether the passphrase is on only once unlocked.
-- **The wizard says it**: passphrase off (this is the standard wallet, and
-  how to turn it on), or on (which wallet this is, and how to open another).
-
 ## Bluetooth hardware wallets (agreed 2026-12-24)
 
 The Trezor Safe 7 over Bluetooth, on macOS first. A program of its own,

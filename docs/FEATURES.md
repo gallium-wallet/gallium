@@ -683,7 +683,13 @@ Trezor's protobuf messages (`proto.rs`, prost), not `trezor-client`.
   password page. A session is kept for each wallet, by master fingerprint
   (v1 `session_id`; THP a session number in the one channel, resumed on
   reconnect), so several wallets of one Trezor (standard and with
-  passphrases) are open at once and each passphrase is asked once. A
+  passphrases) are open at once and each passphrase is asked once. When a
+  Safe 7 does not answer on the kept channel, a new one is made and the
+  sessions it moved there are used again, each once the wallet it opens
+  was checked. A locked Trezor does not say whether its passphrase is on:
+  it is asked again once unlocked. After reading, the wizard says whether
+  the passphrase is off (this is the standard wallet; how to turn it on)
+  or on (how to open another wallet). A
   passphrase that opens another wallet than the one the call is for is
   refused and asked again. Reading a new wallet or multisig key always
   opens a new session. Closing the last Gallium wallet that uses a session

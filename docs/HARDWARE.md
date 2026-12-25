@@ -11,6 +11,7 @@ messages.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (7126ec7), its passphrase turned on: a new wallet read with an empty passphrase; then five more accounts: the passphrase asked again although the wallet was open, another one entered and refused as another wallet's | refusal works; **asked once too often** |
 | 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (7126ec7): the wizard's button for five more accounts of each type: the Trezor connected again, more accounts loaded | works |
 | 2026-12-25 | Trezor (model not said) | Gallium (c2da75f), macOS: connected with the wizard's "Read via USB" / "Read via Bluetooth" buttons | works |
 | 2026-12-19 | Trezor Model One | everything; passphrase asked once | works |

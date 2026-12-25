@@ -31,6 +31,7 @@ pub mod ty {
     pub const ADDRESS: u16 = 30;
     pub const SIGN_MESSAGE: u16 = 38;
     pub const MESSAGE_SIGNATURE: u16 = 40;
+    pub const APPLY_SETTINGS: u16 = 25;
     pub const PASSPHRASE_REQUEST: u16 = 41;
     pub const PASSPHRASE_ACK: u16 = 42;
     pub const GET_FEATURES: u16 = 55;
@@ -549,6 +550,12 @@ pub struct LoadDevice {
     pub passphrase_protection: Option<bool>,
     #[prost(string, optional, tag = "6")]
     pub label: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ApplySettings {
+    #[prost(bool, optional, tag = "3")]
+    pub use_passphrase: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Message)]

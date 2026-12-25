@@ -81,6 +81,10 @@ pub struct Kept {
     pub v1: Vec<(Fingerprint, Vec<u8>)>,
     /// THP session numbers, which live in `channel`.
     pub thp: Vec<(Fingerprint, u8)>,
+    /// The same of a channel that was given up: the Trezor moves them to
+    /// this computer's next one, unless it was turned off meanwhile. Each
+    /// is good only once the wallet it opens was checked.
+    pub moved: Vec<(Fingerprint, u8)>,
     pub channel: Option<(Box<thp::Channel>, Device)>,
 }
 
@@ -88,12 +92,21 @@ impl Kept {
     pub fn forget(&mut self, wallet: Fingerprint) {
         self.v1.retain(|(f, _)| *f != wallet);
         self.thp.retain(|(f, _)| *f != wallet);
+        self.moved.retain(|(f, _)| *f != wallet);
+    }
+
+    /// The channel is given up: its sessions may be on the next one.
+    pub fn channel_lost(&mut self) {
+        for (f, n) in std::mem::take(&mut self.thp) {
+            self.moved.retain(|(o, m)| *o != f && *m != n);
+            self.moved.push((f, n));
+        }
     }
 
     /// A THP session number no kept wallet has.
     pub fn free_session(&self) -> u8 {
         (1..=u8::MAX)
-            .find(|n| self.thp.iter().all(|(_, s)| s != n))
+            .find(|n| self.thp.iter().chain(&self.moved).all(|(_, s)| s != n))
             .unwrap_or(1)
     }
 }
@@ -211,6 +224,16 @@ impl<'a> Client<'a> {
             )));
         }
         decode(&data)
+    }
+
+    /// Asks an unlocked device whether it uses a passphrase, unless it said
+    /// so already: a locked one keeps it to itself.
+    pub fn learn_passphrase(&mut self) -> Result<(), Error> {
+        if self.device.features.passphrase_protection.is_none() {
+            let f: proto::Features = self.call(ty::GET_FEATURES, &proto::Empty {}, ty::FEATURES)?;
+            self.device.features.passphrase_protection = f.passphrase_protection;
+        }
+        Ok(())
     }
 
     /// Sends a message and returns the first answer that is not a request
@@ -358,6 +381,7 @@ mod tests {
         let mut k = Kept {
             v1: vec![(a, vec![1]), (b, vec![2])],
             thp: vec![(a, 1), (b, 2)],
+            moved: Vec::new(),
             channel: None,
         };
         assert_eq!(k.free_session(), 3);
@@ -365,6 +389,18 @@ mod tests {
         assert_eq!(k.v1, [(b, vec![2])]);
         assert_eq!(k.thp, [(b, 2)]);
         assert_eq!(k.free_session(), 1);
+        // The channel lost: still known, its number not given again.
+        k.thp.push((a, 1));
+        k.channel_lost();
+        assert!(k.thp.is_empty());
+        assert_eq!(k.moved, [(b, 2), (a, 1)]);
+        assert_eq!(k.free_session(), 3);
+        // Another wallet under a number since: the old one is gone.
+        k.thp.push((b, 1));
+        k.channel_lost();
+        assert_eq!(k.moved, [(b, 1)]);
+        k.forget(b);
+        assert!(k.moved.is_empty());
     }
 
     #[test]

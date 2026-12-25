@@ -576,6 +576,8 @@ export component WalletWizard inherits Window {
     callback ms-paste(string);
     callback copy-descriptor();
     callback toggle-account(int);
+    // The Trezor read: 0 not known, 1 its passphrase is off, 2 on.
+    in property <int> device-passphrase;
     // Whether the next accounts can be read and looked up too.
     in property <bool> more-accounts;
     callback read-more-accounts();
@@ -1437,6 +1439,14 @@ export component WalletWizard inherits Window {
                         howto: (root.bluetooth ? "Any model connects with its USB cable, a Safe 7 over Bluetooth too: choose below, then pick yours on the signer. Close Trezor Suite, which would hold it." : "Connect it with the USB cable (close Trezor Suite, which would hold it).") + " Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN.";
                         status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
                         extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
+                    }
+                    if root.seed-ok && root.device-passphrase == 1: Note {
+                        title: "This is the Trezor's standard wallet";
+                        text: "Its passphrase is turned off. For a hidden wallet, turn Passphrase on in Trezor Suite, close Suite and read the Trezor again below: it then asks for the passphrase.";
+                    }
+                    if root.seed-ok && root.device-passphrase == 2: Note {
+                        title: "This is the wallet of the passphrase you entered";
+                        text: "Without one it is the standard wallet. For another wallet, read the Trezor again below and enter another passphrase. Every passphrase opens a wallet, a mistyped one too: compare the fingerprint above with the one you know, and keep a new passphrase safe, as its coins are lost without it.";
                     }
                     HorizontalLayout {
                         alignment: start;

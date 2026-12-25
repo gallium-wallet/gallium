@@ -49,19 +49,7 @@ Steps:
 5. Done (2026-12-24): packaged as `Helpers/Gallium Bluetooth.app`, signed
    without entitlements, with an icon of its own. Still to be checked: that
    Bluetooth works without an entitlement when signed with Developer ID.
-6. The author's Safe 7: pair, reconnect, receive and spend, before a
-   release.
-   First run 2026-12-24 (`HARDWARE.md`): works, but the first try after a
-   new pairing with the Mac got stuck. Since then a connection that stays
-   silent is made anew (tried with the emulator; the cause on the device is
-   not known). Second run the same day: receiving and spending work, but
-   the PIN screen started over while typing. Third run 2026-12-25: it
-   still does when opened before the call, and the signer sometimes stays
-   on "unlock" (the Trezor acknowledged its question and never answered).
-   Fourth run the same day (2.12.5, then 2.13.2): worse, as every question
-   the signer repeated closed the PIN screen, and repeating did not get an
-   answer. Since then it asks once, sends nothing while the PIN is typed,
-   and makes a new channel after 2 seconds without an answer. To be run
-   again.
+6. Done (2026-12-25): the author's Safe 7 paired, reconnected, received,
+   spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.

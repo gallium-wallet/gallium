@@ -52,5 +52,10 @@ fuzz_target!(|data: &[u8]| {
         let _ = p.extract_tx_unchecked_fee_rate();
     }
     let mut other = psbt.clone();
-    let _ = other.combine(psbt);
+    let _ = other.combine(psbt.clone());
+    // Merged as the app does: what is complete then verifies.
+    let mut mine = psbt.clone();
+    if device::merge(&mut mine, psbt).is_ok() {
+        assert!(device::merge(&mut mine.clone(), mine).is_ok_and(|m| m.bad.is_empty()));
+    }
 });

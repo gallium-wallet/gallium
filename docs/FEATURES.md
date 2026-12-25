@@ -483,7 +483,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Passport included, a key file here) and must match at its own path.
 - **Signing**: the signer adds a signature per key it holds and finalizes
   once there are enough; change is ours only if the wallet's own policy
-  derives it; inputs are checked in CHECKMULTISIG order. The descriptor is
+  derives it; inputs are checked in CHECKMULTISIG order. A signature from
+  a cosigner's PSBT that does not verify is left out and its input named;
+  the good ones are kept (`core::device::merge`). The descriptor is
   shown at the end of the wizard and in Information. A multisig key can be
   copied to send to a cosigner.
 - **On hardware wallets** (pipe 11): driver calls `key`, `sign_multisig`,
@@ -528,7 +530,7 @@ bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
 anchor; a TAPSIGNER and a Tangem card have none (`core::types::has_screen`), so their wallets
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
-is checked against the PSBT's own sighash (`gallium_hw::check_signatures`)
+is checked against the PSBT's own sighash (`core::device::check_signatures`)
 for exactly the reviewed transaction before it is kept. Only signatures
 covering the whole transaction are asked for or kept (sighash type `ALL`,
 taproot's `DEFAULT`): a PSBT asking for another is refused before the

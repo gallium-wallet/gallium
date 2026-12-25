@@ -1307,6 +1307,7 @@ fn multisig_spend_with_partial_signatures() {
         crate::device::sign(&mut other, &b, w.network()).unwrap();
         // B alone has two keys: already complete.
         assert!(other.inputs[0].final_script_witness.is_some());
+        bad_cosigner_signatures(&psbt, &draft.psbt, &b, w.network());
         psbt.combine(other).unwrap();
         assert!(crate::device::finalize(&mut psbt));
         let tx = w.finish_signed(&draft, psbt).unwrap();
@@ -2075,5 +2076,144 @@ fn change_no_wallet_finds_is_not_change() {
         assert!(o.ours.is_none() && !o.change);
         assert_eq!(o.stray.as_deref(), Some(format!("m/{path}").as_str()));
         assert_eq!(r.sending(), 10_000 + o.amount);
+    }
+}
+
+/// `psbt` holds one good signature of two; `b` has the other two keys.
+/// What does not verify is left out, the rest kept.
+fn bad_cosigner_signatures(
+    psbt: &bitcoin::Psbt,
+    fresh: &bitcoin::Psbt,
+    b: &crate::secrets::Secrets,
+    net: bitcoin::Network,
+) {
+    use crate::device::{Merged, finalize, merge, sign};
+    // B's signatures for a transaction paying another amount.
+    let mut lie = fresh.clone();
+    lie.unsigned_tx.output[0].value -= Amount::from_sat(1);
+    sign(&mut lie, b, net).unwrap();
+    let final_lie = lie.inputs[0].clone();
+    let sigs: Vec<_> = final_lie
+        .final_script_witness
+        .as_ref()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .take(2)
+        .map(|s| bitcoin::ecdsa::Signature::from_slice(s).unwrap())
+        .collect();
+    let (_, keys) =
+        crate::multisig::parse_script(fresh.inputs[0].witness_script.as_ref().unwrap()).unwrap();
+    let good = *psbt.inputs[0].partial_sigs.keys().next().unwrap();
+    let theirs: Vec<_> = keys.iter().filter(|k| **k != good).collect();
+
+    // One bad signature: with the good one it would have been enough. Also
+    // under the key that has signed already: its good one stays.
+    for key in [*theirs[0], good] {
+        let mut other = fresh.clone();
+        other.inputs[0].partial_sigs.insert(key, sigs[0]);
+        let mut p = psbt.clone();
+        let mut packed = p.clone();
+        packed.combine(other.clone()).unwrap();
+        if key != good {
+            assert!(!finalize(&mut packed), "never finalized");
+            // Nor by a signer that adds one of its own.
+            sign(&mut packed, b, net).unwrap();
+        }
+        let bad = vec![0];
+        assert_eq!(
+            merge(&mut p, other).unwrap(),
+            Merged {
+                complete: false,
+                bad
+            }
+        );
+        assert_eq!(p.inputs[0].partial_sigs, psbt.inputs[0].partial_sigs);
+        // Then the good ones complete it.
+        let mut signed = fresh.clone();
+        sign(&mut signed, b, net).unwrap();
+        let done = Merged {
+            complete: true,
+            bad: vec![],
+        };
+        assert_eq!(merge(&mut p, signed).unwrap(), done);
+    }
+    // A finished input that is not validly signed.
+    let mut other = fresh.clone();
+    other.inputs[0].final_script_witness = final_lie.final_script_witness.clone();
+    other.inputs[0].final_script_sig = final_lie.final_script_sig.clone();
+    // And told that it spends another amount.
+    other.inputs[0].witness_utxo = None;
+    let mut p = psbt.clone();
+    let m = merge(&mut p, other).unwrap();
+    assert_eq!(
+        m,
+        Merged {
+            complete: false,
+            bad: vec![0]
+        }
+    );
+    assert!(p.inputs[0].final_script_witness.is_none());
+    // Another transaction is no copy of this one.
+    assert!(merge(&mut p, lie).is_err());
+}
+
+/// Single keys: a finished input is taken only if it verifies.
+#[test]
+fn finished_inputs_are_verified() {
+    use crate::device::{Merged, finalize, merge, sign};
+    let mut w = test_wallet();
+    for (n, st) in [
+        ScriptType::P2pkh,
+        ScriptType::P2shP2wpkh,
+        ScriptType::P2wpkh,
+        ScriptType::P2tr,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let spk = w.addr(first_receive(&w, st)).spk.clone();
+        let op = fund(&mut w, &spk, 100_000, 60 + n as u8);
+        let d = w
+            .build(&SendRequest {
+                compartment: DEFAULT_COMPARTMENT,
+                coins: CoinChoice::Manual(vec![op]),
+                recipients: vec![Recipient {
+                    address: w.addr(first_receive(&w, ScriptType::P2pkh)).address.clone(),
+                    amount: Some(Amount::from_sat(20_000)),
+                }],
+                fee_rate: 2.0,
+                rbf: true,
+                allow_mixing: false,
+                policy: Default::default(),
+            })
+            .unwrap();
+        let mut good = d.psbt.clone();
+        sign(&mut good, &sec(), w.network()).unwrap();
+        let mut p = d.psbt.clone();
+        let done = Merged {
+            complete: true,
+            bad: vec![],
+        };
+        assert_eq!(merge(&mut p, good).unwrap(), done, "{}", st.short());
+
+        let mut lie = d.psbt.clone();
+        lie.unsigned_tx.output[0].value -= Amount::from_sat(1);
+        sign(&mut lie, &sec(), w.network()).unwrap();
+        let mut other = d.psbt.clone();
+        other.inputs = lie.inputs.clone();
+        let mut p = d.psbt.clone();
+        let left_out = Merged {
+            complete: false,
+            bad: vec![0],
+        };
+        assert_eq!(merge(&mut p, other).unwrap(), left_out, "{}", st.short());
+        if st == ScriptType::P2tr {
+            let mut p = d.psbt.clone();
+            let witness = lie.inputs[0].final_script_witness.as_ref().unwrap();
+            let sig = bitcoin::taproot::Signature::from_slice(&witness[0]).unwrap();
+            p.inputs[0].tap_key_sig = Some(sig);
+            assert!(!finalize(&mut p));
+        }
     }
 }

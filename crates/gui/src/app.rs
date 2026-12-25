@@ -614,6 +614,18 @@ fn wallet_key_files(w: &Wallet) -> Vec<String> {
     out
 }
 
+/// Said when signatures that do not verify were left out, by input.
+fn bad_signatures(inputs: &[usize]) -> String {
+    if inputs.is_empty() {
+        return String::new();
+    }
+    let n: Vec<String> = inputs.iter().map(|i| (i + 1).to_string()).collect();
+    format!(
+        "A signature for input {} is not valid and was left out: ask its signer to sign again. The others are kept.",
+        n.join(", ")
+    )
+}
+
 /// A transaction as pasted: a PSBT (base64 or hex), or a raw transaction
 /// (hex), unsigned or signed (its signatures become the PSBT's final ones).
 fn parse_tx_text(text: &str) -> Result<bitcoin::Psbt, String> {
@@ -3751,18 +3763,21 @@ impl App {
                 return;
             }
         };
-        if other.unsigned_tx != r.draft.psbt.unsigned_tx {
-            r.dialog
-                .set_error("This PSBT is for another transaction.".into());
-            return;
-        }
         let mut merged = r.psbt.clone();
-        if let Err(e) = merged.combine(other) {
-            r.dialog
-                .set_error(format!("Could not combine the signatures: {e}").into());
-            return;
-        }
-        let complete = gallium_core::device::finalize(&mut merged);
+        let done = match gallium_core::device::merge(&mut merged, other) {
+            Ok(m) => m,
+            Err(gallium_core::device::DeviceError::NotSameTransaction) => {
+                r.dialog
+                    .set_error("This PSBT is for another transaction.".into());
+                return;
+            }
+            Err(e) => {
+                r.dialog.set_error(e.to_string().into());
+                return;
+            }
+        };
+        let complete = done.complete;
+        let problem = bad_signatures(&done.bad);
         r.psbt = merged.clone();
         // A signing call that came back: on to the next signer here.
         let auto = match r.pending.take() {
@@ -3776,6 +3791,7 @@ impl App {
         self.review_devices();
         if auto
             && !complete
+            && problem.is_empty()
             && let Some(r) = &self.review
             && r.next.is_some()
         {
@@ -3789,7 +3805,7 @@ impl App {
             return;
         };
         if !complete {
-            r.dialog.set_error("".into());
+            r.dialog.set_error(problem.into());
             r.dialog.set_progress(signatures_left(&merged).into());
             return;
         }

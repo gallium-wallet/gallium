@@ -25,11 +25,11 @@ use bitcoin::hashes::Hash;
 use bitcoin::key::TapTweak;
 use bitcoin::psbt::{Input, Psbt};
 use bitcoin::script::{Builder, PushBytesBuf};
-use bitcoin::secp256k1::{All, Keypair, Message, Secp256k1};
+use bitcoin::secp256k1::{All, Keypair, Message, Secp256k1, Verification};
 use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
 use bitcoin::{
     Address, CompressedPublicKey, Network, OutPoint, PrivateKey, PublicKey, ScriptBuf, Transaction,
-    TxOut, Witness, ecdsa, taproot,
+    TxOut, Witness, XOnlyPublicKey, ecdsa, taproot,
 };
 
 use crate::multisig;
@@ -56,6 +56,8 @@ pub enum DeviceError {
     Sign(usize, String),
     #[error("the signed transaction is not the one that was reviewed")]
     NotSameTransaction,
+    #[error("could not combine the signatures: {0}")]
+    Combine(String),
 }
 
 #[derive(Clone, Debug)]
@@ -721,7 +723,10 @@ pub fn sign(psbt: &mut Psbt, s: &Secrets, net: Network) -> Result<usize, DeviceE
             if added > 0 {
                 signed += 1;
             }
-            finalize_input(&mut psbt.inputs[i], &prev.script_pubkey);
+            // Another cosigner's bad signature is never packed in.
+            if partial_sigs_ok(&secp, &mut cache, i, prev, &psbt.inputs[i]) {
+                finalize_input(&mut psbt.inputs[i], &prev.script_pubkey);
+            }
             continue;
         }
         let Some((mut sk, st, _)) = key_for(
@@ -787,32 +792,295 @@ fn signature_count(i: &Input) -> usize {
         + usize::from(i.final_script_witness.is_some() || i.final_script_sig.is_some())
 }
 
-/// Finalizes every input that has enough signatures (multisig partial
-/// signatures, or single-key ones from another signer). Returns whether
-/// every input is final. Needs no secrets: the main app runs it after
-/// combining signatures.
-pub fn finalize(psbt: &mut Psbt) -> bool {
-    let spks: Vec<Option<ScriptBuf>> = (0..psbt.inputs.len())
-        .map(|i| {
-            let input = &psbt.inputs[i];
-            input
-                .witness_utxo
-                .as_ref()
-                .map(|w| w.script_pubkey.clone())
-                .or_else(|| {
-                    let op = psbt.unsigned_tx.input[i].previous_output;
-                    input
-                        .non_witness_utxo
-                        .as_ref()
-                        .and_then(|t| t.output.get(op.vout as usize))
-                        .map(|o| o.script_pubkey.clone())
-                })
+/// The output input `i` spends, as the PSBT says it.
+fn spent(psbt: &Psbt, i: usize) -> Option<TxOut> {
+    let input = psbt.inputs.get(i)?;
+    input.witness_utxo.clone().or_else(|| {
+        let op = psbt.unsigned_tx.input.get(i)?.previous_output;
+        let parent = input.non_witness_utxo.as_ref()?;
+        parent.output.get(op.vout as usize).cloned()
+    })
+}
+
+/// Whether `sig` is `pk`'s valid signature for input `i`, covering the
+/// whole transaction (`ALL`). `None`: a kind of input not known here,
+/// which [`finalize_input`] leaves alone too.
+fn partial_sig_ok<C: Verification>(
+    secp: &Secp256k1<C>,
+    cache: &mut SighashCache<&Transaction>,
+    i: usize,
+    spent: &TxOut,
+    input: &Input,
+    (pk, sig): (&PublicKey, &ecdsa::Signature),
+) -> Option<bool> {
+    if sig.sighash_type != EcdsaSighashType::All {
+        return Some(false);
+    }
+    let spk = &spent.script_pubkey;
+    let nested = |inner: &ScriptBuf| *spk == ScriptBuf::new_p2sh(&inner.script_hash());
+    let ws = input.witness_script.as_ref().filter(|ws| {
+        let wsh = ScriptBuf::new_p2wsh(&ws.wscript_hash());
+        *spk == wsh || nested(&wsh)
+    });
+    let wpkh = if spk.is_p2wpkh() {
+        Some(spk.clone())
+    } else {
+        CompressedPublicKey::try_from(*pk)
+            .ok()
+            .map(|c| ScriptBuf::new_p2wpkh(&c.wpubkey_hash()))
+            .into_iter()
+            .chain(input.redeem_script.clone().filter(|r| r.is_p2wpkh()))
+            .find(nested)
+    };
+    let all = EcdsaSighashType::All;
+    let hash = if let Some(ws) = ws {
+        let h = cache.p2wsh_signature_hash(i, ws, spent.value, all).ok();
+        h.map(|h| h.to_byte_array())
+    } else if let Some(wpkh) = wpkh {
+        let h = cache.p2wpkh_signature_hash(i, &wpkh, spent.value, all);
+        h.ok().map(|h| h.to_byte_array())
+    } else if spk.is_p2pkh() {
+        let h = cache.legacy_signature_hash(i, spk, all.to_u32()).ok();
+        h.map(|h| h.to_byte_array())
+    } else {
+        return None;
+    };
+    Some(hash.is_some_and(|h| {
+        secp.verify_ecdsa(&Message::from_digest(h), &sig.signature, &pk.inner)
+            .is_ok()
+    }))
+}
+
+fn partial_sigs_ok<C: Verification>(
+    secp: &Secp256k1<C>,
+    cache: &mut SighashCache<&Transaction>,
+    i: usize,
+    spent: &TxOut,
+    input: &Input,
+) -> bool {
+    input
+        .partial_sigs
+        .iter()
+        .all(|s| partial_sig_ok(secp, cache, i, spent, input, s) != Some(false))
+}
+
+/// Whether a taproot input's key-path signature is valid and covers the
+/// whole transaction (`DEFAULT` or `ALL`). `all`: what every input spends.
+fn tap_sig_ok<C: Verification>(
+    secp: &Secp256k1<C>,
+    cache: &mut SighashCache<&Transaction>,
+    i: usize,
+    all: Option<&[TxOut]>,
+    sig: &taproot::Signature,
+) -> bool {
+    if !matches!(
+        sig.sighash_type,
+        TapSighashType::Default | TapSighashType::All
+    ) {
+        return false;
+    }
+    let Some((all, spk)) = all.and_then(|a| Some((a, &a.get(i)?.script_pubkey))) else {
+        return false;
+    };
+    // The output key is in the script itself: OP_1 <32 bytes>.
+    let key = spk
+        .is_p2tr()
+        .then(|| XOnlyPublicKey::from_slice(&spk.as_bytes()[2..]).ok());
+    let Some(key) = key.flatten() else {
+        return false;
+    };
+    cache
+        .taproot_key_spend_signature_hash(i, &Prevouts::All(all), sig.sighash_type)
+        .is_ok_and(|h| {
+            let msg = Message::from_digest(h.to_byte_array());
+            secp.verify_schnorr(&sig.signature, &msg, &key).is_ok()
         })
-        .collect();
+}
+
+/// Checks every signature in the PSBT (ECDSA in `partial_sigs` for
+/// P2PKH, P2WPKH, P2SH-P2WPKH and multisig P2WSH / P2SH-P2WSH inputs,
+/// taproot key-path in `tap_key_sig`) against the PSBT's own transaction,
+/// so a device cannot slip in a signature for anything else, and that it
+/// covers all of it (`ALL`, or taproot's `DEFAULT`): any other sighash type
+/// would let the outputs or inputs change after the review. Inputs of other
+/// kinds are left to the finalizer. The index of the first bad input on
+/// failure.
+pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
+    let secp = Secp256k1::verification_only();
+    let utxos: Vec<Option<TxOut>> = (0..psbt.inputs.len()).map(|i| spent(psbt, i)).collect();
+    let all: Option<Vec<TxOut>> = utxos.iter().cloned().collect();
+    let mut cache = SighashCache::new(&psbt.unsigned_tx);
+    for (i, (input, utxo)) in psbt.inputs.iter().zip(&utxos).enumerate() {
+        let ok = match utxo {
+            Some(u) => partial_sigs_ok(&secp, &mut cache, i, u, input),
+            None => input.partial_sigs.is_empty(),
+        };
+        let tap = input
+            .tap_key_sig
+            .is_none_or(|s| tap_sig_ok(&secp, &mut cache, i, all.as_deref(), &s));
+        if !ok || !tap {
+            return Err(i);
+        }
+    }
+    Ok(())
+}
+
+/// Whether input `i` of `tx`, with its final script and witness in it, is
+/// validly signed; true too where that cannot be told (a script of a kind
+/// not known here, or an output not known).
+fn final_ok<C: Verification>(
+    secp: &Secp256k1<C>,
+    tx: &Transaction,
+    i: usize,
+    utxos: &[Option<TxOut>],
+) -> bool {
+    use crate::verify::{InputError, verify_input};
+    let Some(Some(utxo)) = utxos.get(i) else {
+        return true;
+    };
+    let spk = &utxo.script_pubkey;
+    let witness = &tx.input[i].witness;
+    // The witness script, if it is the one the output commits to.
+    let ws = witness.last().map(|w| ScriptBuf::from_bytes(w.to_vec()));
+    let ws = ws.filter(|ws| {
+        let wsh = ScriptBuf::new_p2wsh(&ws.wscript_hash());
+        *spk == wsh || *spk == ScriptBuf::new_p2sh(&wsh.script_hash())
+    });
+    let st = if spk.is_p2pkh() {
+        ScriptType::P2pkh
+    } else if spk.is_p2wpkh() {
+        ScriptType::P2wpkh
+    } else if spk.is_p2tr() {
+        if witness.len() > 1 {
+            // An annex or a script path.
+            return true;
+        }
+        ScriptType::P2tr
+    } else if let Some(ws) = &ws {
+        if multisig::parse_script(ws).is_none() {
+            return true;
+        }
+        if spk.is_p2wsh() {
+            ScriptType::P2wshMulti
+        } else {
+            ScriptType::P2shP2wshMulti
+        }
+    } else if spk.is_p2wsh() {
+        return false;
+    } else if spk.is_p2sh() && !witness.is_empty() {
+        ScriptType::P2shP2wpkh
+    } else {
+        return true;
+    };
+    matches!(
+        verify_input(secp, tx, i, utxos, st, None),
+        Ok(()) | Err(InputError::MissingPrevouts)
+    )
+}
+
+/// Takes every signature out of `psbt` that does not verify. The inputs
+/// that had one.
+fn drop_bad(psbt: &mut Psbt) -> Vec<usize> {
+    let secp = Secp256k1::verification_only();
+    let utxos: Vec<Option<TxOut>> = (0..psbt.inputs.len()).map(|i| spent(psbt, i)).collect();
+    let all: Option<Vec<TxOut>> = utxos.iter().cloned().collect();
+    let unsigned = &psbt.unsigned_tx;
+    let mut cache = SighashCache::new(unsigned);
+    let mut tx = unsigned.clone();
+    let mut bad = Vec::new();
+    for (i, input) in psbt.inputs.iter_mut().enumerate() {
+        let before = signature_count(input);
+        if let Some(utxo) = &utxos[i] {
+            let sigs: Vec<_> = input
+                .partial_sigs
+                .iter()
+                .filter(|s| partial_sig_ok(&secp, &mut cache, i, utxo, input, *s) == Some(false))
+                .map(|(pk, _)| *pk)
+                .collect();
+            for pk in sigs {
+                input.partial_sigs.remove(&pk);
+            }
+            // Without every output spent it cannot be checked, or used.
+            input.tap_key_sig = input
+                .tap_key_sig
+                .filter(|s| all.is_none() || tap_sig_ok(&secp, &mut cache, i, all.as_deref(), s));
+        }
+        if input.final_script_sig.is_some() || input.final_script_witness.is_some() {
+            tx.input[i].script_sig = input.final_script_sig.clone().unwrap_or_default();
+            tx.input[i].witness = input.final_script_witness.clone().unwrap_or_default();
+            if !final_ok(&secp, &tx, i, &utxos) {
+                input.final_script_sig = None;
+                input.final_script_witness = None;
+            }
+        }
+        if signature_count(input) < before {
+            bad.push(i);
+        }
+    }
+    bad
+}
+
+/// What [`merge`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Merged {
+    /// Every input is final.
+    pub complete: bool,
+    /// The inputs that came with a signature that does not verify; it was
+    /// left out, and the good ones kept.
+    pub bad: Vec<usize>,
+}
+
+/// Adds the signatures of `other` (another signer's copy of the same
+/// transaction, from anywhere) to `psbt` and finalizes what has enough of
+/// them. Nothing is taken unverified, and what an input spends is `psbt`'s
+/// word where it has one.
+pub fn merge(psbt: &mut Psbt, mut other: Psbt) -> Result<Merged, DeviceError> {
+    if other.unsigned_tx != psbt.unsigned_tx || other.inputs.len() != psbt.inputs.len() {
+        return Err(DeviceError::NotSameTransaction);
+    }
+    for (mine, theirs) in psbt.inputs.iter().zip(&mut other.inputs) {
+        if mine.witness_utxo.is_some() || mine.non_witness_utxo.is_some() {
+            theirs.witness_utxo = mine.witness_utxo.clone();
+            theirs.non_witness_utxo = mine.non_witness_utxo.clone();
+        }
+        if mine.witness_script.is_some() {
+            theirs.witness_script = mine.witness_script.clone();
+        }
+        if mine.redeem_script.is_some() {
+            theirs.redeem_script = mine.redeem_script.clone();
+        }
+    }
+    let mut bad = drop_bad(&mut other);
+    bad.extend(drop_bad(psbt));
+    bad.sort_unstable();
+    bad.dedup();
+    let mut merged = psbt.clone();
+    merged
+        .combine(other)
+        .map_err(|e| DeviceError::Combine(e.to_string()))?;
+    let complete = finalize(&mut merged);
+    *psbt = merged;
+    Ok(Merged { complete, bad })
+}
+
+/// Finalizes every input that has enough signatures (multisig partial
+/// signatures, or single-key ones from another signer) and none that does
+/// not verify. Returns whether every input is final. Needs no secrets: the
+/// main app runs it after combining signatures.
+pub fn finalize(psbt: &mut Psbt) -> bool {
+    let secp = Secp256k1::verification_only();
+    let utxos: Vec<Option<TxOut>> = (0..psbt.inputs.len()).map(|i| spent(psbt, i)).collect();
+    let all_utxos: Option<Vec<TxOut>> = utxos.iter().cloned().collect();
+    let mut cache = SighashCache::new(&psbt.unsigned_tx);
     let mut all = true;
-    for (input, spk) in psbt.inputs.iter_mut().zip(spks) {
-        if let Some(spk) = spk {
-            finalize_input(input, &spk);
+    for (i, (input, utxo)) in psbt.inputs.iter_mut().zip(&utxos).enumerate() {
+        if let Some(utxo) = utxo
+            && partial_sigs_ok(&secp, &mut cache, i, utxo, input)
+            && input
+                .tap_key_sig
+                .is_none_or(|s| tap_sig_ok(&secp, &mut cache, i, all_utxos.as_deref(), &s))
+        {
+            finalize_input(input, &utxo.script_pubkey);
         }
         all &= input.final_script_witness.is_some() || input.final_script_sig.is_some();
     }

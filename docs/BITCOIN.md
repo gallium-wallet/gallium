@@ -35,7 +35,6 @@ real device was used.
 | B9 | Transactions above the standard weight | low |
 | B10 | Fee just under 1 sat/vB with 253 or more taproot inputs | low |
 | B11 | Sweep fee is the server's, without a limit or warning | medium |
-| B12 | A bad cosigner signature is finalized | medium |
 | B13 | PSBT fields left after finalizing | low |
 | B16 | BSMS records without their last lines accepted | low |
 | B17 | Electrum's paths and keys | low |
@@ -248,21 +247,6 @@ real device was used.
 
 ## BIPs
 
-### B12 — A bad cosigner signature is finalized (medium)
-
-- **Source**: `crates/core/src/device.rs` (`finalize_input`);
-  `crates/gui/src/app.rs` (`review_add`).
-- **Rule**: BIP174: the finalizer decides whether an input has enough data
-  to pass validation, and must not finalize one with a signature of
-  another sighash type than the PSBT names.
-- **Finding**: signatures from a pasted PSBT are combined and finalized
-  without verifying them or their sighash type. The first `m` in key order
-  are taken and all partial signatures cleared. Signatures from a device
-  connected to the signer are verified (`gallium_hw::check_signatures`).
-- **Consequence**: one invalid signature gives a transaction shown as
-  signed, which nodes refuse, and the good signatures are gone from that
-  review: signing starts again.
-
 ### B13 — PSBT fields left after finalizing (low)
 
 - **Source**: `crates/core/src/device.rs` (`finalize_input`, `sign_input`).
@@ -305,8 +289,10 @@ Read in the code, not a statement about any device:
 - **Signatures**: `ALL` (taproot: `DEFAULT` or `ALL`) only; a PSBT asking
   for another sighash type is refused, as BIP174 has it
   (`core::device::check_sighash`), and so is such a signature from a
-  device (`gallium_hw::check_signatures`). Multisig signatures in script
-  order with the empty first element.
+  device (`core::device::check_signatures`). Signatures from elsewhere are
+  verified before they are combined or finalized, and left out if they do
+  not verify (`core::device::merge`). Multisig signatures in script order
+  with the empty first element.
 - **Amounts**: outside taproot every input needs its whole parent
   transaction, whose id is checked (`core::device::prevout`), so a false
   amount cannot hide a fee. Dust limits are Bitcoin Core's

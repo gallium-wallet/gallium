@@ -26,6 +26,13 @@
 - **Reality**: the wallet file still finds the coins; a wallet restored from the seed words alone does not, until its gap limit is raised far enough.
 - **Impact**: coins missing after a restore, not stolen.
 
+### Threat 3 — Another program reads the seed words off the signer's window
+- **Underlying Issue**: `SECURITY.md` S19 (`crates/signer/ui/signer.slint`).
+- **Severity for Average User**: **Medium**
+- **Scenario**: A user makes a new seed, types one in, shows it again or exports private keys while a compromised app or malware runs under the same account.
+- **Reality**: the text on those pages is offered through the system's accessibility interface, to any program of the user on Linux and Windows, and on macOS to programs the user has allowed to use it. Passwords are masked. Outside those pages there is nothing to read, and keys on a hardware wallet are never shown.
+- **Impact**: whoever reads all the words, or a private key, can take the coins.
+
 ---
 
 ## 2. Threat summary matrix
@@ -37,3 +44,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Compromised app, change to a high address number** | `SECURITY.md` S18 | Remote exploit of the app, and the user signing past a warning or approving several payments | Change not found by a restore from the seed alone | **Low** |
+| **Seed words read off the signer's window** | `SECURITY.md` S19 | Compromised app or malware under the user account (macOS: one allowed to use accessibility) | Seed words or exported keys read while they are shown or typed | **Medium** |

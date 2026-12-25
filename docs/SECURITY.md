@@ -36,6 +36,9 @@ None of them leaves Gallium below such a wallet:
 - **S18** lets a compromised app move change to high address numbers, step
   by step or past the signer's warning, which
   a typical wallet's own process can do too; the keys stay the user's.
+- **S19** shows secrets on the signer's screen to programs that may use
+  the system's accessibility interface, as any window does whose toolkit
+  supports it and that does not hold them back.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -110,6 +113,25 @@ not a risk beyond that of a typical wallet.
   seccomp blocks creating internet sockets, not using inherited ones.
 - **Impact**: an inherited internet socket would give the signer network
   access.
+
+### S19 — Secrets on the signer's screen are readable through the accessibility interface (medium)
+
+- **Source**: `Cargo.toml` (`slint` with the feature `accessibility`, the
+  signer included); `crates/signer/ui/signer.slint` (page kind 3, a seed
+  word, is a `Text`; kind 8, a typed seed word, a `TextInput` without
+  `input-type: password`; the exported private keys a `TextEdit`). Slint
+  gives each of these an accessible label or value by itself
+  (`lower_accessibility.rs` in `i-slint-compiler` 1.19.1).
+- **Issue**: while such a page is open, its text is offered to every
+  program the system lets use the accessibility interface, whether or not
+  the user has a screen reader, and the signer neither asks nor says so.
+  macOS lets only programs the user has allowed; on Linux (AT-SPI, over
+  D-Bus) and Windows (UI Automation) any program of the same user can ask.
+  Passwords are masked (`InputType.password`). Read from the source, not
+  tried on a running signer.
+- **Impact**: a compromised app or other program of the user can read the
+  words of a seed as they are shown or typed, and exported private keys,
+  without keystrokes or a picture of the screen.
 
 ## Storage
 

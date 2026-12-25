@@ -236,10 +236,11 @@
     { "area": "Builds", "title": "One command for every platform", "text": "Plain `make` builds macOS, Linux and Windows in Docker; `make macos`, `make linux` and `make windows` one each.", "source": "FEATURES.md#Build and release", "since": "1.0.2" },
     { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
     { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" },
-    { "area": "Everyday", "title": "Without a mouse, and with a screen reader", "text": "Every button, tab and list works from the keyboard and has a name a screen reader can say. The signer reads out each new page and what to press; signing takes Enter held down.", "source": "FEATURES.md#History and display", "since": "next" }
+    { "area": "Everyday", "title": "Accessibility: screen readers and full keyboard use", "text": "Every button, tab and list works from the keyboard and has a name a screen reader can say. The signer reads out each new page and what to press; signing takes Enter held down. Help → Keyboard shortcuts lists every key.", "source": "FEATURES.md#History and display", "since": "1.0.8" }
   ],
 
   "fixes": [
+    { "text": "On macOS the keyboard goes back to the app when the signer closes, without switching programs by hand.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.8" },
     { "text": "A locked Trezor with its passphrase on asks for it, instead of opening the standard wallet, and an open wallet's passphrase is not asked again when the connection is made anew.", "source": "FEATURES.md#Trezor", "since": "1.0.6" },
     { "text": "Payments too large for the network are refused with the reason, and a sweep of too many coins is split.", "source": "FEATURES.md#Sending", "since": "1.0.6" },
     { "text": "The review before signing and the transaction window show every address in full: in groups of 4, on even lines, never cut off. Labels have their own line.", "source": "FEATURES.md#History and display", "since": "1.0.7" },

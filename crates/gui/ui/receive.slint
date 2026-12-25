@@ -159,6 +159,7 @@ export component ReceiveTab inherits VerticalLayout {
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Addresses given out for this compartment";
+            has-menu: true;
             count: WalletUi.recv-list.length;
             offset <=> list.content-y;
             view: list.visible-height;

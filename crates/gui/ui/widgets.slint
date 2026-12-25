@@ -103,6 +103,8 @@ export component RowKeys inherits FocusScope {
     out property <int> marked: root.has-focus && root.shown ? root.at : -1;
     // The row whose menu was asked for (-1: none).
     out property <int> menu-row: -1;
+    // Its rows have a menu.
+    in property <bool> has-menu;
     // The keyboard went to a row (with Shift: to select up to it).
     callback moved(int, bool);
     callback toggled(int);
@@ -111,7 +113,7 @@ export component RowKeys inherits FocusScope {
 
     accessible-role: list;
     accessible-label: root.label;
-    accessible-description: "Control Enter opens the menu of a row.";
+    accessible-description: root.has-menu ? "Control Enter opens the menu of a row." : "";
     accessible-item-count: root.count;
     accessible-delegate-focus: root.at;
 

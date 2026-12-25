@@ -102,6 +102,7 @@ export component CoinsTab inherits VerticalLayout {
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Coins";
+            has-menu: true;
             count: WalletUi.coins.length;
             offset <=> list.content-y;
             view: list.visible-height;

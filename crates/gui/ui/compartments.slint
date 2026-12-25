@@ -31,6 +31,7 @@ export component CompartmentsTab inherits VerticalLayout {
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Compartments";
+            has-menu: true;
             count: WalletUi.comp-rows.length;
             offset <=> list.content-y;
             view: list.visible-height;

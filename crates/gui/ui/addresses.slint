@@ -149,6 +149,7 @@ export component AddressesTab inherits VerticalLayout {
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Addresses";
+            has-menu: true;
             count: WalletUi.addresses.length;
             offset <=> list.content-y;
             view: list.visible-height;

@@ -297,15 +297,16 @@ without it).
   addresses.
 - **Information window** (Wallet): keychains as copyable keys, backups
   (see "Key storage").
-- **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰ app
-  menu (Wallet, View, Tools submenus, Settings, About, Quit) show the
-  same items, from one list each made in `App::refresh_menus` (the
-  `AppMenus` global): in ☰ the File items (new, import, open, close
-  wallet) head the Wallet submenu; Settings, About and Quit sit in File
-  and Help on the menubar. Items for an open wallet are shown but cannot
-  be chosen while none is open. Amounts in BTC or sat. About carries the
-  license, the source repository's address
-  (github.com/gallium-wallet/gallium) and a text credit for Slint.
+- **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰
+  app menu (Wallet, View, Tools submenus, Settings, Keyboard shortcuts,
+  About, Quit) show the same items, from one list each made in
+  `App::refresh_menus` (the `AppMenus` global): in ☰ the File items
+  (new, import, open, close wallet) head the Wallet submenu; Settings,
+  About, the shortcuts and Quit sit in File and Help on the menubar.
+  Items for an open wallet are shown but cannot be chosen while none is
+  open. Amounts in BTC or sat. About carries the license, the source
+  repository's address (github.com/gallium-wallet/gallium) and a text
+  credit for Slint.
 - **Settings** (`gui/ui/settings.slint`): a sidebar of five sections, each
   a page of cards whose rows give a title, a short description and the
   control (switch, list, number or text field). General: amounts in BTC
@@ -329,7 +330,9 @@ without it).
   progress are announced when they appear. Escape closes every window but
   the main one (an open list first), as its Close or Cancel does; not the
   review of a transaction that is signed and not sent, nor the wallet
-  wizard past its first page, which only their buttons drop. The flow view and the balance
+  wizard past its first page, which only their buttons drop. Help →
+  Keyboard shortcuts… (also in ☰) lists the keys of the app and the
+  signer, each row read as one sentence with the keys in words. The flow view and the balance
   chart have no text version of their own. The signer: see "Signer
   (trusted side)".
 - **Server certificates** (Tools): see "Server trust model".

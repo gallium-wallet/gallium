@@ -333,6 +333,7 @@ fn dialog_controls_have_names() {
         w.set_selected(0);
     });
     dialog!(NewWalletDialog, |_| ());
+    dialog!(ShortcutsDialog, |_| ());
     let w = SettingsDialog::new().unwrap();
     w.set_adding(true);
     w.set_servers(vm(vec![ServerRow {
@@ -388,6 +389,7 @@ fn escape_closes_dialogs() {
         }};
     }
     escapes!(AboutDialog, on_dismiss, |_| (), true);
+    escapes!(ShortcutsDialog, on_dismiss, |_| (), true);
     escapes!(AddressTxDialog, on_dismiss, |_| (), true);
     escapes!(TxDialog, on_dismiss, |_| (), true);
     escapes!(WalletInfoDialog, on_dismiss, |_| (), true);
@@ -458,4 +460,38 @@ fn escape_works_after_the_pressed_button_is_gone() {
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
     press(&w, Key::Escape);
     assert_eq!(done.get().1, before.1 + 1);
+}
+
+#[test]
+fn shortcuts_are_read_row_by_row() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ShortcutsDialog::new().unwrap();
+    open(&w);
+    let mut rows = ElementQuery::from_root(&w)
+        .match_descendants()
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_all();
+    // One row stands for several elements.
+    rows.sort_by_key(|r| r.accessible_item_index());
+    rows.dedup_by_key(|r| r.accessible_item_index());
+    assert_eq!(rows.len(), 14);
+    for r in &rows {
+        // Words only: a screen reader may leave symbols out.
+        let label = r.accessible_label().unwrap();
+        assert!(label.is_ascii() && !label.contains('+'), "{label}");
+    }
+    assert_eq!(
+        rows[2].accessible_label().unwrap(),
+        "Everywhere: Escape. Close the window (the main one stays open)."
+    );
+    // The keyboard is on the first row at once, and the arrows move it.
+    let on = || {
+        rows.iter()
+            .position(|r| r.accessible_item_selected() == Some(true))
+    };
+    assert_eq!(on(), Some(0));
+    press(&w, Key::DownArrow);
+    assert_eq!(on(), Some(1));
+    press(&w, Key::End);
+    assert_eq!(on(), Some(13));
 }

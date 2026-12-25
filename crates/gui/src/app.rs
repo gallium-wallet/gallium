@@ -30,8 +30,8 @@ use crate::{
     BumpDialog, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow,
     CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, WalletFileRow, WalletInfoDialog,
-    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, WalletFileRow,
+    WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -832,6 +832,7 @@ pub struct App {
     /// keychain.
     sweep_tx: Option<(bitcoin::Transaction, usize, KeychainId, Sending)>,
     about: Option<AboutDialog>,
+    shortcuts: Option<ShortcutsDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
     /// The ids of the switches shown in Settings, in their order.
@@ -961,6 +962,7 @@ pub fn start(
             satscard_rx: None,
             tangem_rx: None,
             about: None,
+            shortcuts: None,
             certs: certs::store(&settings),
             cert_dialog: None,
             certs_dialog: None,
@@ -1362,6 +1364,14 @@ impl App {
             "settings" => self.open_settings(),
             "alerts" => self.open_alerts(),
             "certs" => self.open_certs(),
+            "shortcuts" => {
+                let d = self.shortcuts.get_or_insert_with(|| {
+                    let d = ShortcutsDialog::new().expect("dialog");
+                    escape_hides!(d);
+                    d
+                });
+                let _ = d.show();
+            }
             "about" => {
                 let d = self.about.get_or_insert_with(|| {
                     let d = AboutDialog::new().expect("dialog");
@@ -8897,6 +8907,7 @@ impl App {
         ]));
         let _ = d.show();
         self.signing_test = Some((String::new(), d));
+        self.menu("shortcuts");
     }
 }
 

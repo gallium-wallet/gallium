@@ -56,11 +56,7 @@ Steps:
 ## Screen readers and keyboard, basic use (agreed 2026-12-25)
 
 Built (`FEATURES.md`, "History and display" and "Signer (trusted side)").
-Left:
-
-1. Help → Keyboard shortcuts…: a window that lists every key, readable by
-   screen readers (agreed 2026-12-25).
-2. The author tries it with VoiceOver: open, receive, send, sign.
+Left: the author tries it with VoiceOver: open, receive, send, sign.
 
 Not in this step: a text version of the flow view and the chart, Windows and
 Linux screen readers, speed with very long lists.

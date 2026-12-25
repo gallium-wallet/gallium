@@ -228,6 +228,7 @@ export component HistoryTab inherits VerticalLayout {
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Transactions";
+            has-menu: true;
             count: WalletUi.history.length;
             offset <=> list.content-y;
             view: list.visible-height;

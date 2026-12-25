@@ -38,3 +38,9 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: Muse (§3.4), Gemini (§3).
 - **Finding**: The release profile does not set `overflow-checks = true`, so integer arithmetic wraps silently in release builds (indexing stays bounds-checked either way).
 - **Defensive Improvement**: Enable `overflow-checks = true` under `[profile.release]`, turning an accidental wrap into a panic instead of a wrong value.
+
+### C21 — The signer's screenshots after the Bluetooth window repeat it
+- **Source**: `crates/signer/src/shot.rs` (`run`, `bluetooth`).
+- **Found by**: Claude, while rendering a new page.
+- **Finding**: `run` draws the numbered scenarios, then the `gallium-bluetooth` window, and then shows the signer's window again for the named shots; all shots share one `MinimalSoftwareWindow`. The named ones compared (multisig, NFC, on device, policy refusal, a Bluetooth step) came out identical, all of the Bluetooth window; with the `bluetooth` call left out the page looked at was drawn right. Only pictures from `make shots` are affected, not the program.
+- **Defensive Improvement**: Draw the Bluetooth window last, after the signer's own shots, as `settings` and `approvals` are.

@@ -32,8 +32,7 @@ Steps:
 1. Done (2026-12-24, macOS 27.2, the author's Safe 7): a trial helper with
    everything denied but Bluetooth (no internet, no home folder) found the
    Safe 7, connected and got its answer to a THP channel request, 244 bytes
-   each way. No Bluetooth entitlement was needed (signed ad hoc; to be
-   checked with Developer ID). macOS files the permission under the outer
+   each way. No Bluetooth entitlement was needed (signed ad hoc). macOS files the permission under the outer
    app. Not tried: a first pairing (macOS did not ask for one).
 2. Done (2026-12-24): the Trezor driver takes the packet size from the
    link (244 bytes over Bluetooth, 64 over USB), sends no protocol v1 probe
@@ -47,8 +46,8 @@ Steps:
    the first pairing (`FEATURES.md`, "Trezor"); run against the emulator's
    Bluetooth port, not a device.
 5. Done (2026-12-24): packaged as `Helpers/Gallium Bluetooth.app`, signed
-   without entitlements, with an icon of its own. Still to be checked: that
-   Bluetooth works without an entitlement when signed with Developer ID.
+   without entitlements, with an icon of its own. Bluetooth works without an
+   entitlement when signed with Developer ID too (2026-12-25).
 6. Done (2026-12-25): the author's Safe 7 paired, reconnected, received,
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the

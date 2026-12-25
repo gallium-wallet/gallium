@@ -31,6 +31,7 @@ messages.
 | 2026-12-22 | ACS ACR1252U reader, Tangem card (firmware 6.33r, 20 wallets, no access code) | `gallium-signer --nfc`: reader found, Tangem card named; a YubiKey on USB listed as a reader of its own | works |
 | 2026-12-19 | Continuity Camera iPhone (for Passport) | scanning | only locked, landscape and still; one gave black frames (not diagnosed) |
 | 2026-12-23 | The Mac's camera (eb3fc11, after the camera code fixes) | New wallet → Foundation Passport: camera opened, a QR code read | works |
+| 2026-12-25 | Trezor Safe 7, Bluetooth (macOS) | Gallium (e852037) signed with a Developer ID, without a Bluetooth entitlement: macOS asked for permission again, then all worked | works |
 | 2026-12-25 | Trezor Safe 7 over Bluetooth, the Mac's camera, Tangem card | Gallium (d3d1cfe, the signer kept from having programs opened): signed with the Safe 7, a QR code scanned, the Tangem card read | works |
 | 2026-12-25 | Trezor Safe 7 (firmware 2.13.2), Bluetooth (macOS) | Gallium (4e39fa3), the Trezor locked: its PIN screen came by itself and all worked; opened by hand quickly before that, it closed once and stayed the second time; the signer cancelled while the PIN screen was up and started again: typing went on | works |
 | 2026-12-25 | Trezor Safe 7 (firmware 2.13.2), Bluetooth (macOS) | Gallium (c840fb6), the Trezor locked: the same as with 2.12.5 below, while the signer said "Resuming the encrypted channel"; once it said "No answer: connecting again", the PIN screen stayed | **does not work** |

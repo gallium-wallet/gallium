@@ -2217,3 +2217,41 @@ fn finished_inputs_are_verified() {
         }
     }
 }
+
+/// From 253 inputs on their count takes three bytes, not one: the fee
+/// still reaches the rate asked for. And a rate must be a number.
+#[test]
+fn fee_covers_many_inputs() {
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2tr)).spk.clone();
+    let coins: Vec<OutPoint> = (0..=252).map(|n| fund(&mut w, &spk, 10_000, n)).collect();
+    let to = w
+        .addr(first_receive(&w, ScriptType::P2wpkh))
+        .address
+        .clone();
+    let mut req = SendRequest {
+        compartment: DEFAULT_COMPARTMENT,
+        coins: CoinChoice::Manual(coins),
+        recipients: vec![Recipient {
+            address: to,
+            amount: None,
+        }],
+        fee_rate: 1.0,
+        rbf: true,
+        allow_mixing: false,
+        policy: Default::default(),
+    };
+    let d = w.build(&req).unwrap();
+    let mut p = d.psbt.clone();
+    assert_eq!(
+        crate::device::sign(&mut p, &sec(), w.network()).unwrap(),
+        253
+    );
+    let vsize = p.extract_tx_unchecked_fee_rate().vsize() as u64;
+    assert!(d.fee >= vsize, "{} sat for {vsize} vB", d.fee);
+    assert!(d.fee <= vsize + 1);
+    for rate in [f64::NAN, f64::INFINITY, 0.5] {
+        req.fee_rate = rate;
+        assert!(w.build(&req).is_err(), "{rate}");
+    }
+}

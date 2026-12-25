@@ -23,12 +23,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Building Transactions
 
-### C20 — A fee rate that is not a number passes the minimum check
-- **Source**: `crates/core/src/builder.rs` (`Wallet::build`), `crates/core/src/sweep.rs` (`build`).
-- **Found by**: Claude, during the Bitcoin rules audit (`BITCOIN.md`).
-- **Finding**: Both refuse a rate with `fee_rate < 1.0`, which is false for NaN; the fee then becomes 0 (`NaN as u64`). Checked with a test: `build` returned a draft with a fee of 0 sat. Today's callers do not pass NaN: the Send page's rate is a control from 1 to 300, a sweep's is the server's estimate through `.max(1.0)`.
-- **Defensive Improvement**: Accept only `fee_rate.is_finite() && fee_rate >= 1.0`, which refuses NaN and infinity and changes nothing for other values.
-
 ## Secrets in Memory
 
 ## Tooling & Compiler Settings

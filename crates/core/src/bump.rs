@@ -261,7 +261,7 @@ impl Wallet {
                 .map(|u| u.txout.value.to_sat())
                 .fold(0, u64::saturating_add);
             let vsize_of = |k: usize| {
-                tx_overhead_vbytes(segwit)
+                tx_overhead_vbytes(segwit, inputs.len(), payments.len() + k)
                     + in_vb
                     + pay_vb
                     + slots
@@ -452,7 +452,7 @@ impl Wallet {
         let segwit = coins
             .iter()
             .any(|u| self.addrs[u.addr].script_type.is_segwit());
-        let vsize = tx_overhead_vbytes(segwit)
+        let vsize = tx_overhead_vbytes(segwit, coins.len(), 1)
             + coins.iter().map(|u| self.input_vbytes(u.addr)).sum::<f64>()
             + output_vbytes(&slot.1);
         let package = ((parent_vsize + vsize) * fee_rate).ceil() as u64;

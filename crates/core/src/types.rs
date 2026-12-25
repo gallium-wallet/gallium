@@ -211,9 +211,18 @@ pub fn output_vbytes(spk: &Script) -> f64 {
     9.0 + spk.len() as f64
 }
 
-/// Fixed transaction overhead in vbytes (version, locktime, counts, segwit marker).
-pub fn tx_overhead_vbytes(segwit: bool) -> f64 {
-    if segwit { 10.5 } else { 10.0 }
+/// Transaction overhead in vbytes: version, locktime, segwit marker, and
+/// the counts of inputs and outputs (three bytes each from 253 on).
+pub fn tx_overhead_vbytes(segwit: bool, inputs: usize, outputs: usize) -> f64 {
+    let counts = [inputs, outputs].map(|n| bitcoin::VarInt::from(n).size());
+    let marker = if segwit { 0.5 } else { 0.0 };
+    8.0 + marker + counts.iter().sum::<usize>() as f64
+}
+
+/// A fee rate a transaction can be built with: at least 1 sat/vB, and a
+/// number.
+pub fn fee_rate_ok(rate: f64) -> bool {
+    rate.is_finite() && rate >= 1.0
 }
 
 pub type CompartmentId = u32;

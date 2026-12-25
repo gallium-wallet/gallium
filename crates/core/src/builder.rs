@@ -11,7 +11,7 @@ use bitcoin::{
 };
 
 use crate::keys::{AddrPath, KeychainId};
-use crate::types::{CompartmentId, ScriptType, output_vbytes, tx_overhead_vbytes};
+use crate::types::{CompartmentId, ScriptType, fee_rate_ok, output_vbytes, tx_overhead_vbytes};
 use crate::wallet::{AddrId, Flow, FlowItem, Owner, Utxo, Wallet};
 
 #[derive(Clone, Debug)]
@@ -174,7 +174,7 @@ impl Wallet {
         if req.recipients.iter().filter(|r| r.amount.is_none()).count() > 1 {
             return Err(BuildError::SeveralMax);
         }
-        if req.fee_rate < 1.0 {
+        if !fee_rate_ok(req.fee_rate) {
             return Err(BuildError::FeeRate);
         }
         for r in &req.recipients {
@@ -273,7 +273,7 @@ impl Wallet {
 
         // Size with `k` change outputs.
         let vsize_of = |inputs: &[&Utxo], k: usize| -> f64 {
-            tx_overhead_vbytes(segwit_any)
+            tx_overhead_vbytes(segwit_any, inputs.len(), req.recipients.len() + k)
                 + inputs
                     .iter()
                     .map(|u| self.input_vbytes(u.addr))

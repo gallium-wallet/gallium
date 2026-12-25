@@ -33,7 +33,6 @@ real device was used.
 | B7 | Custom paths: script type guessed, hardening not checked | medium |
 | B8 | Immature coinbase coins are spent | low |
 | B9 | Transactions above the standard weight | low |
-| B10 | Fee just under 1 sat/vB with 253 or more taproot inputs | low |
 | B11 | Sweep fee is the server's, without a limit or warning | medium |
 | B13 | PSBT fields left after finalizing | low |
 | B16 | BSMS records without their last lines accepted | low |
@@ -233,18 +232,6 @@ real device was used.
 - **Consequence**: nodes refuse it. The user must work out for themselves
   to choose fewer coins; a sweep cannot be split.
 
-### B10 — Fee just under 1 sat/vB with 253 or more taproot inputs (low)
-
-- **Source**: `crates/core/src/types.rs` (`tx_overhead_vbytes`), used by
-  `builder.rs`, `bump.rs` and `sweep.rs`.
-- **Rule**: relay policy: nodes with a minimum of 1 sat/vB refuse less.
-- **Finding**: the size estimate counts one byte each for the number of
-  inputs and outputs; from 253 on it takes three. Taproot's input size is
-  exact, so nothing makes up for it. Measured at 1 sat/vB: 252 inputs pay
-  14 544 sat for 14 544 vB, 253 pay 14 601 sat for 14 603 vB.
-- **Consequence**: such a transaction is 2 sat short at the lowest rate
-  only. Other input types are estimated with room to spare.
-
 ## BIPs
 
 ### B13 — PSBT fields left after finalizing (low)
@@ -298,7 +285,7 @@ Read in the code, not a statement about any device:
   amount cannot hide a fee. Dust limits are Bitcoin Core's
   (`minimal_non_dust`).
 - **Replacement**: BIP125 signalling, and a replacement pays more in rate
-  and in total (`core::bump`), but for the edge in B10.
+  and in total (`core::bump`).
 - **Lock time**: the current height, against fee sniping. On mainnet that
   is the end of the checked header chain, so a server cannot push it into
   the future; on test networks it is the server's word.

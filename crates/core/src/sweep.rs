@@ -8,7 +8,7 @@ use bitcoin::{
     Address, Amount, OutPoint, PublicKey, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness,
 };
 
-use crate::types::{ScriptType, output_vbytes, tx_overhead_vbytes};
+use crate::types::{ScriptType, fee_rate_ok, output_vbytes, tx_overhead_vbytes};
 
 /// A coin to sweep: its outpoint, whole parent, and the key and script
 /// type that spend it.
@@ -34,7 +34,7 @@ pub fn build(coins: &[SweepCoin], to: &Address, fee_rate: f64, tip: u32) -> Resu
     if coins.is_empty() {
         return Err("nothing to sweep".into());
     }
-    if fee_rate < 1.0 {
+    if !fee_rate_ok(fee_rate) {
         return Err("fee rate must be at least 1 sat/vB".into());
     }
     let mut total = 0u64;
@@ -59,7 +59,7 @@ pub fn build(coins: &[SweepCoin], to: &Address, fee_rate: f64, tip: u32) -> Resu
     }
     let spk = to.script_pubkey();
     let segwit = coins.iter().any(|c| c.script_type.is_segwit());
-    let vsize = tx_overhead_vbytes(segwit)
+    let vsize = tx_overhead_vbytes(segwit, coins.len(), 1)
         + coins
             .iter()
             // An uncompressed key is 32 bytes longer.
@@ -185,5 +185,6 @@ mod tests {
             build(&coins[..1], &to, 200.0, 0).is_err(),
             "fee above the amount"
         );
+        assert!(build(&coins, &to, f64::NAN, 0).is_err());
     }
 }

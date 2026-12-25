@@ -1192,11 +1192,10 @@ export component AboutDialog inherits Dialog {
 struct Shortcut {
     place: string,
     keys: string,
-    // What a screen reader says for the keys and for what they do: words
-    // in place of symbols.
+    // What a screen reader says for the keys: words in place of symbols.
     spoken: string,
+    // No ✓ or ✕: the system font lacks them (see `Glyph`).
     what: string,
-    spoken-what: string,
 }
 
 // Help → Keyboard shortcuts…: every key of the app and the signer
@@ -1214,20 +1213,20 @@ export component ShortcutsDialog inherits Dialog {
     property <length> w-place: 120px;
     property <length> w-keys: 250px;
     property <[Shortcut]> rows: [
-        { place: "Everywhere", keys: "Tab", spoken: "Tab", what: "Go to the next control (with Shift: the one before)", spoken-what: "Go to the next control (with Shift: the one before)" },
-        { place: "Everywhere", keys: "Space or Enter", spoken: "Space or Enter", what: "Press the button or tab the keyboard is on", spoken-what: "Press the button or tab the keyboard is on" },
-        { place: "Everywhere", keys: "Esc", spoken: "Escape", what: "Close the window (the main one stays open)", spoken-what: "Close the window (the main one stays open)" },
-        { place: "In a list", keys: "↑ ↓", spoken: "Up and Down arrow", what: "Go to the row above or below", spoken-what: "Go to the row above or below" },
-        { place: "In a list", keys: "Page Up, Page Down", spoken: "Page Up and Page Down", what: "Go up or down a page", spoken-what: "Go up or down a page" },
-        { place: "In a list", keys: "Home, End", spoken: "Home and End", what: "Go to the first or the last row", spoken-what: "Go to the first or the last row" },
-        { place: "In a list", keys: "Space", spoken: "Space", what: "Select the row; tick or untick a coin", spoken-what: "Select the row; tick or untick a coin" },
-        { place: "In a list", keys: "Shift + ↑ ↓", spoken: "Shift with Up or Down arrow", what: "Select several addresses or coins", spoken-what: "Select several addresses or coins" },
-        { place: "In a list", keys: "Enter", spoken: "Enter", what: "Open the row; tick or untick a coin", spoken-what: "Open the row; tick or untick a coin" },
-        { place: "In a list", keys: root.mac ? "⌘ + Enter or Ctrl + Enter" : "Ctrl + Enter, Shift + F10 or Menu", spoken: root.mac ? "Command Enter or Control Enter" : "Control Enter, Shift F10 or the Menu key", what: "Open the row's menu, as a right-click does (main window)", spoken-what: "Open the row's menu, as a right-click does (main window)" },
-        { place: "On the signer", keys: "Enter or →", spoken: "Enter or Right arrow", what: "✓: OK, or the next page", spoken-what: "OK, or the next page" },
-        { place: "On the signer", keys: "Hold Enter", spoken: "Hold Enter", what: "Sign", spoken-what: "Sign" },
-        { place: "On the signer", keys: "Esc or ←", spoken: "Escape or Left arrow", what: "✕: cancel, or the page before", spoken-what: "cancel, or the page before" },
-        { place: "On the signer", keys: "↑ ↓, then Enter", spoken: "Up and Down arrow, then Enter", what: "Take one of several choices", spoken-what: "Take one of several choices" },
+        { place: "Everywhere", keys: "Tab", spoken: "Tab", what: "Go to the next control (with Shift: the one before)" },
+        { place: "Everywhere", keys: "Space or Enter", spoken: "Space or Enter", what: "Press the button or tab the keyboard is on" },
+        { place: "Everywhere", keys: "Esc", spoken: "Escape", what: "Close the window (the main one stays open)" },
+        { place: "In a list", keys: "↑ ↓", spoken: "Up and Down arrow", what: "Go to the row above or below" },
+        { place: "In a list", keys: "Page Up, Page Down", spoken: "Page Up and Page Down", what: "Go up or down a page" },
+        { place: "In a list", keys: "Home, End", spoken: "Home and End", what: "Go to the first or the last row" },
+        { place: "In a list", keys: "Space", spoken: "Space", what: "Select the row; tick or untick a coin" },
+        { place: "In a list", keys: "Shift + ↑ ↓", spoken: "Shift with Up or Down arrow", what: "Select several addresses or coins" },
+        { place: "In a list", keys: "Enter", spoken: "Enter", what: "Open the row; tick or untick a coin" },
+        { place: "In a list", keys: root.mac ? "⌘ + Enter or Ctrl + Enter" : "Ctrl + Enter, Shift + F10 or Menu", spoken: root.mac ? "Command Enter or Control Enter" : "Control Enter, Shift F10 or the Menu key", what: "Open the row's menu, as a right-click does (main window)" },
+        { place: "On the signer", keys: "Enter or →", spoken: "Enter or Right arrow", what: "OK, or the next page" },
+        { place: "On the signer", keys: "Hold Enter", spoken: "Hold Enter", what: "Sign" },
+        { place: "On the signer", keys: "Esc or ←", spoken: "Escape or Left arrow", what: "Cancel, or the page before" },
+        { place: "On the signer", keys: "↑ ↓, then Enter", spoken: "Up and Down arrow, then Enter", what: "Take one of several choices" },
     ];
     init => { keys.put(0); }
     VerticalLayout {
@@ -1260,7 +1259,7 @@ export component ShortcutsDialog inherits Dialog {
                         // `keys` is the list for screen readers.
                         accessible-role: none;
                         for r[i] in root.rows: RowBase {
-                            label: r.place + ": " + r.spoken + ". " + r.spoken-what + ".";
+                            label: r.place + ": " + r.spoken + ". " + r.what + ".";
                             marked: keys.marked == i;
                             put => { keys.put(i); }
                             index: i;

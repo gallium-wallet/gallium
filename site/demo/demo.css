@@ -133,9 +133,19 @@ button:disabled { cursor: default; opacity: 0.45; }
 .flow svg { width: 100%; display: block; }
 .flow path { fill: none; opacity: 0.55; }
 .flow .knot { stroke: #1b1b1d; stroke-width: 4; opacity: 1; }
-.card { height: 54px; margin: 4px 0; background: #fff; border: 1px solid #ddd; border-left: 3px solid var(--c); border-radius: 5px; padding: 7px 10px; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
+.card { height: 78px; align-content: start; margin: 4px 0; background: #fff; border: 1px solid #ddd; border-left: 3px solid var(--c); border-radius: 5px; padding: 7px 10px; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
 .card b { color: var(--c); filter: brightness(0.8); font-size: 11px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card small { grid-column: 1 / -1; color: #6c6c70; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card small { grid-column: 1 / -1; color: #6c6c70; }
+.app .card .groups { grid-column: 1 / -1; font-size: 11.5px; line-height: 1.45; margin: 2px 0 0; }
+/* Too narrow for an address on two lines: one card below the other, as
+   high as they need. */
+.dialog { container-type: inline-size; }
+@container (max-width: 820px) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow svg { display: none; }
+  .flow > div:first-child::after { content: "↓"; display: block; text-align: center; font-size: 20px; }
+  .card { height: auto; }
+}
 
 /* Gallium Signer, sizes in the real one's pixels */
 .skin0 { --top: #34373c; --bottom: #1a1b1e; --edge: #0b0c0d; --rim: #ffffff1c; --r: 34px; --label: #8d939a; --bezel: #050506; --screen: #07080a; --ink: #eef1f4; --dim: #8a929a; --accent: #f7931a; --warn: #ff6b5e; --b1: #44484e; --b2: #26282c; --be: #0d0e10; --bi: #e8eaed; }
@@ -231,9 +241,6 @@ button:disabled { cursor: default; opacity: 0.45; }
   .field-row > span { text-align: left; }
   .field-row > span:empty { display: none; }
   .dialog { inset: 8px 8px 60px; padding: 12px; }
-  .flow { grid-template-columns: minmax(0, 1fr); }
-  .flow svg { display: none; }
-  .flow > div:first-child::after { content: "↓"; display: block; text-align: center; font-size: 20px; }
   #wire li { grid-template-columns: auto 22px 1fr; }
   #wire li b { grid-column: 1 / -1; }
 }

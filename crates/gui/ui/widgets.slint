@@ -8,6 +8,8 @@ import { AddrLine, FlowCard } from "types.slint";
 export component AddressView inherits VerticalLayout {
     in property <[AddrLine]> lines;
     in property <length> size: 15px;
+    // Drawn as a link under the pointer.
+    in property <bool> hover;
     spacing: 0.3 * root.size;
     for l in root.lines: HorizontalLayout {
         spacing: 0.6 * root.size;
@@ -17,7 +19,7 @@ export component AddressView inherits VerticalLayout {
             font-family: Theme.mono;
             font-size: root.size;
             font-weight: g.strong ? 700 : 400;
-            color: g.strong ? Theme.text : Theme.muted;
+            color: root.hover ? Palette.accent-background : g.strong ? Theme.text : Theme.muted;
         }
     }
 }
@@ -305,7 +307,9 @@ component FlowCardView inherits Rectangle {
         padding-bottom: 6px;
         spacing: 8px;
         if root.card.qr-text != "": Rectangle {
-            width: self.height;
+            width: 44px;
+            height: 44px;
+            y: (parent.height - self.height) / 2;
             background: white;
             border-radius: 2px;
             Image {
@@ -344,19 +348,26 @@ component FlowCardView inherits Rectangle {
                     horizontal-alignment: right;
                 }
             }
-            Text {
+            if root.card.lines.length > 0: Rectangle {
                 property <bool> clickable: root.interactive && root.card.addr >= 0;
-                text: root.card.address;
-                font-family: Theme.mono;
-                font-size: Theme.font-small;
-                color: self.clickable && aa.has-hover ? Palette.accent-background : Theme.muted;
-                overflow: elide;
+                AddressView {
+                    lines: root.card.lines;
+                    size: 12px;
+                    hover: parent.clickable && aa.has-hover;
+                }
                 aa := TouchArea {
                     enabled: parent.clickable;
                     mouse-cursor: parent.clickable ? pointer : default;
                     clicked => { root.show-address(root.card.addr); }
                 }
             }
+            if root.card.note != "": Text {
+                text: root.card.note;
+                font-size: Theme.font-small;
+                color: Theme.muted;
+                overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; }
         }
     }
 }
@@ -369,10 +380,11 @@ export component FlowView inherits Rectangle {
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
     callback show-address(int);
-    property <length> card-h: 48px;
+    // The fee is always among the outputs.
+    property <length> card-h: 32px + max(1, root.outputs[0].rows) * 19px;
     property <length> gap: 8px;
     property <int> rows: max(root.inputs.length, root.outputs.length);
-    property <length> col-w: root.width * 0.38;
+    property <length> col-w: root.width * 0.4;
     property <length> mid-x: root.width / 2;
     property <length> mid-y: root.height / 2;
     property <length> bar-w: 6px;
@@ -383,7 +395,8 @@ export component FlowView inherits Rectangle {
     property <image> big-qr;
     property <string> big-text;
     property <length> big-y;
-    min-width: 560px;
+    // Narrower, a line of an address would not fit its card.
+    min-width: 900px;
     height: root.rows * (root.card-h + root.gap);
 
     for c[i] in root.inputs: Path {

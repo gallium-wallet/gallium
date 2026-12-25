@@ -462,13 +462,12 @@
       if (!app.recv || app.recv.comp !== app.recvComp || app.recv.txs) app.recv = w.freshAddress(app.recvComp);
       const a = app.recv;
       const given = w.addrs.filter((x) => x.comp === app.recvComp && !x.change).reverse();
-      const g = a.addr.match(/.{1,4}/g);
       return `<div class="recv"><div class="form">
         ${field("Compartment", `<select data-set="r-comp" aria-label="Compartment">${compOptions(app.recvComp)}</select>`)}
         ${field("Label", `<input data-set="r-label" aria-label="Label" placeholder="${t("who")}" value="${esc(a.label)}">`)}
         ${field("", '<button class="primary" data-do="new-address">New address</button>')}</div>
         <div class="qr">${qrSvg(a.addr)}</div>
-        <div><p class="groups">${g.map((x, i) => `<span class="${!i || i === g.length - 1 ? "end" : ""}">${x}</span>`).join(" ")}</p>
+        <div><p class="groups">${grouped(a.addr)}</p>
         <p class="muted">${a.taproot ? "Taproot (P2TR)" : "Native SegWit (P2WPKH)"} · ${a.path} · compartment ${esc(w.comp(a.comp).name)}</p>
         <button data-do="show-address">Show on signer</button><p class="warn">Made up for this demo: it is not a valid address, so nothing can be sent to it.</p></div></div>
         <h4>${t("givenOut")}</h4>
@@ -510,24 +509,32 @@
     }).join("")}</table>${rows.length ? "" : '<p class="muted">Nothing found.</p>'}`;
   }
 
+  /** A whole address in groups of 4, the first and the last one bold. */
+  function grouped(addr) {
+    const g = addr.match(/.{1,4}/g);
+    return g.map((x, i) => `<span class="${!i || i === g.length - 1 ? "end" : ""}">${x}</span>`).join(" ");
+  }
+
+  // A card of the flow and its margins, as high as demo.css makes it.
+  const ROW = 86;
+
   /** Inputs on the left, outputs and fee on the right, ribbons as wide as
       the amounts. */
   function flow(d) {
     const own = (c) => w.comp(c);
-    const cap = (list) => (list.length > 5 ? [...list.slice(0, 4), { more: list.length - 4, val: list.slice(4).reduce((n, x) => n + x.val, 0), color: list[4].color }] : list);
-    const ins = cap(d.ins.length
+    const ins = d.ins.length
       ? d.ins.map((i) => ({ name: own(i.comp).name, color: own(i.comp).color, val: i.val, addr: i.addr }))
-      : [{ name: "From someone else", color: "#9aa0a8", val: d.outs.reduce((n, o) => n + o.val, 0), addr: "" }]);
-    const outs = cap(d.outs.map((o) => (o.kind === "sent"
+      : [{ name: "From someone else", color: "#9aa0a8", val: d.outs.reduce((n, o) => n + o.val, 0) }];
+    const outs = d.outs.map((o) => (o.kind === "sent"
       ? { name: "Sent to", color: "#9aa0a8", val: o.val, addr: o.addr }
-      : { name: (o.kind === "change" ? "Change → " : "") + own(o.comp).name, color: own(o.comp).color, val: o.val, addr: o.addr })));
-    if (d.fee) outs.push({ name: "Fee", color: "#e0723e", val: d.fee, addr: `${d.rate.toFixed(1)} sat/vB · ${d.vsize} vB` });
-    const H = Math.max(ins.length, outs.length) * 62;
+      : { name: (o.kind === "change" ? "Change → " : "") + own(o.comp).name, color: own(o.comp).color, val: o.val, addr: o.addr }));
+    if (d.fee) outs.push({ name: "Fee", color: "#e0723e", val: d.fee, note: `${d.rate.toFixed(1)} sat/vB · ${d.vsize} vB` });
+    const H = Math.max(ins.length, outs.length) * ROW;
     const total = ins.reduce((n, x) => n + x.val, 0);
     const side = (list, left) => {
       let at = H / 2 - 28;
       return list.map((x, i) => {
-        const y = (H - list.length * 62) / 2 + i * 62 + 31;
+        const y = (H - list.length * ROW) / 2 + i * ROW + ROW / 2;
         const wide = Math.max(2, (x.val / total) * 56);
         const mid = at + wide / 2;
         at += wide;
@@ -536,7 +543,7 @@
         return `<path stroke="${x.color}" stroke-width="${Math.min(46, wide).toFixed(1)}" d="M${xa} ${ya}C${c} ${ya} ${c} ${yb} ${xb} ${yb}"/>`;
       }).join("");
     };
-    const card = (x) => `<div class="card" style="--c:${x.color}">${x.more ? `<b>${x.more} more</b>` : `<b>${esc(x.name)}</b>`}<span class="mono">${btc(x.val)} BTC</span><small class="mono">${x.addr || "&nbsp;"}</small></div>`;
+    const card = (x) => `<div class="card" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="mono">${btc(x.val)} BTC</span>${x.addr ? `<p class="groups">${grouped(x.addr)}</p>` : `<small>${x.note || ""}</small>`}</div>`;
     return `<div class="flow"><div>${ins.map(card).join("")}</div><svg viewBox="0 0 200 ${H}" style="height:${H}px" preserveAspectRatio="none" aria-hidden="true">${side(ins, true)}${side(outs, false)}<path class="knot" d="M100 ${H / 2 - 32}v64"/></svg><div>${outs.map(card).join("")}</div></div>`;
   }
 

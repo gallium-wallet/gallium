@@ -37,7 +37,7 @@
     },
     {
       "title": "See where every coin goes",
-      "text": "Every transaction and every review is drawn as a flow: inputs with their compartments on the left, payment, change and fee on the right, with QR codes and the fee in sats, sat/vB and percent.",
+      "text": "Every transaction and every review is drawn as a flow: inputs with their compartments on the left, payment, change and fee on the right, with whole addresses, QR codes and the fee in sats, sat/vB and percent.",
       "source": "FEATURES.md#History and display"
     },
     {

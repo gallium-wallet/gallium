@@ -107,8 +107,13 @@ export struct AddrLine {
 
 export struct FlowCard {
     tag: string,
-    // The address with its label, as shown.
-    address: string,
+    // The whole address in groups (none for the fee).
+    lines: [AddrLine],
+    // The address's label, or the fee's rate and size.
+    note: string,
+    // Text lines the tallest card of this flow needs under its tag: the
+    // same in every card, as all are drawn equally tall.
+    rows: int,
     // The bare address for its QR code ("" for the fee).
     qr-text: string,
     qr: image,

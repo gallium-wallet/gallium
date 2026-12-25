@@ -285,6 +285,8 @@ without it).
 - **Flow view** for every transaction and for review: inputs (compartment,
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
+  Each card shows the whole address, grouped like everywhere else, with
+  its label below; the cards grow with it.
 - Addresses grouped in 4s, first and last group emphasised.
   Double-clicking an address lists its transactions (its share of each).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with

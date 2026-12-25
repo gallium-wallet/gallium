@@ -25,10 +25,11 @@ component FlowScroll inherits ScrollView {
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
     callback show-address(int);
-    content-width: self.visible-width;
+    // A narrow window scrolls sideways: addresses are never cut off.
+    content-width: max(self.visible-width, fv.min-width);
     content-height: fv.height;
     fv := FlowView {
-        width: root.visible-width;
+        width: max(root.visible-width, self.min-width);
         inputs: root.inputs;
         outputs: root.outputs;
         interactive: root.interactive;
@@ -141,6 +142,8 @@ export component TxDialog inherits Window {
     in property <string> window-title: "Transaction";
     title: root.window-title;
     preferred-width: 980px;
+    // The flow view's, and the padding.
+    min-width: 940px;
     preferred-height: 660px;
     in property <string> txid;
     in property <[Field]> fields;
@@ -314,6 +317,8 @@ export component BumpDialog inherits Window {
 export component ReviewDialog inherits Window {
     title: "Review transaction";
     preferred-width: 980px;
+    // The flow view's, and the padding.
+    min-width: 940px;
     preferred-height: 700px;
     in property <[Field]> fields;
     in property <[string]> warnings;

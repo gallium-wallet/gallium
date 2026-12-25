@@ -2904,19 +2904,7 @@ impl App {
                 let addr = fmt::shown(a.address.to_string());
                 g.set_recv_has_address(true);
                 g.set_recv_address(addr.as_str().into());
-                let groups: Vec<AddrGroup> = fmt::groups(&addr)
-                    .into_iter()
-                    .map(|(text, strong)| AddrGroup {
-                        text: text.into(),
-                        strong,
-                    })
-                    .collect();
-                g.set_recv_lines(vm(groups
-                    .chunks(6)
-                    .map(|c| AddrLine {
-                        groups: vm(c.to_vec()),
-                    })
-                    .collect()));
+                g.set_recv_lines(vm(addr_lines(&addr, 6)));
                 let comp = w
                     .compartment(a.compartment)
                     .map(|c| c.name.as_str())
@@ -7915,6 +7903,26 @@ fn spendable_text(
     text
 }
 
+/// A whole address in groups of 4, `per_line` groups to a line.
+fn addr_lines(addr: &str, per_line: usize) -> Vec<AddrLine> {
+    let groups: Vec<AddrGroup> = fmt::groups(addr)
+        .into_iter()
+        .map(|(text, strong)| AddrGroup {
+            text: text.into(),
+            strong,
+        })
+        .collect();
+    groups
+        .chunks(per_line)
+        .map(|c| AddrLine {
+            groups: vm(c.to_vec()),
+        })
+        .collect()
+}
+
+/// Groups to a line in a flow card: two lines hold every address in use.
+const FLOW_GROUPS: usize = 8;
+
 /// Flow cards for the flow view: inputs, then outputs with the fee last.
 fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let grey = slint::Color::from_rgb_u8(0x9a, 0xa0, 0xa8);
@@ -7945,13 +7953,12 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
             ),
         };
         let bare = fmt::shown(it.address.clone().unwrap_or_default());
-        let mut address = bare.clone();
-        if !it.label.is_empty() {
-            address = format!("{address}  ({})", it.label);
-        }
+        let lines = addr_lines(&bare, FLOW_GROUPS);
         FlowCard {
             tag: tag.into(),
-            address: address.into(),
+            rows: (lines.len() + usize::from(!it.label.is_empty())) as i32,
+            lines: vm(lines),
+            note: it.label.as_str().into(),
             qr: if bare.is_empty() {
                 Default::default()
             } else {
@@ -7973,7 +7980,8 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
     let mut outs: Vec<FlowCard> = f.outputs.iter().map(|o| card(o, false)).collect();
     outs.push(FlowCard {
         tag: "FEE".into(),
-        address: match f.fee {
+        rows: 1,
+        note: match f.fee {
             Some(fee) => format!("{:.1} sat/vB · {:.0} vB", fee as f64 / f.vsize, f.vsize),
             None => "paid by the sender".into(),
         }
@@ -7987,6 +7995,10 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
         addr: -1,
         ..Default::default()
     });
+    let tallest = ins.iter().chain(&outs).map(|c| c.rows).max().unwrap_or(1);
+    for c in ins.iter_mut().chain(&mut outs) {
+        c.rows = tallest;
+    }
     let in_amounts: Vec<Option<u64>> = f.inputs.iter().map(|i| i.amount).collect();
     let out_amounts: Vec<Option<u64>> = f.outputs.iter().map(|o| o.amount).chain([f.fee]).collect();
     let rows = ins.len().max(outs.len());
@@ -8860,6 +8872,39 @@ impl App {
         ]));
         let _ = d.show();
         self.signing_test = Some((String::new(), d));
+    }
+}
+
+#[cfg(test)]
+mod flow_tests {
+    use slint::Model as _;
+
+    use super::{FLOW_GROUPS, addr_lines};
+
+    #[test]
+    fn flow_shows_whole_addresses() {
+        for (addr, lines) in [
+            ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", 2),
+            ("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 2),
+            (
+                "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+                2,
+            ),
+            // The longest a future SegWit version allows (BIP 173).
+            (
+                "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k7grplx",
+                3,
+            ),
+        ] {
+            let l = addr_lines(addr, FLOW_GROUPS);
+            assert_eq!(l.len(), lines, "{addr}");
+            let groups: Vec<_> = l.iter().flat_map(|l| l.groups.iter()).collect();
+            let all: String = groups.iter().map(|g| g.text.as_str()).collect();
+            assert_eq!(all, addr);
+            assert!(groups[0].strong && groups[groups.len() - 1].strong);
+            assert_eq!(groups.iter().filter(|g| g.strong).count(), 2);
+        }
+        assert!(addr_lines("", FLOW_GROUPS).is_empty());
     }
 }
 

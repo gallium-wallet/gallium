@@ -177,6 +177,15 @@ class Site(unittest.TestCase):
         self.assertIn("https://w.example", md)
         self.assertIn("git clone https://example.org/r.git", md)
 
+    def test_the_demo_uses_the_programs_words(self):
+        self.assertTrue(g.says('text("A", "One\\ntwo \\"x\\"")', 'One\ntwo "x"'))
+        self.assertFalse(g.says('"One\\nthree"', "One\ntwo"))
+        s = self.site(site={"title": "G"})
+        page = s.demo()
+        self.assertEqual(s.problems, [])
+        texts = page.split('type="application/json">')[1].split("</script>")[0]
+        self.assertEqual(json.loads(texts)["sign"], "SIGN?")
+
     def test_the_real_data_file_parses(self):
         data = json.loads((g.REPO / "docs/site.json").read_text())
         for key in ("site", "why", "separation", "features", "hardware", "screenshots", "protections"):

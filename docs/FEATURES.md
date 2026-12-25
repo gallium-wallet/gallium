@@ -997,6 +997,19 @@ site with its SHA-256 (or linked from `download_url`). Nothing is written if a c
 screenshot or version is missing; OUT must lie outside the repository
 and is replaced except `.git`, `.github`, `CNAME`, `README.md` and
 `LICENSE`, and only if it is empty or made by `make site` before.
+**Demo page** (`demo.html`, linked from the site; `site/demo/`): a
+simulation in JavaScript of Gallium beside its signer, not the programs
+themselves, with a made-up wallet and nothing sent anywhere (it says so).
+Opening the wallet with its password on the signer, history, sending (three
+example recipients only) with review, hold ✓ and broadcast, receiving with
+"Show on signer", coins (freeze, move, spend chosen ones), compartments, the
+signer's policy, approvals and skins; a list of things to try, what the two
+programs tell each other, incoming payments and blocks at a click, and
+"Pretend Gallium is hacked", where the app gives the signer a thief's
+address and the signer shows it. Every address in it fails its checksum, so
+no wallet can pay one (`model.js`, `fake`). The programs' own texts are in
+`texts.json`, and nothing is written if one no longer stands in the source
+file it names.
 The same run writes the repository's `README.md` from the same data
 (template `site/templates/README.md`): the website's address and its
 history screenshot, the features by area, the protections, the count of

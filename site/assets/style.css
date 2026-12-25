@@ -115,6 +115,7 @@ article h4 { font-size: 1.02rem; }
 .arrow .line { stroke: #fff; stroke-width: 4; }
 .arrow .head, .arrow .tail { fill: #fff; }
 .arrow.one .tail { display: none; }
+.try { margin: 48px 0 0; text-align: center; }
 .programs { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; }
 .dark article.program { background: var(--graphite-2); border-color: #363a43; border-top: 3px solid var(--tone); }
 .program h4 { color: var(--tone); font-size: 1.1rem; }

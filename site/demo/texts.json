@@ -1,0 +1,80 @@
+{
+  "rule": "What the demo's app and signer say, as the programs do: each text must stand in the file it names (make site refuses it otherwise). {…} are filled in, in order.",
+  "crates/signer/src/device.rs": {
+    "open": "Open\n{name}",
+    "opened": "Opened",
+    "unlock": "UNLOCK",
+    "wrong": "wrong password",
+    "connected": "Connected to\n{}\n\n{open}",
+    "rejected": "Rejected.\nNothing was done.",
+    "signed": "Signed.\nSent back to the wallet.",
+    "refused": "Refused by this wallet's policy.\nNothing was signed.",
+    "refusedByPolicy": "refused by the signer's policy: {why}",
+    "notAllowed": "This wallet's policy does not allow it.\nLimits: ≡ menu → Settings… on this device.",
+    "notSigned": "NOT SIGNED",
+    "request": "REQUEST",
+    "signTransaction": "Sign transaction",
+    "someoneElse": "someone else's address",
+    "replaceable": "replaceable",
+    "feeLine": "fee {} sat · {}",
+    "sign": "SIGN?",
+    "receive": "RECEIVE ADDRESS",
+    "addressBody": "{} · {}\ncompartment {comp}",
+    "scan": "scan to pay this address"
+  },
+  "crates/core/src/policy.rs": {
+    "mixingTitle": "MIXES COMPARTMENTS",
+    "mixing": "Spends coins of {compartments} compartments together.\nThis wallet keeps them apart.",
+    "sendTitle": "OVER THE LIMIT",
+    "send": "Sends {}.\nLimit per transaction:\n{}",
+    "dailyTitle": "OVER THE DAILY LIMIT",
+    "daily": "Sends {}\nafter {} in 24 hours.\nLimit per 24 hours:\n{}",
+    "feeRateTitle": "FEE TOO HIGH",
+    "feeRate": "{rate} sat/vB.\nHighest allowed: {limit} sat/vB.",
+    "feePercentTitle": "FEE TOO HIGH",
+    "feePercent": "{percent} % of the amount.\nHighest allowed: {limit} %."
+  },
+  "crates/signer/ui/signer.slint": {
+    "phrase": "your security phrase · missing? don't type",
+    "holdToSign": "hold ✓ to sign",
+    "offline": "OFFLINE SIGNER · NO NETWORK",
+    "policyNote": "The signer refuses to sign what breaks these rules. Empty or 0: no limit.",
+    "keepApart": "Keep compartments apart (never spend coins of two together)",
+    "perTx": "Most per transaction",
+    "perDay": "Most per 24 hours",
+    "maxRate": "Highest fee rate",
+    "maxFee": "Highest fee",
+    "savePolicy": "Save policy",
+    "approvedHere": "Approved on this signer",
+    "nothingApproved": "Nothing approved yet."
+  },
+  "crates/gui/ui/dialogs.slint": {
+    "reviewTitle": "Check where every coin goes before signing",
+    "onSigner": "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign, or ✓ to send it to the hardware wallet.",
+    "signedNotSent": "✓ Signed. Not sent yet: Broadcast sends it to the network."
+  },
+  "crates/gui/ui/send.slint": {
+    "mixWarning": "⚠ Some selected coins belong to other compartments. Spending them together links the compartments on-chain, permanently.",
+    "allowMixing": "Allow mixing for this transaction",
+    "typeMix": "type MIX",
+    "automatic": "Use automatic selection",
+    "rbf": "Replaceable (RBF): allows bumping the fee later",
+    "splitChange": "Split change into"
+  },
+  "crates/gui/ui/coins.slint": {
+    "coinsMixed": "⚠ The selection contains coins from several compartments. Spending them together links the compartments."
+  },
+  "crates/gui/ui/compartments.slint": {
+    "compsNote": "Coins in different compartments are never spent together unless you explicitly override it. Change always returns to the compartment it came from."
+  },
+  "crates/gui/ui/receive.slint": {
+    "givenOut": "Addresses given out for this compartment",
+    "who": "Who is paying, what for"
+  },
+  "crates/gui/src/app.rs": {
+    "autoCoins": "Automatic, from this compartment only",
+    "confirmMixing": "Selected coins come from other compartments: confirm mixing (type MIX) or use automatic selection.",
+    "checkSigner": "Check the address on the signer's screen.",
+    "signerLine": "Gallium Signer: check it there, then hold ✓ to sign"
+  }
+}

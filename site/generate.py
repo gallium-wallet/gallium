@@ -50,6 +50,11 @@ def headings(md):
     return out
 
 
+def says(code, text):
+    """Whether Rust or Slint source has this text in a string."""
+    return text.replace("\n", "\\n").replace('"', '\\"') in code
+
+
 def slug(heading):
     """GitHub's anchor for a heading."""
     out = []
@@ -540,6 +545,24 @@ class Site:
         )
         return render("index.html", **values)
 
+    def demo(self):
+        """The demo page, with the programs' own words (site/demo/texts.json),
+        each checked to stand in the source file it is taken from."""
+        texts = {}
+        for file, entries in json.loads((SITE / "demo/texts.json").read_text()).items():
+            if file == "rule":
+                continue
+            code = (REPO / file).read_text()
+            for key, text in entries.items():
+                if key in texts:
+                    self.problems.append(f"demo/texts.json: {key} is there twice")
+                if not says(code, text):
+                    self.problems.append(f"demo/texts.json: {file} no longer says {text!r} ({key})")
+                texts[key] = text
+        # "<" escaped: no text can end the script element it is in.
+        return render("demo.html", title=self.site("title"),
+                      texts=json.dumps(texts, ensure_ascii=False).replace("<", "\\u003c"))
+
     def readme(self):
         """The repository's README.md: the same facts as the page, in Markdown."""
         def md(s):  # one line of Markdown, as site.json writes it
@@ -601,6 +624,7 @@ def build(repo, out):
     site = Site(repo, data, docs, release_tags(repo))
     try:
         index = site.page()
+        demo = site.demo()
         readme = site.readme()
     except Problems as p:
         site.problems += p.args[0]
@@ -611,12 +635,16 @@ def build(repo, out):
     for src, dest in site.copies + [
         (SITE / "assets/style.css", "style.css"),
         (SITE / "assets/site.js", "site.js"),
+        (SITE / "demo/model.js", "demo-model.js"),
+        (SITE / "demo/demo.js", "demo.js"),
+        (SITE / "demo/demo.css", "demo.css"),
         (SITE / "assets/MadeWithSlint-logo-dark.svg", "img/made-with-slint.svg"),
         (repo / "assets/icon.svg", "icon.svg"),
     ]:
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, out / dest)
     (out / "index.html").write_text(index)
+    (out / "demo.html").write_text(demo)
     (repo / "README.md").write_text(readme)
     (out / ".nojekyll").write_text("")  # GitHub Pages: no Jekyll
     (out / MARK).write_text("Made by `make site` in the Gallium repository; "

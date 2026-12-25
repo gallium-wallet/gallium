@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} demo — try the wallet and its signer</title>
+<meta name="description" content="Try {{title}} in your browser: a made-up wallet and its separate signer.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26"> {{title}}</a>
+  <p>A simulation in your browser, drawn after the real programs. The coins are made up and nothing you type leaves this page.</p>
+  <button data-do="reset">Start over</button>
+</header>
+<section id="coach" class="coach" aria-label="Things to try"></section>
+<div class="stage">
+  <section class="side" aria-label="Gallium, the app">
+    <h2>Gallium <small>online, no keys</small></h2>
+    <div id="app" class="app"></div>
+  </section>
+  <section class="side signer-side" aria-label="Gallium Signer">
+    <h2>Gallium Signer <small>has the keys, offline</small></h2>
+    <div id="signer"></div>
+  </section>
+</div>
+<div class="below">
+  <section>
+    <h2>What the two tell each other</h2>
+    <ol id="wire" aria-live="polite"></ol>
+  </section>
+  <section>
+    <h2>The world outside</h2>
+    <p class="row"><button id="pay-me" data-do="pay-me">Someone pays you 0.05 BTC</button> <button id="mine" data-do="mine">Add a block</button></p>
+    <label class="hack"><input type="checkbox" id="hacked" data-set="hacked"> <b>Pretend Gallium is hacked</b></label>
+    <div id="news" role="status"></div>
+  </section>
+</div>
+<p class="legal">Hardware wallets, multisig, seed words, message signing and more are left out here. <a href="./#features">Everything the real one does</a> · <a href="./#build">Build it from source</a></p>
+<div id="signer-window" class="signer-window" hidden></div>
+<noscript><p class="legal">The demo needs JavaScript.</p></noscript>
+<script id="texts" type="application/json">{{{texts}}}</script>
+<script src="demo-model.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>

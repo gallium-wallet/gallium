@@ -151,6 +151,8 @@ icons:
 
 site:
 	@python3 site/test_generate.py
+	@if command -v node >/dev/null; then node --test site/demo/test.js; \
+	else echo "site: no node here, the demo's tests are skipped"; fi
 	@python3 site/generate.py "$(OUT)"
 
 all: check build

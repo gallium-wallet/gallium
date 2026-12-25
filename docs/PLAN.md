@@ -52,9 +52,3 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
-
-## Website: a demo to play with (agreed 2026-12-25)
-
-An interactive demo on the website: a pre-filled demo wallet and the signer,
-so people can try how Gallium is used. Made-up data only, pre-filled where
-that is simpler (for example in Send).

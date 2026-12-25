@@ -78,8 +78,6 @@ pub fn run(dir: &str) {
         p.set_scenario(sc);
         save(&window, &dir.join(format!("signer-{sc}.png")));
     }
-    bluetooth(&window, dir);
-    let _ = slint::ComponentHandle::show(&p.ui);
     // The transaction: destination page and hold page in every skin.
     for sk in 0..p.skin_count() {
         p.set_skin(sk);
@@ -206,6 +204,9 @@ pub fn run(dir: &str) {
     let _ = slint::ComponentHandle::hide(&p.ui);
     settings(&window, &dir.join("signer-settings.png"));
     approvals(&window, &dir.join("signer-approvals.png"));
+    // The windows share one surface: another program's comes last, so it
+    // cannot stay on the signer's shots.
+    bluetooth(&window, dir);
 }
 
 /// `gallium-bluetooth`'s window: looking for devices, connected with a

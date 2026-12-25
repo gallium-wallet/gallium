@@ -27,7 +27,7 @@
     },
     {
       "title": "Coins that never mix by accident",
-      "text": "Every address and coin belongs to a **compartment** (Savings, Exchange, P2P…). Both the transaction builder and the signer refuse to combine coins from two compartments unless you allow it for that one transaction.",
+      "text": "Every address and coin belongs to a **compartment** (Savings, Exchange, P2P…). Coins from two of them are not spent together: the app asks you to confirm it first, and the signer refuses it even then, unless you switch that rule off in the signer's own settings.",
       "source": "FEATURES.md#Compartments and coin control"
     },
     {

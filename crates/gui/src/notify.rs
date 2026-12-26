@@ -16,9 +16,15 @@ use crate::fmt::{self, Unit};
 #[cfg(target_os = "macos")]
 #[path = "notify/macos.rs"]
 mod system;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+#[path = "notify/linux.rs"]
+mod system;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[path = "notify/none.rs"]
 mod system;
+
+/// What the user can know or do when the system shows none.
+pub use system::WHY_BLOCKED;
 
 /// News come in bursts (one block, a wallet catching up): they are shown
 /// once it has been quiet for this long, or after `GAP` at the latest.
@@ -29,12 +35,13 @@ const GAP: Duration = Duration::from_secs(30);
 const REMEMBERED: usize = 50;
 
 /// What the system says back.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub enum Answer {
     /// Whether it lets Gallium show notifications.
     Allowed(bool),
-    /// The notification with this id was clicked.
-    Clicked(String),
+    /// The notification with this id was clicked. `token`: what lets a
+    /// window come to the front (Linux, where the desktop gives one).
+    Clicked { id: String, token: Option<String> },
 }
 
 /// What a click opens, besides bringing Gallium to the front.

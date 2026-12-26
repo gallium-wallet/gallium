@@ -211,8 +211,9 @@ export component SettingsDialog inherits Dialog {
     in-out property <int> dust: 1000;
     // This system has notifications.
     in property <bool> notify-shown;
-    // The system does not let Gallium show them.
+    // The system shows none of them, and why.
     in property <bool> notify-blocked;
+    in property <string> notify-why;
     in-out property <bool> notify;
     in-out property <bool> notify-amounts;
     in property <[ServerRow]> servers;
@@ -340,8 +341,8 @@ export component SettingsDialog inherits Dialog {
                                 }
                             }
                             if root.notify && root.notify-blocked: SettingRow {
-                                title: "macOS blocks them now";
-                                description: "Allow Gallium in System Settings → Notifications.";
+                                title: "They are not shown now";
+                                description: root.notify-why;
                             }
                             SettingRow {
                                 dim: !root.notify;

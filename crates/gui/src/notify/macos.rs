@@ -20,6 +20,8 @@ use objc2_user_notifications::{
 
 use super::Answer;
 
+pub const WHY_BLOCKED: &str = "Allow Gallium in System Settings → Notifications.";
+
 define_class!(
     // SAFETY: NSObject has no subclassing requirements; no Drop impl.
     #[unsafe(super(NSObject))]
@@ -40,7 +42,7 @@ define_class!(
             done: &DynBlock<dyn Fn()>,
         ) {
             let id = response.notification().request().identifier().to_string();
-            let _ = self.ivars().send(Answer::Clicked(id));
+            let _ = self.ivars().send(Answer::Clicked { id, token: None });
             done.call(());
         }
     }

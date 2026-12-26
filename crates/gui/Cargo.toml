@@ -54,4 +54,6 @@ unsafe_code = "deny"
 # Load fontconfig at run time: the Linux build has no target pkg-config or
 # sysroot to link it from.
 [target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+slint = { workspace = true, features = ["unstable-winit-030"] }
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

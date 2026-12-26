@@ -904,7 +904,46 @@ struct Deferred {
     purpose: Purpose,
 }
 
+/// Coming to the front after a click on a notification. On X11 a window
+/// asks for it. On Wayland only a new window can, with the click's token:
+/// the one the click opens; without one Gallium stays where it is.
+#[cfg(target_os = "linux")]
+mod front {
+    use std::cell::RefCell;
+
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
+    use slint::winit_030::winit::window::ActivationToken;
+
+    thread_local! {
+        /// For the next window made.
+        static TOKEN: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Before the first window.
+    pub fn set_up() -> Result<(), slint::PlatformError> {
+        slint::BackendSelector::new()
+            .with_winit_window_attributes_hook(|a| match TOKEN.take() {
+                Some(t) => a.with_activation_token(ActivationToken::from_raw(t)),
+                None => a,
+            })
+            .select()
+    }
+
+    pub fn raise(main: &slint::Window, token: Option<String>) {
+        main.with_winit_window(|w| w.focus_window());
+        TOKEN.set(token);
+    }
+
+    /// A token not used by now is not kept for some later window.
+    pub fn done() {
+        TOKEN.set(None);
+    }
+}
+
 pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
+    #[cfg(target_os = "linux")]
+    front::set_up()?;
     let (app, ui, _timer) = start(demo, false)?;
     let weak = Rc::downgrade(&app);
     ui.window().on_close_requested(move || {
@@ -7512,6 +7551,7 @@ impl App {
         d.set_warn_fee_percent(st.warn_fee_percent as i32);
         d.set_dust(st.dust_threshold.min(i32::MAX as u64) as i32);
         d.set_notify_shown(self.notifier.supported() || cfg!(feature = "screenshot"));
+        d.set_notify_why(crate::notify::WHY_BLOCKED.into());
         d.set_notify(st.notify);
         d.set_notify_amounts(st.notify_amounts);
         if st.notify {
@@ -7741,26 +7781,28 @@ impl App {
 
     /// Shows the notification that is due and answers what the system says.
     fn notify(&mut self) {
-        use crate::notify::{Answer, Target};
+        use crate::notify::{Answer, Target, WHY_BLOCKED};
         self.notifier
             .show_due(self.settings.notify_amounts.then(|| self.unit.get()));
         for a in self.notifier.answers() {
-            let id = match a {
+            let (id, token) = match a {
                 Answer::Allowed(ok) => {
                     let blocked = self.settings.notify && !ok;
                     if let Some(d) = &self.settings_dialog {
                         d.set_notify_blocked(blocked);
                     } else if blocked {
-                        self.set_note(
-                            "macOS blocks Gallium's notifications: allow them in System Settings → Notifications",
-                        );
+                        self.set_note(format!("Notifications are not shown. {WHY_BLOCKED}"));
                     }
                     continue;
                 }
-                Answer::Clicked(id) => id,
+                Answer::Clicked { id, token } => (id, token),
             };
-            // macOS brings Gallium to the front itself.
             self.ui.window().set_minimized(false);
+            // macOS brings Gallium to the front itself.
+            #[cfg(target_os = "linux")]
+            front::raise(self.ui.window(), token);
+            #[cfg(not(target_os = "linux"))]
+            let _ = token;
             match self.notifier.target(&id) {
                 Target::Tx(wallet, txid) => {
                     // Not any wallet with the transaction: a payment from
@@ -7777,6 +7819,8 @@ impl App {
                 Target::Alerts => self.open_alerts(),
                 Target::Nothing => {}
             }
+            #[cfg(target_os = "linux")]
+            front::done();
         }
     }
 

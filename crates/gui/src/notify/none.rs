@@ -2,6 +2,8 @@
 
 use super::Answer;
 
+pub const WHY_BLOCKED: &str = "";
+
 pub enum System {}
 
 impl System {

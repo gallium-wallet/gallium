@@ -121,7 +121,9 @@ not a risk beyond that of a typical wallet.
 - **Source**: `Cargo.toml` (`slint` with the feature `accessibility`, the
   signer included); `crates/signer/ui/signer.slint` (page kind 3, a seed
   word, is a `Text`; kind 8, a typed seed word, a `TextInput` without
-  `input-type: password`; the exported private keys a `TextEdit`). Slint
+  `input-type: password`; the exported private keys a `TextEdit`; the
+  security phrase, on password pages, a `Text` and part of the labels of
+  the page and of the password field). Slint
   gives each of these an accessible label or value by itself
   (`lower_accessibility.rs` in `i-slint-compiler` 1.19.1). `Screen` also
   offers each page as one text, a live region that says it when it changes.
@@ -134,7 +136,9 @@ not a risk beyond that of a typical wallet.
   tried on a running signer.
 - **Impact**: a compromised app or other program of the user can read the
   words of a seed as they are shown or typed, and exported private keys,
-  without keystrokes or a picture of the screen.
+  without keystrokes or a picture of the screen; also the security phrase,
+  with which it can imitate the signer's password page (S1 gives the app
+  the phrase from its file).
 - **Note**: left as it is for now on purpose (the author, 2026-12-25):
   people with impaired vision need their screen reader to read them the
   seed words.

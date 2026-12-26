@@ -142,6 +142,9 @@ not a risk beyond that of a typical wallet.
 - **Note**: left as it is for now on purpose (the author, 2026-12-25):
   people with impaired vision need their screen reader to read them the
   seed words.
+  Being considered (2026-12-26), not agreed work: accessibility on the
+  signer as the user's choice, the secrets withheld or scrambled while it
+  is off (`IDEAS.md`, "Accessibility on the signer as a choice").
 
 ### S20 — The signer's Settings can be worked through the accessibility interface (medium)
 

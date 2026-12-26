@@ -89,6 +89,20 @@ and removed here; a dropped one is deleted.
   < 1 s warm start; confirmed raw transactions cached across sessions,
   proofs checked lazily (coins and recent history first).
 
+## Accessibility on the signer as a choice (2026-12-26)
+
+For `SECURITY.md` S19; left as it is for now.
+
+- On the first run, ask whether the user wants accessibility features,
+  and say that they may lower security. On: screen readers work as today.
+  Off: the text other programs can reach is scrambled.
+- Open question: scrambled seed words could be read out as if they were
+  the real ones, to someone who has accessibility off but uses a screen
+  reader; leaving the text out instead avoids that.
+- Ruled out by the author: a patched Slint; a second signer build without
+  accessibility; asking only when a screen reader is detected (it would
+  miss some who need it and bother some who do not).
+
 ## Hardware wallets
 
 - **Passport**: microSD files for signed PSBTs, cameras

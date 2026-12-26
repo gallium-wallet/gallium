@@ -1040,7 +1040,8 @@ Gallium has drivers for (`packaging/linux/70-gallium.rules`; without a
 package nothing sets these up). The card reader service (pcscd) is
 recommended, not required. The license, the developer and the website are
 in the package and in an AppStream file for software centers, which also
-links to screenshots on the website and has the version's date. The
+links to screenshots on the website and has the version's date and what is
+new in it (from `site.json`). The
 packages are not signed. `make linux-snap`
 and `make linux-flatpak` only say that they are not made yet.
 

@@ -40,7 +40,9 @@
   </screenshots>
   <!-- Filled in by packaging/build/linux-package.sh. -->
   <releases>
-    <release version="@VERSION@" date="@DATE@"/>
+    <release version="@VERSION@" date="@DATE@">
+@NOTES@
+    </release>
   </releases>
   <content_rating type="oars-1.1"/>
 </component>

@@ -6,8 +6,8 @@ three `X-Audit-*` reports against the code.
 None of the three reports shows a backdoor, and my own checks found none. The reports aren't equally trustworthy, though: **reject Argon's as evidence, accept Gemini's with corrections, and accept GPT's as written**.
 
 The reports are kept as received (`21158bc`):
-[Argon](X-Audit-Argon-4-20261226.md), [Gemini](X-Audit-Gemini-3.8-20261226.md),
-[GPT](X-Audit-GPT-6.3-Astra-20261226.md). `S<n>` refers to [SECURITY.md](SECURITY.md).
+[Argon](X-Audit-Argon-4.md), [Gemini](X-Audit-Gemini-3.8.md),
+[GPT](X-Audit-GPT-6.3-Astra.md). `S<n>` refers to [SECURITY.md](../../SECURITY.md).
 
 ## Argon: rejected
 Much of it describes code that isn't in Gallium. Eight of the files it cites don't exist, including `core/src/signing.rs`, `core/src/seed.rs` and `chain/src/tls.rs`. Neither do `SessionGate`, `HOLD_NS`, `verify_prevout` or `CertMemory`.

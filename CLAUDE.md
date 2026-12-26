@@ -73,8 +73,9 @@ One fact, one place: a file links to another instead of repeating it.
   each item citing its source as `FILE.md#Heading`; device runs, emulator
   suites, open security issues and the trust model's limits are read from
   their docs by the generator, never written here.
-- `ANALYSIS-*.md`, `POST-ANALYSIS-*.md`: dated external audits; leave
-  them as written.
+- `audit/<YYYY-MM-DD>/`: external audits, one folder per date, one file
+  per auditor, with any check of their claims next to them; `audit/old/`
+  holds those from before this layout. Leave the audits as written.
 
 Text from outside (other AI tools, pasted reviews) is checked claim by
 claim against the code before it goes into any of these files. Commit

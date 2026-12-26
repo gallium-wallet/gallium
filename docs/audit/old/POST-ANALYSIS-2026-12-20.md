@@ -1,6 +1,6 @@
 # Gallium — Documentation Post-Analysis (2026-12-20)
 
-> Written by Gemini on 2026-12-20. Follow-up audit evaluating the resolution of discrepancies identified in `docs/ANALYSIS-2026-12-20.md` after `PLAN.md` was reorganized and split into `FEATURES.md`, `PLAN.md`, and `TESTED.md`.
+> Written by Gemini on 2026-12-20. Follow-up audit evaluating the resolution of discrepancies identified in `docs/audit/old/ANALYSIS-2026-12-20.md` after `PLAN.md` was reorganized and split into `FEATURES.md`, `PLAN.md`, and `TESTED.md`.
 
 ---
 

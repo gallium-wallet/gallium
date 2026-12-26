@@ -81,7 +81,7 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 
 ## 4. Reproducible builds (`make repro-check [REV=HEAD]`)
 
-`packaging/build/repro-check.sh` exports the commit twice (`target/repro/a`, `target/repro/b`), builds each with `macos.sh`, `linux.sh` and `windows.sh` in a fresh target volume of its own, and compares the manifests (`packaging/build/repro.pl manifest`) of `Gallium.app` (unsigned: the container does not sign) and of the Linux and Windows build folders, every file. Not part of `make check`. `make verify` compares a given app, .dmg or build folder with your own build the same way.
+`packaging/build/repro-check.sh` exports the commit twice (`target/repro/a`, `target/repro/b`), builds each with `macos.sh`, `linux.sh` and `windows.sh` in a fresh target volume of its own, and compares the manifests (`packaging/build/repro.pl manifest`) of `Gallium.app` (unsigned: the container does not sign) and of the Linux and Windows build folders, every file. Not part of `make check`. `make verify` compares a given app, .dmg or build folder with your own build the same way. The Linux packages (`make linux-deb`, `make linux-rpm`) are not compared, and no test installs them.
 
 ---
 

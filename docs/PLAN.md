@@ -55,9 +55,9 @@ Steps:
 
 ## Linux packages (agreed 2026-12-26)
 
-`make linux-deb` and `make linux-rpm`: installed with the menu entry, the
-icons and the access rules for USB hardware wallets. `make linux-snap` and
-`make linux-flatpak` exist but do nothing yet.
+`make linux-deb` and `make linux-rpm`: built (`FEATURES.md`, "Build and
+release"). Left: the author installs one, and uses a USB hardware wallet
+with it on Linux. Snap and Flatpak: only the empty `make` targets for now.
 
 ## Notifications (agreed 2026-12-26)
 

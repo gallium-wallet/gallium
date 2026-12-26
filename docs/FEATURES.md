@@ -1030,6 +1030,16 @@ where it is redirected), `--help` without either to a message box, and an
 error that keeps Gallium or its signer from starting or stops Gallium
 always to a message box too (`crates/harden/src/say.rs`).
 
+**Linux packages** (`packaging/build/linux-package.sh`): `make linux-deb`
+(Debian, Ubuntu) and `make linux-rpm` (Fedora, openSUSE) build for Linux,
+then pack both processors' programs into `dist/` as `gallium-wallet`.
+Installed are the two programs (`/usr/bin`), the menu entry and icons, and
+udev rules that let the user at the computer use the USB hardware wallets
+Gallium has drivers for (`packaging/linux/70-gallium.rules`; without a
+package nothing sets these up). The card reader service (pcscd) is
+recommended, not required. The packages are not signed. `make linux-snap`
+and `make linux-flatpak` only say that they are not made yet.
+
 **Reproducible builds**: two builds of one commit are the same, byte for
 byte, whoever makes them: the build runs in the image pinned by digest
 (`Dockerfile`) with the toolchain pinned (`rust-toolchain.toml`) and

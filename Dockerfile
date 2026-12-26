@@ -16,9 +16,10 @@ RUN rustup toolchain install ${FUZZ_NIGHTLY} --profile minimal --component rustf
  && rm -rf /usr/local/cargo/registry
 
 # Fonts for headless screenshots (make shots); rsvg-convert and
-# png2icns for the macOS icons; dbus-daemon for the notification tests.
+# png2icns for the macOS icons; dbus-daemon for the notification tests;
+# rpm for make linux-rpm.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig librsvg2-bin icnsutils dbus-daemon dbus-session-bus-common \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig librsvg2-bin icnsutils dbus-daemon dbus-session-bus-common rpm \
  && rm -rf /var/lib/apt/lists/*
 
 ENV SDKROOT=/opt/MacOSX11.3.sdk \

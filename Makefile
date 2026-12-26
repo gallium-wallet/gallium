@@ -25,6 +25,10 @@
 #   make signer           the same, then opens the signer device preview
 #   make check            rustfmt check, clippy (deny warnings) and tests
 #   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium
+#   make linux-deb        the same, packed for Debian and Ubuntu: dist/*.deb
+#   make linux-rpm        the same, packed for Fedora and openSUSE: dist/*.rpm
+#   make linux-snap, make linux-flatpak
+#                         not made yet: they do nothing
 #   make windows          Windows x86_64 + arm64: dist/windows-*/gallium.exe
 #   make shots            render every window headlessly to dist/shots/*.png
 #                         (and the signer's screens to dist/signer-shots/)
@@ -80,7 +84,7 @@ APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
 .DEFAULT_GOAL := build
-.PHONY: build macos dmg version demo signer check linux windows shots sim trezor-sim \
+.PHONY: build macos dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
         cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify repro-check icons all shell
 
 build: macos linux windows
@@ -112,6 +116,14 @@ check:
 
 linux:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) linux.sh
+
+linux-deb linux-rpm:
+	@test -z "$(DEMO)" || { echo "$@ packs a release build: no DEMO"; exit 1; }
+	@$(IN_DOCKER) linux.sh
+	@RUN_ENV="-e SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct)" $(IN_DOCKER) "linux-package.sh $(@:linux-%=%)"
+
+linux-snap linux-flatpak:
+	@echo "$@: not made yet, nothing done"
 
 windows:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) windows.sh

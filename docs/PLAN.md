@@ -53,6 +53,12 @@ Steps:
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
 
+## Linux packages (agreed 2026-12-26)
+
+`make linux-deb` and `make linux-rpm`: installed with the menu entry, the
+icons and the access rules for USB hardware wallets. `make linux-snap` and
+`make linux-flatpak` exist but do nothing yet.
+
 ## Notifications (agreed 2026-12-26)
 
 The system's own notifications, sent by the app only (the signer is not

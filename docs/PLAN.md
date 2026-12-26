@@ -52,3 +52,33 @@ Steps:
    spent, and used while locked (`HARDWARE.md`).
 7. Then Linux and Windows (each with its own pairing code), and the
    BitBox02 Nova once the author has one.
+
+## Notifications (agreed 2026-12-26)
+
+The system's own notifications, sent by the app only (the signer is not
+involved), while Gallium runs with the wallet open.
+
+- **When**: an incoming payment is first seen (once: not again when it
+  confirms); a payment sent from here confirms; coins are spent by a
+  transaction this Gallium did not send (a cosigner, the same seed
+  elsewhere); a new entry in Alerts.
+- **Not**: for sending itself, a replacement by our own fee bump or cancel,
+  dust frozen automatically, connections, fees, or the history a restore or
+  first sync loads. After a wallet is opened again, one summary of what is
+  new.
+- **Off by default**, one switch in Settings; the system's permission is
+  asked for only when it is turned on. No amounts, addresses or wallet
+  names in the text, unless a second switch, "Show amounts", is on (amounts
+  only).
+- **A click** brings Gallium to the front and, where the system allows it,
+  opens the transaction.
+
+Steps:
+
+1. macOS: try whether the system's notification API accepts our ad hoc
+   signed app; then what to notify about (tested without a system), the
+   settings and the macOS part.
+2. Linux: the desktop's notification service over D-Bus; nothing happens
+   where there is none.
+3. Windows: needs an app identity registered for the user (a registry
+   entry or a Start menu shortcut).

@@ -310,7 +310,6 @@ estimate, asked for by the author; not an order of work.
 | **CSV export of the history** | Electrum, Bitcoin-Safe | an unencrypted file with the whole history; labels beginning with `=` can run as formulas in a spreadsheet | High (taxes) |
 | **Hide amounts on screen** | Sparrow, Trezor Suite | must cover every place, the chart and tooltips included; never the signer's review | Medium |
 | **Block screenshots of secrets** | Electrum (Windows), Envoy | does not work the same on every system, Linux least; a false sense of safety; must not break `make shots` | Medium |
-| **Notifications of new transactions** | BlueWallet, Bitcoin-Safe | amounts on a locked screen and in the system's notification history; a server can cause false ones for unconfirmed payments | Medium |
 | **Suggest merging coins when fees are low** | Bitcoin-Safe | merging links the coins, so only within a compartment and with a warning | Medium |
 | **Click through inputs and outputs to earlier transactions** | Sparrow, Bitcoin-Safe | the server learns which other transactions interest the user; those are not the wallet's own and need the same checks | Medium |
 | **Decoy wallet under a second password** | BlueWallet, Cove, Nunchuk | wallet files are listed by name, so another one is visible; hard to make believable; people may rely on it under threat | Low |

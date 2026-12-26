@@ -87,6 +87,9 @@ and removed here; a dropped one is deleted.
   laptop) and CI building and testing the three platforms (no CI yet).
 - **Supply chain**: `cargo-deny` / `cargo-vet`, reproducible builds
   checked.
+- **Package repository** (for the future, 2026-12-26: no builds are
+  published now): an apt and dnf repository on GitHub that people add once
+  and install Gallium from. Needs a signing key of its own.
 - **Windows Authenticode** signing (needs a certificate).
 - **CLI** (`crates/cli`) for scripting and debugging.
 - **Performance budget** to measure: < 16 ms/frame scrolling 200k rows,

@@ -156,6 +156,21 @@ class Site(unittest.TestCase):
             self.assertEqual(s.download()[1], "download/Gallium-1.0.0.dmg")
             self.assertEqual(len(s.copies), 1)
 
+    def test_known_checksums_only_of_releases_with_a_list(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            s = g.Site(repo, {"site": {"repository": "https://x/r"}}, {},
+                       [("1.0.2", ""), ("1.0.1", ""), ("1.0.0", "")])
+            self.assertEqual(s.known(), "")
+            (repo / "checksums").mkdir()
+            for name in ("1.0.1-x86", "1.0.1-arm", "1.0.0-x86", "9.9.9-arm"):
+                (repo / f"checksums/{name}.sha256").write_text("")
+            page = s.known()
+            self.assertIn("V=1.0.1\n", page)
+            self.assertIn("https://x/r/blob/main/checksums/1.0.1-arm.sha256", page)
+            for absent in ("1.0.2", "1.0.0-arm", "9.9.9"):
+                self.assertNotIn(absent, page)
+
     def test_readme_from_the_same_data(self):
         s = self.site(
             site={"title": "G", "url": "https://w.example", "repository": "https://example.org/r"},

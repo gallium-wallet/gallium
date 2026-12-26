@@ -93,9 +93,5 @@ Steps:
 
 ## Known checksums of each release (agreed 2026-12-26)
 
-Builds of one commit are the same on machines with the same kind of
-processor, but differ between ARM and x86-64 ones. So each release gets
-two lists of checksums, one per kind of build machine, kept in the
-repository; one command compares a build with the right one. The website
-gets a section on checking a build against them. No programs are
-published.
+Built (`FEATURES.md`, "Build and release"). Left: the ARM list of 1.0.8,
+made on the author's Mac.

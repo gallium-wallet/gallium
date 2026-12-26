@@ -48,7 +48,7 @@ make windows    # dist/windows-x86_64/ and dist/windows-aarch64/
 make check      # formatting, clippy and the tests
 ```
 
-Builds are reproducible: `make verify BUILD=<app, dmg or folder>` compares a build with your own of the same commit. More on the [website]({{{url}}}#install).
+Builds are reproducible on computers with the same kind of processor (Intel/AMD or ARM): `make verify-release V=<version>` builds a release and compares it with its known checksums (`checksums/`, where there is a list for it), and `make verify BUILD=<app, dmg or folder>` compares a build with your own of the same commit. More on the [website]({{{url}}}#verify).
 
 ## License
 

@@ -38,7 +38,7 @@
     <p class="tagline">{{tagline}}</p>
     <p class="lead">{{{lead}}}</p>
     <div class="actions">{{{hero_actions}}}</div>
-    <p class="meta">Free software, {{license}} · <a href="#build">reproducible builds</a> · macOS, Linux, Windows · <a href="{{repository}}">Source code on GitHub</a></p>
+    <p class="meta">Free software, {{license}} · <a href="#verify">reproducible builds</a> · macOS, Linux, Windows · <a href="{{repository}}">Source code on GitHub</a></p>
   </div>
   <div class="hero-shots">
     <img class="hero-app" src="{{hero_app}}" alt="Gallium's History tab: balance chart and 3 000 transactions in compartments">
@@ -137,14 +137,20 @@ make macos SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
       <p>Check the signer's sandbox at any time:</p>
       <pre><code>./gallium-signer --self-check</code></pre>
     </article>
-    <article class="wide">
-      <h4>Check a build</h4>
-      <p>Builds are reproducible: one commit gives the same bytes on any machine. To check a copy of Gallium someone gave you, build the same commit or tag yourself, then:</p>
-      <pre><code>make verify BUILD=/Applications/Gallium.app
-# or a Gallium-….dmg, or a Linux or Windows build folder</code></pre>
-      <p>Code signatures are left out of the comparison, so a signed or notarized app compares with your own. <code>make repro-check</code> builds a commit twice from nothing and compares every file.</p>
-    </article>
   </div>
+</div>
+</section>
+
+<section id="verify" class="band alt">
+<div class="wrap">
+  <h2>Check your build</h2>
+  <p>Builds are reproducible: computers with the same kind of processor turn the same source code into exactly the same programs, down to the last byte. So you can check that your copy is what this source code makes, with nothing added.</p>
+  {{{known}}}
+  <h3 class="sub">Compare two builds</h3>
+  <p>To check a copy of Gallium someone gave you, build the same commit or tag yourself, on the kind of processor it was built on, then:</p>
+  <pre><code>make verify BUILD=/Applications/Gallium.app
+# or a Gallium-….dmg, or a Linux or Windows build folder</code></pre>
+  <p>Code signatures are left out of the comparison, so a signed or notarized app compares with your own. <code>make repro-check</code> builds a commit twice from nothing and compares every file.</p>
 </div>
 </section>
 

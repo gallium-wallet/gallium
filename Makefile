@@ -58,6 +58,13 @@
 #                         builds REV twice from nothing (fresh target
 #                         volumes, target/repro/) for every platform and
 #                         checks every file is the same
+#   make verify-release [V=X.Y.Z] [ONLY="macos linux windows"]
+#                         builds a release from its tag and compares it with
+#                         its known checksums (checksums/, one list for x86
+#                         and one for ARM build machines: release-sums.sh)
+#   make release-sums [V=X.Y.Z]
+#                         writes this machine's list of a release; run it on
+#                         one machine of each kind after a release
 #   make icons            remakes the macOS, Windows and window icons from assets/*.svg
 #   make site [OUT=../gallium-wallet.github.io]
 #                         the website, from docs/site.json, the docs it cites,
@@ -85,7 +92,7 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
 
 .DEFAULT_GOAL := build
 .PHONY: build macos dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
-        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify repro-check icons all shell
+        cktap-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums repro-check icons all shell
 
 build: macos linux windows
 
@@ -154,6 +161,12 @@ fuzz:
 
 verify:
 	@sh $(B)/verify.sh "$(BUILD)" $(AGAINST)
+
+verify-release:
+	@ONLY="$(ONLY)" sh $(B)/release-sums.sh check $(V)
+
+release-sums:
+	@sh $(B)/release-sums.sh record $(V)
 
 repro-check:
 	@sh $(B)/repro-check.sh $(REV)

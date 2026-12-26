@@ -20,8 +20,8 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Existing wallets as keys
-- **Builds**: Reproducible builds · One command for every platform
-- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use
+- **Builds**: Reproducible builds · Known checksums of each release · One command for every platform · Packages for Linux
+- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use · Notifications
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
 
@@ -33,7 +33,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 - **Every device signature checked**: Signatures from hardware wallets are checked against the PSBT's own sighash for exactly the reviewed transaction before they are kept.
 - **Hostile input parsed as hostile**: Server answers, PSBTs, frames between the two processes, camera codes and NFC cards' replies are treated as hostile; the parsers are fuzzed.
 - **A strict pipe between app and signer**: Length-prefixed JSON frames of one expected type, unknown fields refused; any rule break ends the session.
-- **Reproducible builds**: One commit builds to the same bytes on any machine, so anyone can check that a copy of Gallium was built from the published source: `make verify` compares a build with your own, code signatures left out.
+- **Reproducible builds**: Computers with the same kind of processor build one commit to the same bytes, so anyone can check a build against the published source: with `make verify-release` against the known checksums of a release, or with `make verify` against a build of your own.
 - **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
 
 Known security issues: 11 open (4 high, 3 medium, 4 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
@@ -76,7 +76,7 @@ make windows    # dist/windows-x86_64/ and dist/windows-aarch64/
 make check      # formatting, clippy and the tests
 ```
 
-Builds are reproducible: `make verify BUILD=<app, dmg or folder>` compares a build with your own of the same commit. More on the [website](https://gallium-wallet.github.io#install).
+Builds are reproducible on computers with the same kind of processor (Intel/AMD or ARM): `make verify-release V=<version>` builds a release and compares it with its known checksums (`checksums/`, where there is a list for it), and `make verify BUILD=<app, dmg or folder>` compares a build with your own of the same commit. More on the [website](https://gallium-wallet.github.io#verify).
 
 ## License
 

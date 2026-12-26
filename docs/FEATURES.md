@@ -1046,7 +1046,9 @@ packages are not signed. `make linux-snap`
 and `make linux-flatpak` only say that they are not made yet.
 
 **Reproducible builds**: two builds of one commit are the same, byte for
-byte, whoever makes them: the build runs in the image pinned by digest
+byte, on build machines with the same kind of processor (x86-64 or ARM;
+between the two kinds the programs differ, as cargo mixes the build
+machine's own target into names inside them): the build runs in the image pinned by digest
 (`Dockerfile`) with the toolchain pinned (`rust-toolchain.toml`) and
 every dependency locked (`--locked`), at the same paths (`/src`,
 `/target`); the macOS and Windows icons are kept made (`packaging/macos/*.icns`,
@@ -1066,6 +1068,16 @@ the same commit (by default `dist/Gallium.app` or `dist/<folder>`; a .dmg
 is mounted read-only; Perl only). `make repro-check [REV=HEAD]` builds a
 commit twice from nothing (fresh target volumes, its own copies of the
 tree in `target/repro/`) for every platform and compares every file.
+
+**Known checksums of a release** (`packaging/build/release-sums.sh`):
+`checksums/<version>-x86.sha256` and `checksums/<version>-arm.sha256`, one
+per kind of build machine, each with the manifests of all five builds
+(macOS, Linux and Windows) and the commit of the release's tag.
+`make verify-release [V=X.Y.Z] [ONLY="linux"]` exports the tag, builds it
+from nothing with the tag's own build scripts, and compares every file with
+the list for the processor of its build container; it refuses a tag that is
+not at the list's commit. `make release-sums [V=X.Y.Z]` writes the list,
+and compares instead when there is one.
 
 Releases: `make dmg` packs `dist/Gallium-<version>.dmg`. The version lives
 in `Cargo.toml` only (`make version [V=X.Y.Z]`); a release needs a clean

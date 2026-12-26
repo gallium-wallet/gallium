@@ -79,6 +79,7 @@ tag)
   fi
   git tag -a "v$v" -m "Gallium $v"
   echo "== released $v: tagged v$v"
+  echo "   its checksums: make release-sums on an ARM and on an x86-64 machine, then commit checksums/"
   ;;
 *) echo "usage: version.sh [set X.Y.Z | prepare | tag]" >&2; exit 2 ;;
 esac

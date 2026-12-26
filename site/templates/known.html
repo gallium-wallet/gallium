@@ -1,0 +1,7 @@
+<h3 class="sub">Compare with the known checksums</h3>
+  <p>Each version below has a list with the checksum of every file, for macOS, Linux and Windows. One command builds that version from its tag in Docker and tells you whether every file matches:</p>
+  <pre><code>make verify-release V={{version}}
+# only one system, which is faster:
+make verify-release V={{version}} ONLY=linux</code></pre>
+  <p>The lists differ by the computer that <strong>builds</strong>, not the one that runs Gallium: <strong>x86</strong> for Intel and AMD, <strong>arm</strong> for Apple Silicon and other ARM computers. The command picks the right one.</p>
+  <ul class="known">{{{lists}}}</ul>

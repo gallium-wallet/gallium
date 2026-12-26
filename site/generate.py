@@ -510,6 +510,18 @@ class Site:
                        sha=sha,
                        date=self.releases[0][1]), href)
 
+    def known(self):
+        """The releases with lists in checksums/ (release-sums.sh)."""
+        folder, lines, newest = self.repo / "checksums", [], None
+        for version, _ in self.releases:
+            links = [f'<a href="{html.escape(self.site("repository"))}/blob/main/checksums/{name}">{kind}</a>'
+                     for kind in ("x86", "arm")
+                     for name in [f"{version}-{kind}.sha256"] if (folder / name).is_file()]
+            if links:
+                newest = newest or version
+                lines.append(f"<li>Gallium {version}: {' · '.join(links)}</li>")
+        return render("known.html", version=newest, lists="".join(lines)) if lines else ""
+
     def page(self):
         repo = self.site("repository")
         download, href = self.download()
@@ -522,6 +534,7 @@ class Site:
             repository=repo,
             license=self.site("license"),
             version=self.latest() or "",
+            known=self.known(),
             hero_actions=(render("hero-download.html", href=href, version=self.latest())
                           if href else render("hero-build.html")),
             why=self.why(),

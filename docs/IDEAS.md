@@ -236,8 +236,20 @@ notification, Face ID".
   that the user is there, not what is signed: amount and address are still
   read on the signer. Not a guard against a program that can read or change
   the signer's memory. Linux has no single equivalent (polkit, fingerprint
-  on some systems). Unlocking a wallet with Touch ID is a separate idea
-  ("Key storage backends").
+  on some systems).
+  - With a system key, not only the system's yes or no (which is an `if`
+    in our code): the seed stays sealed under a key kept by the system
+    (Mac: Secure Enclave, set to need Touch ID for each use; Windows: the
+    Hello key, in the TPM where there is one). Each signature asks for it,
+    unseals the seed, signs and wipes it. A copied wallet file does not
+    open without that key either, unless its fallback opens it.
+  - The Hello key only signs: the sealing key would be derived from its
+    signature over a fixed challenge. The system key never signs for
+    Bitcoin (the Secure Enclave has no secp256k1), so the seed is in memory
+    while signing.
+  - The key belongs to one computer and can be lost (a reset, changed
+    fingerprints if set so): the fallback rule and the slots of "Key
+    storage backends" apply.
 
 ## Lightning (postponed)
 

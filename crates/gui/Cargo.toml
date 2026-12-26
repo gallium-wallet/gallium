@@ -32,6 +32,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWindow"] }
 
+[target.'cfg(windows)'.dependencies]
+slint = { workspace = true, features = ["unstable-winit-030"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+windows-registry = "0.6"
+
 [features]
 # `--demo` (a simulated chain) and `--ledger-emulator PORT`: for
 # development (`make demo`, `make macos DEMO=1`), never in release builds.

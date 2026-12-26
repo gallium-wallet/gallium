@@ -77,6 +77,7 @@ Steps:
 
 1. Done (2026-12-26): macOS, run by the author (`TESTS.md` §6).
 2. Linux: built (`FEATURES.md`, "History and display"). Left: the author
-   sees one and clicks it on a Linux desktop.
-3. Windows: needs an app identity registered for the user (a registry
-   entry or a Start menu shortcut).
+   sees one and clicks it on a Linux desktop (X11 and Wayland differ).
+3. Windows: built (as above), never run. Left: the author sees one and
+   clicks it on Windows, turns the switch off and finds the registry key
+   gone.

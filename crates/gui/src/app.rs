@@ -904,46 +904,50 @@ struct Deferred {
     purpose: Purpose,
 }
 
-/// Coming to the front after a click on a notification. On X11 a window
-/// asks for it. On Wayland only a new window can, with the click's token:
-/// the one the click opens; without one Gallium stays where it is.
-#[cfg(target_os = "linux")]
+/// Coming to the front after a click on a notification (macOS does it by
+/// itself). On Windows and X11 a window asks for it. On Wayland only a new
+/// window can, with the click's token: the one the click opens; without
+/// one Gallium stays where it is.
+#[cfg(not(target_os = "macos"))]
 mod front {
-    use std::cell::RefCell;
-
     use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
-    use slint::winit_030::winit::window::ActivationToken;
 
-    thread_local! {
-        /// For the next window made.
-        static TOKEN: RefCell<Option<String>> = const { RefCell::new(None) };
-    }
-
-    /// Before the first window.
-    pub fn set_up() -> Result<(), slint::PlatformError> {
-        slint::BackendSelector::new()
-            .with_winit_window_attributes_hook(|a| match TOKEN.take() {
-                Some(t) => a.with_activation_token(ActivationToken::from_raw(t)),
-                None => a,
-            })
-            .select()
-    }
-
-    pub fn raise(main: &slint::Window, token: Option<String>) {
+    pub fn raise(main: &slint::Window) {
         main.with_winit_window(|w| w.focus_window());
-        TOKEN.set(token);
     }
 
-    /// A token not used by now is not kept for some later window.
-    pub fn done() {
-        TOKEN.set(None);
+    #[cfg(target_os = "linux")]
+    pub mod token {
+        use std::cell::RefCell;
+
+        use slint::winit_030::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
+        use slint::winit_030::winit::window::ActivationToken;
+
+        thread_local! {
+            /// For the next window made.
+            static TOKEN: RefCell<Option<String>> = const { RefCell::new(None) };
+        }
+
+        /// Before the first window.
+        pub fn set_up() -> Result<(), slint::PlatformError> {
+            slint::BackendSelector::new()
+                .with_winit_window_attributes_hook(|a| match TOKEN.take() {
+                    Some(t) => a.with_activation_token(ActivationToken::from_raw(t)),
+                    None => a,
+                })
+                .select()
+        }
+
+        /// None: one not used by now is not kept for some later window.
+        pub fn set(token: Option<String>) {
+            TOKEN.set(token);
+        }
     }
 }
 
 pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
     #[cfg(target_os = "linux")]
-    front::set_up()?;
+    front::token::set_up()?;
     let (app, ui, _timer) = start(demo, false)?;
     let weak = Rc::downgrade(&app);
     ui.window().on_close_requested(move || {
@@ -7754,7 +7758,7 @@ impl App {
         // The system's question comes only now, not at the start.
         match (self.settings.notify, st.notify) {
             (false, true) => self.notifier.ask(),
-            (true, false) => self.notifier.clear(),
+            (true, false) => self.notifier.turn_off(),
             _ => {}
         }
         self.unit
@@ -7799,8 +7803,10 @@ impl App {
             };
             self.ui.window().set_minimized(false);
             // macOS brings Gallium to the front itself.
+            #[cfg(not(target_os = "macos"))]
+            front::raise(self.ui.window());
             #[cfg(target_os = "linux")]
-            front::raise(self.ui.window(), token);
+            front::token::set(token);
             #[cfg(not(target_os = "linux"))]
             let _ = token;
             match self.notifier.target(&id) {
@@ -7820,7 +7826,7 @@ impl App {
                 Target::Nothing => {}
             }
             #[cfg(target_os = "linux")]
-            front::done();
+            front::token::set(None);
         }
     }
 

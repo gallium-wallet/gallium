@@ -312,7 +312,7 @@ without it).
 - **Settings** (`gui/ui/settings.slint`): a sidebar of five sections, each
   a page of cards whose rows give a title, a short description and the
   control (switch, list, number or text field). General: amounts in BTC
-  or satoshis, notifications (macOS, Linux). Transactions: default fee (Slow, Normal, Fast), RBF, change
+  or satoshis, notifications. Transactions: default fee (Slow, Normal, Fast), RBF, change
   outputs, spending others' unconfirmed payments, the two fee warnings,
   freezing small incoming coins. Servers: the server list (see "Server
   trust model"; "Add…" opens a form for host, port, network and TLS) and
@@ -322,13 +322,14 @@ without it).
   opens Server certificates, what the signer does. Other changes take
   effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
-- **Notifications** (macOS, Linux; Settings → General, off by default;
+- **Notifications** (Settings → General, off by default;
   `core::news`, `gui/src/notify.rs`): the system's own, when a payment
   from someone else is first seen (saying whether it is confirmed; not
   again when it confirms), a transaction sent from here confirms, coins
   are spent by a transaction not sent from here, or there is a new
   security alert. Only while Gallium runs and the wallet is open;
-  macOS shows none while Gallium is the active program, Linux does. Silent: blocks
+  macOS shows none while Gallium is the active program, Linux and
+  Windows do. Silent: blocks
   older than the wallet's last known one (for a wallet never synced, than
   its opening), by more than two hours, so a restore brings no old
   payments, though one still unconfirmed is news; incoming payments that
@@ -343,8 +344,12 @@ without it).
   it only brings Gallium to the front. macOS is asked for its permission
   when the switch is turned on and saved; Linux needs none, but a program
   of the desktop that shows them (`org.freedesktop.Notifications` on the
-  session's D-Bus). Without either, Settings or the status bar says so.
-  Coming to the front: macOS does it; on X11 the main window asks for it;
+  session's D-Bus). Windows shows them unless they are turned off there,
+  and only for a program registered with it: while the switch is on, the
+  user's registry key `Software\Classes\AppUserModelId\org.gallium.wallet`
+  holds the name Gallium; turning the switch off removes it. Where none
+  can be shown, Settings or the status bar says so.
+  Coming to the front: macOS does it; on Windows and X11 the main window asks for it;
   on Wayland only the window the click opens can, where the desktop sends
   an activation token with the click.
 - **Keyboard and screen readers**: every button, tab, choice card, column

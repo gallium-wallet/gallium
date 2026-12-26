@@ -9,4 +9,6 @@ echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
                   cargo clippy -p gallium-hw-cktap --all-targets --features emulator --locked -- -D warnings
                   # The camera and Bluetooth only build for macOS; USB and NFC have macOS backends of their own.
                   cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-nfc -p gallium-hw-cktap -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer -p gallium-bluetooth -p gallium-gui --target aarch64-apple-darwin --locked -- -D warnings
+                  # What of the app is Windows' own.
+                  cargo-zigbuild clippy -p gallium-gui --target x86_64-pc-windows-gnu --locked -- -D warnings
 echo "== test";   cargo test --workspace --locked

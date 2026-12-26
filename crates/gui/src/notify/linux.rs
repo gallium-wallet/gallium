@@ -74,6 +74,9 @@ impl System {
         });
     }
 
+    /// Nothing of Gallium's is set up in the system.
+    pub fn forget(&self) {}
+
     pub fn answers(&self) -> Vec<Answer> {
         self.answers.try_iter().collect()
     }

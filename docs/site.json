@@ -237,7 +237,7 @@
     { "area": "Everyday", "title": "Message signing", "text": "Sign and verify messages with the software signer and every supported device.", "source": "FEATURES.md#Message signing", "since": "1.0.0" },
     { "area": "Everyday", "title": "Settings, redesigned", "text": "A sidebar of sections, each a page of cards with a short description per setting.", "source": "FEATURES.md#History and display", "since": "1.0.1" },
     { "area": "Everyday", "title": "Accessibility: screen readers and full keyboard use", "text": "Every button, tab and list works from the keyboard and has a name a screen reader can say. The signer reads out each new page and what to press; signing takes Enter held down. Help → Keyboard shortcuts lists every key.", "source": "FEATURES.md#History and display", "since": "1.0.8" },
-    { "area": "Everyday", "title": "Notifications (macOS, Linux)", "text": "Hear about incoming payments, confirmed ones you sent, spends this Gallium did not send and security alerts. Off until you turn them on; no wallet names or addresses, amounts only if you want them.", "source": "FEATURES.md#History and display", "since": "next" }
+    { "area": "Everyday", "title": "Notifications", "text": "Hear about incoming payments, confirmed ones you sent, spends this Gallium did not send and security alerts. Off until you turn them on; no wallet names or addresses, amounts only if you want them.", "source": "FEATURES.md#History and display", "since": "next" }
   ],
 
   "fixes": [

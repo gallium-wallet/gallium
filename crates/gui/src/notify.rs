@@ -19,8 +19,8 @@ mod system;
 #[cfg(target_os = "linux")]
 #[path = "notify/linux.rs"]
 mod system;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-#[path = "notify/none.rs"]
+#[cfg(windows)]
+#[path = "notify/windows.rs"]
 mod system;
 
 /// What the user can know or do when the system shows none.
@@ -35,7 +35,6 @@ const GAP: Duration = Duration::from_secs(30);
 const REMEMBERED: usize = 50;
 
 /// What the system says back.
-#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub enum Answer {
     /// Whether it lets Gallium show notifications.
     Allowed(bool),
@@ -199,9 +198,13 @@ impl Notifier {
         self.queue.add(wallet, news, Instant::now());
     }
 
-    /// Turned off: what waits is not shown.
-    pub fn clear(&mut self) {
+    /// Turned off: what waits is not shown, and what was set up in the
+    /// system for them is removed.
+    pub fn turn_off(&mut self) {
         self.queue = Queue::default();
+        if let Some(s) = &self.system {
+            s.forget();
+        }
     }
 
     /// Shows what is due. `amounts` as in [`text`].

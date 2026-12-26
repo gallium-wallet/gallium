@@ -337,7 +337,10 @@ without it).
   last open, become one notification with counts, and there is at most one
   every 30 seconds. The text names no wallet and no address; "Show
   amounts" (off) adds the amount when it is about one transaction. A click
-  opens that transaction in the wallet it is about, or the alerts. macOS is asked for its permission
+  opens the alerts if there is one among the news, else the transaction,
+  in the wallet it is about (when it is news in several open wallets, in
+  the one it was spent from); if the news are about several transactions,
+  it only brings Gallium to the front. macOS is asked for its permission
   when the switch is turned on and saved; if it does not give it, Settings
   or the status bar says so.
 - **Keyboard and screen readers**: every button, tab, choice card, column

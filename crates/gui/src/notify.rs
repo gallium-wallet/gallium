@@ -133,11 +133,16 @@ fn text(news: &[(u64, News)], amounts: Option<Unit>) -> (String, String) {
 }
 
 fn target(news: &[(u64, News)]) -> Target {
-    match news {
-        [(wallet, n)] if n.kind != NewsKind::Alert => {
-            n.txid.map_or(Target::Nothing, |t| Target::Tx(*wallet, t))
-        }
-        _ if news.iter().any(|(_, n)| n.kind == NewsKind::Alert) => Target::Alerts,
+    if news.iter().any(|(_, n)| n.kind == NewsKind::Alert) {
+        return Target::Alerts;
+    }
+    // One transaction can be news in several open wallets: a spend is what
+    // the user should look at.
+    let spent = news.iter().find(|(_, n)| n.kind == NewsKind::Spent);
+    match spent.or(news.first()) {
+        Some((wallet, first)) if news.iter().all(|(_, n)| n.txid == first.txid) => first
+            .txid
+            .map_or(Target::Nothing, |t| Target::Tx(*wallet, t)),
         _ => Target::Nothing,
     }
 }
@@ -271,7 +276,15 @@ mod tests {
         assert_eq!(target(&[news(NewsKind::Spent)]), Target::Tx(3, tx));
         assert_eq!(target(&[news(NewsKind::Alert)]), Target::Alerts);
         assert_eq!(target(&ALL.map(news)), Target::Alerts);
-        assert_eq!(target(&[news(NewsKind::Spent); 2]), Target::Nothing);
+        // One payment between two open wallets, sent by another program:
+        // the wallet it was spent from (3), whichever came first.
+        let (_, incoming) = news(NewsKind::Incoming { confirmed: false });
+        let both = [(5, incoming), news(NewsKind::Spent)];
+        assert_eq!(target(&both), Target::Tx(3, tx));
+        // Different transactions.
+        let mut other = news(NewsKind::Spent);
+        other.1.txid = Some(Txid::from_byte_array([8; 32]));
+        assert_eq!(target(&[news(NewsKind::Spent), other]), Target::Nothing);
     }
 
     #[test]

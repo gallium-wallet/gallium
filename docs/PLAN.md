@@ -90,8 +90,3 @@ Steps:
 3. Windows: built (as above), never run. Left: the author sees one and
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
-
-## Known checksums of each release (agreed 2026-12-26)
-
-Built (`FEATURES.md`, "Build and release"). Left: the ARM list of 1.0.8,
-made on the author's Mac.

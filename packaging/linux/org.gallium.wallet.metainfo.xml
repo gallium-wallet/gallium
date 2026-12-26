@@ -19,5 +19,28 @@
   </categories>
   <url type="homepage">https://gallium-wallet.github.io</url>
   <url type="vcs-browser">https://github.com/gallium-wallet/gallium</url>
+  <!-- Pictures are shown from the website: a package cannot hold them. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>The history of a wallet, with its balance over time</caption>
+      <image>https://gallium-wallet.github.io/img/history.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Where every coin goes, before signing</caption>
+      <image>https://gallium-wallet.github.io/img/review.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The signer: hold ✓ to sign</caption>
+      <image>https://gallium-wallet.github.io/img/signer-hold.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choosing which coins to spend</caption>
+      <image>https://gallium-wallet.github.io/img/coins.png</image>
+    </screenshot>
+  </screenshots>
+  <!-- Filled in by packaging/build/linux-package.sh. -->
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
   <content_rating type="oars-1.1"/>
 </component>

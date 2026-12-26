@@ -20,8 +20,10 @@ tree() {
     sed '/^#/d' "$f" >"$2/usr/share/applications/${f##*/}"
   done
   install -m644 -t "$2/usr/share/icons/hicolor/scalable/apps" $from/*.svg
-  # For software centers: license, developer, website.
-  install -Dm644 -t "$2/usr/share/metainfo" packaging/linux/org.gallium.wallet.metainfo.xml
+  # For software centers: license, developer, website, pictures, date.
+  install -d "$2/usr/share/metainfo"
+  sed "s/@VERSION@/$VERSION/; s/@DATE@/$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)/" \
+    packaging/linux/org.gallium.wallet.metainfo.xml >"$2/usr/share/metainfo/org.gallium.wallet.metainfo.xml"
   install -Dm644 -t "$2/usr/lib/udev/rules.d" packaging/linux/70-gallium.rules
   chmod -R u=rwX,go=rX "$2"
 }

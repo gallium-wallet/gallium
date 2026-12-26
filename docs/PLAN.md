@@ -90,3 +90,29 @@ Steps:
 3. Windows: built (as above), never run. Left: the author sees one and
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
+
+## AppArmor and SELinux policies (agreed 2026-12-26)
+
+An extra lock around the installed Linux programs, on systems that have
+one of the two. Optional: without it Gallium runs as before. It is about
+S1, S2 and S4 of `SECURITY.md`, on Linux only.
+
+- **The app**: no access to wallet files, key files and the signer's
+  folder; it may start the signer, which then gets rules of its own (no
+  launcher needed).
+- **The signer**: writes only to its own folders and where the user
+  exports; only the devices and local services it needs. Screen readers
+  must keep working (its accessibility goes over D-Bus).
+- **Relay** (`gallium-bluetooth`): nothing for now, it is not in the Linux
+  builds.
+
+Steps:
+
+1. AppArmor for the `.deb`: a profile per program, first only logging what
+   it would refuse; enforced once the author's hardware wallets, camera,
+   card reader, imports and exports work with it.
+2. SELinux for the `.rpm`: a policy module, the same way.
+3. The signer's self-check says whether a policy is in force.
+4. Instructions on the website: why to have it, that the packages bring it,
+   how to see that it is on, and how to install it by hand for a build of
+   one's own. They come with the policy they describe, not before.

@@ -82,6 +82,11 @@ Steps:
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
 
+## Linux: `.desktop` file and icon (agreed 2026-12-26)
+
+In `dist/linux-*`, next to the programs; the windows and notifications
+belong to that entry, so the desktop shows the icon for them.
+
 ## Windows: starting (agreed 2026-12-26)
 
 In a Windows (ARM) virtual machine in UTM neither program opens a window

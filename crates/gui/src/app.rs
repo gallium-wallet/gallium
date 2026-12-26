@@ -935,7 +935,9 @@ mod front {
                     Some(t) => a.with_activation_token(ActivationToken::from_raw(t)),
                     None => a,
                 })
-                .select()
+                .select()?;
+            // The name of the .desktop file: whose icon the windows have.
+            slint::set_xdg_app_id("org.gallium.wallet")
         }
 
         /// None: one not used by now is not kept for some later window.

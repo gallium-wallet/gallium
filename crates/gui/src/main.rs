@@ -49,6 +49,10 @@ OPTIONS:
     --help    show this text
 ";
 
+fn fail(why: &str) {
+    gallium_harden::fail("Gallium", why);
+}
+
 /// What the command line asks for.
 #[derive(Default)]
 struct Options {
@@ -72,7 +76,7 @@ fn options() -> Option<Options> {
             "--ledger-emulator" => match args.next().and_then(|p| p.parse::<u16>().ok()) {
                 Some(p) => o.ledger_emulator = Some(p),
                 None => {
-                    eprintln!("--ledger-emulator needs a port\n\n{USAGE}");
+                    fail(&format!("--ledger-emulator needs a port\n\n{USAGE}"));
                     std::process::exit(2);
                 }
             },
@@ -82,11 +86,11 @@ fn options() -> Option<Options> {
                 return None;
             }
             "-h" | "--help" => {
-                print!("{USAGE}");
+                gallium_harden::say("Gallium", USAGE);
                 return None;
             }
             other => {
-                eprintln!("unknown option {other}\n\n{USAGE}");
+                fail(&format!("unknown option {other}\n\n{USAGE}"));
                 std::process::exit(2);
             }
         }
@@ -95,19 +99,29 @@ fn options() -> Option<Options> {
 }
 
 fn main() {
+    // Without a console nobody sees a panic either. Those of other threads
+    // do not end the program.
+    #[cfg(windows)]
+    std::panic::set_hook(Box::new(|p| {
+        if std::thread::current().name() == Some("main") {
+            fail(&format!("Gallium stopped: {p}"));
+        }
+    }));
     let Some(o) = options() else {
         return;
     };
     if let Some(p) = o.ledger_emulator {
         if !o.demo {
-            eprintln!("--ledger-emulator works only with --demo\n\n{USAGE}");
+            fail(&format!(
+                "--ledger-emulator works only with --demo\n\n{USAGE}"
+            ));
             std::process::exit(2);
         }
         let _ = signer::LEDGER_EMULATOR.set(p);
     }
     gallium_harden::lock_down(gallium_harden::Role::App);
     if let Err(e) = app::run(o.demo) {
-        eprintln!("gallium: {e}");
+        fail(&format!("Gallium could not start: {e}"));
         std::process::exit(1);
     }
 }

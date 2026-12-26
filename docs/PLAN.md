@@ -82,19 +82,15 @@ Steps:
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
 
-## Linux: `.desktop` file and icon (agreed 2026-12-26)
-
-In `dist/linux-*`, next to the programs; the windows and notifications
-belong to that entry, so the desktop shows the icon for them.
-
 ## Windows: starting (agreed 2026-12-26)
 
 In a Windows (ARM) virtual machine in UTM neither program opens a window
 or says why, and `--help` prints nothing.
 
-1. What the programs print is seen: `--help` and errors in the command
-   line they were started from; a failed start also as a message box.
-2. Icons for `gallium.exe` and `gallium-signer.exe`, and for their windows.
-3. Why they do not start: probably no OpenGL there. Waiting for the error
-   the author reads in the virtual machine. If it is that: Slint's software
-   renderer as a fallback.
+1. Done: errors and `--help` are seen, both programs have icons
+   (`FEATURES.md`, "Build and release"). Left: the author sees both in the
+   virtual machine.
+2. Why they do not start: without OpenGL both programs end at once (tried
+   under Wine with OpenGL taken away, 2026-12-26). Left: whether that is
+   the error in the virtual machine; if so, Slint's software renderer as a
+   fallback.

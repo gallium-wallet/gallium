@@ -1,6 +1,10 @@
 //! Compiles the .slint UI with the platform's own widget style
 //! (GALLIUM_STYLE overrides it, e.g. for screenshots).
+include!("../../packaging/windows/icon.rs");
+
 fn main() {
+    println!("cargo:rerun-if-changed=../../packaging/windows/icon.rs");
+    windows_icon("../../packaging/windows/gallium.ico");
     println!("cargo:rerun-if-env-changed=GALLIUM_STYLE");
     let style = std::env::var("GALLIUM_STYLE").unwrap_or_else(|_| {
         match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {

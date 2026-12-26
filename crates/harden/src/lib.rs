@@ -37,6 +37,7 @@ use std::sync::Mutex;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod say;
 pub mod spawn;
 #[cfg(unix)]
 mod unix;
@@ -44,6 +45,7 @@ mod unix;
 mod windows;
 mod wipe;
 
+pub use say::{fail, say, use_console};
 pub use wipe::Wiping;
 
 /// Which process is being locked down.

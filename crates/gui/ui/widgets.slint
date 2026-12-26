@@ -68,6 +68,7 @@ export global Say {
 // A window that Escape closes, wherever the keyboard is in it (an open
 // list or menu closes first). `escaped`: what its Close or Cancel does.
 export component Dialog inherits Window {
+    icon: @image-url("../../../assets/icon-window.png");
     callback escaped();
     // The keyboard back to the window, when the control that had it goes.
     public function take-keys() {

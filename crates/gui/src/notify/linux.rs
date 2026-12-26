@@ -19,6 +19,8 @@ pub const WHY_BLOCKED: &str = "No program on this desktop answers to show them."
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
+/// The .desktop file, and the icon in it.
+const ENTRY: &str = "org.gallium.wallet";
 /// The service may have to be started first.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The action a click on the notification itself stands for.
@@ -152,13 +154,13 @@ impl Link {
                     self.service.call("GetServerInformation", &())?;
             }
             Call::Show { id, title, body } => {
-                let hints: HashMap<&str, Value<'_>> = HashMap::new();
-                // Name, replaces none, no icon, text, a click as the only
-                // action, no hints, gone when the desktop sees fit.
+                let hints = HashMap::from([("desktop-entry", Value::from(ENTRY))]);
+                // Name, replaces none, icon, text, a click as the only
+                // action, whose it is, gone when the desktop sees fit.
                 let args = (
                     "Gallium",
                     0u32,
-                    "",
+                    ENTRY,
                     title.as_str(),
                     body.as_str(),
                     [DEFAULT, "Open"].as_slice(),

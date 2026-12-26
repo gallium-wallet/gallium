@@ -1015,13 +1015,23 @@ default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 (secure timestamp); with `NOTARY_PROFILE=<profile>` also notarized and
 stapled. The build ends with the signer's `--self-check`. Linux and
 Windows builds write `SHA256SUMS`. Linux loads fontconfig at run time.
+The Linux folders also hold a `.desktop` file and an SVG icon for each of
+the two programs (`packaging/linux/`; how to put them in the desktop's
+menu is in `org.gallium.wallet.desktop`), and the windows and
+notifications carry their names, so a desktop that has them shows the
+right icon. The Windows programs have their icons built in
+(`packaging/windows/`). They have no console: what `--help` and the
+signer's options print goes to the command line they were started from (or
+where it is redirected), `--help` without either to a message box, and an
+error that keeps Gallium or its signer from starting or stops Gallium
+always to a message box too (`crates/harden/src/say.rs`).
 
 **Reproducible builds**: two builds of one commit are the same, byte for
 byte, whoever makes them: the build runs in the image pinned by digest
 (`Dockerfile`) with the toolchain pinned (`rust-toolchain.toml`) and
 every dependency locked (`--locked`), at the same paths (`/src`,
-`/target`); the macOS icons are kept made (`packaging/macos/*.icns`,
-`make icons` remakes them), so no tool the image installs reaches a
+`/target`); the macOS and Windows icons are kept made (`packaging/macos/*.icns`,
+`packaging/windows/*.ico`; `make icons` remakes them), so no tool the image installs reaches a
 release. The one field each linker fills from chance or the clock is set
 from the file's own content right after linking
 (`packaging/build/repro.pl fix`): the macOS binaries' build UUID and the

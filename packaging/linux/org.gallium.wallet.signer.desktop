@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Name and icon of the signer's windows; Gallium starts the signer itself,
+# so it is not in the menu.
+Type=Application
+Name=Gallium Signer
+Exec=gallium-signer
+Icon=org.gallium.wallet.signer
+Terminal=false
+NoDisplay=true
+StartupWMClass=org.gallium.wallet.signer

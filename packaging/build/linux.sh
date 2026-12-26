@@ -6,5 +6,9 @@ for arch in x86_64 aarch64; do
   cargo zigbuild --release --locked -p gallium-gui -p gallium-signer $features --target $arch-unknown-linux-gnu.2.17
   mkdir -p dist/linux-$arch
   cp /target/$arch-unknown-linux-gnu/release/gallium /target/$arch-unknown-linux-gnu/release/gallium-signer dist/linux-$arch/
-  (cd dist/linux-$arch && sha256sum gallium gallium-signer >SHA256SUMS)
+  # For the desktop's menu and icons (how: in the .desktop file).
+  cp packaging/linux/*.desktop dist/linux-$arch/
+  cp assets/icon.svg dist/linux-$arch/org.gallium.wallet.svg
+  cp assets/signer-icon.svg dist/linux-$arch/org.gallium.wallet.signer.svg
+  (cd dist/linux-$arch && sha256sum gallium gallium-signer *.desktop *.svg >SHA256SUMS)
 done

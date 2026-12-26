@@ -21,8 +21,20 @@ fn quit() {
     let _ = slint::quit_event_loop();
 }
 
+/// The signer cannot show its window: says why, and ends.
+fn stop<T>(why: &slint::PlatformError) -> T {
+    gallium_harden::fail(
+        "Gallium Signer",
+        &format!("Gallium Signer could not start: {why}"),
+    );
+    std::process::exit(1)
+}
+
 pub fn run() {
-    let ui = SignerWindow::new().expect("window");
+    let ui = SignerWindow::new().unwrap_or_else(|e| stop(&e));
+    // The name of its .desktop file: whose icon the windows have.
+    #[cfg(target_os = "linux")]
+    let _ = slint::set_xdg_app_id("org.gallium.wallet.signer");
     let all = skins::builtin();
     let chosen = skin_choice::chosen(&all);
     ui.set_skin(all[chosen].to_skin());
@@ -171,5 +183,5 @@ pub fn run() {
     if new_phrase {
         ui.show().expect("show");
     }
-    slint::run_event_loop_until_quit().expect("event loop");
+    slint::run_event_loop_until_quit().unwrap_or_else(|e| stop(&e));
 }

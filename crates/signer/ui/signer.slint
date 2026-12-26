@@ -1606,6 +1606,7 @@ component Chip inherits Rectangle {
 }
 
 export component SignerWindow inherits Window {
+    icon: @image-url("../../../assets/signer-icon-window.png");
     title: "Gallium Signer";
     no-frame: true;
     background: transparent;
@@ -1750,6 +1751,7 @@ component Limit inherits HorizontalLayout {
 // The signer's settings: what the OS enforces and each open wallet's
 // policy. Typed here, on the signer; the main app has no part.
 export component SignerSettings inherits Window {
+    icon: @image-url("../../../assets/signer-icon-window.png");
     title: "Gallium Signer settings";
     background: #1c1d20;
     preferred-width: 520px;
@@ -1951,6 +1953,7 @@ component Cell inherits Text {
 // What the signer approved: a list of every open wallet's log (newest
 // first), filtered by wallet and kind, with the selected entry in full.
 export component SignerApprovals inherits Window {
+    icon: @image-url("../../../assets/signer-icon-window.png");
     title: "Gallium Signer approvals";
     background: #1c1d20;
     preferred-width: 860px;
@@ -2167,6 +2170,7 @@ export component SignerApprovals inherits Window {
 // Exported private keys, one "address  p2wpkh:WIF" per line, to copy.
 // Opened by the device after the export was confirmed there.
 export component SignerExport inherits Window {
+    icon: @image-url("../../../assets/signer-icon-window.png");
     title: "Gallium Signer: private keys";
     background: #1c1d20;
     preferred-width: 980px;

@@ -54,7 +54,7 @@
 #                         builds REV twice from nothing (fresh target
 #                         volumes, target/repro/) for every platform and
 #                         checks every file is the same
-#   make icons            remakes packaging/macos/*.icns from assets/*.svg
+#   make icons            remakes the macOS, Windows and window icons from assets/*.svg
 #   make site [OUT=../gallium-wallet.github.io]
 #                         the website, from docs/site.json, the docs it cites,
 #                         dist/shots (make shots first) and the release tags,

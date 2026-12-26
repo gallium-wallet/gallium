@@ -886,7 +886,12 @@ fn lock_down() {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
+    let what = args.next();
+    // All but these two print something and end.
+    if !matches!(what.as_deref(), Some("--pipe" | "--preview")) {
+        gallium_harden::use_console();
+    }
+    match what.as_deref() {
         Some("--pipe") => {
             // Demo mode with the Ledger emulator: its port is the one
             // network exception (and real Ledger wallets are off). Demo
@@ -1049,7 +1054,7 @@ fn main() {
         #[cfg(feature = "screenshot")]
         Some("--screenshot") => shot::run(&args.next().unwrap_or_else(|| "shots".into())),
         _ => {
-            print!("{USAGE}");
+            gallium_harden::say("Gallium Signer", USAGE);
         }
     }
 }

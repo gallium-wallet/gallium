@@ -1037,7 +1037,9 @@ Installed are the two programs (`/usr/bin`), the menu entry and icons, and
 udev rules that let the user at the computer use the USB hardware wallets
 Gallium has drivers for (`packaging/linux/70-gallium.rules`; without a
 package nothing sets these up). The card reader service (pcscd) is
-recommended, not required. The packages are not signed. `make linux-snap`
+recommended, not required. The license, the developer and the website are
+in the package and in an AppStream file for software centers. The
+packages are not signed. `make linux-snap`
 and `make linux-flatpak` only say that they are not made yet.
 
 **Reproducible builds**: two builds of one commit are the same, byte for

@@ -4,6 +4,7 @@
 kind=$1
 # Counts packagings of one version: 2 when only the package changes.
 release=1
+website=https://gallium-wallet.github.io
 summary="Bitcoin wallet with a separate offline signer"
 about="Gallium shows your history and prepares transactions; its signer, a separate
 program without network access, holds the keys and signs."
@@ -19,6 +20,8 @@ tree() {
     sed '/^#/d' "$f" >"$2/usr/share/applications/${f##*/}"
   done
   install -m644 -t "$2/usr/share/icons/hicolor/scalable/apps" $from/*.svg
+  # For software centers: license, developer, website.
+  install -Dm644 -t "$2/usr/share/metainfo" packaging/linux/org.gallium.wallet.metainfo.xml
   install -Dm644 -t "$2/usr/lib/udev/rules.d" packaging/linux/70-gallium.rules
   chmod -R u=rwX,go=rX "$2"
 }
@@ -27,13 +30,14 @@ deb() {
   case $1 in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
   root=$tmp/$1
   tree "$1" "$root"
-  install -Dm644 LICENSE "$root/usr/share/doc/gallium-wallet/copyright"
+  install -Dm644 packaging/linux/copyright "$root/usr/share/doc/gallium-wallet/copyright"
   install -d "$root/DEBIAN"
   cat >"$root/DEBIAN/control" <<EOF
 Package: gallium-wallet
 Version: $VERSION-$release
 Architecture: $arch
 Maintainer: Gallium
+Homepage: $website
 Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
@@ -57,6 +61,8 @@ Version: $VERSION
 Release: $release
 Summary: $summary
 License: GPL-3.0-only
+URL: $website
+Vendor: Gallium
 AutoReqProv: no
 $(for l in libc.so.6 libfontconfig.so.1 libEGL.so.1 libGL.so.1 libX11.so.6 libX11-xcb.so.1 libxcb.so.1 \
     libXcursor.so.1 libXi.so.6 libxkbcommon.so.0 libxkbcommon-x11.so.0 libwayland-client.so.0 libwayland-egl.so.1; do
@@ -78,6 +84,7 @@ $(cat packaging/linux/after-install.sh)
 /usr/share/applications/org.gallium.wallet.signer.desktop
 /usr/share/icons/hicolor/scalable/apps/org.gallium.wallet.svg
 /usr/share/icons/hicolor/scalable/apps/org.gallium.wallet.signer.svg
+/usr/share/metainfo/org.gallium.wallet.metainfo.xml
 /usr/lib/udev/rules.d/70-gallium.rules
 EOF
   # The programs stay as they were built: nothing stripped or rewritten.

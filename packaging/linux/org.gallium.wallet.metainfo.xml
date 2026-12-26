@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.gallium.wallet</id>
+  <name>Gallium</name>
+  <summary>Bitcoin wallet with a separate offline signer</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="org.gallium">
+    <name>Gallium</name>
+  </developer>
+  <description>
+    <p>Gallium shows your history and prepares transactions; its signer, a separate program without network access, holds the keys and signs.</p>
+  </description>
+  <launchable type="desktop-id">org.gallium.wallet.desktop</launchable>
+  <icon type="stock">org.gallium.wallet</icon>
+  <categories>
+    <category>Office</category>
+    <category>Finance</category>
+  </categories>
+  <url type="homepage">https://gallium-wallet.github.io</url>
+  <url type="vcs-browser">https://github.com/gallium-wallet/gallium</url>
+  <content_rating type="oars-1.1"/>
+</component>

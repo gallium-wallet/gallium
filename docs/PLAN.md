@@ -113,7 +113,7 @@ Steps:
    card reader, imports and exports work with it.
 2. SELinux for the `.rpm`: a policy module, the same way.
 3. The signer's self-check says whether a policy is in force.
-4. Instructions on the website: why to have it, that the packages bring it,
-   how to see that it is on, and how to install it by hand for a build of
-   one's own. The website has them marked "coming soon"; as each policy is
+4. Instructions on the website: why to have it, how to see that it is on,
+   and that the recommended way is to make the package (`make linux-deb`,
+   `make linux-rpm`) and install it, which sets the policy up. The website has them marked "coming soon"; as each policy is
    built, its real commands go in and the mark goes.

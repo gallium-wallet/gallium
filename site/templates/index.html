@@ -146,8 +146,8 @@ make macos SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
 getenforce                                    # Enforcing: SELinux is on</code></pre>
       <p><strong>How it will be installed:</strong></p>
       <ul>
-        <li><strong>With a package:</strong> nothing to do. The <code>.deb</code> will bring the AppArmor policy, the <code>.rpm</code> the SELinux one.</li>
-        <li><strong>With your own build:</strong> you will install the policy from the repository by hand; the commands will be here.</li>
+        <li><strong>Recommended: make a package and install it.</strong> <code>make linux-deb</code> (Ubuntu, Debian) will include the AppArmor policy and <code>make linux-rpm</code> (Fedora) the SELinux one. Installing the package sets it up; there is nothing else to do.</li>
+        <li><strong>Without a package:</strong> if you start the programs from the build folder, no policy applies to them.</li>
         <li><strong>To see that it works:</strong> the signer's self-check will say whether a policy is in force.</li>
       </ul>
       <p>The policies are optional. Without them Gallium runs as it does today, with the signer's own sandbox: no internet and no starting of other programs.</p>

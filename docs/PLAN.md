@@ -87,10 +87,8 @@ Steps:
 In a Windows (ARM) virtual machine in UTM neither program opens a window
 or says why, and `--help` prints nothing.
 
-1. Done: errors and `--help` are seen, both programs have icons
-   (`FEATURES.md`, "Build and release"). Left: the author sees both in the
-   virtual machine.
-2. Why they do not start: without OpenGL both programs end at once (tried
-   under Wine with OpenGL taken away, 2026-12-26). Left: whether that is
-   the error in the virtual machine; if so, Slint's software renderer as a
-   fallback.
+1. Done, and seen by the author in the virtual machine: errors and the
+   usage text are shown (`FEATURES.md`, "Build and release").
+2. Why Gallium does not start there: no OpenGL (its message box, 2026-12-26).
+   Slint's software renderer as a fallback, once the author agrees to the
+   added code in the signer.

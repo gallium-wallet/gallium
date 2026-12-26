@@ -56,8 +56,8 @@ Steps:
 ## Linux packages (agreed 2026-12-26)
 
 `make linux-deb` and `make linux-rpm`: built (`FEATURES.md`, "Build and
-release"). Left: the author installs one, and uses a USB hardware wallet
-with it on Linux. Snap and Flatpak: only the empty `make` targets for now.
+release"); installed by the author on Ubuntu and on Fedora with GNOME and
+KDE (`TESTS.md` §6). Left: a USB hardware wallet used with one on Linux. Snap and Flatpak: only the empty `make` targets for now.
 
 ## Notifications (agreed 2026-12-26)
 
@@ -84,8 +84,9 @@ involved), while Gallium runs with the wallet open.
 Steps:
 
 1. Done (2026-12-26): macOS, run by the author (`TESTS.md` §6).
-2. Linux: built (`FEATURES.md`, "History and display"). Left: the author
-   sees one and clicks it on a Linux desktop (X11 and Wayland differ).
+2. Linux: built (`FEATURES.md`, "History and display"); the test
+   notification shown on Ubuntu and on Fedora with GNOME and KDE, and
+   clicked on Ubuntu and KDE (`TESTS.md` §6). Left: one about a payment.
 3. Windows: built (as above), never run. Left: the author sees one and
    clicks it on Windows, turns the switch off and finds the registry key
    gone.

@@ -287,6 +287,8 @@ without it).
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
   Each card shows the whole address in groups of 4, with its label
   below; the cards grow with it.
+- **Transaction window**: the wallet's name, status, date, amounts, fee
+  and origin above the flow view, and the label to edit.
 - Addresses grouped in 4s, first and last group emphasised. Receive and
   the flow view share the groups out evenly over the lines: legacy and
   P2SH 5 + 4, native SegWit 6 + 5, Taproot and P2WSH 8 + 8 (6 + 5 + 5 on
@@ -335,7 +337,7 @@ without it).
   last open, become one notification with counts, and there is at most one
   every 30 seconds. The text names no wallet and no address; "Show
   amounts" (off) adds the amount when it is about one transaction. A click
-  opens that transaction, or the alerts. macOS is asked for its permission
+  opens that transaction in the wallet it is about, or the alerts. macOS is asked for its permission
   when the switch is turned on and saved; if it does not give it, Settings
   or the status bar says so.
 - **Keyboard and screen readers**: every button, tab, choice card, column

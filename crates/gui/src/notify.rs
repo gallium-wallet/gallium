@@ -40,30 +40,32 @@ pub enum Answer {
 /// What a click opens, besides bringing Gallium to the front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    Tx(Txid),
+    /// A transaction, in the wallet (`Session::key`) it was news in.
+    Tx(u64, Txid),
     Alerts,
     Nothing,
 }
 
 #[derive(Default)]
 struct Queue {
-    news: Vec<News>,
+    /// With the wallet each is about (`Session::key`).
+    news: Vec<(u64, News)>,
     first: Option<Instant>,
     last: Option<Instant>,
     shown: Option<Instant>,
 }
 
 impl Queue {
-    fn add(&mut self, news: Vec<News>, now: Instant) {
+    fn add(&mut self, wallet: u64, news: Vec<News>, now: Instant) {
         if !news.is_empty() {
             self.first.get_or_insert(now);
             self.last = Some(now);
-            self.news.extend(news);
+            self.news.extend(news.into_iter().map(|n| (wallet, n)));
         }
     }
 
     /// The news for one notification, if it is time for it.
-    fn take(&mut self, now: Instant) -> Vec<News> {
+    fn take(&mut self, now: Instant) -> Vec<(u64, News)> {
         let past = |t: Option<Instant>, d| t.is_none_or(|t| now.duration_since(t) >= d);
         if self.news.is_empty()
             || !past(self.shown, GAP)
@@ -79,8 +81,8 @@ impl Queue {
 
 /// Title and text. `amounts`: the unit to show the amount in, if at all
 /// (only for a single transaction: wallets may be on different networks).
-fn text(news: &[News], amounts: Option<Unit>) -> (String, String) {
-    if let [n] = news {
+fn text(news: &[(u64, News)], amounts: Option<Unit>) -> (String, String) {
+    if let [(_, n)] = news {
         let (title, body) = match n.kind {
             NewsKind::Incoming { confirmed: false } => ("Incoming payment", "Not confirmed yet."),
             NewsKind::Incoming { confirmed: true } => ("Incoming payment", "Confirmed."),
@@ -99,7 +101,7 @@ fn text(news: &[News], amounts: Option<Unit>) -> (String, String) {
         };
         return (title.into(), body);
     }
-    let count = |f: fn(&NewsKind) -> bool| news.iter().filter(|n| f(&n.kind)).count();
+    let count = |f: fn(&NewsKind) -> bool| news.iter().filter(|(_, n)| f(&n.kind)).count();
     let line = |n: usize, one: &str, many: &str| match n {
         0 => None,
         1 => Some(format!("1 {one}")),
@@ -130,10 +132,12 @@ fn text(news: &[News], amounts: Option<Unit>) -> (String, String) {
     ("News in your wallets".into(), lines.join(", "))
 }
 
-fn target(news: &[News]) -> Target {
+fn target(news: &[(u64, News)]) -> Target {
     match news {
-        [n] if n.kind != NewsKind::Alert => n.txid.map_or(Target::Nothing, Target::Tx),
-        _ if news.iter().any(|n| n.kind == NewsKind::Alert) => Target::Alerts,
+        [(wallet, n)] if n.kind != NewsKind::Alert => {
+            n.txid.map_or(Target::Nothing, |t| Target::Tx(*wallet, t))
+        }
+        _ if news.iter().any(|(_, n)| n.kind == NewsKind::Alert) => Target::Alerts,
         _ => Target::Nothing,
     }
 }
@@ -178,8 +182,9 @@ impl Notifier {
         }
     }
 
-    pub fn add(&mut self, news: Vec<News>) {
-        self.queue.add(news, Instant::now());
+    /// `wallet`: its `Session::key`.
+    pub fn add(&mut self, wallet: u64, news: Vec<News>) {
+        self.queue.add(wallet, news, Instant::now());
     }
 
     /// Turned off: what waits is not shown.
@@ -223,12 +228,14 @@ mod tests {
     use super::*;
     use gallium_core::bitcoin::hashes::Hash;
 
-    fn news(kind: NewsKind) -> News {
-        News {
+    /// News of the wallet with key 3.
+    fn news(kind: NewsKind) -> (u64, News) {
+        let news = News {
             kind,
             txid: Some(Txid::from_byte_array([7; 32])),
             sats: 1_234_567,
-        }
+        };
+        (3, news)
     }
 
     const ALL: [NewsKind; 5] = [
@@ -261,7 +268,7 @@ mod tests {
     #[test]
     fn a_click_opens_what_it_was_about() {
         let tx = Txid::from_byte_array([7; 32]);
-        assert_eq!(target(&[news(NewsKind::Spent)]), Target::Tx(tx));
+        assert_eq!(target(&[news(NewsKind::Spent)]), Target::Tx(3, tx));
         assert_eq!(target(&[news(NewsKind::Alert)]), Target::Alerts);
         assert_eq!(target(&ALL.map(news)), Target::Alerts);
         assert_eq!(target(&[news(NewsKind::Spent); 2]), Target::Nothing);
@@ -272,17 +279,20 @@ mod tests {
         let s = Duration::from_secs;
         let t = Instant::now();
         let mut q = Queue::default();
-        let one = || vec![news(NewsKind::Confirmed)];
-        q.add(one(), t);
-        q.add(one(), t + s(1));
+        let one = || vec![news(NewsKind::Confirmed).1];
+        q.add(1, one(), t);
+        q.add(2, one(), t + s(1));
         assert!(q.take(t + s(2)).is_empty(), "still coming in");
-        assert_eq!(q.take(t + s(3)).len(), 2);
+        // Each still with its own wallet: a payment from one open wallet
+        // to another is in both.
+        let wallets: Vec<u64> = q.take(t + s(3)).iter().map(|n| n.0).collect();
+        assert_eq!(wallets, [1, 2]);
         assert!(q.take(t + s(100)).is_empty());
         // One each second, without end: one notification per GAP.
         let t = t + s(200);
         let mut shown = Vec::new();
         for i in 0..120 {
-            q.add(one(), t + s(i));
+            q.add(1, one(), t + s(i));
             if !q.take(t + s(i)).is_empty() {
                 shown.push(i);
             }

@@ -457,6 +457,14 @@ struct Session {
     /// Finds what is new for a notification, and the version it last saw.
     news: gallium_core::news::Watcher,
     news_version: u64,
+    /// Tells it from every other tab of this run, whatever their order.
+    key: u64,
+}
+
+/// A new [`Session::key`].
+fn session_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Session {
@@ -498,6 +506,7 @@ impl Session {
             last_save: Instant::now(),
             news,
             news_version,
+            key: session_key(),
         }
     }
 
@@ -2546,7 +2555,7 @@ impl App {
             // Looked at while off too: turned on, it starts from there.
             let news = s.news();
             if self.settings.notify {
-                self.notifier.add(news);
+                self.notifier.add(s.key, news);
             }
             if s.dirty()
                 && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS)
@@ -4571,6 +4580,7 @@ impl App {
         d.set_txid(txid.to_string().into());
         d.set_raw(bitcoin::consensus::encode::serialize_hex(&wtx.tx).into());
         d.set_fields(vm(vec![
+            field("Wallet", w.name.as_str()),
             field(
                 "Status",
                 match sum.height {
@@ -7752,16 +7762,12 @@ impl App {
             // macOS brings Gallium to the front itself.
             self.ui.window().set_minimized(false);
             match self.notifier.target(&id) {
-                Target::Tx(txid) => {
-                    let has = |s: &Session| s.wallet.borrow().tx(&txid).is_some();
-                    // Of two wallets with it, the one on screen.
-                    let i = if self.session().is_some_and(has) {
-                        self.active
-                    } else {
-                        match self.sessions.iter().position(has) {
-                            Some(i) => i,
-                            None => continue,
-                        }
+                Target::Tx(wallet, txid) => {
+                    // Not any wallet with the transaction: a payment from
+                    // one open wallet to another is in both. Closed since:
+                    // nothing to open.
+                    let Some(i) = self.sessions.iter().position(|s| s.key == wallet) else {
+                        continue;
                     };
                     if i != self.active {
                         self.switch_to(i);

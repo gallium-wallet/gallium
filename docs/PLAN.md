@@ -77,10 +77,8 @@ Steps:
 
 1. macOS: built (2026-12-26; `FEATURES.md`, "History and display"). An ad
    hoc signed app may ask for permission, but not from a temporary folder
-   (tried on macOS 27.2). Left (the author, 2026-12-26): a click opens the
-   transaction in the wallet the notification is about, also when another
-   open wallet has it too; the transaction window says which wallet it
-   shows ("Wallet", above "Status").
+   (tried on macOS 27.2). Left: the author clicks
+   one about a payment between two open wallets again.
 2. Linux: the desktop's notification service over D-Bus; nothing happens
    where there is none.
 3. Windows: needs an app identity registered for the user (a registry

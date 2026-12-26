@@ -81,3 +81,15 @@ Steps:
 3. Windows: built (as above), never run. Left: the author sees one and
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
+
+## Windows: starting (agreed 2026-12-26)
+
+In a Windows (ARM) virtual machine in UTM neither program opens a window
+or says why, and `--help` prints nothing.
+
+1. What the programs print is seen: `--help` and errors in the command
+   line they were started from; a failed start also as a message box.
+2. Icons for `gallium.exe` and `gallium-signer.exe`, and for their windows.
+3. Why they do not start: probably no OpenGL there. Waiting for the error
+   the author reads in the virtual machine. If it is that: Slint's software
+   renderer as a fallback.

@@ -230,6 +230,14 @@ notification, Face ID".
 
 - 2-of-2 / 2-of-3 multisig with the virtual signer as one cosigner,
   recommended for large amounts.
+- **Touch ID / Windows Hello before signing** (2026-12-26): an optional
+  extra step after the review on the signer, so that key presses sent by
+  another program are not enough to approve. The system's prompt confirms
+  that the user is there, not what is signed: amount and address are still
+  read on the signer. Not a guard against a program that can read or change
+  the signer's memory. Linux has no single equivalent (polkit, fingerprint
+  on some systems). Unlocking a wallet with Touch ID is a separate idea
+  ("Key storage backends").
 
 ## Lightning (postponed)
 

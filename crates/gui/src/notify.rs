@@ -53,6 +53,8 @@ pub enum Target {
     /// A transaction, in the wallet (`Session::key`) it was news in.
     Tx(u64, Txid),
     Alerts,
+    /// The test notification: the About window.
+    About,
     Nothing,
 }
 
@@ -237,6 +239,7 @@ impl Notifier {
                 "Test notification",
                 "Notifications from Gallium look like this.",
             );
+            self.remember(id, Target::About);
         }
         ok
     }
@@ -251,10 +254,14 @@ impl Notifier {
         let id = format!("{:016x}-{}", self.run, self.count);
         let (title, body) = text(&news, amounts);
         s.show(&id, &title, &body);
+        self.remember(id, target(&news));
+    }
+
+    fn remember(&mut self, id: String, target: Target) {
         if self.targets.len() == REMEMBERED {
             self.targets.remove(0);
         }
-        self.targets.push((id, target(&news)));
+        self.targets.push((id, target));
     }
 
     pub fn answers(&self) -> Vec<Answer> {

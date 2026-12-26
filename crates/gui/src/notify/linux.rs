@@ -378,7 +378,7 @@ mod tests {
         n.test();
         let ok = told(&n);
         assert!(!ok && !n.allowed(ok));
-        let (_service, got) = desktop(&bus);
+        let (service, got) = desktop(&bus);
         assert!(!n.allowed(true));
         n.test();
         assert!(got.try_recv().is_err(), "not before the answer");
@@ -386,9 +386,13 @@ mod tests {
         assert!(ok && n.allowed(ok));
         let shown = got.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(shown.1, "Test notification");
-        // One for each time it is asked for; a click opens nothing.
+        // One for each time it is asked for; a click on it opens About.
         assert!(!n.allowed(true));
-        assert_eq!(n.target("test-1"), Target::Nothing);
+        signal(&service, "ActionInvoked", 7, "default");
+        let Answer::Clicked { id, .. } = answer(n.system.as_ref().unwrap()) else {
+            panic!("not a click");
+        };
+        assert_eq!(n.target(&id), Target::About);
     }
 
     #[test]

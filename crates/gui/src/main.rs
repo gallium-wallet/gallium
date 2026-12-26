@@ -4,6 +4,8 @@ slint::include_modules!();
 
 #[cfg(test)]
 mod a11y;
+#[cfg(target_os = "linux")]
+mod activate;
 mod app;
 mod chart;
 mod fmt;

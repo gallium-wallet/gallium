@@ -905,9 +905,9 @@ struct Deferred {
 }
 
 /// Coming to the front after a click on a notification (macOS does it by
-/// itself). On Windows and X11 a window asks for it. On Wayland only a new
-/// window can, with the click's token: the one the click opens; without
-/// one Gallium stays where it is.
+/// itself). On Windows and X11 a window asks for it. On Wayland one window
+/// can, with the click's token: the one the click opens, else the main
+/// window; without a token Gallium stays where it is.
 #[cfg(not(target_os = "macos"))]
 mod front {
     use slint::winit_030::WinitWindowAccessor;
@@ -920,6 +920,7 @@ mod front {
     pub mod token {
         use std::cell::RefCell;
 
+        use slint::winit_030::WinitWindowAccessor;
         use slint::winit_030::winit::platform::startup_notify::WindowAttributesExtStartupNotify;
         use slint::winit_030::winit::window::ActivationToken;
 
@@ -940,7 +941,14 @@ mod front {
             slint::set_xdg_app_id("org.gallium.wallet")
         }
 
-        /// None: one not used by now is not kept for some later window.
+        /// No window opened with it: the main window takes it, so that it
+        /// comes to the front and the desktop stops waiting.
+        pub fn use_left(main: &slint::Window) {
+            if let Some(t) = TOKEN.take() {
+                main.with_winit_window(|w| crate::activate::activate(w, &t));
+            }
+        }
+
         pub fn set(token: Option<String>) {
             TOKEN.set(token);
         }
@@ -1445,14 +1453,7 @@ impl App {
                 });
                 let _ = d.show();
             }
-            "about" => {
-                let d = self.about.get_or_insert_with(|| {
-                    let d = AboutDialog::new().expect("dialog");
-                    escape_hides!(d);
-                    d
-                });
-                let _ = d.show();
-            }
+            "about" => self.open_about(),
             "unit-btc" => {
                 self.unit.set(Unit::Btc);
                 self.refresh();
@@ -7825,25 +7826,42 @@ impl App {
             front::token::set(token);
             #[cfg(not(target_os = "linux"))]
             let _ = token;
+            // What opens is a new window, also when one is open already:
+            // on Wayland only a new one comes to the front by itself.
             match self.notifier.target(&id) {
                 Target::Tx(wallet, txid) => {
                     // Not any wallet with the transaction: a payment from
                     // one open wallet to another is in both. Closed since:
                     // nothing to open.
-                    let Some(i) = self.sessions.iter().position(|s| s.key == wallet) else {
-                        continue;
-                    };
-                    if i != self.active {
-                        self.switch_to(i);
+                    if let Some(i) = self.sessions.iter().position(|s| s.key == wallet) {
+                        if i != self.active {
+                            self.switch_to(i);
+                        }
+                        self.open_tx(&txid.to_string());
                     }
-                    self.open_tx(&txid.to_string());
                 }
-                Target::Alerts => self.open_alerts(),
+                Target::Alerts => {
+                    self.alerts_dialog = None;
+                    self.open_alerts();
+                }
+                Target::About => {
+                    self.about = None;
+                    self.open_about();
+                }
                 Target::Nothing => {}
             }
             #[cfg(target_os = "linux")]
-            front::token::set(None);
+            front::token::use_left(self.ui.window());
         }
+    }
+
+    fn open_about(&mut self) {
+        let d = self.about.get_or_insert_with(|| {
+            let d = AboutDialog::new().expect("dialog");
+            escape_hides!(d);
+            d
+        });
+        let _ = d.show();
     }
 
     fn open_alerts(&mut self) {

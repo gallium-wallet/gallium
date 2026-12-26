@@ -352,10 +352,11 @@ without it).
   Settings shows a test notification, on macOS also while Gallium is the
   active program; pressed before the switch is saved, it asks for macOS's
   permission then (on Windows it makes the registry key, removed again if
-  the switch is not saved). A click on it only brings Gallium to the front.
+  the switch is not saved). A click on it opens About.
   Coming to the front: macOS does it; on Windows and X11 the main window asks for it;
-  on Wayland only the window the click opens can, where the desktop sends
-  an activation token with the click.
+  on Wayland the window the click opens does, else the main window
+  (`gui/src/activate.rs`), where the desktop sends an activation token with
+  the click.
 - **Keyboard and screen readers**: every button, tab, choice card, column
   header, list and field of the app has a name and a role for screen
   readers. Tab reaches them, with a ring around the drawn ones; Space or
@@ -1038,7 +1039,8 @@ udev rules that let the user at the computer use the USB hardware wallets
 Gallium has drivers for (`packaging/linux/70-gallium.rules`; without a
 package nothing sets these up). The card reader service (pcscd) is
 recommended, not required. The license, the developer and the website are
-in the package and in an AppStream file for software centers. The
+in the package and in an AppStream file for software centers, which also
+links to screenshots on the website and has the version's date. The
 packages are not signed. `make linux-snap`
 and `make linux-flatpak` only say that they are not made yet.
 

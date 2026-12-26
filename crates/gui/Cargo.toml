@@ -62,3 +62,7 @@ unsafe_code = "deny"
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 slint = { workspace = true, features = ["unstable-winit-030"] }
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+# winit's own, for the one call it lacks (`activate.rs`).
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

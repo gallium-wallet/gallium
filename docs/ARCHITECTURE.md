@@ -57,7 +57,7 @@ Gallium is two programs, run as the same OS user, talking only over the signer's
 
 ## 2. Crates
 
-The workspace sets `unsafe_code = "forbid"`. `crates/harden`, `crates/camera` and `crates/nfc` contain `unsafe` (OS calls; AVFoundation / CoreVideo / Vision; PC/SC); `crates/gui` and `crates/signer` set the lint to `deny` so Slint's generated code compiles; the only hand-written `unsafe` in them is `crates/gui/src/notify/macos.rs` (UserNotifications).
+The workspace sets `unsafe_code = "forbid"`. `crates/harden`, `crates/camera` and `crates/nfc` contain `unsafe` (OS calls; AVFoundation / CoreVideo / Vision; PC/SC); `crates/gui` and `crates/signer` set the lint to `deny` so Slint's generated code compiles; the only hand-written `unsafe` in them is in `crates/gui/src/notify/macos.rs` (UserNotifications) and `crates/gui/src/activate.rs` (one Wayland call on winit's connection).
 
 ```
 crates/

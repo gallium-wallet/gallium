@@ -75,6 +75,10 @@ and removed here; a dropped one is deleted.
   dice typed on the signer, so the words can be recomputed from the rolls
   with another tool. The author's doubt: people would skip the dice and
   make up numbers, which is worse than the computer's randomness.
+- **Drawing without OpenGL** (not now, 2026-12-26): Slint's software
+  renderer in both programs, so Gallium also starts in a Windows virtual
+  machine without OpenGL. Slint does not fall back to it by itself: the
+  programs would have to check for OpenGL before their first window.
 - **Test platforms** (2026-12-22): the author will provide a Windows VM
   and a Linux host, so the full test suite runs on macOS, Linux and
   Windows; then a `TESTS.md` that shows what was tested on which platform,

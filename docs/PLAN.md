@@ -81,14 +81,3 @@ Steps:
 3. Windows: built (as above), never run. Left: the author sees one and
    clicks it on Windows, turns the switch off and finds the registry key
    gone.
-
-## Windows: starting (agreed 2026-12-26)
-
-In a Windows (ARM) virtual machine in UTM neither program opens a window
-or says why, and `--help` prints nothing.
-
-1. Done, and seen by the author in the virtual machine: errors and the
-   usage text are shown (`FEATURES.md`, "Build and release").
-2. Why Gallium does not start there: no OpenGL (its message box, 2026-12-26).
-   Slint's software renderer as a fallback, once the author agrees to the
-   added code in the signer.

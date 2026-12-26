@@ -72,6 +72,8 @@ involved), while Gallium runs with the wallet open.
   only).
 - **A click** brings Gallium to the front and, where the system allows it,
   opens the transaction.
+- **A test** (2026-12-26): a button in Settings, under the switches, sends
+  one test notification.
 
 Steps:
 

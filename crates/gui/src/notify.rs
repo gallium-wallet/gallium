@@ -34,6 +34,10 @@ const GAP: Duration = Duration::from_secs(30);
 /// Clicks are answered for this many of the last notifications.
 const REMEMBERED: usize = 50;
 
+/// How the id of a test notification starts: macOS shows it also while
+/// Gallium is the active program.
+const TEST: &str = "test-";
+
 /// What the system says back.
 pub enum Answer {
     /// Whether it lets Gallium show notifications.
@@ -161,6 +165,8 @@ pub struct Notifier {
     run: u64,
     count: u64,
     targets: Vec<(String, Target)>,
+    /// A test notification waits for the system's word that it may be shown.
+    test: bool,
 }
 
 impl Notifier {
@@ -171,6 +177,7 @@ impl Notifier {
             run: gallium_core::bitcoin::secp256k1::rand::random(),
             count: 0,
             targets: Vec::new(),
+            test: false,
         }
     }
 
@@ -202,9 +209,36 @@ impl Notifier {
     /// system for them is removed.
     pub fn turn_off(&mut self) {
         self.queue = Queue::default();
+        self.test = false;
         if let Some(s) = &self.system {
             s.forget();
         }
+    }
+
+    /// Asked for a test notification: shown by [`Self::allowed`], once the
+    /// system (and there the user, the first time) allows it.
+    pub fn test(&mut self) {
+        self.test = true;
+        self.ask();
+    }
+
+    /// The system's answer came: shows the test notification if one waits
+    /// for it. Returns whether it did.
+    pub fn allowed(&mut self, ok: bool) -> bool {
+        let Some(s) = self.system.as_ref().filter(|_| self.test) else {
+            return false;
+        };
+        self.test = false;
+        if ok {
+            self.count += 1;
+            let id = format!("{TEST}{:016x}-{}", self.run, self.count);
+            s.show(
+                &id,
+                "Test notification",
+                "Notifications from Gallium look like this.",
+            );
+        }
+        ok
     }
 
     /// Shows what is due. `amounts` as in [`text`].

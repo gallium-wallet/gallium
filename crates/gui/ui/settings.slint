@@ -233,6 +233,7 @@ export component SettingsDialog inherits Dialog {
     callback add-server();
     callback remove-server(int);
     callback server-on(int, bool);
+    callback test-notification();
     callback certificates();
     callback signer-settings();
     callback switch-on(int, bool);
@@ -352,6 +353,16 @@ export component SettingsDialog inherits Dialog {
                                     accessible-label: "Show amounts";
                                     enabled: root.notify;
                                     checked <=> root.notify-amounts;
+                                }
+                            }
+                            SettingRow {
+                                dim: !root.notify;
+                                title: "Test notification";
+                                description: "Shows one now. If none appears, look at your system's notification settings and its Do Not Disturb or Focus.";
+                                Button {
+                                    text: "Send a test";
+                                    enabled: root.notify;
+                                    clicked => { root.test-notification(); }
                                 }
                             }
                         }

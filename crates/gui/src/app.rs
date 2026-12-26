@@ -7628,11 +7628,12 @@ impl App {
                 list.remove(i as usize);
             }
         });
-        let weak = d.as_weak();
-        d.on_cancel(move || {
-            if let Some(d) = weak.upgrade() {
-                let _ = d.hide();
-            }
+        d.on_test_notification(with_app!(self.me, |a| a.notifier.test()));
+        d.on_cancel(with_app!(self.me, |a| a.settings_dropped()));
+        let me = self.me.clone();
+        d.window().on_close_requested(move || {
+            with_app!(me, |a| a.settings_dropped())();
+            slint::CloseRequestResponse::HideWindow
         });
         d.on_certificates(with_app!(self.me, |a| a.open_certs()));
         d.on_signer_settings(with_app!(self.me, |a| a.signer.show_settings()));
@@ -7700,6 +7701,17 @@ impl App {
         );
     }
 
+    /// Settings closed without saving.
+    fn settings_dropped(&mut self) {
+        if let Some(d) = &self.settings_dialog {
+            let _ = d.hide();
+        }
+        // A test sent before the switch was saved may have set them up.
+        if !self.settings.notify {
+            self.notifier.turn_off();
+        }
+    }
+
     fn save_settings(&mut self) {
         let Some(d) = &self.settings_dialog else {
             return;
@@ -7760,8 +7772,9 @@ impl App {
         // The system's question comes only now, not at the start.
         match (self.settings.notify, st.notify) {
             (false, true) => self.notifier.ask(),
-            (true, false) => self.notifier.turn_off(),
-            _ => {}
+            (true, true) => {}
+            // Also when it was off: a test may have set them up.
+            (_, false) => self.notifier.turn_off(),
         }
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
@@ -7793,10 +7806,11 @@ impl App {
         for a in self.notifier.answers() {
             let (id, token) = match a {
                 Answer::Allowed(ok) => {
-                    let blocked = self.settings.notify && !ok;
-                    if let Some(d) = &self.settings_dialog {
-                        d.set_notify_blocked(blocked);
-                    } else if blocked {
+                    self.notifier.allowed(ok);
+                    let open = self.settings_dialog.as_ref();
+                    if let Some(d) = open.filter(|d| d.window().is_visible()) {
+                        d.set_notify_blocked(!ok);
+                    } else if self.settings.notify && !ok {
                         self.set_note(format!("Notifications are not shown. {WHY_BLOCKED}"));
                     }
                     continue;

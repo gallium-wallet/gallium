@@ -1,5 +1,6 @@
 //! macOS: the UserNotifications framework. While Gallium is the active
-//! program macOS shows none of its notifications (its default, kept).
+//! program macOS shows none of its notifications (its default, kept) but
+//! the test one, which is asked for in Gallium.
 //! Answers come on threads of the system's and are only passed on.
 
 #![allow(unsafe_code)]
@@ -13,9 +14,9 @@ use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
 use objc2_foundation::{NSBundle, NSError, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
-    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSettings, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
 use super::Answer;
@@ -32,8 +33,24 @@ define_class!(
     // SAFETY: NSObjectProtocol has no safety requirements.
     unsafe impl NSObjectProtocol for Delegate {}
 
-    // SAFETY: the method has the signature the protocol declares.
+    // SAFETY: the methods have the signatures the protocol declares.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        /// Asked only while Gallium is the active program.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            notification: &UNNotification,
+            done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            let id = notification.request().identifier().to_string();
+            done.call((if id.starts_with(super::TEST) {
+                UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List
+            } else {
+                UNNotificationPresentationOptions::empty()
+            },));
+        }
+
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn did_receive(
             &self,

@@ -365,6 +365,33 @@ mod tests {
     }
 
     #[test]
+    fn a_test_is_shown_once_allowed() {
+        use crate::notify::{Notifier, Target};
+        let bus = Bus::start();
+        let mut n = Notifier::new();
+        n.system = System::on(Some(bus.1.clone()));
+        let told = |n: &Notifier| match answer(n.system.as_ref().unwrap()) {
+            Answer::Allowed(ok) => ok,
+            Answer::Clicked { .. } => panic!("not a click"),
+        };
+        // Nobody to show it: not kept for later.
+        n.test();
+        let ok = told(&n);
+        assert!(!ok && !n.allowed(ok));
+        let (_service, got) = desktop(&bus);
+        assert!(!n.allowed(true));
+        n.test();
+        assert!(got.try_recv().is_err(), "not before the answer");
+        let ok = told(&n);
+        assert!(ok && n.allowed(ok));
+        let shown = got.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(shown.1, "Test notification");
+        // One for each time it is asked for; a click opens nothing.
+        assert!(!n.allowed(true));
+        assert_eq!(n.target("test-1"), Target::Nothing);
+    }
+
+    #[test]
     fn odd_tokens_are_dropped() {
         assert!(usable("gnome-shell/Files/12-3-host_TIME45"));
         let long = "a".repeat(MAX_TOKEN + 1);

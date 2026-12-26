@@ -328,7 +328,7 @@ without it).
   again when it confirms), a transaction sent from here confirms, coins
   are spent by a transaction not sent from here, or there is a new
   security alert. Only while Gallium runs and the wallet is open;
-  macOS shows none while Gallium is the active program, Linux and
+  macOS shows none (but the test one) while Gallium is the active program, Linux and
   Windows do. Silent: blocks
   older than the wallet's last known one (for a wallet never synced, than
   its opening), by more than two hours, so a restore brings no old
@@ -348,7 +348,11 @@ without it).
   and only for a program registered with it: while the switch is on, the
   user's registry key `Software\Classes\AppUserModelId\org.gallium.wallet`
   holds the name Gallium; turning the switch off removes it. Where none
-  can be shown, Settings or the status bar says so.
+  can be shown, Settings or the status bar says so. "Send a test" in
+  Settings shows a test notification, on macOS also while Gallium is the
+  active program; pressed before the switch is saved, it asks for macOS's
+  permission then (on Windows it makes the registry key, removed again if
+  the switch is not saved). A click on it only brings Gallium to the front.
   Coming to the front: macOS does it; on Windows and X11 the main window asks for it;
   on Wayland only the window the click opens can, where the desktop sends
   an activation token with the click.

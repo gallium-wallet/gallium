@@ -124,3 +124,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-26 | 9757380 | Windows (ARM) virtual machine in UTM, the aarch64 and the x86-64 build (translated by Windows): both programs started | the same with both builds: Gallium does not start and its message box names OpenGL; the signer, started by itself, shows its usage |
 | 2026-12-26 | the Linux build of that day | Ubuntu 26.10 in UTM with OpenGL turned on: tried briefly | seems to work; a double-click on the `.desktop` file opens it in the text editor |
 | 2026-12-26 | the Linux packages of that day | Ubuntu 26.10 in UTM: the `.deb` installed from the App Center; a test notification sent and clicked | installed, with the right icon after that; the notification shown; after the click the busy cursor stayed for about 30 seconds |
+| 2026-12-26 | d444df7 | Ubuntu 26.10 in UTM, the `.deb`: a test notification clicked | works |

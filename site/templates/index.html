@@ -137,6 +137,21 @@ make macos SIGN_IDENTITY="…" NOTARY_PROFILE=&lt;profile&gt;</code></pre>
       <p>Check the signer's sandbox at any time:</p>
       <pre><code>./gallium-signer --self-check</code></pre>
     </article>
+    <article class="wide" id="policies">
+      <h4>Linux: AppArmor and SELinux <em>(coming soon)</em></h4>
+      <p><strong>Not available yet:</strong> this describes what is planned, so you know what to expect.</p>
+      <p>AppArmor and SELinux are parts of Linux that hold a program to a list of what it may do. Gallium will have a policy for each. We recommend using one wherever your system has it: should someone ever take over the Gallium app through the internet, the system itself would keep it away from your wallet files, and the signer could write only where it needs to.</p>
+      <p><strong>Which one do you have?</strong> Ubuntu and Debian normally come with AppArmor, Fedora and AlmaLinux with SELinux. To check:</p>
+      <pre><code>cat /sys/module/apparmor/parameters/enabled   # Y: AppArmor is on
+getenforce                                    # Enforcing: SELinux is on</code></pre>
+      <p><strong>How it will be installed:</strong></p>
+      <ul>
+        <li><strong>With a package:</strong> nothing to do. The <code>.deb</code> will bring the AppArmor policy, the <code>.rpm</code> the SELinux one.</li>
+        <li><strong>With your own build:</strong> you will install the policy from the repository by hand; the commands will be here.</li>
+        <li><strong>To see that it works:</strong> the signer's self-check will say whether a policy is in force.</li>
+      </ul>
+      <p>The policies are optional. Without them Gallium runs as it does today, with the signer's own sandbox: no internet and no starting of other programs.</p>
+    </article>
   </div>
 </div>
 </section>

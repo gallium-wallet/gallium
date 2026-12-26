@@ -115,4 +115,5 @@ Steps:
 3. The signer's self-check says whether a policy is in force.
 4. Instructions on the website: why to have it, that the packages bring it,
    how to see that it is on, and how to install it by hand for a build of
-   one's own. They come with the policy they describe, not before.
+   one's own. The website has them marked "coming soon"; as each policy is
+   built, its real commands go in and the mark goes.

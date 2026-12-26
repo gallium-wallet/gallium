@@ -310,7 +310,7 @@ without it).
 - **Settings** (`gui/ui/settings.slint`): a sidebar of five sections, each
   a page of cards whose rows give a title, a short description and the
   control (switch, list, number or text field). General: amounts in BTC
-  or satoshis. Transactions: default fee (Slow, Normal, Fast), RBF, change
+  or satoshis, notifications (macOS). Transactions: default fee (Slow, Normal, Fast), RBF, change
   outputs, spending others' unconfirmed payments, the two fee warnings,
   freezing small incoming coins. Servers: the server list (see "Server
   trust model"; "Add…" opens a form for host, port, network and TLS) and
@@ -320,6 +320,24 @@ without it).
   opens Server certificates, what the signer does. Other changes take
   effect on Save; Cancel drops them all.
 - **Security alerts** (Tools, and a ⚠ count in the status bar) as a list.
+- **Notifications** (macOS; Settings → General, off by default;
+  `core::news`, `gui/src/notify.rs`): the system's own, when a payment
+  from someone else is first seen (saying whether it is confirmed; not
+  again when it confirms), a transaction sent from here confirms, coins
+  are spent by a transaction not sent from here, or there is a new
+  security alert. Only while Gallium runs and the wallet is open, and
+  macOS shows none while Gallium is the active program. Silent: blocks
+  older than the wallet's last known one (for a wallet never synced, than
+  its opening), by more than two hours, so a restore brings no old
+  payments, though one still unconfirmed is news; incoming payments that
+  are only dust (below the freezing threshold); transactions that lost a
+  conflict. News that come together, such as those since the wallet was
+  last open, become one notification with counts, and there is at most one
+  every 30 seconds. The text names no wallet and no address; "Show
+  amounts" (off) adds the amount when it is about one transaction. A click
+  opens that transaction, or the alerts. macOS is asked for its permission
+  when the switch is turned on and saved; if it does not give it, Settings
+  or the status bar says so.
 - **Keyboard and screen readers**: every button, tab, choice card, column
   header, list and field of the app has a name and a role for screen
   readers. Tab reaches them, with a ring around the drawn ones; Space or

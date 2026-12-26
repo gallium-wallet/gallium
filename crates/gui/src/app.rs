@@ -454,6 +454,9 @@ struct Session {
     encrypted: bool,
     saved_version: u64,
     last_save: Instant,
+    /// Finds what is new for a notification, and the version it last saw.
+    news: gallium_core::news::Watcher,
+    news_version: u64,
 }
 
 impl Session {
@@ -472,6 +475,8 @@ impl Session {
             .map(|k| k.id)
             .collect();
         let backend = backend_of(wallet.demo);
+        let news = gallium_core::news::Watcher::new(&wallet, gallium_chain::demo::now());
+        let news_version = wallet.version();
         let wallet = Rc::new(RefCell::new(wallet));
         Session {
             backend,
@@ -491,6 +496,8 @@ impl Session {
             encrypted,
             saved_version: 0,
             last_save: Instant::now(),
+            news,
+            news_version,
         }
     }
 
@@ -532,6 +539,16 @@ impl Session {
         if !events.is_empty() {
             self.wallet.borrow_mut().apply(events);
         }
+    }
+
+    /// What is new in the wallet since the last call.
+    fn news(&mut self) -> Vec<gallium_core::news::News> {
+        let w = self.wallet.borrow();
+        if w.version() == self.news_version {
+            return Vec::new();
+        }
+        self.news_version = w.version();
+        self.news.news(&w)
     }
 }
 
@@ -861,6 +878,7 @@ pub struct App {
     start_files: Vec<String>,
     /// A short message for the status bar.
     note: Option<(String, Instant)>,
+    notifier: crate::notify::Notifier,
     /// Started with `--demo` (no server lookups).
     demo_mode: bool,
     /// Wallets being opened again in a new signer session, and the calls
@@ -979,6 +997,7 @@ pub fn start(
             signer: SignerLink::new(),
             start_files: Vec::new(),
             note: None,
+            notifier: crate::notify::Notifier::new(),
             demo_mode: demo && !shot,
             reattaching: Default::default(),
             deferred: Vec::new(),
@@ -2524,6 +2543,11 @@ impl App {
         for i in 0..self.sessions.len() {
             let s = &mut self.sessions[i];
             s.sync();
+            // Looked at while off too: turned on, it starts from there.
+            let news = s.news();
+            if self.settings.notify {
+                self.notifier.add(news);
+            }
             if s.dirty()
                 && s.last_save.elapsed() >= Duration::from_secs(AUTOSAVE_SECS)
                 && !self.signer.saving(&s.file)
@@ -2532,6 +2556,7 @@ impl App {
                 self.signer.call(req, p);
             }
         }
+        self.notify();
         // Certificates the connections (and one-shot lookups) wait on.
         self.ask_certs();
         if self
@@ -7476,6 +7501,12 @@ impl App {
         d.set_warn_fee_rate(st.warn_fee_rate as i32);
         d.set_warn_fee_percent(st.warn_fee_percent as i32);
         d.set_dust(st.dust_threshold.min(i32::MAX as u64) as i32);
+        d.set_notify_shown(self.notifier.supported() || cfg!(feature = "screenshot"));
+        d.set_notify(st.notify);
+        d.set_notify_amounts(st.notify_amounts);
+        if st.notify {
+            self.notifier.check();
+        }
         d.set_tor_proxy(st.tor_proxy.as_str().into());
         d.set_servers_at_once(st.servers_at_once.max(1) as i32);
         d.set_split_addresses(st.split_addresses);
@@ -7641,6 +7672,8 @@ impl App {
             warn_fee_rate: d.get_warn_fee_rate().max(1) as f64,
             warn_fee_percent: d.get_warn_fee_percent().max(1) as f64,
             dust_threshold: d.get_dust().max(0) as u64,
+            notify: d.get_notify(),
+            notify_amounts: d.get_notify_amounts(),
             servers,
             tor_proxy: d.get_tor_proxy().trim().to_string(),
             servers_at_once: d.get_servers_at_once().clamp(1, 5) as u32,
@@ -7668,6 +7701,12 @@ impl App {
             a.len() != b.len() || a.iter().zip(&b).any(|(a, b)| !a.same_endpoint(b))
         }) || st.tor_proxy != self.settings.tor_proxy
             || st.split_addresses != self.settings.split_addresses;
+        // The system's question comes only now, not at the start.
+        match (self.settings.notify, st.notify) {
+            (false, true) => self.notifier.ask(),
+            (true, false) => self.notifier.clear(),
+            _ => {}
+        }
         self.unit
             .set(if st.unit_sat { Unit::Sat } else { Unit::Btc });
         for s in &self.sessions {
@@ -7688,6 +7727,51 @@ impl App {
             }
         }
         self.refresh();
+    }
+
+    /// Shows the notification that is due and answers what the system says.
+    fn notify(&mut self) {
+        use crate::notify::{Answer, Target};
+        self.notifier
+            .show_due(self.settings.notify_amounts.then(|| self.unit.get()));
+        for a in self.notifier.answers() {
+            let id = match a {
+                Answer::Allowed(ok) => {
+                    let blocked = self.settings.notify && !ok;
+                    if let Some(d) = &self.settings_dialog {
+                        d.set_notify_blocked(blocked);
+                    } else if blocked {
+                        self.set_note(
+                            "macOS blocks Gallium's notifications: allow them in System Settings → Notifications",
+                        );
+                    }
+                    continue;
+                }
+                Answer::Clicked(id) => id,
+            };
+            // macOS brings Gallium to the front itself.
+            self.ui.window().set_minimized(false);
+            match self.notifier.target(&id) {
+                Target::Tx(txid) => {
+                    let has = |s: &Session| s.wallet.borrow().tx(&txid).is_some();
+                    // Of two wallets with it, the one on screen.
+                    let i = if self.session().is_some_and(has) {
+                        self.active
+                    } else {
+                        match self.sessions.iter().position(has) {
+                            Some(i) => i,
+                            None => continue,
+                        }
+                    };
+                    if i != self.active {
+                        self.switch_to(i);
+                    }
+                    self.open_tx(&txid.to_string());
+                }
+                Target::Alerts => self.open_alerts(),
+                Target::Nothing => {}
+            }
+        }
     }
 
     fn open_alerts(&mut self) {

@@ -336,6 +336,7 @@ fn dialog_controls_have_names() {
     dialog!(ShortcutsDialog, |_| ());
     let w = SettingsDialog::new().unwrap();
     w.set_adding(true);
+    w.set_notify_shown(true);
     w.set_servers(vm(vec![ServerRow {
         host: "example.org".into(),
         ..Default::default()

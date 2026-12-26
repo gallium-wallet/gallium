@@ -75,9 +75,9 @@ involved), while Gallium runs with the wallet open.
 
 Steps:
 
-1. macOS: try whether the system's notification API accepts our ad hoc
-   signed app; then what to notify about (tested without a system), the
-   settings and the macOS part.
+1. macOS: built (2026-12-26; `FEATURES.md`, "History and display"). An ad
+   hoc signed app may ask for permission, but not from a temporary folder
+   (tried on macOS 27.2). Left: see one shown and click it in Gallium.
 2. Linux: the desktop's notification service over D-Bus; nothing happens
    where there is none.
 3. Windows: needs an app identity registered for the user (a registry

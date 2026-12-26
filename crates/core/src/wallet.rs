@@ -135,6 +135,8 @@ pub struct WalletTx {
 /// verification, or coins moved in a way this wallet did not do.
 #[derive(Clone, Debug)]
 pub struct Alert {
+    /// Counts up within a run; not saved.
+    pub(crate) id: u64,
     pub time: u64,
     pub text: String,
     pub txid: Option<Txid>,
@@ -270,6 +272,8 @@ pub struct Wallet {
     pub(crate) tx_labels: HashMap<Txid, String>,
     pub(crate) seen_utxos: HashSet<OutPoint>,
     pub(crate) alerts: Vec<Alert>,
+    /// The id of the next alert.
+    pub(crate) next_alert: u64,
     /// Unsolicited incoming coins below this are frozen automatically.
     pub dust_threshold: Amount,
     pub gap_limit: u32,
@@ -311,6 +315,7 @@ impl Wallet {
             tx_labels: HashMap::new(),
             seen_utxos: HashSet::new(),
             alerts: Vec::new(),
+            next_alert: 0,
             dust_threshold: Amount::from_sat(1000),
             gap_limit: 20,
             tip: (0, 0),
@@ -1224,7 +1229,24 @@ impl Wallet {
 
     pub(crate) fn alert(&mut self, text: String, txid: Option<Txid>) {
         let time = self.tip.1;
-        self.alerts.push(Alert { time, text, txid });
+        let id = self.next_alert;
+        self.next_alert += 1;
+        self.alerts.push(Alert {
+            id,
+            time,
+            text,
+            txid,
+        });
+    }
+
+    /// Whether every output of `txid` to this wallet is below the dust
+    /// threshold (frozen by itself when it came from someone else).
+    pub(crate) fn only_dust(&self, txid: &Txid) -> bool {
+        self.txs.get(txid).is_some_and(|t| {
+            (0..t.tx.output.len() as u32)
+                .filter_map(|v| self.outputs.get(&OutPoint::new(*txid, v)))
+                .all(|&(_, value)| value < self.dust_threshold.to_sat())
+        })
     }
 
     /// Records a transaction this wallet signed, before it is broadcast, so

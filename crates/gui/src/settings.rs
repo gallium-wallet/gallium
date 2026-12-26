@@ -109,6 +109,12 @@ pub struct Settings {
     pub warn_fee_percent: f64,
     /// Unsolicited incoming coins below this are frozen automatically.
     pub dust_threshold: u64,
+    /// System notifications about transactions and alerts.
+    #[serde(default)]
+    pub notify: bool,
+    /// With the amount in them.
+    #[serde(default)]
+    pub notify_amounts: bool,
     /// Electrum servers (used from milestone 2).
     pub servers: Vec<Server>,
     /// SOCKS5 proxy, e.g. "127.0.0.1:9050" (Tor) or
@@ -145,6 +151,8 @@ impl Default for Settings {
             warn_fee_rate: 200.0,
             warn_fee_percent: 10.0,
             dust_threshold: 1000,
+            notify: false,
+            notify_amounts: false,
             servers: default_servers(),
             tor_proxy: String::new(),
             servers_at_once: 1,

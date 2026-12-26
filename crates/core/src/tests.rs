@@ -2630,3 +2630,136 @@ fn unused_addresses_in_a_row() {
     w.reveal(kc, true, DEFAULT_COMPARTMENT);
     assert_eq!(w.unused_before_next(kc), 15);
 }
+
+/// A payment of `sats` to `spk` from someone else, unconfirmed.
+fn payment(spk: &ScriptBuf, sats: u64, n: u8) -> Transaction {
+    let mut tx = spend_of(OutPoint::new(Txid::from_byte_array([n; 32]), 0), sats);
+    tx.output[0].script_pubkey = spk.clone();
+    tx
+}
+
+fn seen(tx: &Transaction, status: TxStatus) -> ChainEvent {
+    ChainEvent::Tx {
+        tx: tx.clone(),
+        parents: vec![],
+        status,
+        seen: 1_700_000_100,
+    }
+}
+
+const NOW: u64 = 1_700_000_100;
+
+#[test]
+fn news_of_incoming_payments_once() {
+    use crate::news::{News, NewsKind, Watcher};
+    let mut w = test_wallet();
+    w.dust_threshold = Amount::from_sat(1_000);
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    fund(&mut w, &spk, 10_000, 1);
+    let mut n = Watcher::new(&w, NOW);
+    assert!(n.news(&w).is_empty(), "what is there is not news");
+
+    let tx = payment(&spk, 50_000, 2);
+    let block = |time| TxStatus::Confirmed {
+        height: 900_011,
+        time,
+    };
+    w.apply(vec![seen(&tx, TxStatus::Mempool)]);
+    let first = News {
+        kind: NewsKind::Incoming { confirmed: false },
+        txid: Some(tx.compute_txid()),
+        sats: 50_000,
+    };
+    assert_eq!(n.news(&w), [first]);
+    assert!(n.news(&w).is_empty());
+    // Not again when it confirms, nor through a reorg.
+    for status in [block(NOW), TxStatus::Mempool, block(NOW)] {
+        w.apply(vec![ChainEvent::Status {
+            txid: tx.compute_txid(),
+            status,
+        }]);
+        assert!(n.news(&w).is_empty());
+    }
+    // First seen in a block; dust is frozen silently.
+    let (tx, dust) = (payment(&spk, 7_000, 3), payment(&spk, 999, 4));
+    w.apply(vec![seen(&tx, block(NOW)), seen(&dust, TxStatus::Mempool)]);
+    let got = n.news(&w);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].kind, NewsKind::Incoming { confirmed: true });
+}
+
+/// History a restore, an added account or a longer gap brings is silent;
+/// what came while the wallet was closed is not.
+#[test]
+fn news_leaves_history_out() {
+    use crate::news::Watcher;
+    let old = TxStatus::Confirmed {
+        height: 800_000,
+        time: 1_690_000_000,
+    };
+    // Never synced: news starts now.
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let mut n = Watcher::new(&w, NOW);
+    w.apply(vec![seen(&payment(&spk, 50_000, 1), old)]);
+    assert!(n.news(&w).is_empty());
+    // Synced before, opened much later: news starts at its last block.
+    fund(&mut w, &spk, 10_000, 2);
+    let mut n = Watcher::new(&w, NOW + 1_000_000);
+    let missed = TxStatus::Confirmed {
+        height: 900_100,
+        time: NOW + 50_000,
+    };
+    w.apply(vec![
+        seen(&payment(&spk, 20_000, 3), old),
+        seen(&payment(&spk, 30_000, 4), missed),
+    ]);
+    let got = n.news(&w);
+    assert_eq!(got.iter().map(|n| n.sats).collect::<Vec<_>>(), [30_000]);
+}
+
+#[test]
+fn news_of_spends_and_alerts() {
+    use crate::news::{NewsKind, Watcher};
+    let kinds = |n: &mut Watcher, w: &Wallet| -> Vec<NewsKind> {
+        n.news(w).iter().map(|n| n.kind).collect()
+    };
+    let block = TxStatus::Confirmed {
+        height: 900_011,
+        time: NOW,
+    };
+    // Sent from here: said when it confirms, once.
+    let (mut w, op, prevout) = funded();
+    let mut n = Watcher::new(&w, NOW);
+    let tx = spend_of(op, 40_000);
+    let txid = tx.compute_txid();
+    w.record_own(&tx, std::slice::from_ref(&prevout), NOW);
+    assert!(kinds(&mut n, &w).is_empty());
+    // Gone from the mempool: an alert.
+    w.apply(vec![ChainEvent::Dropped { txid }]);
+    assert_eq!(kinds(&mut n, &w), [NewsKind::Alert]);
+    assert!(kinds(&mut n, &w).is_empty());
+    w.apply(vec![ChainEvent::Status {
+        txid,
+        status: block,
+    }]);
+    assert_eq!(kinds(&mut n, &w), [NewsKind::Confirmed]);
+    assert!(kinds(&mut n, &w).is_empty());
+
+    // Not sent from here.
+    let (mut w, op, _) = funded();
+    let mut n = Watcher::new(&w, NOW);
+    w.apply(vec![seen(&spend_of(op, 40_000), block)]);
+    assert_eq!(kinds(&mut n, &w), [NewsKind::Spent]);
+
+    // Our own replacement says nothing until it confirms.
+    let (mut w, op, prevout) = funded();
+    let mut n = Watcher::new(&w, NOW);
+    let (a, b) = (spend_of(op, 40_000), spend_of(op, 39_000));
+    w.record_own(&a, std::slice::from_ref(&prevout), NOW);
+    w.record_own(&b, std::slice::from_ref(&prevout), NOW + 1);
+    w.apply(vec![ChainEvent::Dropped {
+        txid: a.compute_txid(),
+    }]);
+    assert!(kinds(&mut n, &w).is_empty());
+}

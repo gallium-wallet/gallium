@@ -690,12 +690,15 @@ impl Wallet {
         w.alerts = d
             .alerts
             .iter()
-            .map(|a| Alert {
+            .zip(0..)
+            .map(|(a, id)| Alert {
+                id,
                 time: a.time,
                 text: a.text.clone(),
                 txid: a.txid.as_deref().and_then(|t| Txid::from_str(t).ok()),
             })
             .collect();
+        w.next_alert = w.alerts.len() as u64;
         if let Some(c) = &d.cache
             && c.backend == backend
         {

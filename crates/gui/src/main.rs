@@ -9,6 +9,7 @@ mod chart;
 mod fmt;
 mod lookup;
 mod models;
+mod notify;
 mod qr;
 mod sending;
 mod settings;

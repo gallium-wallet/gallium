@@ -209,6 +209,12 @@ export component SettingsDialog inherits Dialog {
     in-out property <int> warn-fee-rate: 200;
     in-out property <int> warn-fee-percent: 10;
     in-out property <int> dust: 1000;
+    // This system has notifications.
+    in property <bool> notify-shown;
+    // The system does not let Gallium show them.
+    in property <bool> notify-blocked;
+    in-out property <bool> notify;
+    in-out property <bool> notify-amounts;
     in property <[ServerRow]> servers;
     in property <[SwitchRow]> switches;
     // Why the switches are not shown ("" when they are).
@@ -318,6 +324,33 @@ export component SettingsDialog inherits Dialog {
                                     width: 160px;
                                     model: ["BTC", "satoshis"];
                                     current-index <=> root.unit;
+                                }
+                            }
+                        }
+                        if root.notify-shown: Rectangle { height: Theme.s3; }
+                        if root.notify-shown: CardTitle { text: "Notifications"; }
+                        if root.notify-shown: Card {
+                            SettingRow {
+                                first: true;
+                                title: "Notify about transactions";
+                                description: "When a payment comes in, one you sent confirms, coins are spent by a transaction this Gallium did not send, or there is a new alert. Only while Gallium runs and the wallet is open.";
+                                Switch {
+                                    accessible-label: "Notify about transactions";
+                                    checked <=> root.notify;
+                                }
+                            }
+                            if root.notify && root.notify-blocked: SettingRow {
+                                title: "macOS blocks them now";
+                                description: "Allow Gallium in System Settings → Notifications.";
+                            }
+                            SettingRow {
+                                dim: !root.notify;
+                                title: "Show amounts";
+                                description: "Notifications can be read on a locked screen, and the system keeps them.";
+                                Switch {
+                                    accessible-label: "Show amounts";
+                                    enabled: root.notify;
+                                    checked <=> root.notify-amounts;
                                 }
                             }
                         }

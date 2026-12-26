@@ -1036,7 +1036,7 @@ build has the same manifest; `make dmg` keeps it as
 the same commit (by default `dist/Gallium.app` or `dist/<folder>`; a .dmg
 is mounted read-only; Perl only). `make repro-check [REV=HEAD]` builds a
 commit twice from nothing (fresh target volumes, its own copies of the
-tree in `dist/repro/`) for every platform and compares every file.
+tree in `target/repro/`) for every platform and compares every file.
 
 Releases: `make dmg` packs `dist/Gallium-<version>.dmg`. The version lives
 in `Cargo.toml` only (`make version [V=X.Y.Z]`); a release needs a clean

@@ -29,7 +29,7 @@
 #   make shots            render every window headlessly to dist/shots/*.png
 #                         (and the signer's screens to dist/signer-shots/)
 #   make sim              the BitBox02 driver against BitBox's firmware
-#                         simulator (downloaded once to dist/sim, checksum
+#                         simulator (downloaded once to target/sim, checksum
 #                         checked; runs as x86-64 in Docker)
 #   make trezor-sim [MODELS="T2T1 T3W1"]
 #                         the Trezor driver against Trezor's emulators
@@ -52,7 +52,7 @@
 #                         same commit or tag first; signatures are left out
 #   make repro-check [REV=HEAD]
 #                         builds REV twice from nothing (fresh target
-#                         volumes, dist/repro/) for every platform and
+#                         volumes, target/repro/) for every platform and
 #                         checks every file is the same
 #   make icons            remakes packaging/macos/*.icns from assets/*.svg
 #   make site [OUT=../gallium-wallet.github.io]

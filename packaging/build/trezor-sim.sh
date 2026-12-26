@@ -3,7 +3,7 @@
 # (T1B1 T2T1 T3B1 T3T1 T3W1, and with the last firmware tried that cannot
 # sort a multisig's keys T1B1-1.12.1 T2T1-2.7.2; default all): release
 # builds for x86-64 Linux (the debug link included), downloaded once to
-# dist/sim/trezor with checksums taken when pinned. The Safe 7 also needs Tropic Square's
+# target/sim/trezor with checksums taken when pinned. The Safe 7 also needs Tropic Square's
 # secure element model (tvl) and its configuration, as trezor-user-env
 # runs them.
 . "$(dirname "$0")/common.sh"
@@ -23,7 +23,7 @@ TROPIC_CONFIG=https://raw.githubusercontent.com/trezor/trezor-user-env/a1aa2a216
 TROPIC_CONFIG_SHA256=deae849d718309600696201a74c6013e772798b74ebd3ded640f02a2264109e3
 
 builder
-d=dist/sim/trezor
+d=target/sim/trezor
 mkdir -p $d/tropic $d/image
 models=${*:-T1B1-1.12.1 T1B1 T2T1-2.7.2 T2T1 T3B1 T3T1 T3W1}
 for m in $models; do

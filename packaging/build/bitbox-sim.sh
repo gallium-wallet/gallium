@@ -9,14 +9,14 @@ BITBOX_SIM_SHA256=4680422baba4be26ad3d72ff3e6cc3c1d7cb95f5c4cb95f5acdf653a5bee53
 
 builder
 run "
-  mkdir -p dist/sim
-  [ -f dist/sim/bitbox02 ] || curl -sSfL -o dist/sim/bitbox02 '$BITBOX_SIM'
-  echo '$BITBOX_SIM_SHA256  dist/sim/bitbox02' | sha256sum -c --quiet || { rm -f dist/sim/bitbox02; exit 1; }
-  chmod +x dist/sim/bitbox02
+  mkdir -p target/sim
+  [ -f target/sim/bitbox02 ] || curl -sSfL -o target/sim/bitbox02 '$BITBOX_SIM'
+  echo '$BITBOX_SIM_SHA256  target/sim/bitbox02' | sha256sum -c --quiet || { rm -f target/sim/bitbox02; exit 1; }
+  chmod +x target/sim/bitbox02
   cargo build --locked -p gallium-hw-bitbox --features simulator --example simulator
 "
 docker rm -f gallium-bbsim >/dev/null 2>&1 || true
-docker run -d --name gallium-bbsim --platform linux/amd64 -v "$PWD/dist/sim":/sim:ro \
+docker run -d --name gallium-bbsim --platform linux/amd64 -v "$PWD/target/sim":/sim:ro \
   debian:bookworm-slim /sim/bitbox02 >/dev/null
 trap 'docker rm -f gallium-bbsim >/dev/null 2>&1' EXIT
 RUN_NET=container:gallium-bbsim run 'timeout 180 /target/debug/examples/simulator'

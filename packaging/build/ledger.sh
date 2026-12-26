@@ -6,7 +6,7 @@
 #   stop      stops that emulator
 # Its Bitcoin app (Test app 2.4.2 for Nano S Plus) is built from source at
 # the release tag, with the app builder of that time, once into
-# dist/sim/ledger; both images are pinned.
+# target/sim/ledger; both images are pinned.
 . "$(dirname "$0")/common.sh"
 LEDGER_APP_TAG=2.4.2
 LEDGER_APP_COMMIT=2c7956fe566bd7f6f690288130033441fabc5f10
@@ -15,9 +15,9 @@ SPECULOS=ghcr.io/ledgerhq/speculos@sha256:56c7ec84c903147dac28e68706d3241218a3d9
 # The test seed (Trezor's and many others'): known keys, never real coins.
 TEST_SEED="all all all all all all all all all all all all"
 
-# ledger_app: dist/sim/ledger/{mainnet,testnet}-nanosp.elf, built once.
+# ledger_app: target/sim/ledger/{mainnet,testnet}-nanosp.elf, built once.
 ledger_app() {
-  d=dist/sim/ledger
+  d=target/sim/ledger
   mkdir -p $d
   [ -f $d/mainnet-nanosp.elf ] && [ -f $d/testnet-nanosp.elf ] && return
   [ -d $d/app-bitcoin ] || git clone -q --depth 1 --branch $LEDGER_APP_TAG https://github.com/LedgerHQ/app-bitcoin.git $d/app-bitcoin
@@ -31,7 +31,7 @@ ledger_app() {
 # speculos NAME ELF [PORTS]: Speculos in the background, Nano S Plus.
 speculos() {
   docker rm -f "$1" >/dev/null 2>&1 || true
-  docker run -d --name "$1" ${3:-} -v "$PWD/dist/sim/ledger":/apps:ro "$SPECULOS" \
+  docker run -d --name "$1" ${3:-} -v "$PWD/target/sim/ledger":/apps:ro "$SPECULOS" \
     --model nanosp "/apps/$2" --display headless --apdu-port 9999 --api-port 5000 \
     --seed "$TEST_SEED" >/dev/null
 }

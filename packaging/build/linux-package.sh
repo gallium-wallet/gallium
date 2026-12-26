@@ -2,6 +2,8 @@
 # dist/linux-<arch>/ into dist/ as a package for both processors. The
 # libraries it asks for are those the programs load at run time.
 kind=$1
+# Counts packagings of one version: 2 when only the package changes.
+release=1
 summary="Bitcoin wallet with a separate offline signer"
 about="Gallium shows your history and prepares transactions; its signer, a separate
 program without network access, holds the keys and signs."
@@ -29,7 +31,7 @@ deb() {
   install -d "$root/DEBIAN"
   cat >"$root/DEBIAN/control" <<EOF
 Package: gallium-wallet
-Version: $VERSION
+Version: $VERSION-$release
 Architecture: $arch
 Maintainer: Gallium
 Section: utils
@@ -42,7 +44,7 @@ $(echo "$about" | sed 's/^/ /')
 EOF
   { echo '#!/bin/sh'; cat packaging/linux/after-install.sh; } >"$root/DEBIAN/postinst"
   chmod 755 "$root/DEBIAN/postinst"
-  dpkg-deb --root-owner-group -Zxz --build "$root" "dist/gallium-wallet_${VERSION}_$arch.deb"
+  dpkg-deb --root-owner-group -Zxz --build "$root" "dist/gallium-wallet_$VERSION-${release}_$arch.deb"
 }
 
 rpm() {
@@ -52,7 +54,7 @@ rpm() {
   cat >"$tmp/$1.spec" <<EOF
 Name: gallium-wallet
 Version: $VERSION
-Release: 1
+Release: $release
 Summary: $summary
 License: GPL-3.0-only
 AutoReqProv: no

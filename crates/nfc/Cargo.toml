@@ -1,0 +1,20 @@
+[package]
+name = "gallium-nfc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "NFC cards through a USB PC/SC reader: find a card on a reader and exchange APDUs with it."
+
+# PC/SC is the system's: the PCSC framework (macOS) and WinSCard (Windows)
+# are linked; pcsc-lite (Linux) is loaded at run time, so the signer
+# starts without it.
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libc = "0.2"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"

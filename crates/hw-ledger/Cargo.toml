@@ -1,0 +1,32 @@
+[package]
+name = "gallium-hw-ledger"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ledger driver for Gallium Signer (Nano S Plus, Nano X, Stax, Flex; Bitcoin app 2.x) over gallium-usb, or the Speculos emulator."
+
+[dependencies]
+gallium-core.workspace = true
+gallium-hw.workspace = true
+gallium-usb.workspace = true
+bitcoin.workspace = true
+serde_json.workspace = true
+# Ledger's own client for its Bitcoin app (wallet policies, PSBT signing),
+# synchronous; "paranoid" checks each address it returns against the policy.
+ledger_bitcoin_client = { version = "0.8", default-features = false, features = ["client", "paranoid_client"] }
+
+[features]
+# The Speculos emulator over TCP (`Ledger::emulator`): for demo builds and
+# `make ledger-sim`, never in release builds.
+emulator = []
+
+[dev-dependencies]
+bip39.workspace = true
+
+[[example]]
+name = "speculos"
+required-features = ["emulator"]
+
+[lints]
+workspace = true

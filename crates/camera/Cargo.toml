@@ -1,0 +1,33 @@
+[package]
+name = "gallium-camera"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Camera frames for reading QR codes (macOS: AVFoundation, including Continuity Camera; Linux: Video4Linux2; Windows: Media Foundation)."
+
+# Reads QR codes: only its QR part.
+[dependencies]
+rxing = { version = "0.9.4", default-features = false, features = ["encoding_rs", "decoders", "qrcode", "multi_barcode_readers"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", features = ["exception"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSValue", "NSObject", "NSEnumerator"] }
+block2 = "0.6"
+
+# Webcams send JPEGs at the sizes that matter. No SIMD (its features are off).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader"] }
+
+[dev-dependencies]
+qrcode.workspace = true
+
+# The only crate besides gallium-harden with unsafe code (system camera APIs).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

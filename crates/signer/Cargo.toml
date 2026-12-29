@@ -1,0 +1,84 @@
+[package]
+name = "gallium-signer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+description = "Gallium's separate signing process: the only one that ever sees private keys; never uses the network."
+
+[[bin]]
+name = "gallium-signer"
+path = "src/main.rs"
+
+# Deliberately small: no networking crates, ever.
+[dependencies]
+gallium-core.workspace = true
+gallium-store.workspace = true
+gallium-pipe.workspace = true
+gallium-harden.workspace = true
+gallium-camera.workspace = true
+gallium-hw.workspace = true
+gallium-hw-qr.workspace = true
+gallium-hw-bitbox = { workspace = true, optional = true }
+gallium-hw-trezor = { workspace = true, optional = true }
+gallium-hw-ledger = { workspace = true, optional = true }
+gallium-hw-cktap = { workspace = true, optional = true }
+gallium-hw-tangem.workspace = true
+gallium-nfc.workspace = true
+bitcoin.workspace = true
+bip39.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+qrcode.workspace = true
+slint = { workspace = true, features = ["unstable-winit-030"] }
+serde.workspace = true
+png = { version = "0.18", optional = true }
+
+[features]
+default = ["bitbox", "trezor", "ledger", "cktap", "tangem"]
+# Hardware wallets, one feature each (the driver crate and its vendor
+# library or protocol come with it): USB ones, and Coinkite's NFC cards
+# (TAPSIGNER, SATSCARD) and Tangem cards (the Tangem crate is always
+# linked: `--nfc` and `--tangem` name its cards; the feature adds the
+# driver).
+bitbox = ["dep:gallium-hw-bitbox"]
+trezor = ["dep:gallium-hw-trezor"]
+ledger = ["dep:gallium-hw-ledger"]
+cktap = ["dep:gallium-hw-cktap"]
+tangem = []
+# `--ledger-emulator PORT` (demo mode with Speculos) and the sandbox's
+# loopback exception for it. Never in release builds (`make demo`,
+# `make macos DEMO=1`).
+demo = ["gallium-harden/emulator", "gallium-hw-ledger?/emulator"]
+screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+
+[dev-dependencies]
+# Slint's own test backend: the same release as `slint`, always.
+i-slint-backend-testing = "=1.19.1"
+serde_json.workspace = true
+# Writing a version-1 vault in a test.
+argon2.workspace = true
+base64.workspace = true
+chacha20poly1305.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+# Load fontconfig at run time: the Linux build has no target pkg-config or
+# sysroot to link it from.
+# Coming forward when the app asks (macOS 14's cooperative activation).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWindow"] }
+
+[target.'cfg(windows)'.dependencies]
+gallium-shape.workspace = true
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gallium-wayland.workspace = true
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

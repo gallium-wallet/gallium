@@ -1,0 +1,27 @@
+[package]
+name = "gallium-chain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gallium-core.workspace = true
+bitcoin.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+# Certificate details (subject, issuer, dates) to show the user.
+x509-cert = { version = "0.2", default-features = false, features = ["std"] }
+
+[features]
+# The client against a scripted server (`electrum::scripted`), for fuzzing.
+fuzz = []
+
+[dev-dependencies]
+rcgen = "0.13"
+
+[lints]
+workspace = true

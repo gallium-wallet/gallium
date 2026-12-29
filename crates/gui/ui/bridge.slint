@@ -1,0 +1,174 @@
+// Everything the main window shows for the active wallet, and every action
+// it can request. Rust fills the properties and handles the callbacks.
+import { Choice, CompRow, HistoryRow, CoinRow, AddrRow, RecvRow, AddrLine, ChartTick, ChartPoint } from "types.slint";
+
+// One menu item: what it says, the action it sends (`menu`), whether it
+// can be chosen now.
+export struct MenuEntry {
+    title: string,
+    action: string,
+    enabled: bool,
+}
+
+// The app's menus, made in one place (`App::refresh_menus`): the menu bar
+// and the ☰ menu both show these lists.
+export global AppMenus {
+    // New, import, open and close wallets.
+    in property <[MenuEntry]> files;
+    // The open wallet's items (shown, not enabled, when none is open).
+    in property <[MenuEntry]> wallet;
+    in property <[MenuEntry]> view;
+    in property <[MenuEntry]> tools;
+}
+
+export global WalletUi {
+    in property <string> unit: "BTC";
+    in-out property <int> tab: 0;
+
+    // Compartments, for combo boxes ("…-names") and the Compartments tab.
+    in property <[Choice]> compartments;
+    in property <[string]> compartment-names;
+    in property <[string]> compartment-filter-names;
+    in property <[CompRow]> comp-rows;
+    in-out property <int> comp-selected: -1;
+    in-out property <string> comp-new-name;
+    in-out property <string> comp-rename-text;
+    callback comp-add();
+    callback comp-rename();
+    // A new colour for the selected compartment (a preset, or "#rrggbb").
+    callback comp-color(color);
+    callback comp-color-hex(string);
+    in-out property <string> comp-hex;
+    callback comp-action(int, string);
+
+    // History.
+    in property <[HistoryRow]> history;
+    in property <string> history-count;
+    // Dashboard on top of History (the whole wallet).
+    in property <string> dash-balance;
+    in property <string> dash-unconfirmed;
+    in property <string> dash-frozen;
+    // Coins on watched addresses (no key here): not part of the balance.
+    in property <string> dash-watched;
+    in property <string> dash-txs;
+    // Balance over time: path in a 1000 × 100 viewbox, axis ticks, and one
+    // hover point per column ("" path: no transactions yet).
+    in property <string> chart-path;
+    in property <[ChartTick]> chart-y-ticks;
+    in property <[ChartTick]> chart-x-ticks;
+    in property <[ChartPoint]> chart-points;
+    in-out property <int> history-filter: 0;
+    in-out property <string> history-search;
+    in-out property <int> history-selected: -1;
+    callback history-filter-changed();
+    callback open-tx(string);
+    // Speed up an unconfirmed transaction: "rbf", "cancel" or "cpfp".
+    callback tx-bump(string, string);
+    callback copy(string);
+
+    // Coins.
+    in property <[CoinRow]> coins;
+    in property <string> coins-summary;
+    in property <bool> coins-mixed;
+    in property <bool> coins-any-selected;
+    in-out property <int> coins-filter: 0;
+    in-out property <bool> coins-hide-frozen;
+    in-out property <int> coins-move-to: 0;
+    callback coins-filter-changed();
+    // A press on row (index, modifier bits: 1 Ctrl/⌘, 2 Shift, 4 right).
+    callback coin-pick(int, int);
+    callback coins-select-all();
+    callback coins-clear();
+    callback coins-freeze(bool);
+    callback coins-move();
+    callback coins-spend();
+    callback coin-action(string, string);
+    callback coin-move(string, int);
+
+    // Addresses.
+    in property <[AddrRow]> addresses;
+    in property <string> addresses-count;
+    // The wallet's hardware wallet ("BitBox02", "Passport"; "" none).
+    in property <string> addr-device;
+    // A multisig's keys on hardware wallets ("Trezor [1a2b3c4d]").
+    in property <[string]> addr-key-devices;
+    // A wallet of single private keys: more can be imported into it.
+    in property <bool> can-import-keys;
+    // The open wallet's key files: "key file [fingerprint]".
+    in property <[string]> key-files;
+    in-out property <int> addr-kind: 0;
+    in-out property <int> addr-filter: 0;
+    in-out property <bool> addr-show-unused;
+    in-out property <string> addr-search;
+    in-out property <int> addr-selected-id: -1;
+    in property <string> addr-selected-text;
+    in property <string> addr-selected-info;
+    in-out property <string> addr-label;
+    in-out property <int> addr-sort-col: -1;
+    in-out property <bool> addr-sort-asc: true;
+    callback addr-sort(int);
+    callback addr-filter-changed();
+    callback addr-pick(int, int);
+    in property <int> addr-selected-count;
+    // Every selected address can be spent from here.
+    in property <bool> addr-selected-spendable: true;
+    // At least one selected address has its key on the signer.
+    in property <bool> addr-selected-exportable;
+    callback addr-action(int, string);
+    callback addr-move(int, int);
+    callback addr-save-label();
+
+    // Receive.
+    in-out property <int> recv-comp: 0;
+    in property <[string]> recv-types;
+    in-out property <int> recv-type: 0;
+    in-out property <string> recv-label;
+    in property <bool> recv-has-address;
+    in property <int> recv-current-id: -1;
+    in property <string> recv-address;
+    in property <[AddrLine]> recv-lines;
+    in property <string> recv-info;
+    in property <image> recv-qr;
+    in property <bool> recv-used;
+    in property <[RecvRow]> recv-list;
+    callback recv-new();
+    // Why the next address was not made at once (too many unused ones
+    // before it; "": nothing to say), and making it all the same.
+    in-out property <string> recv-gap;
+    callback recv-new-anyway();
+    callback recv-changed();
+    callback recv-pick(int);
+    callback recv-save-label();
+    callback recv-sign();
+    // Show the current receive address on the signer's screen.
+    callback recv-show();
+
+    // Send.
+    in-out property <string> send-to;
+    in-out property <string> send-desc;
+    in-out property <string> send-amount;
+    in-out property <bool> send-max;
+    in-out property <int> send-comp: 0;
+    in property <string> send-spendable;
+    in property <string> send-coins-text;
+    in property <bool> send-manual;
+    in property <bool> send-mixing-needed;
+    in-out property <bool> send-allow-mixing;
+    in-out property <string> send-mix-confirm;
+    in-out property <float> send-fee-rate: 6;
+    in property <float> fee-slow: 2;
+    in property <float> fee-normal: 6;
+    in property <float> fee-fast: 12;
+    in property <string> send-fee-text;
+    in-out property <bool> send-rbf: true;
+    // Split the change into this many outputs (1 = one change output).
+    in-out property <int> send-change-outputs: 1;
+    in property <string> send-check;
+    in property <bool> send-check-ok;
+    in property <bool> send-pay-many;
+    in property <string> send-error;
+    callback send-changed();
+    callback send-clear();
+    callback send-clear-coins();
+    callback send-pay();
+}

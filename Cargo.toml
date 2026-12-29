@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/wayland", "crates/shape", "crates/hw-cktap", "crates/hw-tangem", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger", "crates/bluetooth"]
+# Third-party code kept here as is (see each VENDORED.md): not linted or
+# tested as ours.
+exclude = ["vendor"]
+
+[workspace.package]
+version = "1.1.1"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+gallium-core = { path = "crates/core" }
+gallium-chain = { path = "crates/chain" }
+bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
+bip39 = { version = "2.2", features = ["zeroize"] }
+unicode-normalization = "0.1"
+base64 = "0.22"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+zeroize = "1"
+getrandom = "0.4"
+aes = "0.8"
+gallium-store = { path = "crates/store" }
+gallium-pipe = { path = "crates/pipe" }
+gallium-harden = { path = "crates/harden" }
+gallium-camera = { path = "crates/camera" }
+gallium-hw = { path = "crates/hw" }
+gallium-hw-qr = { path = "crates/hw-qr" }
+gallium-usb = { path = "crates/usb" }
+gallium-nfc = { path = "crates/nfc" }
+gallium-wayland = { path = "crates/wayland" }
+gallium-shape = { path = "crates/shape" }
+gallium-hw-cktap = { path = "crates/hw-cktap" }
+gallium-hw-tangem = { path = "crates/hw-tangem" }
+gallium-hw-bitbox = { path = "crates/hw-bitbox" }
+gallium-hw-trezor = { path = "crates/hw-trezor" }
+gallium-hw-ledger = { path = "crates/hw-ledger" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+slint-build = "1.19"
+qrcode = { version = "0.14", default-features = false }
+ur = "0.5"
+minicbor = { version = "2", features = ["alloc"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Keep the build volume small: line numbers in backtraces are enough.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

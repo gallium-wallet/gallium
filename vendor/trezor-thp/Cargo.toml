@@ -1,0 +1,30 @@
+# Vendored from https://github.com/trezor/trezor-firmware, rust/trezor-thp
+# at commit 92bae0259d4722ef27a976dcfd8ff632a9cb8569 (2026-12-18): newer
+# than the 0.1.1 on crates.io (blocking host I/O, fixes). Sources unchanged;
+# the upstream tests and examples are left out (they need the emulator and
+# extra dev-dependencies). See VENDORED.md.
+[package]
+name = "trezor-thp"
+version = "0.1.1"
+license = "MIT OR Apache-2.0"
+description = "Low-level Trezor-Host protocol implementation"
+edition = "2024"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[features]
+use_std = []
+
+[dependencies]
+log = "0.4.29"
+
+[dependencies.heapless]
+version = "0.9.4"
+default-features = false
+
+[dependencies.trezor-noise-protocol]
+version = "0.2.1"
+default-features = false

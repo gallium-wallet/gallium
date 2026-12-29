@@ -1,0 +1,2018 @@
+// Secondary windows. Each is a real OS window.
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
+import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader, Dialog } from "widgets.slint";
+
+component FieldRow inherits HorizontalLayout {
+    in property <Field> field;
+    in property <length> key-width: Theme.label-width;
+    spacing: Theme.s3;
+    FieldLabel {
+        text: root.field.key;
+        width: root.key-width;
+    }
+    Text {
+        text: root.field.value;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+}
+
+component FlowScroll inherits ScrollView {
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    in property <bool> interactive: true;
+    callback show-address(int);
+    // A narrow window scrolls sideways: addresses are never cut off.
+    content-width: max(self.visible-width, fv.min-width);
+    content-height: fv.height;
+    fv := FlowView {
+        width: max(root.visible-width, self.min-width);
+        inputs: root.inputs;
+        outputs: root.outputs;
+        interactive: root.interactive;
+        show-address(id) => { root.show-address(id); }
+    }
+}
+
+// The transactions that paid to or spent from one address. Amounts are
+// this address's share; double-click a row for the transaction itself.
+export component AddressTxDialog inherits Dialog {
+    in property <string> window-title: "Address transactions";
+    title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 860px;
+    preferred-height: 460px;
+    in property <string> address;
+    in property <string> info;
+    in property <string> summary;
+    in property <[HistoryRow]> rows;
+    in property <string> unit;
+    in-out property <int> selected: -1;
+    callback open-tx(string);
+    callback copy(string);
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            LineEdit {
+                accessible-label: "Address";
+                text: root.address;
+                read-only: true;
+                font-family: Theme.mono;
+            }
+            Button {
+                text: "Copy";
+                clicked => { root.copy(root.address); }
+            }
+        }
+        Muted { text: root.info; }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Status"; width: 86px; }
+                        HeaderCell { text: "Date (UTC)"; width: 130px; }
+                        HeaderCell { text: "Description"; horizontal-stretch: 1; }
+                        HeaderCell { text: "This address (" + root.unit + ")"; width: 160px; numeric: true; }
+                    }
+                }
+                keys := RowKeys {
+                    vertical-stretch: 1;
+                    label: "Transactions of this address";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { root.open-tx(root.rows[i].txid); }
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for row[i] in root.rows: RowBase {
+                            label: row.amount + " " + root.unit + Say.part("", row.description) + Say.part("", row.date) + Say.part("", row.status);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => { root.selected = i; }
+                            double-clicked => { root.open-tx(row.txid); }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell {
+                                    width: 86px;
+                                    text: row.status;
+                                    color: row.state == 0 || row.state == 1 ? Theme.pending : row.state == 3 ? Theme.negative : Theme.muted;
+                                }
+                                Cell { width: 130px; text: row.date; font-family: Theme.mono; }
+                                Cell { text: row.description; horizontal-stretch: 1; }
+                                Cell {
+                                    width: 160px;
+                                    text: row.amount;
+                                    numeric: true;
+                                    font-family: Theme.mono;
+                                    color: row.negative ? Theme.negative : Theme.positive;
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Muted {
+                    text: "No transactions for this address yet.";
+                    horizontal-alignment: center;
+                    height: 80px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            Muted {
+                text: root.summary;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Button {
+                text: "Open transaction";
+                enabled: root.selected >= 0 && root.selected < root.rows.length;
+                clicked => { root.open-tx(root.rows[root.selected].txid); }
+            }
+        }
+    }
+}
+
+export component TxDialog inherits Dialog {
+    in property <string> window-title: "Transaction";
+    title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 980px;
+    // The flow view's, and the padding.
+    min-width: 940px;
+    preferred-height: 660px;
+    in property <string> txid;
+    in property <[Field]> fields;
+    in property <bool> mixed;
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    in-out property <string> label;
+    // See HistoryRow.bump.
+    in property <int> bump;
+    // The whole transaction, hex.
+    in property <string> raw;
+    callback copy(string);
+    callback save-label();
+    callback bump-fee(string);
+    callback show-address(int);
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Transaction ID"; }
+            LineEdit {
+                accessible-label: "Transaction ID";
+                text: root.txid;
+                read-only: true;
+                font-family: Theme.mono;
+            }
+            Button {
+                text: "Copy";
+                clicked => { root.copy(root.txid); }
+            }
+            Button {
+                text: "Copy raw transaction";
+                clicked => { root.copy(root.raw); }
+            }
+        }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Label"; }
+            LineEdit {
+                accessible-label: "Label";
+                text <=> root.label;
+                accepted => { root.save-label(); }
+            }
+            Button {
+                text: "Save";
+                clicked => { root.save-label(); }
+            }
+        }
+        if root.mixed: Text {
+            accessible-live-region: polite;
+            text: "⚠ This transaction spent coins from several compartments together.";
+            color: Theme.warning;
+        }
+        Rectangle { height: Theme.s2; }
+        FlowScroll {
+            vertical-stretch: 1;
+            inputs: root.inputs;
+            outputs: root.outputs;
+            show-address(id) => { root.show-address(id); }
+        }
+        if root.bump != 0: HorizontalLayout {
+            spacing: Theme.s2;
+            Muted {
+                text: "Waiting to confirm?";
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            if Math.mod(root.bump, 2) == 1: Button {
+                text: "Cancel transaction…";
+                clicked => { root.bump-fee("cancel"); }
+            }
+            if root.bump >= 2: Button {
+                text: "Speed up with a child (CPFP)…";
+                clicked => { root.bump-fee("cpfp"); }
+            }
+            if Math.mod(root.bump, 2) == 1: Button {
+                text: "Increase fee…";
+                primary: true;
+                clicked => { root.bump-fee("rbf"); }
+            }
+        }
+    }
+}
+
+// Speeds up an unconfirmed transaction: a replacement with a higher fee
+// (RBF), a replacement paying ourselves (cancel), or a child paying for
+// both (CPFP). The preview updates as the rate changes; Review opens the
+// usual review and signing.
+export component BumpDialog inherits Dialog {
+    in property <string> heading;
+    title: root.heading;
+    preferred-width: 640px;
+    in property <string> explain;
+    in property <[Field]> fields;
+    in-out property <float> rate: 10;
+    in property <float> min-rate: 1;
+    in property <float> fee-slow;
+    in property <float> fee-normal;
+    in property <float> fee-fast;
+    // The draft at this rate, or why there is none.
+    in property <[Field]> preview;
+    in property <string> error;
+    callback changed();
+    callback review();
+    callback cancel();
+    escaped => { root.cancel(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: root.heading; }
+        Muted {
+            text: root.explain;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.s1; }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "New fee rate"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Slider {
+                    accessible-label: "New fee rate";
+                    width: 220px;
+                    minimum: root.min-rate;
+                    maximum: max(300, root.min-rate * 2);
+                    value <=> root.rate;
+                    changed => { root.changed(); }
+                }
+                Text {
+                    width: 100px;
+                    text: round(root.rate * 10) / 10 + " sat/vB";
+                    font-family: Theme.mono;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Normal";
+                    clicked => { root.rate = max(root.min-rate, root.fee-normal); root.changed(); }
+                }
+                Button {
+                    text: "Fast";
+                    clicked => { root.rate = max(root.min-rate, root.fee-fast); root.changed(); }
+                }
+                Rectangle { }
+            }
+        }
+        Rectangle { height: Theme.s1; }
+        for f in root.preview: FieldRow { field: f; }
+        if root.error != "": Text {
+            accessible-live-region: polite;
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Close";
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: "Review…";
+                primary: true;
+                enabled: root.error == "";
+                clicked => { root.review(); }
+            }
+        }
+    }
+}
+
+export component ReviewDialog inherits Dialog {
+    title: "Review transaction";
+    preferred-width: 980px;
+    // The flow view's, and the padding.
+    min-width: 940px;
+    preferred-height: 700px;
+    in property <[Field]> fields;
+    in property <[string]> warnings;
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    in property <string> error;
+    in-out property <string> label;
+    // Waiting for the signer's review and hold-to-sign.
+    in property <bool> busy;
+    // Signed by the signer, not broadcast yet.
+    in property <bool> signed;
+    // Sending it failed: again, or through this other server ("" none).
+    in property <bool> failed;
+    in property <string> other-server;
+    callback broadcast-other();
+    // It may have been sent all the same, and is in History.
+    in property <bool> unsure;
+    // Multisig: "1 of 2 signatures …"; empty otherwise.
+    in property <string> progress;
+    // The wallet holds keys the signer can sign with.
+    in property <bool> can-sign: true;
+    // Another open wallet that holds a key of this multisig ("" none).
+    in property <string> other-wallet;
+    // The multisig's keys on hardware wallets not signed yet
+    // ("Trezor [1a2b3c4d]").
+    in property <[string]> devices;
+    // Multisig: the signers step by step, and the next one's button
+    // ("" when nothing here can sign next).
+    in property <[SignStep]> steps;
+    in property <string> next-step;
+    callback sign-next();
+    callback sign();
+    callback sign-other();
+    callback sign-device(int);
+    callback broadcast();
+    callback cancel();
+    // Signed but not sent: only its button throws that away.
+    escaped => {
+        if !root.signed || root.unsure {
+            root.cancel();
+        }
+    }
+    changed signed => { root.take-keys(); }
+    changed next-step => { root.take-keys(); }
+    callback copy-psbt();
+    callback paste-psbt();
+    callback copy-signed();
+    // The transaction as it is so far (unsigned inputs empty), hex.
+    callback copy-raw();
+    // An own address in the flow, to show on the signer.
+    callback show-address(int);
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: "Check where every coin goes before signing"; }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Label"; }
+            LineEdit { accessible-label: "Label"; text <=> root.label; }
+        }
+        for w in root.warnings: Text {
+            accessible-live-region: polite;
+            text: "⚠ " + w;
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.s2; }
+        FlowScroll {
+            vertical-stretch: 1;
+            inputs: root.inputs;
+            outputs: root.outputs;
+            // Not while the signer is reviewing this transaction.
+            interactive: !root.busy;
+            show-address(id) => { root.show-address(id); }
+        }
+        if root.error != "": Text {
+            accessible-live-region: polite;
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        if root.busy: Text {
+            accessible-live-region: polite;
+            text: "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign, or ✓ to send it to the hardware wallet.";
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        if root.busy: HorizontalLayout {
+            spacing: 4px;
+            Glyph { text: "✕"; color: Theme.warning; }
+            Text { accessible-label: "The cross on the signer, or Escape there, cancels."; text: "on the signer cancels."; color: Theme.warning; horizontal-stretch: 1; }
+        }
+        if root.steps.length > 0 && !root.signed: VerticalLayout {
+            spacing: Theme.s1;
+            for st[i] in root.steps: HorizontalLayout {
+                spacing: Theme.s2;
+                Text {
+                    width: 22px;
+                    accessible-role: none;
+                    text: st.state == 2 ? "✓" : st.state == 1 ? "→" : st.state == 3 ? "⇄" : "" + (i + 1);
+                    // ⇄ is not in the system font.
+                    font-family: Theme.mono;
+                    color: st.state == 2 ? Theme.positive : st.state == 1 ? Theme.warning : Theme.muted;
+                    font-weight: 700;
+                }
+                Text {
+                    accessible-label: st.label + (st.state == 2 ? ", done" : st.state == 1 ? ", now" : "");
+                    text: st.label;
+                    color: st.state == 1 ? Theme.text : Theme.muted;
+                    font-weight: st.state == 1 ? 600 : 400;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        if root.progress != "" && !root.signed: Text {
+            text: root.progress;
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        if !root.can-sign && !root.signed && root.devices.length == 0: Text {
+            text: "This wallet has no keys here: Copy PSBT, sign it on the other device or wallet, then Paste signed PSBT (from the clipboard).";
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        if root.signed && !root.failed: Text {
+            accessible-live-region: polite;
+            text: "✓ Signed. Not sent yet: Broadcast sends it to the network.";
+            color: Theme.positive;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            if !root.signed: Button {
+                text: root.progress != "" ? "Copy PSBT" : "Copy unsigned PSBT";
+                clicked => { root.copy-psbt(); }
+            }
+            if !root.signed: Button {
+                text: "Paste signed PSBT";
+                enabled: !root.busy;
+                clicked => { root.paste-psbt(); }
+            }
+            if root.signed: Button {
+                text: "Copy raw signed transaction";
+                clicked => { root.copy-signed(); }
+            }
+            if !root.signed: Button {
+                text: "Copy raw (hex, no partial signatures)";
+                clicked => { root.copy-raw(); }
+            }
+            Rectangle { }
+            Button {
+                text: root.unsure ? "Close" : root.signed ? "Discard" : "Cancel";
+                clicked => { root.cancel(); }
+            }
+            if root.steps.length == 0: HorizontalLayout {
+                spacing: Theme.s2;
+                for dev[i] in root.devices: Button {
+                    text: dev;
+                    enabled: !root.busy && !root.signed;
+                    clicked => { root.sign-device(i); }
+                }
+            }
+            if !root.signed && root.other-wallet != "": Button {
+                text: "Sign with " + root.other-wallet;
+                enabled: !root.busy;
+                clicked => { root.sign-other(); }
+            }
+            if !root.signed && root.steps.length > 0 && root.next-step != "": Button {
+                text: root.next-step;
+                primary: true;
+                enabled: !root.busy;
+                clicked => { root.sign-next(); }
+            }
+            if !root.signed && root.steps.length == 0 && root.can-sign: Button {
+                text: "Sign";
+                primary: true;
+                enabled: !root.busy;
+                clicked => { root.sign(); }
+            }
+            if root.signed && root.other-server != "": Button {
+                text: "Try " + root.other-server;
+                clicked => { root.broadcast-other(); }
+            }
+            if root.signed: Button {
+                text: root.failed ? "Try again" : "Broadcast";
+                primary: true;
+                clicked => { root.broadcast(); }
+            }
+        }
+    }
+}
+
+// A cosigner's PSBT, pasted to review and sign.
+export component CosignDialog inherits Dialog {
+    title: "Load transaction";
+    preferred-width: 620px;
+    preferred-height: 400px;
+    in-out property <string> psbt;
+    in property <string> error;
+    // A signed transaction that is not this wallet's: can be sent as is.
+    in property <bool> can-broadcast;
+    // Sending it failed: again, or through this other server ("" none).
+    in property <bool> failed;
+    in property <string> other-server;
+    callback broadcast-other();
+    callback review();
+    callback broadcast();
+    callback cancel();
+    escaped => { root.cancel(); }
+    changed can-broadcast => { root.take-keys(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: "Paste a transaction"; }
+        Muted { text: "A PSBT (base64 or hex), unsigned, partly signed (a cosigner's) or fully signed, or a raw transaction (hex). Gallium shows where every coin goes; then it can sign what is missing, or broadcast it once it is complete."; }
+        TextEdit {
+            accessible-label: "Transaction";
+            vertical-stretch: 1;
+            text <=> root.psbt;
+            wrap: char-wrap;
+            font-family: Theme.mono;
+        }
+        if root.error != "": Text {
+            accessible-live-region: polite;
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            if root.can-broadcast && root.other-server != "": Button {
+                text: "Try " + root.other-server;
+                clicked => { root.broadcast-other(); }
+            }
+            if root.can-broadcast: Button {
+                text: root.failed ? "Try again" : "Broadcast as is";
+                clicked => { root.broadcast(); }
+            }
+            Button {
+                text: "Review";
+                primary: true;
+                enabled: root.psbt != "";
+                clicked => { root.review(); }
+            }
+        }
+    }
+}
+
+export component MessageDialog inherits Dialog {
+    title: "Sign / verify message";
+    preferred-width: 680px;
+    preferred-height: 460px;
+    in-out property <string> address;
+    in-out property <string> message;
+    in-out property <string> signature;
+    in property <string> result;
+    in property <bool> ok;
+    // Why this address cannot sign ("" it can, or it is not checked).
+    in property <string> cannot-sign;
+    callback address-edited(string);
+    callback sign();
+    callback verify();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Address"; }
+            LineEdit {
+                accessible-label: "Address";
+                text <=> root.address;
+                font-family: Theme.mono;
+                edited(t) => { root.address-edited(t); }
+            }
+        }
+        if root.cannot-sign != "": HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: Theme.label-width; }
+            Text {
+                text: root.cannot-sign;
+                color: Theme.warning;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            vertical-stretch: 1;
+            FieldLabel { text: "Message"; vertical-alignment: top; }
+            TextEdit {
+                accessible-label: "Message";
+                text <=> root.message;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Signature"; vertical-alignment: top; }
+            TextEdit {
+                accessible-label: "Signature";
+                text <=> root.signature;
+                height: 70px;
+                font-size: Theme.font;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: Theme.label-width; }
+            if root.result != "": Glyph {
+                text: root.ok ? "✔" : "✘";
+                color: root.ok ? Theme.positive : Theme.negative;
+                vertical-alignment: top;
+            }
+            Text {
+                accessible-live-region: polite;
+                text: root.result;
+                color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        Muted {
+            text: "Legacy, nested and native SegWit use the BIP-137 format. Taproot needs BIP-322 (later milestone).";
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            vertical-stretch: 0;
+            alignment: end;
+            Button {
+                text: "Sign";
+                enabled: root.cannot-sign == "";
+                clicked => { root.sign(); }
+            }
+            Button {
+                text: "Verify";
+                clicked => { root.verify(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+// A device in the signing test window. `state`: 0 not tested, 1 on the
+// signer now, 2 passed, 3 not passed.
+export struct TestRow {
+    device: string,
+    key: string,
+    state: int,
+    status: string,
+}
+
+export component SigningTestDialog inherits Dialog {
+    title: "Signing test";
+    preferred-width: 640px;
+    preferred-height: 420px;
+    in property <string> wallet;
+    // Opened right after the wallet was made.
+    in property <bool> fresh;
+    in property <[TestRow]> rows;
+    // Every device has passed.
+    in property <bool> passed;
+    in property <bool> busy;
+    callback test(int);
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
+        Text {
+            text: "This checks that your hardware wallet can really spend from this wallet, before you send coins to it.";
+            wrap: word-wrap;
+        }
+        Text {
+            text: "It is asked to sign a made-up payment from this wallet's first address back to this same wallet. That coin does not exist, so the payment can never be sent and no money moves. Gallium Signer checks the signature and throws it away.";
+            wrap: word-wrap;
+        }
+        Text {
+            text: "A device with a screen shows it like a real payment, with no fee, once for each account: 0.00000001 BTC (the smallest amount there is) to yourself, or 0 if it shows only what leaves the wallet, as BitBox02 does. If it shows more, decline.";
+            wrap: word-wrap;
+        }
+        for r[i] in root.rows: HorizontalLayout {
+            spacing: Theme.s3;
+            Button {
+                text: (r.state == 0 ? "Test " : "Test again: ") + r.device;
+                enabled: !root.busy;
+                clicked => { root.test(i); }
+            }
+            Text {
+                text: r.status != "" ? r.status : "[" + r.key + "]";
+                color: r.state == 2 ? Theme.positive : r.state == 3 ? Theme.negative : Theme.muted;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Muted { text: "Any time later: Wallet → Signing test…"; }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: root.passed ? "Done" : root.fresh ? "Skip" : "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+export component WalletInfoDialog inherits Dialog {
+    in property <string> window-title: "Wallet information";
+    title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 780px;
+    preferred-height: 620px;
+    in property <[Field]> fields;
+    in property <[KeychainInfo]> keychains;
+    in property <bool> has-seed;
+    in property <[string]> types;
+    in-out property <int> acct-type: 0;
+    in-out property <int> acct-number: 1;
+    in-out property <string> custom-path;
+    in property <string> message;
+    in property <bool> ok;
+    // A multisig's descriptor (its backup), "" for other wallets.
+    in property <string> descriptor;
+    // The public keys in other wallets' forms (see `core::backup`).
+    in property <string> backup;
+    // Mounted drives (a microSD card) to save the multisig setup file to.
+    in property <[string]> drives;
+    in-out property <int> drive: 0;
+    callback refresh-drives();
+    callback save-setup();
+    callback show-seed();
+    callback copy-descriptor();
+    callback copy-backup();
+    callback copy-keychain(int);
+    callback add-standard();
+    callback add-custom();
+
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s2;
+            alignment: start;
+            for f in root.fields: FieldRow { field: f; }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Seed words"; }
+            if !root.has-seed: Muted { text: "This wallet has no seed."; }
+            if root.has-seed: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.s3;
+                Button {
+                    text: "Show seed words on the signer…";
+                    clicked => { root.show-seed(); }
+                }
+                Muted {
+                    text: "They appear only on the signer's screen, one word at a time.";
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.descriptor != "": VerticalLayout {
+                spacing: Theme.s2;
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Multisig descriptor"; }
+                Muted { text: "Seed words alone cannot restore a multisig: keep this list of all its keys with them (on paper, or a file you back up)."; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Copy descriptor";
+                        clicked => { root.copy-descriptor(); }
+                    }
+                }
+                Rectangle { height: Theme.s2; }
+                Text {
+                    text: "Setup file for a hardware wallet's microSD (Passport, Coldcard, Keystone)";
+                    font-weight: 600;
+                }
+                Muted { text: "Saved as the wallet's name with .txt at the top of the drive; an existing file is never replaced. It holds public keys only."; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.s2;
+                    if root.drives.length > 0: ComboBox {
+                        accessible-label: "Drive";
+                        width: 260px;
+                        model: root.drives;
+                        current-index <=> root.drive;
+                    }
+                    if root.drives.length == 0: Muted {
+                        text: "No drive found: insert the microSD card, then Look again.";
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "Save setup file";
+                        enabled: root.drives.length > 0;
+                        clicked => { root.save-setup(); }
+                    }
+                    Button {
+                        text: "Look again";
+                        clicked => { root.refresh-drives(); }
+                    }
+                }
+            }
+
+            if root.backup != "": VerticalLayout {
+                spacing: Theme.s2;
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "Backup / use elsewhere"; }
+                Muted { text: "The public keys in the forms other wallets take: to watch this wallet in Electrum or Sparrow, or to register a multisig on a hardware wallet. They cannot spend."; }
+                TextEdit {
+                    accessible-label: "Backup text";
+                    height: 220px;
+                    text: root.backup;
+                    read-only: true;
+                    wrap: char-wrap;
+                    font-family: Theme.mono;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Copy all";
+                        clicked => { root.copy-backup(); }
+                    }
+                }
+            }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Keychains"; }
+            for k[i] in root.keychains: VerticalLayout {
+                spacing: Theme.s1;
+                padding-bottom: Theme.s2;
+                Text {
+                    text: k.name;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    LineEdit {
+                        accessible-label: "Public key " + (i + 1);
+                        text: k.origin;
+                        read-only: true;
+                        font-family: Theme.mono;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Copy";
+                        clicked => { root.copy-keychain(i); }
+                    }
+                }
+                if k.detail != "": Muted { text: k.detail; }
+            }
+
+            Rectangle { height: Theme.s3; }
+            SectionTitle { text: "Add account"; }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Type"; }
+                ComboBox {
+                    accessible-label: "Type";
+                    width: 260px;
+                    model: root.types;
+                    current-index <=> root.acct-type;
+                }
+                Rectangle { }
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Account"; }
+                SpinBox {
+                    accessible-label: "Account";
+                    width: 120px;
+                    minimum: 0;
+                    maximum: 1000;
+                    value <=> root.acct-number;
+                }
+                Button {
+                    text: "Add standard account";
+                    clicked => { root.add-standard(); }
+                }
+                Rectangle { }
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                FieldLabel { text: "Custom path"; }
+                LineEdit {
+                    accessible-label: "Custom path";
+                    width: 260px;
+                    placeholder-text: "m/84'/0'/7'";
+                    text <=> root.custom-path;
+                    font-family: Theme.mono;
+                }
+                Button {
+                    text: "Add custom path";
+                    clicked => { root.add-custom(); }
+                }
+                Rectangle { }
+            }
+            Text {
+                accessible-live-region: polite;
+                text: root.message;
+                color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ImportKeysDialog inherits Dialog {
+    title: "Import private keys";
+    preferred-width: 640px;
+    preferred-height: 300px;
+    in property <[string]> compartments;
+    in-out property <int> compartment: 0;
+    in-out property <bool> legacy: true;
+    in-out property <bool> nested;
+    in-out property <bool> segwit: true;
+    in-out property <bool> taproot;
+    in property <string> message;
+    in property <bool> ok;
+    callback import();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        // The form keeps its size at the top; extra room stays empty.
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            spacing: Theme.s3;
+            Text {
+                text: "The keys are pasted on Gallium Signer, one at a time (WIF: K…, L… or 5…), never here. Uncompressed keys (5…) can only be watched as legacy addresses.";
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                alignment: start;
+                FieldLabel { text: "Watch as"; }
+                CheckBox { text: "Legacy 1…"; checked <=> root.legacy; }
+                CheckBox { text: "Nested 3…"; checked <=> root.nested; }
+                CheckBox { text: "SegWit bc1q…"; checked <=> root.segwit; }
+                CheckBox { text: "Taproot bc1p…"; checked <=> root.taproot; }
+            }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                alignment: start;
+                FieldLabel { text: "Compartment"; }
+                ComboBox {
+                    accessible-label: "Compartment";
+                    width: 220px;
+                    model: root.compartments;
+                    current-index <=> root.compartment;
+                }
+            }
+            if root.message != "": Text {
+                accessible-live-region: polite;
+                text: root.message;
+                color: root.ok ? Theme.positive : Theme.negative;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Enter keys on the signer";
+                primary: true;
+                clicked => { root.import(); }
+            }
+        }
+    }
+}
+
+// New watch-only wallet (`create`), or more to watch in the open one.
+export component WatchDialog inherits Dialog {
+    title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
+    preferred-width: 720px;
+    preferred-height: 520px;
+    in property <bool> create;
+    in-out property <string> name;
+    in property <[string]> networks;
+    in-out property <int> network: 0;
+    in-out property <string> items;
+    in property <[string]> types;
+    in-out property <int> xpub-type: 0;
+    in property <bool> busy;
+    in property <string> message;
+    in property <bool> ok;
+    callback submit();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        if root.create: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Name"; width: 150px; }
+            LineEdit { accessible-label: "Name"; text <=> root.name; }
+        }
+        if root.create: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Network"; width: 150px; }
+            ComboBox {
+                accessible-label: "Network";
+                width: 220px;
+                model: root.networks;
+                current-index <=> root.network;
+            }
+            Rectangle { }
+        }
+        Muted {
+            text: "One per line: extended public keys (zpub → bc1q…, ypub → 3…, xpub → choose below), descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*), or addresses. Never paste private keys or seed words here.";
+        }
+        TextEdit {
+            accessible-label: "Keys or addresses, one per line";
+            text <=> root.items;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Plain xpubs derive"; width: 150px; }
+            ComboBox {
+                accessible-label: "Plain xpubs derive";
+                width: 260px;
+                model: root.types;
+                current-index <=> root.xpub-type;
+            }
+            Rectangle { }
+        }
+        Muted {
+            text: "Gallium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
+        }
+        Text {
+            accessible-live-region: polite;
+            text: root.message;
+            color: root.ok ? Theme.positive : Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            if root.busy: Text {
+                text: "Continue on the signer…";
+                color: Theme.warning;
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: root.create ? "Create" : "Watch";
+                primary: true;
+                enabled: !root.busy && root.items != "" && (!root.create || root.name != "");
+                clicked => { root.submit(); }
+            }
+        }
+    }
+}
+
+export component AboutDialog inherits Dialog {
+    title: "About Gallium";
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 400px;
+    preferred-height: 400px;
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../../../assets/icon.svg");
+                width: 96px;
+                height: 96px;
+            }
+        }
+        Text {
+            text: "Gallium";
+            font-size: 28px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: Theme.s2; }
+        Text {
+            text: "Free software under the GNU General Public License, version 3 (GPL-3.0-only). You may use, study, share and change it; copies and changed versions must be shared under the same license, with their source code. It comes with absolutely no warranty.";
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        Text {
+            text: "gnu.org/licenses/gpl-3.0";
+            color: Theme.muted;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        Text {
+            text: "Source code: github.com/gallium-wallet/gallium";
+            color: Theme.muted;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        Rectangle { height: Theme.s2; }
+        Text {
+            text: "UI made with Slint (slint.dev)";
+            color: Theme.muted;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+struct Shortcut {
+    place: string,
+    keys: string,
+    // What a screen reader says for the keys: words in place of symbols.
+    spoken: string,
+    // No ✓ or ✕: the system font lacks them (see `Glyph`).
+    what: string,
+}
+
+// Help → Keyboard shortcuts…: every key of the app and the signer
+// (`Press`, `Dialog` and `RowKeys` in widgets.slint, `keys` in
+// signer.slint). A list, so that a screen reader reads it row by row.
+export component ShortcutsDialog inherits Dialog {
+    title: "Keyboard shortcuts";
+    preferred-width: 820px;
+    preferred-height: 540px;
+    min-width: 640px;
+    min-height: 260px;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    property <bool> mac: Platform.os == OperatingSystemType.macos;
+    property <length> w-place: 120px;
+    property <length> w-keys: 250px;
+    property <[Shortcut]> rows: [
+        { place: "Everywhere", keys: "Tab", spoken: "Tab", what: "Go to the next control (with Shift: the one before)" },
+        { place: "Everywhere", keys: "Space or Enter", spoken: "Space or Enter", what: "Press the button or tab the keyboard is on" },
+        { place: "Everywhere", keys: "Esc", spoken: "Escape", what: "Close the window (the main one stays open)" },
+        { place: "In a list", keys: "↑ ↓", spoken: "Up and Down arrow", what: "Go to the row above or below" },
+        { place: "In a list", keys: "Page Up, Page Down", spoken: "Page Up and Page Down", what: "Go up or down a page" },
+        { place: "In a list", keys: "Home, End", spoken: "Home and End", what: "Go to the first or the last row" },
+        { place: "In a list", keys: "Space", spoken: "Space", what: "Select the row; tick or untick a coin" },
+        { place: "In a list", keys: "Shift + ↑ ↓", spoken: "Shift with Up or Down arrow", what: "Select several addresses or coins" },
+        { place: "In a list", keys: "Enter", spoken: "Enter", what: "Open the row; tick or untick a coin" },
+        { place: "In a list", keys: root.mac ? "⌘ + Enter or Ctrl + Enter" : "Ctrl + Enter, Shift + F10 or Menu", spoken: root.mac ? "Command Enter or Control Enter" : "Control Enter, Shift F10 or the Menu key", what: "Open the row's menu, as a right-click does (main window)" },
+        { place: "On the signer", keys: "Enter or →", spoken: "Enter or Right arrow", what: "OK, or the next page" },
+        { place: "On the signer", keys: "Hold Enter", spoken: "Hold Enter", what: "Sign" },
+        { place: "On the signer", keys: "Esc or ←", spoken: "Escape or Left arrow", what: "Cancel, or the page before" },
+        { place: "On the signer", keys: "↑ ↓, then Enter", spoken: "Up and Down arrow, then Enter", what: "Take one of several choices" },
+    ];
+    init => { keys.put(0); }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Where"; width: root.w-place; }
+                        HeaderCell { text: "Keys"; width: root.w-keys; }
+                        HeaderCell { text: "What they do"; horizontal-stretch: 1; }
+                    }
+                }
+                keys := RowKeys {
+                    vertical-stretch: 1;
+                    label: "Keyboard shortcuts";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for r[i] in root.rows: RowBase {
+                            label: r.place + ": " + r.spoken + ". " + r.what + ".";
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            index: i;
+                            selected: keys.at == i;
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell { text: r.place; width: root.w-place; dim: true; }
+                                Cell { text: r.keys; width: root.w-keys; }
+                                Cell { text: r.what; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+// A server certificate no CA vouches for (or an expired one): shown, and
+// the user decides. One at a time; `waiting` more after it.
+export component CertDialog inherits Dialog {
+    title: "Server certificate not verified";
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 640px;
+    min-width: 480px;
+    in property <string> server;
+    // Why it is not accepted on its own; and, when it was trusted before,
+    // that it has expired since.
+    in property <string> problems;
+    in property <string> warning;
+    in property <[Field]> fields;
+    in property <int> waiting;
+    callback view();
+    callback trust-once();
+    callback trust-forever();
+    callback reject-once();
+    callback reject-forever();
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Text {
+            text: "The server " + root.server + " sent a certificate Gallium cannot verify.";
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.problems;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        if root.warning != "": Text {
+            accessible-live-region: polite;
+            text: root.warning;
+            color: Theme.negative;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        for f in root.fields: FieldRow { field: f; }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Show certificate…";
+                clicked => { root.view(); }
+            }
+        }
+        Muted {
+            text: "Someone between you and the server (on this network, or the proxy) could send their own certificate. Trust it only if its SHA-256 matches what the server's operator gives you (for your own node: its certificate file). Everything the server says is still checked: a false server can hide transactions and learn your addresses, but not change amounts or confirmations.";
+            wrap: word-wrap;
+        }
+        if root.waiting > 0: Muted {
+            text: root.waiting + " more certificate(s) waiting after this one.";
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Reject always";
+                clicked => { root.reject-forever(); }
+            }
+            Button {
+                text: "Reject";
+                clicked => { root.reject-once(); }
+            }
+            Rectangle { width: Theme.s3; }
+            Button {
+                text: "Trust this session";
+                clicked => { root.trust-once(); }
+            }
+            Button {
+                text: "Trust always";
+                clicked => { root.trust-forever(); }
+            }
+        }
+        Muted {
+            text: "\"Reject\" and \"Trust this session\" last until Gallium quits. Change any decision in Tools → Server certificates.";
+            wrap: word-wrap;
+        }
+    }
+}
+
+export struct CertRow {
+    server: string,
+    // "Trusted", "Rejected", "Trusted this session", "Rejected this session".
+    status: string,
+    trusted: bool,
+    until: string,
+    subject: string,
+    // Grouped SHA-256, and the whole one.
+    short: string,
+    fingerprint: string,
+}
+
+// The decisions on server certificates no CA vouches for.
+export component CertsDialog inherits Dialog {
+    title: "Server certificates";
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 900px;
+    preferred-height: 420px;
+    min-width: 560px;
+    min-height: 260px;
+    in property <[CertRow]> rows;
+    in-out property <int> selected: -1;
+    callback trust(int);
+    callback reject(int);
+    callback forget(int);
+    callback view(int);
+    callback copy(string);
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Muted {
+            text: "Certificates no certificate authority vouches for, or expired ones, as you decided on them. A forgotten one is asked about again at the next connection.";
+            wrap: word-wrap;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Server"; width: 240px; }
+                        HeaderCell { text: "Decision"; width: 140px; }
+                        HeaderCell { text: "Valid until"; width: 130px; }
+                        HeaderCell { text: "Subject"; horizontal-stretch: 1; }
+                        HeaderCell { text: "SHA-256"; width: 170px; }
+                    }
+                }
+                keys := RowKeys {
+                    vertical-stretch: 1;
+                    label: "Certificates";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { root.view(i); }
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for c[i] in root.rows: RowBase {
+                            label: c.server + Say.part("", c.status) + Say.part("valid until", c.until) + Say.part("subject", c.subject) + Say.part("SHA-256", c.short);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => { root.selected = i; }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell { text: c.server; font-family: Theme.mono; width: 240px; }
+                                Cell { text: c.status; width: 140px; dim: !c.trusted; }
+                                Cell { text: c.until; width: 130px; }
+                                Cell { text: c.subject; horizontal-stretch: 1; }
+                                Cell { text: c.short; font-family: Theme.mono; width: 170px; }
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Muted {
+                    text: "No decisions yet.";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    height: 60px;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            property <bool> some: root.selected >= 0 && root.selected < root.rows.length;
+            Button {
+                text: "View…";
+                enabled: some;
+                clicked => { root.view(root.selected); }
+            }
+            Button {
+                text: "Copy SHA-256";
+                enabled: some;
+                clicked => { root.copy(root.rows[root.selected].fingerprint); }
+            }
+            Button {
+                text: "Forget";
+                enabled: some;
+                clicked => { root.forget(root.selected); }
+            }
+            Button {
+                text: "Reject always";
+                enabled: some;
+                clicked => { root.reject(root.selected); }
+            }
+            Button {
+                text: "Trust always";
+                enabled: some;
+                clicked => { root.trust(root.selected); }
+            }
+        }
+    }
+}
+
+export struct CertDetail {
+    heading: bool,
+    key: string,
+    value: string,
+}
+
+// A certificate in full, field by field, as browsers show it.
+export component CertViewDialog inherits Dialog {
+    title: "Certificate";
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 480px;
+    min-height: 320px;
+    in property <string> server;
+    in property <[CertDetail]> rows;
+    // Empty when only the fingerprint is known (a pin from before).
+    in property <bool> has-pem;
+    callback copy-pem();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Text {
+            text: "Certificate sent by " + root.server;
+            font-weight: 600;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.s1;
+                alignment: start;
+                for d in root.rows: VerticalLayout {
+                    if d.heading: SectionTitle { text: d.key; }
+                    if !d.heading: HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel {
+                            text: d.key;
+                            width: 190px;
+                            vertical-alignment: top;
+                        }
+                        Text {
+                            text: d.value;
+                            horizontal-stretch: 1;
+                            // Hex has no spaces: break anywhere.
+                            wrap: char-wrap;
+                            font-family: Theme.mono;
+                            font-size: Theme.font-small;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Copy PEM";
+                enabled: root.has-pem;
+                clicked => { root.copy-pem(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+export struct AlertRow {
+    date: string,
+    wallet: string,
+    // Short transaction ID ("" none) and the whole one.
+    tx: string,
+    txid: string,
+    text: string,
+}
+
+// Security alerts as a list: data from a server that failed verification,
+// and coin movements a wallet did not make. Newest first.
+export component AlertsDialog inherits Dialog {
+    title: "Security alerts";
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 900px;
+    preferred-height: 520px;
+    min-width: 560px;
+    min-height: 320px;
+    // "All open wallets" first, then each wallet.
+    in property <[string]> wallets;
+    in-out property <int> wallet-index;
+    in property <[AlertRow]> rows;
+    in-out property <int> selected: -1;
+    in property <string> empty-text: "No alerts.";
+    callback filter-changed();
+    callback open-tx(int);
+    callback copy(string);
+    property <length> w-date: 150px;
+    property <length> w-wallet: 130px;
+    property <length> w-tx: 150px;
+    init => { keys.focus(); }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Muted {
+                text: "Data from a server that failed verification, and coin movements this wallet did not make.";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            ComboBox {
+                accessible-label: "Wallet";
+                width: 220px;
+                model: root.wallets;
+                current-index <=> root.wallet-index;
+                selected => {
+                    root.selected = -1;
+                    root.filter-changed();
+                    keys.focus();
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            clip: true;
+            VerticalLayout {
+                TableHeader {
+                    HorizontalLayout {
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2 + 12px;
+                        spacing: Theme.s3;
+                        HeaderCell { text: "Date"; width: root.w-date; }
+                        HeaderCell { text: "Wallet"; width: root.w-wallet; }
+                        HeaderCell { text: "Transaction"; width: root.w-tx; }
+                        HeaderCell { text: "Alert"; horizontal-stretch: 1; }
+                    }
+                }
+                keys := RowKeys {
+                    vertical-stretch: 1;
+                    label: "Security alerts";
+                    count: root.rows.length;
+                    offset <=> list.content-y;
+                    view: list.visible-height;
+                    moved(i, shift) => { root.selected = i; }
+                    toggled(i) => { root.selected = i; }
+                    opened(i) => { if root.rows[i].txid != "" { root.open-tx(i); } }
+                    list := ListView {
+                        // `keys` is the list for screen readers.
+                        accessible-role: none;
+                        for r[i] in root.rows: RowBase {
+                            label: r.text + Say.part("", r.date) + Say.part("wallet", r.wallet) + Say.part("transaction", r.tx);
+                            marked: keys.marked == i;
+                            put => { keys.put(i); }
+                            toggled => { keys.toggled(i); }
+                            index: i;
+                            selected: root.selected == i;
+                            clicked => { root.selected = i; }
+                            double-clicked => {
+                                if r.txid != "" {
+                                    root.open-tx(i);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: Theme.s2;
+                                padding-right: Theme.s2;
+                                spacing: Theme.s3;
+                                Cell { text: r.date; width: root.w-date; dim: true; }
+                                Cell { text: r.wallet; width: root.w-wallet; }
+                                Cell { text: r.tx; width: root.w-tx; numeric: true; horizontal-alignment: left; }
+                                Cell { text: r.text; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0: Muted {
+                text: root.empty-text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // The selected alert in full.
+        Rectangle {
+            height: 120px;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 4px;
+            if root.selected < 0 || root.selected >= root.rows.length: Muted {
+                text: "Select an alert to read it in full.";
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.selected >= 0 && root.selected < root.rows.length: VerticalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s2;
+                Text {
+                    text: root.rows[root.selected].text;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                if root.rows[root.selected].txid != "": HorizontalLayout {
+                    spacing: Theme.s2;
+                    LineEdit {
+                        accessible-label: "Transaction ID";
+                        read-only: true;
+                        text: root.rows[root.selected].txid;
+                        font-family: Theme.mono;
+                    }
+                    Button {
+                        text: "Copy ID";
+                        clicked => { root.copy(root.rows[root.selected].txid); }
+                    }
+                    Button {
+                        text: "Open transaction";
+                        primary: true;
+                        clicked => { root.open-tx(root.selected); }
+                    }
+                }
+            }
+        }
+        Muted { text: "Newest first. ↑ ↓ to move; Enter or double-click opens the transaction."; }
+    }
+}
+
+export struct WalletFileRow {
+    name: string,
+    network: string,
+    demo: bool,
+    encrypted: bool,
+    modified: string,
+    file: string,
+    is-open: bool,
+}
+
+// Shared by New wallet and Change password.
+export component NewWalletDialog inherits Dialog {
+    title: "New demo wallet";
+    preferred-width: 560px;
+    in-out property <string> name;
+    in property <bool> busy;
+    in property <string> message;
+    callback create();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Muted { text: "A new random seed with BIP44/49/84/86 accounts. The wallet is saved and can be reopened later. It runs on the demo chain for now."; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Name"; width: 150px; }
+            LineEdit { accessible-label: "Name"; text <=> root.name; }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Rectangle { width: 150px; }
+            Muted {
+                horizontal-stretch: 1;
+                text: "Gallium Signer makes the seed and asks for the wallet's password on its own screen.";
+            }
+        }
+        Text {
+            accessible-live-region: polite;
+            text: root.message;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            if root.busy: Text {
+                text: "Continue on the signer…";
+                color: Theme.warning;
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Create";
+                primary: true;
+                enabled: !root.busy && root.name != "";
+                clicked => { root.create(); }
+            }
+        }
+    }
+}
+
+/// The wallets in the signer's folder, with Open, Import and New (and
+/// Rename and Delete for one not open): the start screen when no wallet
+/// is open, and the "+" dialog.
+export component WalletChooser inherits VerticalLayout {
+    in property <[WalletFileRow]> wallets;
+    in-out property <int> selected: -1;
+    in property <string> folder;
+    in property <bool> busy;
+    in property <string> message;
+    // In a dialog: a Cancel button.
+    in property <bool> cancel;
+    callback open();
+    callback import();
+    callback new();
+    callback dismiss();
+    // The selected wallet's new name; deleting it (its name was typed).
+    callback rename(string);
+    callback delete();
+    // 0 the list, 1 renaming the selected wallet, 2 deleting it.
+    property <int> mode: 0;
+    property <string> new-name;
+    property <string> typed;
+    property <bool> chosen: root.selected >= 0 && root.selected < root.wallets.length;
+    property <string> chosen-name: root.chosen ? root.wallets[root.selected].name : "";
+    property <bool> can-edit: !root.busy && root.chosen && !root.wallets[root.selected].is-open;
+    spacing: Theme.s3;
+    Rectangle {
+        vertical-stretch: 1;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4px;
+        clip: true;
+        VerticalLayout {
+            TableHeader {
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    padding-right: Theme.s2 + 12px;
+                    spacing: Theme.s3;
+                    HeaderCell { text: ""; width: 20px; }
+                    HeaderCell { text: "Wallet"; horizontal-stretch: 1; }
+                    HeaderCell { text: "Network"; width: 90px; }
+                    HeaderCell { text: "Last saved"; width: 130px; }
+                }
+            }
+            keys := RowKeys {
+                vertical-stretch: 1;
+                label: "Wallets";
+                count: root.wallets.length;
+                offset <=> list.content-y;
+                view: list.visible-height;
+                moved(i, shift) => { root.selected = i; root.mode = 0; }
+                toggled(i) => { root.selected = i; root.mode = 0; }
+                opened(i) => { root.selected = i; root.mode = 0; if !root.wallets[i].is-open && !root.busy { root.open(); } }
+                list := ListView {
+                    // `keys` is the list for screen readers.
+                    accessible-role: none;
+                    for w[i] in root.wallets: RowBase {
+                        label: w.name + (w.demo ? ", demo" : "") + (w.is-open ? ", open" : "") + (w.encrypted ? ", encrypted" : "") + Say.part("", w.network) + Say.part("last saved", w.modified);
+                        marked: keys.marked == i;
+                        put => { keys.put(i); }
+                        toggled => { keys.toggled(i); }
+                        index: i;
+                        selected: root.selected == i;
+                        clicked => {
+                            root.selected = i;
+                            root.mode = 0;
+                        }
+                        double-clicked => {
+                            root.selected = i;
+                            root.mode = 0;
+                            if !w.is-open && !root.busy { root.open(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                width: 20px;
+                                alignment: center;
+                                if w.encrypted: LockIcon { }
+                            }
+                            Cell {
+                                text: w.name + (w.demo ? "  (demo)" : "") + (w.is-open ? "  — open" : "");
+                                horizontal-stretch: 1;
+                                dim: w.is-open;
+                            }
+                            Cell { text: w.network; width: 90px; dim: true; }
+                            Cell { text: w.modified; width: 130px; dim: true; }
+                        }
+                    }
+                }
+            }
+            if root.wallets.length == 0: Muted {
+                text: root.folder == "" ? "Asking the signer for the wallet files…" : "No saved wallets yet: make a new one or import one.";
+                horizontal-alignment: center;
+                height: 80px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.folder != "": Muted { text: "Folder: " + root.folder + " · encrypted wallets (with a padlock) ask for their password on the signer."; }
+    if root.message != "": Text {
+        accessible-live-region: polite;
+        text: root.message;
+        color: Theme.negative;
+        wrap: word-wrap;
+    }
+    if root.mode == 1 && root.chosen: VerticalLayout {
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "New name"; width: 150px; }
+            name-edit := LineEdit {
+                accessible-label: "New name";
+                text <=> root.new-name;
+                accepted => {
+                    if root.new-name != "" && root.new-name != root.chosen-name {
+                        root.mode = 0;
+                        root.rename(root.new-name);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Muted {
+                horizontal-stretch: 1;
+                text: root.wallets[root.selected].encrypted ? "Gallium Signer shows both names and asks for the wallet's password (the name is part of what is encrypted)." : "Gallium Signer shows both names to confirm.";
+            }
+            Button {
+                text: "Cancel";
+                clicked => { root.mode = 0; }
+            }
+            Button {
+                text: "Rename";
+                primary: true;
+                enabled: root.can-edit && root.new-name != "" && root.new-name != root.chosen-name;
+                clicked => {
+                    root.mode = 0;
+                    root.rename(root.new-name);
+                }
+            }
+        }
+    }
+    if root.mode == 2 && root.chosen: VerticalLayout {
+        spacing: Theme.s2;
+        Text {
+            text: "Delete “" + root.chosen-name + "”? The file moves to the wallets folder's “deleted” folder; Gallium Signer asks you to confirm on its screen. Without the file, only its seed words (or keys) bring the coins back.";
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Type its name"; width: 150px; }
+            LineEdit {
+                accessible-label: "Type its name";
+                text <=> root.typed;
+                placeholder-text: root.chosen-name;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            alignment: end;
+            Button {
+                text: "Cancel";
+                clicked => { root.mode = 0; }
+            }
+            Button {
+                text: "Delete wallet";
+                enabled: root.can-edit && root.typed == root.chosen-name;
+                clicked => {
+                    root.mode = 0;
+                    root.delete();
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s2;
+        Button {
+            text: "Rename…";
+            enabled: root.can-edit && root.mode == 0;
+            clicked => {
+                root.new-name = root.chosen-name;
+                root.mode = 1;
+            }
+        }
+        Button {
+            text: "Delete…";
+            enabled: root.can-edit && root.mode == 0;
+            clicked => {
+                root.typed = "";
+                root.mode = 2;
+            }
+        }
+        if root.busy: Text {
+            text: "Continue on the signer…";
+            color: Theme.warning;
+            vertical-alignment: center;
+        }
+        Rectangle { }
+        if root.cancel: Button {
+            text: "Cancel";
+            clicked => { root.dismiss(); }
+        }
+        Button {
+            text: "Import wallet…";
+            enabled: !root.busy;
+            clicked => { root.import(); }
+        }
+        Button {
+            text: "New wallet…";
+            enabled: !root.busy;
+            clicked => { root.new(); }
+        }
+        Button {
+            text: "Open wallet";
+            primary: true;
+            enabled: !root.busy && root.selected >= 0 && root.selected < root.wallets.length && !root.wallets[root.selected].is-open;
+            clicked => { root.open(); }
+        }
+    }
+}

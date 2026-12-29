@@ -1,0 +1,92 @@
+# Gallium, the program with the network: no wallet files, no key files,
+# nothing of the signer's. It starts the signer and the program that uses
+# Bluetooth, which have profiles of their own (gallium-signer,
+# gallium-bluetooth).
+# Changes of your own go into
+# /etc/apparmor.d/local/gallium.
+abi <abi/3.0>,
+include <tunables/global>
+
+profile gallium /usr/bin/gallium {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/X>
+  include <abstractions/wayland>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/mesa>
+  include <abstractions/dri-common>
+  include <abstractions/dri-enumerate>
+  # Which graphics drivers there are.
+  /{etc,usr/share}/glvnd/egl_vendor.d/{,*.json} r,
+  /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
+
+  /usr/bin/gallium mr,
+  # A cleaned environment, their own profiles.
+  /usr/bin/gallium-signer Px -> gallium-signer,
+  /usr/bin/gallium-bluetooth Px -> gallium-bluetooth,
+  signal (send) peer=gallium-signer,
+  signal (send) peer=gallium-bluetooth,
+
+  # The title bar on GNOME asks the desktop, with these programs, whether
+  # it is dark, on which side the buttons are and which font to use.
+  # Nothing else is started. (Their environment is kept: they would not
+  # find the desktop's bus.)
+  /usr/bin/{dbus-send,fc-match,gsettings} cx -> title-bar,
+  profile title-bar {
+    include <abstractions/base>
+    include <abstractions/fonts>
+    include <abstractions/dbus-session-strict>
+    /usr/bin/{dbus-send,fc-match,gsettings} mr,
+    owner /tmp/dbus-* rw,
+    dbus send bus=session path=/org/freedesktop/portal/desktop
+         interface=org.freedesktop.portal.Settings
+         member=Read,
+    # Settings are read; changing one goes over the bus, which is refused.
+    /usr/share/glib-2.0/schemas/{,**} r,
+    /usr/lib/@{multiarch}/gio/modules/{,**} mr,
+    @{PROC}/filesystems r,
+    owner @{HOME}/.config/dconf/user r,
+    owner @{run}/user/*/dconf/ rw,
+    owner @{run}/user/*/dconf/user rw,
+  }
+
+  owner @{HOME}/.config/Gallium/ rw,
+  owner @{HOME}/.config/Gallium/settings.json* rw, # not keys/, signer/ and wallets/ beside it
+
+  # A multisig's setup file, saved to a drive or read from one.
+  /{media,mnt,run/media}/ r,
+  /{media,mnt,run/media}/*/ r,
+  /{media,run/media}/*/*/ r,
+  owner /mnt/*/*.txt w,
+  owner /{media,run/media}/*/*.txt w,
+  owner /{media,run/media}/*/*/*.txt w,
+  owner /mnt/*/*.[tT][xX][tT] r,
+  owner /{media,run/media}/*/*.[tT][xX][tT] r,
+  owner /{media,run/media}/*/*/*.[tT][xX][tT] r,
+
+  # The desktop: notifications, light or dark, screen readers. Where the
+  # kernel cannot filter D-Bus messages, reaching the bus is reaching all
+  # of it.
+  include <abstractions/dbus-session-strict>
+  include <abstractions/dbus-accessibility>
+  owner /tmp/dbus-* rw,
+  owner @{run}/user/*/at-spi/bus* rw,
+  dbus send bus=session path=/org/a11y/bus peer=(name=org.a11y.Bus),
+  dbus send bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Settings,
+  dbus receive bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Settings,
+  dbus send bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.DBus.Properties
+       member={Get,GetAll},
+  dbus (send, receive) bus=session path=/org/freedesktop/Notifications,
+
+  network inet stream,
+  network inet6 stream,
+
+  # Whether this policy is on, for the settings.
+  @{PROC}/@{pid}/attr/{,apparmor/}current r,
+
+  include if exists <local/gallium>
+}

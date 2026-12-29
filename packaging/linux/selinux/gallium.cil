@@ -1,0 +1,305 @@
+; Gallium's SELinux policy, for Fedora's "targeted" policy and those made
+; from it. The system compiles it when the package is installed.
+;
+; gallium_t         the app, the program with the network: no wallet files,
+;                   no key files, nothing of the signer's. It starts the
+;                   signer, which has rules of its own.
+; gallium_signer_t  the signer: keys, wallet files, hardware wallets; no
+;                   network, starts nothing, writes only its own folders
+;                   and drives.
+; gallium_bluetooth_t  the program that uses Bluetooth, for the signer: the
+;                   system's Bluetooth service and its window; no network, no
+;                   wallet files, starts nothing.
+;
+; What is not listed here is not allowed, but for what the system allows every
+; program (the attribute "domain": libraries, fonts, /sys, ...).
+
+; ---- Types ----
+
+(type gallium_t)
+(type gallium_signer_t)
+(type gallium_bluetooth_t)
+(type gallium_exec_t)
+(type gallium_signer_exec_t)
+(type gallium_bluetooth_exec_t)
+; ~/.config/Gallium and its settings.json.
+(type gallium_config_t)
+; keys/, signer/ and wallets/ in it.
+(type gallium_wallet_t)
+; Memory shared with the desktop: the windows' pictures.
+(type gallium_tmpfs_t)
+
+(roletype object_r gallium_exec_t)
+(roletype object_r gallium_signer_exec_t)
+(roletype object_r gallium_bluetooth_exec_t)
+(roletype object_r gallium_config_t)
+(roletype object_r gallium_wallet_t)
+(roletype object_r gallium_tmpfs_t)
+(roletype unconfined_r gallium_t)
+(roletype unconfined_r gallium_signer_t)
+(roletype unconfined_r gallium_bluetooth_t)
+
+(typeattribute gallium_program)
+(typeattributeset gallium_program (gallium_t gallium_signer_t gallium_bluetooth_t))
+(typeattributeset domain (gallium_t gallium_signer_t gallium_bluetooth_t))
+; The two that use the desktop's services too.
+(typeattribute gallium_desktop)
+(typeattributeset gallium_desktop (gallium_t gallium_signer_t))
+
+(typeattribute gallium_file)
+(typeattributeset gallium_file (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
+(typeattributeset file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
+(typeattributeset non_security_file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
+(typeattributeset non_auth_file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
+(typeattributeset exec_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset entry_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset application_exec_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset user_home_type (gallium_config_t gallium_wallet_t))
+
+; ---- Which file has which type ----
+
+(filecon "/usr/bin/gallium" file (system_u object_r gallium_exec_t ((s0) (s0))))
+(filecon "/usr/bin/gallium-signer" file (system_u object_r gallium_signer_exec_t ((s0) (s0))))
+(filecon "/usr/bin/gallium-bluetooth" file (system_u object_r gallium_bluetooth_exec_t ((s0) (s0))))
+(filecon "HOME_DIR/\.config/Gallium(/.*)?" any (system_u object_r gallium_config_t ((s0) (s0))))
+(filecon "HOME_DIR/\.config/Gallium/(keys|signer|wallets)(/.*)?" any (system_u object_r gallium_wallet_t ((s0) (s0))))
+
+; Made by either program, or by the user.
+(typeattribute gallium_maker)
+(typeattributeset gallium_maker (gallium_t gallium_signer_t unconfined_t))
+(typetransition gallium_maker config_home_t dir "Gallium" gallium_config_t)
+(typetransition gallium_maker gallium_config_t dir "keys" gallium_wallet_t)
+(typetransition gallium_maker gallium_config_t dir "signer" gallium_wallet_t)
+(typetransition gallium_maker gallium_config_t dir "wallets" gallium_wallet_t)
+(typetransition gallium_program tmpfs_t file gallium_tmpfs_t)
+
+; ---- Permissions by name ----
+
+(classpermission list_dir)
+(classpermissionset list_dir (dir (getattr search open read ioctl lock)))
+(classpermission change_dir)
+(classpermissionset change_dir (dir (getattr search open read ioctl lock write add_name remove_name create rename reparent setattr rmdir)))
+(classpermission read_file)
+(classpermissionset read_file (file (getattr open read ioctl lock map)))
+(classpermission change_file)
+(classpermissionset change_file (file (getattr open read ioctl lock map write append create rename link unlink setattr)))
+; A file, pipe or terminal opened by another program and passed on.
+(classpermission passed_file)
+(classpermissionset passed_file (file (getattr read write append ioctl lock)))
+(classpermission passed_pipe)
+(classpermissionset passed_pipe (fifo_file (getattr read write append ioctl lock)))
+(classpermission passed_terminal)
+(classpermissionset passed_terminal (chr_file (getattr read write append ioctl)))
+(classpermission use_device)
+(classpermissionset use_device (chr_file (getattr open read write append ioctl lock map)))
+
+; ---- Starting ----
+
+; Started by the user. A cleaned environment ("noatsecure" is not allowed)
+; from the app to the two others.
+(allow gallium_t gallium_exec_t (file (entrypoint execute getattr open read map ioctl)))
+(allow gallium_signer_t gallium_signer_exec_t (file (entrypoint execute getattr open read map ioctl)))
+(allow gallium_bluetooth_t gallium_bluetooth_exec_t (file (entrypoint execute getattr open read map ioctl)))
+(typetransition unconfined_t gallium_exec_t process gallium_t)
+(typetransition unconfined_t gallium_signer_exec_t process gallium_signer_t)
+(typetransition unconfined_t gallium_bluetooth_exec_t process gallium_bluetooth_t)
+(typetransition gallium_t gallium_signer_exec_t process gallium_signer_t)
+(typetransition gallium_t gallium_bluetooth_exec_t process gallium_bluetooth_t)
+(allow unconfined_t gallium_program (process (transition)))
+(allow gallium_t gallium_signer_exec_t (file (execute getattr open read map)))
+(allow gallium_t gallium_signer_t (process (transition sigchld sigkill signal signull)))
+(dontaudit gallium_t gallium_signer_t (process (noatsecure rlimitinh siginh)))
+(allow gallium_t gallium_bluetooth_exec_t (file (execute getattr open read map)))
+(allow gallium_t gallium_bluetooth_t (process (transition sigchld sigkill signal signull)))
+(dontaudit gallium_t gallium_bluetooth_t (process (noatsecure rlimitinh siginh)))
+; They talk over pipes the app makes; the signer and the Bluetooth program
+; only through the app.
+(allow gallium_signer_t gallium_t (fd (use)))
+(allow gallium_signer_t gallium_t passed_pipe)
+(allow gallium_signer_t gallium_t (process (sigchld)))
+(allow gallium_bluetooth_t gallium_t (fd (use)))
+(allow gallium_bluetooth_t gallium_t passed_pipe)
+(allow gallium_bluetooth_t gallium_t (process (sigchld)))
+
+; ---- All programs ----
+
+(allow gallium_program self (process (fork getsched setsched getrlimit setrlimit getattr signal sigkill signull sigchld setpgid getpgid getsession)))
+(allow gallium_program self list_dir)
+(allow gallium_program self (file (getattr open read write ioctl)))
+(allow gallium_program self (lnk_file (getattr read)))
+(allow gallium_program self (fifo_file (getattr open read write append ioctl lock)))
+(allow gallium_program self (fd (use)))
+(allow gallium_program self (unix_stream_socket (create connect getattr getopt setopt read write ioctl shutdown bind listen accept)))
+(allow gallium_program self (unix_dgram_socket (create connect getattr getopt setopt read write ioctl)))
+; Drawing without a graphics card makes its code as it runs. Refused where
+; the user has refused it to every program.
+(booleanif (not deny_execmem)
+    (true (allow gallium_program self (process (execmem)))))
+
+; What it was started with: a terminal, a pipe, a log, the journal.
+(allow gallium_program unconfined_t (fd (use)))
+(allow gallium_program unconfined_t passed_pipe)
+(allow gallium_program user_devpts_t passed_terminal)
+(allow gallium_program user_tty_device_t passed_terminal)
+(allow gallium_program user_home_t passed_file)
+(allow gallium_program user_tmp_t passed_file)
+
+; Who the user is, and the way to the folder.
+(allow gallium_program passwd_file_t read_file)
+(optional gallium_accounts_sssd
+    (allow gallium_program sssd_var_lib_t (dir (getattr search)))
+    (allow gallium_program sssd_var_lib_t (sock_file (getattr write)))
+    (allow gallium_program sssd_public_t list_dir)
+    (allow gallium_program sssd_public_t read_file)
+    (allow gallium_program sssd_t (unix_stream_socket (connectto))))
+(allow gallium_program filesystem_type (filesystem (getattr)))
+(allow gallium_program sysctl_fs_t (dir (getattr search)))
+(allow gallium_program binfmt_misc_fs_t (dir (getattr search)))
+(allow gallium_program home_root_t (dir (getattr search)))
+(allow gallium_program home_root_t (lnk_file (getattr read)))
+(allow gallium_program user_home_dir_t (dir (getattr search)))
+(allow gallium_program config_home_t (dir (getattr search)))
+
+; Fonts of the user's own.
+(allow gallium_program cache_home_t (dir (getattr search)))
+(allow gallium_program data_home_t (dir (getattr search)))
+(allow gallium_program gconf_home_t (dir (getattr search)))
+(allow gallium_program user_fonts_t list_dir)
+(allow gallium_program user_fonts_t read_file)
+(allow gallium_program user_fonts_t (lnk_file (getattr read)))
+(allow gallium_program user_fonts_cache_t list_dir)
+(allow gallium_program user_fonts_cache_t read_file)
+(allow gallium_program user_fonts_config_t list_dir)
+(allow gallium_program user_fonts_config_t read_file)
+(allow gallium_program user_fonts_config_t (lnk_file (getattr read)))
+
+; Drawing.
+(allow gallium_program dri_device_t use_device)
+(allow gallium_program hwdata_t list_dir)
+(allow gallium_program hwdata_t read_file)
+(allow gallium_program gallium_tmpfs_t change_file)
+
+; The desktop: Wayland or X11, D-Bus. SELinux tells programs apart, not
+; what they are asked for, and the desktop's all run as unconfined_t:
+; reaching one is reaching all of them. The user's systemd asks SELinux
+; before it does something: it starts nothing for these programs. The
+; Bluetooth program gets no further than its window: not the user's D-Bus.
+(allow gallium_program user_tmp_t (dir (getattr search)))
+(allow gallium_program user_tmp_t (lnk_file (getattr read)))
+(allow gallium_program user_tmp_t (sock_file (getattr write)))
+(allow gallium_desktop session_dbusd_tmp_t (dir (getattr search)))
+(allow gallium_desktop session_dbusd_tmp_t (sock_file (getattr write)))
+(allow gallium_program unconfined_t (unix_stream_socket (connectto getattr getopt read write ioctl shutdown)))
+(allow gallium_desktop unconfined_dbusd_t (unix_stream_socket (connectto)))
+(allow gallium_desktop unconfined_dbusd_t (dbus (send_msg)))
+(allow gallium_desktop unconfined_t (dbus (send_msg)))
+(allow unconfined_t gallium_desktop (dbus (send_msg)))
+(dontaudit gallium_bluetooth_t session_dbusd_tmp_t (dir (getattr search)))
+(dontaudit gallium_bluetooth_t session_dbusd_tmp_t (sock_file (getattr write)))
+(dontaudit gallium_bluetooth_t unconfined_dbusd_t (unix_stream_socket (connectto)))
+; X11's cookie; the app's copy and paste need it on Wayland too (through
+; Xwayland). It has the type of all files the user's programs keep in /tmp
+; and /run/user: these can be read, not changed.
+(allow gallium_program xauth_home_t read_file)
+(allow gallium_program user_tmp_t read_file)
+(allow gallium_program xserver_t (unix_stream_socket (connectto)))
+(allow gallium_program xserver_t (fd (use)))
+
+; Whether this policy is on, for the settings.
+(allow gallium_program security_t (file (getattr open read write)))
+(allow gallium_program security_t (security (compute_av)))
+
+; ---- The app ----
+
+(allow gallium_t config_home_t (dir (write add_name)))
+(allow gallium_t gallium_config_t change_dir)
+(allow gallium_t gallium_config_t change_file)
+
+; The internet, and finding a server's address.
+(allow gallium_t net_conf_t (dir (getattr search)))
+(allow gallium_t net_conf_t read_file)
+(allow gallium_t net_conf_t (lnk_file (getattr read)))
+; /run/systemd: for the app only. Its services look up internet names too, and
+; would do so for the signer. (Accounts of systemd-homed are asked for there
+; as well: with one, the signer does not find its folder.)
+(allow gallium_t init_var_run_t (dir (getattr search)))
+(optional gallium_accounts_systemd
+    (allow gallium_t systemd_userdbd_runtime_t list_dir)
+    (allow gallium_t systemd_userdbd_runtime_t (lnk_file (getattr read)))
+    (allow gallium_t systemd_userdbd_runtime_t (sock_file (getattr write)))
+    (allow gallium_t systemd_userdbd_t (unix_stream_socket (connectto))))
+(optional gallium_resolved
+    (allow gallium_t systemd_resolved_var_run_t (dir (getattr search)))
+    (allow gallium_t systemd_resolved_var_run_t (lnk_file (getattr read)))
+    (allow gallium_t systemd_resolved_var_run_t read_file)
+    (allow gallium_t systemd_resolved_var_run_t (sock_file (getattr write)))
+    (allow gallium_t systemd_resolved_t (unix_stream_socket (connectto))))
+(optional gallium_avahi
+    (allow gallium_t avahi_var_run_t (dir (getattr search)))
+    (allow gallium_t avahi_var_run_t (sock_file (getattr write)))
+    (allow gallium_t avahi_t (unix_stream_socket (connectto))))
+(allow gallium_t self (tcp_socket (create connect getattr getopt setopt read write ioctl shutdown)))
+(allow gallium_t self (udp_socket (create connect getattr getopt setopt read write ioctl shutdown)))
+(allow gallium_t self (netlink_route_socket (create bind getattr getopt setopt read write nlmsg_read)))
+(allow gallium_t port_type (tcp_socket (name_connect)))
+
+; The title bar on GNOME asks the desktop, with dbus-send, gsettings and
+; fc-match, whether it is dark and which font to use. Programs in /usr/bin
+; run as the app, with these same rules; shells, sudo and the like do not
+; run. The user's settings of other programs (~/.config) are not read, so
+; the title bar's buttons are where they are by default.
+(allow gallium_t bin_t (file (execute execute_no_trans map)))
+(allow gallium_t etc_t (file (map)))
+(dontaudit gallium_t config_home_t (file (getattr open read write)))
+(dontaudit gallium_t config_home_t (dir (open read)))
+
+; Mesa's cache lies with those of other programs: drawing goes without.
+(dontaudit gallium_t cache_home_t (dir (write)))
+(dontaudit gallium_t cache_home_t (file (getattr open read write)))
+
+; A multisig's setup file, saved to a drive or read from one. SELinux cannot
+; tell files on a drive apart: the app may read all of them, key files too
+; (sealed with their password).
+(typeattribute gallium_drive)
+(typeattributeset gallium_drive (dosfs_t fusefs_t removable_t unlabeled_t))
+(allow gallium_program mnt_t list_dir)
+(allow gallium_t gallium_drive list_dir)
+(allow gallium_t gallium_drive (dir (write add_name)))
+(allow gallium_t gallium_drive (file (create getattr open read write append)))
+
+; ---- The signer ----
+
+(allow gallium_signer_t config_home_t (dir (write add_name)))
+(allow gallium_signer_t gallium_config_t (dir (getattr search open read write add_name)))
+(allow gallium_signer_t gallium_wallet_t change_dir)
+(allow gallium_signer_t gallium_wallet_t change_file)
+; Either program may be the first to make the folders.
+(allow gallium_signer_t gallium_config_t (dir (create)))
+(allow gallium_t gallium_wallet_t (dir (create getattr)))
+
+; Key files on drives.
+(allow gallium_signer_t gallium_drive change_dir)
+(allow gallium_signer_t gallium_drive change_file)
+
+; Hardware wallets (which ones: the udev rules), cameras and card readers;
+; what the system says of the devices plugged in.
+(allow gallium_signer_t usb_device_t use_device)
+(allow gallium_signer_t v4l_device_t use_device)
+(allow gallium_signer_t udev_var_run_t list_dir)
+(allow gallium_signer_t udev_var_run_t read_file)
+(allow gallium_signer_t self (netlink_kobject_uevent_socket (create bind getattr getopt setopt read write ioctl)))
+(allow gallium_signer_t pcscd_var_run_t (dir (getattr search)))
+(allow gallium_signer_t pcscd_var_run_t (sock_file (getattr write)))
+(allow gallium_signer_t pcscd_t (unix_stream_socket (connectto)))
+
+; ---- The Bluetooth program ----
+
+; The system's D-Bus, and on it the Bluetooth service, which asks back
+; before it pairs a device.
+(allow gallium_bluetooth_t system_dbusd_var_run_t (dir (getattr search)))
+(allow gallium_bluetooth_t system_dbusd_var_run_t (sock_file (getattr write)))
+(allow gallium_bluetooth_t system_dbusd_t (unix_stream_socket (connectto)))
+(allow gallium_bluetooth_t system_dbusd_t (dbus (send_msg)))
+(optional gallium_bluez
+    (allow gallium_bluetooth_t bluetooth_t (dbus (send_msg)))
+    (allow bluetooth_t gallium_bluetooth_t (dbus (send_msg))))

@@ -1,0 +1,18 @@
+[package]
+name = "gallium-hw-qr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Air-gapped hardware wallets over QR codes (BC-UR): account exports, PSBTs both ways, per-device instructions."
+
+[dependencies]
+gallium-core.workspace = true
+bitcoin.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+ur.workspace = true
+minicbor.workspace = true
+
+[lints]
+workspace = true

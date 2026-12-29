@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Name and icon of the Bluetooth window; Gallium starts this program itself,
+# so it is not in the menu.
+Type=Application
+Name=Gallium Bluetooth
+Exec=gallium-bluetooth
+Icon=org.gallium.wallet.bluetooth
+Terminal=false
+NoDisplay=true
+StartupWMClass=org.gallium.wallet.bluetooth

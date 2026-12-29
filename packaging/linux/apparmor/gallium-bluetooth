@@ -1,0 +1,41 @@
+# The program that uses Bluetooth, for the signer: it reaches the system's
+# Bluetooth service and draws its window. No network, no wallet files, no
+# other files of the user's, no USB devices; starts nothing.
+# Changes of your own go into
+# /etc/apparmor.d/local/gallium-bluetooth.
+abi <abi/3.0>,
+include <tunables/global>
+
+profile gallium-bluetooth /usr/bin/gallium-bluetooth {
+  include <abstractions/base>
+  include <abstractions/X>
+  include <abstractions/wayland>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/mesa>
+  include <abstractions/dri-common>
+  include <abstractions/dri-enumerate>
+  # Which graphics drivers there are.
+  /{etc,usr/share}/glvnd/egl_vendor.d/{,*.json} r,
+  /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
+
+  /usr/bin/gallium-bluetooth mr,
+  signal (receive) peer=gallium,
+  /etc/passwd r,
+  /etc/nsswitch.conf r,
+
+  # BlueZ, the system's Bluetooth service, and nothing else on the system's
+  # bus. Where the kernel cannot filter D-Bus messages, reaching the bus is
+  # reaching all of it.
+  include <abstractions/dbus-strict>
+  dbus send bus=system peer=(name=org.bluez),
+  dbus (send, receive) bus=system path=/org/bluez{,/**},
+  dbus receive bus=system path=/ interface=org.freedesktop.DBus.ObjectManager,
+  # What it asks before a device is paired.
+  dbus (send, receive) bus=system path=/org/gallium/agent,
+
+  # Whether this policy is on, for the self-check.
+  @{PROC}/@{pid}/attr/{,apparmor/}current r,
+
+  include if exists <local/gallium-bluetooth>
+}

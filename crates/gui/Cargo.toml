@@ -1,0 +1,65 @@
+[package]
+name = "gallium-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "gallium"
+path = "src/main.rs"
+
+[dependencies]
+gallium-core.workspace = true
+gallium-chain.workspace = true
+gallium-pipe.workspace = true
+gallium-harden.workspace = true
+zeroize.workspace = true
+bitcoin.workspace = true
+qrcode.workspace = true
+slint.workspace = true
+arboard = { version = "3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+png = { version = "0.18", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSObject", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWindow"] }
+
+[target.'cfg(windows)'.dependencies]
+slint = { workspace = true, features = ["unstable-winit-030"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+windows-registry = "0.6"
+
+[features]
+# `--demo` (a simulated chain) and `--ledger-emulator PORT`: for
+# development (`make demo`, `make macos DEMO=1`), never in release builds.
+demo = []
+# Headless rendering of every window to PNG (`--screenshot DIR`), for
+# checking the layout without a display.
+screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+
+[dev-dependencies]
+# Slint's own test backend: the same release as `slint`, always.
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build.workspace = true
+
+# Slint's generated code needs `allow(unsafe_code)`, which `forbid` would reject.
+[lints.rust]
+unsafe_code = "deny"
+
+# Load fontconfig at run time: the Linux build has no target pkg-config or
+# sysroot to link it from.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+slint = { workspace = true, features = ["unstable-winit-030"] }
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+gallium-wayland.workspace = true

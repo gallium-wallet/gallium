@@ -1,0 +1,19 @@
+[package]
+name = "gallium-pipe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The pipe protocol between Gallium and Gallium Signer: length-prefixed JSON over the child's stdin/stdout."
+
+# Used by the signer too: no networking crates, ever.
+[dependencies]
+gallium-core.workspace = true
+gallium-harden.workspace = true
+# Hex.
+bitcoin.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

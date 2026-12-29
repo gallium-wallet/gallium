@@ -1,0 +1,74 @@
+# The signer: keys, wallet files, hardware wallets; no network, starts
+# nothing, writes only its own folders and key files on drives.
+# Changes of your own go into
+# /etc/apparmor.d/local/gallium-signer.
+abi <abi/3.0>,
+include <tunables/global>
+
+profile gallium-signer /usr/bin/gallium-signer {
+  include <abstractions/base>
+  include <abstractions/X>
+  include <abstractions/wayland>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/mesa>
+  include <abstractions/dri-common>
+  include <abstractions/dri-enumerate>
+  # Which graphics drivers there are.
+  /{etc,usr/share}/glvnd/egl_vendor.d/{,*.json} r,
+  /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
+
+  /usr/bin/gallium-signer mr,
+  signal (receive) peer=gallium,
+  /etc/passwd r,
+  /etc/nsswitch.conf r,
+
+  owner @{HOME}/.config/Gallium/ rw,
+  owner @{HOME}/.config/Gallium/{keys,signer,wallets}/ rw,
+  owner @{HOME}/.config/Gallium/{keys,signer,wallets}/** rw,
+
+  # Key files on drives.
+  /{media,mnt,run/media}/ r,
+  /{media,mnt,run/media}/*/ r,
+  /{media,run/media}/*/*/ r,
+  /cdrom/ r, # where /media/cdrom leads
+  owner "/{media,mnt,run/media}/{*,*/*}/Gallium Keys/" rw,
+  owner "/{media,mnt,run/media}/{*,*/*}/Gallium Keys/*" rw,
+
+  # Hardware wallets (which ones: the udev rules) and card readers; what
+  # the system says of the devices plugged in.
+  /dev/hidraw* rw,
+  /dev/bus/usb/ r,
+  /dev/bus/usb/** rw,
+  @{run}/udev/data/* r,
+  @{sys}/bus/{,hid/,usb/}{,devices/} r,
+  @{sys}/class/{,hidraw/} r,
+  @{sys}/devices/** r,
+  @{run}/pcscd/pcscd.comm rw,
+
+  # The camera, for a device's QR codes.
+  /dev/video* rw,
+  @{sys}/class/video4linux/ r,
+  network netlink raw,
+
+  # The desktop: light or dark, screen readers. Where the
+  # kernel cannot filter D-Bus messages, reaching the bus is reaching all
+  # of it.
+  include <abstractions/dbus-session-strict>
+  include <abstractions/dbus-accessibility>
+  owner /tmp/dbus-* rw,
+  owner @{run}/user/*/at-spi/bus* rw,
+  dbus send bus=session path=/org/a11y/bus peer=(name=org.a11y.Bus),
+  dbus send bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Settings,
+  dbus receive bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Settings,
+  dbus send bus=session path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.DBus.Properties
+       member={Get,GetAll},
+
+  # Whether this policy is on, for the settings.
+  @{PROC}/@{pid}/attr/{,apparmor/}current r,
+
+  include if exists <local/gallium-signer>
+}

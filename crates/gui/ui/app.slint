@@ -1,0 +1,598 @@
+// Bundled so addresses and amounts look the same on every platform.
+import "fonts/DejaVuSansMono.ttf";
+import "fonts/DejaVuSansMono-Bold.ttf";
+import { Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WalletTab } from "types.slint";
+import { WalletChooser, WalletFileRow } from "dialogs.slint";
+import { AppMenus, WalletUi } from "bridge.slint";
+import { Badge, LockIcon, Muted, Press } from "widgets.slint";
+import { HistoryTab } from "history.slint";
+import { SendTab } from "send.slint";
+import { ReceiveTab } from "receive.slint";
+import { AddressesTab } from "addresses.slint";
+import { CoinsTab } from "coins.slint";
+import { CompartmentsTab } from "compartments.slint";
+
+export { AppMenus, MenuEntry, WalletUi }
+export { SettingsDialog, ServerRow, SwitchRow } from "settings.slint";
+export { SigningTestDialog, TestRow, CosignDialog, AddressTxDialog, TxDialog, BumpDialog, ReviewDialog, MessageDialog, WalletInfoDialog, ImportKeysDialog, WatchDialog, AboutDialog, ShortcutsDialog, AlertsDialog, AlertRow, CertDialog, CertsDialog, CertRow, CertViewDialog, CertDetail, NewWalletDialog, WalletFileRow } from "dialogs.slint";
+export { FoundAccount, MsKey, WalletWizard } from "wizards.slint";
+
+// Three bars: the app menu, at the right end of the tab bar.
+component MenuButton inherits Rectangle {
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.line : (ta.has-hover ? Theme.card : transparent);
+    accessible-role: button;
+    accessible-label: "Menu";
+    accessible-action-default => { root.clicked(); }
+    Press {
+        pressed => { root.clicked(); }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    for i in 3: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2 - 6px + i * 5px;
+        width: 16px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.text;
+    }
+}
+
+component WalletTabButton inherits Rectangle {
+    in property <WalletTab> tab;
+    in property <bool> active;
+    callback clicked();
+    callback close();
+    width: 220px;
+    height: 30px;
+    border-radius: 4px;
+    background: root.active ? Theme.card : (ta.has-hover ? Theme.header : transparent);
+    border-width: root.active ? 1px : 0px;
+    border-color: Theme.line;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // For the keyboard and screen readers the tab ends before its ×: two
+    // controls side by side.
+    Rectangle {
+        x: 0;
+        width: parent.width - 28px;
+        accessible-role: AccessibleRole.tab;
+        accessible-label: root.tab.name + (root.tab.demo ? ", demo" : "") + (root.tab.lock != "" ? ", encrypted" : "")
+            + (root.tab.network != "Mainnet" ? ", " + root.tab.network : "");
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        accessible-action-default => { root.clicked(); }
+        Press {
+            pressed => { root.clicked(); }
+        }
+    }
+    HorizontalLayout {
+        padding-left: Theme.s3;
+        padding-right: Theme.s2;
+        spacing: Theme.s2;
+        if root.tab.demo: VerticalLayout {
+            alignment: center;
+            Badge {
+                text: "DEMO";
+                tint: Theme.demo;
+            }
+        }
+        if root.tab.lock != "": VerticalLayout {
+            alignment: center;
+            LockIcon { }
+        }
+        Text {
+            accessible-role: none;
+            text: root.tab.name;
+            vertical-alignment: center;
+            font-weight: root.active ? 600 : 400;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.tab.network != "Mainnet": Text {
+            accessible-role: none;
+            text: root.tab.network;
+            vertical-alignment: center;
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        Rectangle {
+            width: 18px;
+            border-radius: 9px;
+            background: close-ta.has-hover ? Theme.line : transparent;
+            accessible-role: button;
+            accessible-label: "Close " + root.tab.name;
+            accessible-action-default => { root.close(); }
+            Press {
+                radius: 9px;
+                pressed => { root.close(); }
+            }
+            Text {
+                accessible-role: none;
+                text: "×";
+                color: Theme.muted;
+            }
+            close-ta := TouchArea {
+                clicked => { root.close(); }
+            }
+        }
+    }
+}
+
+// One entry of the History / Send / Receive … strip. Fixed width, so the
+// strip never moves when the page content changes.
+component ViewTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    width: 128px;
+    height: 34px;
+    background: root.active ? Theme.card : (ta.has-hover ? Theme.header : transparent);
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        pressed => { root.clicked(); }
+    }
+    Text {
+        accessible-role: none;
+        text: root.text;
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Theme.text : Theme.muted;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.active ? Palette.accent-background : transparent;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Gallium";
+    icon: @image-url("../../../assets/icon-window.png");
+    preferred-width: 1240px;
+    preferred-height: 780px;
+    min-width: 960px;
+    min-height: 560px;
+
+    in property <[WalletTab]> wallets;
+    in property <int> active: 0;
+    in property <string> balance;
+    in property <string> balance-extra;
+    in property <string> connection;
+    in property <bool> connected: true;
+    in property <string> signer-text;
+    in property <bool> signer-ok;
+    in property <bool> demo;
+    // Started with --demo: demo wallets can be made.
+    in property <bool> demo-mode;
+    in property <int> alerts;
+    // The start screen (no wallet open): the wallet files.
+    in property <[WalletFileRow]> files;
+    in-out property <int> file-selected: -1;
+    in property <string> files-folder;
+    in property <bool> files-busy;
+    in property <string> files-message;
+    // "+" opens a start tab (the same screen) next to the wallet tabs;
+    // opening a wallet from it turns it into that wallet's tab.
+    in property <bool> start-tab;
+    in property <bool> start-active;
+    callback open-file();
+    // The selected start-screen wallet: renamed, deleted.
+    callback rename-file(string);
+    callback delete-file();
+    callback select-start();
+    callback close-start();
+    callback select-wallet(int);
+    callback close-wallet(int);
+    callback menu(string);
+
+    // Keep the active wallet tab scrolled into view.
+    changed active => {
+        root.scroll-to(root.active);
+    }
+    changed start-active => {
+        if root.start-active {
+            root.scroll-to(root.wallets.length);
+        }
+    }
+    // Opens the app menu under its button.
+    public function show-app-menu() {
+        app-menu.show({ x: 0px, y: app-menu.height + 4px });
+    }
+    function scroll-to(i: int) {
+        let left = i * (220px + Theme.s1);
+        if left < -flick.content-x {
+            flick.content-x = -left;
+        } else if left + 220px > -flick.content-x + flick.width {
+            flick.content-x = min(0px, flick.width - left - 220px);
+        }
+    }
+
+    MenuBar {
+        Menu {
+            title: "File";
+            for e in AppMenus.files: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Settings…";
+                role: preferences;
+                activated => { root.menu("settings"); }
+            }
+            MenuItem {
+                title: "Quit";
+                role: quit;
+                activated => { root.menu("quit"); }
+            }
+        }
+        Menu {
+            title: "Wallet";
+            for e in AppMenus.wallet: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
+            }
+        }
+        Menu {
+            title: "View";
+            for e in AppMenus.view: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
+            }
+        }
+        Menu {
+            title: "Tools";
+            for e in AppMenus.tools: MenuItem {
+                title: e.title;
+                enabled: e.enabled;
+                activated => { root.menu(e.action); }
+            }
+        }
+        Menu {
+            title: "Help";
+            MenuItem {
+                title: "Keyboard shortcuts…";
+                activated => { root.menu("shortcuts"); }
+            }
+            MenuItem {
+                title: "About Gallium";
+                role: about;
+                activated => { root.menu("about"); }
+            }
+        }
+    }
+
+    VerticalLayout {
+        // Open wallets: scrollable, with "+" always visible on the right.
+        Rectangle {
+            height: 42px;
+            background: Theme.header;
+            HorizontalLayout {
+                padding: Theme.s1 + 2px;
+                padding-left: Theme.s2;
+                padding-right: Theme.s2;
+                spacing: Theme.s2;
+                flick := Flickable {
+                    horizontal-stretch: 1;
+                    content-width: max(self.width, (root.wallets.length + (root.start-tab ? 1 : 0)) * (220px + Theme.s1) + 36px);
+                    content-height: self.height;
+                    HorizontalLayout {
+                        spacing: Theme.s1;
+                        alignment: start;
+                        for w[i] in root.wallets: WalletTabButton {
+                            tab: w;
+                            active: i == root.active && !root.start-active;
+                            clicked => { root.select-wallet(i); }
+                            close => { root.close-wallet(i); }
+                        }
+                        if root.start-tab: WalletTabButton {
+                            tab: { name: "Wallets", network: "Mainnet", demo: false, lock: "" };
+                            active: root.start-active;
+                            clicked => { root.select-start(); }
+                            close => { root.close-start(); }
+                        }
+                        // Right after the last tab.
+                        Button {
+                            text: "+";
+                            accessible-label: "Open or make a wallet";
+                            width: 36px;
+                            clicked => { root.menu("open"); }
+                        }
+                    }
+                }
+                // The app menu.
+                app-menu := ContextMenuArea {
+                    width: 30px;
+                    // The same lists as the menu bar (`AppMenus`); the
+                    // menu bar's File menu is part of Wallet here.
+                    Menu {
+                        Menu {
+                            title: "Wallet";
+                            for e in AppMenus.files: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
+                            }
+                            MenuSeparator { }
+                            for e in AppMenus.wallet: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
+                            }
+                        }
+                        Menu {
+                            title: "View";
+                            for e in AppMenus.view: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
+                            }
+                        }
+                        Menu {
+                            title: "Tools";
+                            for e in AppMenus.tools: MenuItem {
+                                title: e.title;
+                                enabled: e.enabled;
+                                activated => { root.menu(e.action); }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Settings…";
+                            activated => { root.menu("settings"); }
+                        }
+                        MenuItem {
+                            title: "Keyboard shortcuts…";
+                            activated => { root.menu("shortcuts"); }
+                        }
+                        MenuItem {
+                            title: "About Gallium";
+                            activated => { root.menu("about"); }
+                        }
+                        MenuItem {
+                            title: "Quit";
+                            activated => { root.menu("quit"); }
+                        }
+                    }
+                    MenuButton {
+                        clicked => { root.show-app-menu(); }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+
+        if root.wallets.length == 0 || root.start-active: HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                max-width: 820px;
+                horizontal-stretch: 1;
+                padding: Theme.s4 * 2;
+                spacing: Theme.s3;
+                // The name, with the app icon until there is a logo.
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    alignment: start;
+                    Image {
+                        source: @image-url("../../../assets/icon.svg");
+                        width: 56px;
+                        height: 56px;
+                    }
+                    Text {
+                        text: "Gallium";
+                        font-size: 36px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: "Wallets";
+                    font-size: Theme.font-title;
+                }
+                WalletChooser {
+                    wallets: root.files;
+                    selected <=> root.file-selected;
+                    folder: root.files-folder;
+                    busy: root.files-busy;
+                    message: root.files-message;
+                    open => { root.open-file(); }
+                    rename(n) => { root.rename-file(n); }
+                    delete => { root.delete-file(); }
+                    import => { root.menu("import-wallet"); }
+                    new => { root.menu("new-wallet"); }
+                }
+            }
+        }
+
+        if root.wallets.length > 0 && !root.start-active: VerticalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                height: 35px;
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    alignment: start;
+                    for name[i] in ["History", "Send", "Receive", "Addresses", "Coins", "Compartments"]: ViewTab {
+                        text: name;
+                        active: WalletUi.tab == i;
+                        clicked => { WalletUi.tab = i; }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+            }
+            // All pages stay alive (keeping scroll positions); only one is visible.
+            Rectangle {
+                vertical-stretch: 1;
+                HistoryTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 0;
+                }
+                SendTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 1;
+                }
+                ReceiveTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 2;
+                }
+                AddressesTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 3;
+                }
+                CoinsTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 4;
+                }
+                CompartmentsTab {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: WalletUi.tab == 5;
+                }
+            }
+        }
+
+        // Status bar.
+        Rectangle {
+            height: 30px;
+            background: Theme.header;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: Theme.s3;
+                padding-right: Theme.s3;
+                spacing: Theme.s3;
+                // The active wallet's: nothing while the start tab is up.
+                Text {
+                    text: root.start-active ? "" : root.balance;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.start-active ? "" : root.balance-extra;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                if root.alerts > 0 && !root.start-active: Rectangle {
+                    width: alert-text.preferred-width + 16px;
+                    border-radius: 3px;
+                    background: alert-ta.has-hover ? Theme.negative : Theme.negative.transparentize(0.15);
+                    y: (parent.height - 20px) / 2;
+                    height: 20px;
+                    accessible-role: button;
+                    accessible-label: root.alerts + " security alert" + (root.alerts == 1 ? "" : "s");
+                    accessible-live-region: polite;
+                    accessible-action-default => { root.menu("alerts"); }
+                    Press {
+                        pressed => { root.menu("alerts"); }
+                    }
+                    alert-text := Text {
+                        accessible-role: none;
+                        text: "⚠ " + root.alerts + " security alert" + (root.alerts == 1 ? "" : "s");
+                        color: white;
+                        font-weight: 700;
+                        font-size: Theme.font-small;
+                    }
+                    alert-ta := TouchArea {
+                        clicked => { root.menu("alerts"); }
+                    }
+                }
+                if root.demo: VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        accessible-role: text;
+                        accessible-label: self.text;
+                        text: "DEMO · nothing is broadcast";
+                        tint: Theme.demo;
+                    }
+                }
+                // The signer's state; click: show (or restart) the signer.
+                Rectangle {
+                    width: signer-row.preferred-width;
+                    accessible-role: button;
+                    accessible-label: root.signer-text;
+                    accessible-description: root.signer-ok ? "Shows the signer" : "The signer is not running";
+                    accessible-action-default => { root.menu("signer"); }
+                    Press {
+                        pressed => { root.menu("signer"); }
+                    }
+                    signer-row := HorizontalLayout {
+                        spacing: 4px;
+                        Text {
+                            accessible-role: none;
+                            text: "●";
+                            color: root.signer-ok ? Theme.positive : Theme.negative;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            accessible-role: none;
+                            text: root.signer-text;
+                            color: signer-ta.has-hover ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                    signer-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.menu("signer"); }
+                    }
+                }
+                Text {
+                    accessible-role: none;
+                    text: "●";
+                    color: root.connected ? Theme.positive : Theme.negative;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.connection;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

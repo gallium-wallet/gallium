@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Gallium
+Source: https://github.com/gallium-wallet/gallium
+
+Files: *
+Copyright: The Gallium authors
+License: GPL-3.0-only
+ On Debian systems the full text of the GNU General Public License
+ version 3 is in /usr/share/common-licenses/GPL-3.

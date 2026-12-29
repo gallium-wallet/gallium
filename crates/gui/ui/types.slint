@@ -1,0 +1,164 @@
+// Data passed from Rust. All amounts arrive pre-formatted.
+
+export struct WalletTab {
+    name: string,
+    network: string,
+    demo: bool,
+    // "🔒" for an encrypted wallet file, else ""
+    lock: string,
+}
+
+export struct Choice {
+    id: int,
+    name: string,
+    color: color,
+}
+
+export struct CompRow {
+    id: int,
+    name: string,
+    color: color,
+    confirmed: string,
+    unconfirmed: string,
+    frozen: string,
+    total: string,
+    coins: int,
+}
+
+export struct HistoryRow {
+    txid: string,
+    date: string,
+    status: string,
+    // 0 = unconfirmed, 1 = 1–5 confirmations, 2 = final, 3 = problem
+    state: int,
+    // Number of confirmations; "" for replaced and conflicted ones.
+    confirmations: string,
+    compartment: string,
+    color: color,
+    mixed: bool,
+    description: string,
+    // "✕" cancelled, "↩" a cancel, or "": drawn in the bundled font.
+    icon: string,
+    amount: string,
+    negative: bool,
+    balance: string,
+    // Unconfirmed and can be sped up: 1 = replace (RBF, cancel), 2 = CPFP.
+    bump: int,
+}
+
+export struct CoinRow {
+    key: string,
+    selected: bool,
+    compartment: string,
+    color: color,
+    amount: string,
+    address: string,
+    conf: string,
+    kind: string,
+    frozen: bool,
+    reused: bool,
+    label: string,
+    // No key in this wallet: watched only.
+    watched: bool,
+    // A transaction built here may spend it (see Wallet::can_build).
+    spendable: bool,
+}
+
+export struct AddrRow {
+    id: int,
+    selected: bool,
+    keychain: string,
+    path: string,
+    kind: string,
+    address: string,
+    compartment: string,
+    color: color,
+    txs: int,
+    balance: string,
+    label: string,
+    fresh: bool,
+    frozen: bool,
+    // No key in this wallet: watched only.
+    watched: bool,
+    // A transaction built here may spend from it (Wallet::can_build).
+    spendable: bool,
+    // The signer holds its single key (Wallet::can_export_key).
+    exportable: bool,
+}
+
+export struct RecvRow {
+    id: int,
+    address: string,
+    kind: string,
+    used: string,
+    label: string,
+    frozen: bool,
+}
+
+export struct AddrGroup {
+    text: string,
+    strong: bool,
+}
+
+// One line of an address shown in groups (hardware-wallet style).
+export struct AddrLine {
+    // The line as one text, for screen readers.
+    text: string,
+    groups: [AddrGroup],
+}
+
+export struct FlowCard {
+    tag: string,
+    // The whole address in groups (none for the fee).
+    lines: [AddrLine],
+    // The address's label, or the fee's rate and size.
+    note: string,
+    // Text lines the tallest card of this flow needs under its tag: the
+    // same in every card, as all are drawn equally tall.
+    rows: int,
+    // The bare address for its QR code ("" for the fee).
+    qr-text: string,
+    qr: image,
+    // The wallet's address id (shown on the signer when clicked), -1 if
+    // not the wallet's.
+    addr: int,
+    amount: string,
+    color: color,
+    // The ribbon: its thickness and where it joins the centre bar,
+    // relative to the bar's middle (px).
+    band: float,
+    offset: float,
+}
+
+// A chart axis label at `pos` (0..1 along the axis).
+export struct ChartTick {
+    pos: float,
+    label: string,
+}
+
+// One chart column for hovering: position (0..1, y from the top) and tip.
+export struct ChartPoint {
+    x: float,
+    y: float,
+    tip: string,
+}
+
+export struct Field {
+    key: string,
+    value: string,
+}
+
+// One signer of a multisig spend, in the review dialog: `state` 0
+// waiting, 1 next, 2 done, 3 done elsewhere (Copy / Paste PSBT).
+export struct SignStep {
+    label: string,
+    state: int,
+}
+
+// A keychain in the Information window: its name, what identifies it
+// (origin, key, address or descriptor: selectable), and a note.
+export struct KeychainInfo {
+    name: string,
+    origin: string,
+    detail: string,
+}

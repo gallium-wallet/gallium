@@ -160,7 +160,9 @@ Commons Clause: read, never copied):
 - **Real device**: the author has ordered a Mk5; the Q would have the
   simulator only.
 
-Open, for the author: USB, microSD or QR codes first.
+All ways are to be built: USB, microSD, QR codes (the Q) and NFC. Built and
+tested against the simulator before the Mk5 arrives; not released as working
+until the author has received and spent with it (agreed 2026-12-29).
 
 ## Keycard and Keycard Shell (agreed 2026-12-29)
 
@@ -185,4 +187,6 @@ from their source (`keycard-tech/status-keycard` fec96eb, Apache-2.0;
   no whole device to talk to.
 - **Real device**: the author has ordered a Shell with two cards.
 
-Open, for the author: the card or the Shell first.
+Both are to be built: the card against jCardSim, the Shell with tests only
+until it arrives; not released as working until the author has received and
+spent with each (agreed 2026-12-29).

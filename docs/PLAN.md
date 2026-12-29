@@ -141,3 +141,48 @@ Steps:
 4. Instructions on the website: why to have it, how to see that it is on,
    and that the recommended way is to make the package (`make linux-deb`,
    `make linux-rpm`) and install it, which sets the policy up. Done: the website has the commands for both.
+
+## Coldcard (agreed 2026-12-29)
+
+The Coldcard Q and Mk5 as hardware wallets. What is known, from Coinkite's
+source (`Coldcard/firmware` 8ba875b, `ckcc-protocol` 650c54b; MIT with
+Commons Clause: read, never copied):
+
+- **Ways to reach them**: both have USB (its own protocol, encrypted),
+  microSD and NFC. Only the Q scans QR codes; its large ones are BBQr,
+  which Gallium does not read or write (it has UR codes only).
+- **Taproot**: the normal firmware refuses to spend it ("Install EDGE
+  firmware to spend taproot").
+- **Emulator**: Coinkite's own simulator, one program for both
+  (`unix/simulator.py`, `--mk5` or `--q1`, also `--headless`). It takes the
+  USB protocol over a Unix socket, has folders for the microSD card, and the
+  Q's scanner reads from a file or the clipboard. Not run here yet.
+- **Real device**: the author has ordered a Mk5; the Q would have the
+  simulator only.
+
+Open, for the author: USB, microSD or QR codes first.
+
+## Keycard and Keycard Shell (agreed 2026-12-29)
+
+Two products. **Keycard** is a smart card with the keys, no screen, used
+with a card reader. **Keycard Shell** is a device with a screen, keypad and
+camera that signs with a Keycard put into it, over QR codes. What is known,
+from their source (`keycard-tech/status-keycard` fec96eb, Apache-2.0;
+`keycard-shell` b7c6f25, MIT):
+
+- **Keycard**: signs a hash it is given and shows nothing, so the signer's
+  review is the only one, as with a TAPSIGNER. An encrypted channel and a
+  PIN. Paths up to 10 steps. Taproot signatures in applet version 4.
+- **Shell**: UR codes, as Passport: `crypto-account` out, `crypto-psbt` in.
+  Taproot needs a Keycard of version 4; a multisig has at most 6 keys. It
+  also has USB.
+- **Emulator for the card**: the applet runs in jCardSim, a Java Card
+  simulator, in their own tests (`im.status.keycard.test.target=simulator`).
+  It runs inside the Java test program, so a small bridge to a socket is
+  needed. Their tests leave Taproot signing out on it. Not run here yet.
+- **Emulator for the Shell**: none found (2026-12-29). Its `tests/` folder
+  runs parts of the firmware on a computer, with made-up hardware; there is
+  no whole device to talk to.
+- **Real device**: the author has ordered a Shell with two cards.
+
+Open, for the author: the card or the Shell first.

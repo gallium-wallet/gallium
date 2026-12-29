@@ -830,6 +830,8 @@ pub struct App {
     tx_drives: Vec<std::path::PathBuf>,
     /// A loaded signed transaction that is not this wallet's.
     cosign_tx: Option<(bitcoin::Transaction, Sending)>,
+    /// The transaction files offered in "Load transaction".
+    cosign_files: Vec<std::path::PathBuf>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
     /// Transactions of one address (double-click in Addresses).
@@ -1051,6 +1053,7 @@ pub fn start(
             review: None,
             cosign: None,
             cosign_tx: None,
+            cosign_files: Vec::new(),
             bump: None,
             tx_dialogs: Vec::new(),
             addr_txs: None,
@@ -3804,6 +3807,9 @@ impl App {
             return;
         }
         let d = CosignDialog::new().expect("dialog");
+        d.on_load(with_app!(self.me, |a| a.cosign_load()));
+        d.on_pick(with_app!(self.me, |a, i: i32| a.cosign_pick(i)));
+        d.on_changed_text(with_app!(self.me, |a| a.cosign_reset()));
         d.on_review(with_app!(self.me, |a| a.cosign_review()));
         d.on_broadcast(with_app!(self.me, |a| a.cosign_broadcast(false)));
         d.on_broadcast_other(with_app!(self.me, |a| a.cosign_broadcast(true)));
@@ -3816,15 +3822,74 @@ impl App {
         self.cosign = Some(d);
     }
 
+    /// The text is another than was reviewed: nothing of that is left to
+    /// broadcast.
+    fn cosign_reset(&mut self) {
+        self.cosign_tx = None;
+        if let Some(d) = &self.cosign {
+            d.set_error("".into());
+            d.set_can_broadcast(false);
+            d.set_failed(false);
+            d.set_other_server("".into());
+        }
+    }
+
+    /// Looks for transaction files at the top of the drives: the only one's
+    /// text goes in the box, of several one is chosen.
+    fn cosign_load(&mut self) {
+        let Some(d) = self.cosign.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let drives = setupfiles::drives();
+        let (found, unreadable) = txfiles::list(&drives);
+        let (names, paths): (Vec<String>, Vec<_>) = found.into_iter().unzip();
+        self.cosign_files = paths;
+        d.set_files(vm(Vec::new()));
+        d.set_file(0);
+        self.cosign_reset();
+        match names.len() {
+            0 => d.set_error(if drives.is_empty() {
+                "No drive found: plug in the memory card or USB stick with the file.".into()
+            } else if unreadable {
+                "This computer does not let Gallium look at a drive: allow it in the system's privacy settings, or paste the transaction.".into()
+            } else {
+                "No transaction found. Its file ends in .psbt, .txn or .tx and must be at the top of the drive, not in a folder.".into()
+            }),
+            1 => self.cosign_pick(1),
+            n => {
+                let mut list: Vec<SharedString> = vec![format!("Choose one of {n} files…").into()];
+                list.extend(names.into_iter().map(SharedString::from));
+                d.set_files(vm(list));
+            }
+        }
+    }
+
+    /// Puts file `i` (from 1) of those found in the text box.
+    fn cosign_pick(&mut self, i: i32) {
+        let Some(path) = usize::try_from(i - 1)
+            .ok()
+            .and_then(|i| self.cosign_files.get(i))
+        else {
+            return;
+        };
+        let text = txfiles::text(path);
+        self.cosign_reset();
+        let Some(d) = &self.cosign else { return };
+        match text {
+            Some(t) => d.set_psbt(t.into()),
+            None => {
+                d.set_psbt("".into());
+                d.set_error("That file cannot be read any more: is its drive still there?".into());
+            }
+        }
+    }
+
     fn cosign_review(&mut self) {
         let Some(d) = self.cosign.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
         let text: String = d.get_psbt().split_whitespace().collect();
-        self.cosign_tx = None;
-        d.set_can_broadcast(false);
-        d.set_failed(false);
-        d.set_other_server("".into());
+        self.cosign_reset();
         let psbt = match gallium_core::device::parse_tx_text(&text) {
             Ok(p) => p,
             Err(e) => return d.set_error(e.into()),
@@ -3938,9 +4003,8 @@ impl App {
         })
     }
 
-    /// A signed PSBT from the clipboard (another device or wallet).
     /// The review's PSBT to a drive and back, for a device or another
-    /// wallet that signs from files.
+    /// wallet that signs from files; once signed, the transaction.
     fn open_tx_file(&mut self) {
         if self.review.is_none() {
             return;
@@ -3954,7 +4018,8 @@ impl App {
             self.tx_file = Some(d);
         }
         self.tx_file_drives();
-        if let Some(d) = &self.tx_file {
+        if let (Some(d), Some(r)) = (&self.tx_file, &self.review) {
+            d.set_signed(r.signed.is_some());
             let _ = d.show();
         }
     }
@@ -3984,9 +4049,13 @@ impl App {
         let Some(dir) = self.tx_drives.get(d.get_drive().max(0) as usize) else {
             return;
         };
-        let saved = txfiles::save(dir, &r.psbt);
+        let saved = match &r.signed {
+            Some(tx) => txfiles::save_signed(dir, tx),
+            None => txfiles::save(dir, &r.psbt),
+        };
         d.set_ok(saved.is_ok());
         d.set_message(match &saved {
+            Ok(name) if r.signed.is_some() => format!("Saved {name}. Saving does not send it.").into(),
             Ok(name) => format!("Saved {name}. Eject the drive, sign the file on the device, then bring the drive back and read the signed file here.").into(),
             Err(e) => format!("Not saved: {e}").into(),
         });
@@ -4030,6 +4099,7 @@ impl App {
         }
     }
 
+    /// A signed PSBT from the clipboard (another device or wallet).
     fn review_paste(&mut self) {
         let text = self
             .clipboard
@@ -4108,6 +4178,8 @@ impl App {
                 r.dialog.set_error("".into());
                 r.dialog.set_progress("".into());
                 r.dialog.set_signed(true);
+                // It was about the PSBT.
+                self.close_tx_file();
             }
             Err(e) => r.dialog.set_error(format!("Signing failed: {e}").into()),
         }
@@ -9211,6 +9283,28 @@ impl App {
             d.set_drives(vm(vec!["COLDCARD".into()]));
             d.set_ok(true);
             d.set_message("Saved gallium-1a2b3c4d.psbt. Eject the drive, sign the file on the device, then bring the drive back and read the signed file here.".into());
+        }
+    }
+
+    /// The same, for a signed one.
+    pub fn shot_tx_file_signed(&mut self) {
+        if let Some(d) = &self.tx_file {
+            d.set_signed(true);
+            d.set_message("Saved gallium-1a2b3c4d.txn. Saving does not send it.".into());
+        }
+    }
+
+    /// Loading a transaction, one of two files picked.
+    pub fn shot_load(&mut self) {
+        self.open_cosign();
+        if let (Some(d), Some(r)) = (&self.cosign, &self.review) {
+            d.set_files(vm(vec![
+                "Choose one of 2 files…".into(),
+                "gallium-1a2b3c4d.psbt (CARD)".into(),
+                "gallium-1a2b3c4d.txn (CARD)".into(),
+            ]));
+            d.set_file(1);
+            d.set_psbt(r.psbt.to_string().into());
         }
     }
 

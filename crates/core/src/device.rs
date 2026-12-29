@@ -1103,14 +1103,29 @@ pub fn parse_tx_bytes(bytes: &[u8]) -> Result<Psbt, String> {
     Ok(psbt)
 }
 
-/// A transaction as a file holds it: a PSBT as bytes, or any of what
-/// [`parse_tx_text`] takes as text.
+/// A transaction as a file holds it: a PSBT or a transaction as bytes, or
+/// any of what [`parse_tx_text`] takes as text.
 pub fn parse_tx_file(bytes: &[u8]) -> Result<Psbt, String> {
+    tx_file_text(bytes).and_then(|t| parse_tx_text(&t))
+}
+
+/// The transaction in a file as text that [`parse_tx_text`] takes: the
+/// file's own without its line breaks, or its bytes as base64 (a PSBT) or
+/// hex (a transaction).
+pub fn tx_file_text(bytes: &[u8]) -> Result<String, String> {
     if bytes.starts_with(b"psbt\xff") {
-        return Psbt::deserialize(bytes).map_err(|e| format!("PSBT: {e}"));
+        return Ok(parse_tx_bytes(bytes)?.to_string());
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| "Not a PSBT or a transaction.")?;
-    parse_tx_text(&text.split_whitespace().collect::<String>())
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let text: String = text.split_whitespace().collect();
+        if parse_tx_text(&text).is_ok() {
+            return Ok(text);
+        }
+    }
+    match bitcoin::consensus::deserialize::<Transaction>(bytes) {
+        Ok(tx) => Ok(bitcoin::consensus::encode::serialize_hex(&tx)),
+        Err(_) => Err("Not a PSBT or a transaction.".into()),
+    }
 }
 
 /// What [`merge`] did.

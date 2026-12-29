@@ -433,8 +433,10 @@ fn dialog_controls_have_names() {
     dialog!(TxDialog, |_| ());
     dialog!(BumpDialog, |_| ());
     dialog!(ReviewDialog, |_| ());
-    dialog!(CosignDialog, |_| ());
+    dialog!(CosignDialog, |w| w
+        .set_files(names(&["Choose one of 2 files…"])));
     dialog!(TxFileDialog, |w| w.set_drives(names(&["CARD"])));
+    dialog!(TxFileDialog, |w| w.set_signed(true));
     dialog!(MessageDialog, |_| ());
     dialog!(SigningTestDialog, |w| w
         .set_rows(vm(vec![Default::default()])));

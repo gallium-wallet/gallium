@@ -42,7 +42,7 @@ Known security issues: 10 open (4 high, 4 medium, 2 low), each with its source i
 
 | Device | Connection | Run on a real device | Emulator suite |
 |---|---|---|---|
-| Foundation Passport | Animated QR codes both ways, read with the computer's camera | yes (2026-12-28) | — |
+| Foundation Passport | Animated QR codes both ways, read with the computer's camera | yes (2026-12-29) | — |
 | Keycard Shell | Animated QR codes both ways, read with the computer's camera | not yet | yes |
 | BitBox02 | USB | yes (2026-12-28) | yes |
 | Trezor Model One | USB | yes (2026-12-28) | yes |

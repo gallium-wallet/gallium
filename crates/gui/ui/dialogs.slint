@@ -506,6 +506,10 @@ export component ReviewDialog inherits Dialog {
                 text: "Copy raw signed transaction";
                 clicked => { root.copy-signed(); }
             }
+            if root.signed: Button {
+                text: "Save to a drive…";
+                clicked => { root.files(); }
+            }
             if !root.signed: Button {
                 text: "Copy raw hex";
                 clicked => { root.copy-raw(); }
@@ -553,9 +557,11 @@ export component ReviewDialog inherits Dialog {
     }
 }
 
-// The review's PSBT saved to a drive, and its signed files read back.
+// The review's PSBT saved to a drive, and its signed files read back; or,
+// once it is signed, the transaction saved.
 export component TxFileDialog inherits Dialog {
-    title: "Sign with a memory card or USB stick";
+    title: root.signed ? "Save to a memory card or USB stick" : "Sign with a memory card or USB stick";
+    in property <bool> signed;
     preferred-width: 620px;
     in property <[string]> drives;
     in-out property <int> drive: 0;
@@ -570,8 +576,8 @@ export component TxFileDialog inherits Dialog {
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
-        SectionTitle { text: "1. Save the transaction"; }
-        Muted { text: "For a hardware wallet that signs files (Coldcard, Passport), or another wallet program. No file is replaced or deleted. The file shows what you pay and to whom, but nobody can spend with it."; }
+        SectionTitle { text: root.signed ? "Save the signed transaction" : "1. Save the transaction"; }
+        Muted { text: root.signed ? "To send it later, or from another computer: Tools, Load transaction reads the file. No file is replaced or deleted. Whoever has the file can send this payment, but not change it." : "For a hardware wallet that signs files (Coldcard, Passport), or another wallet program. No file is replaced or deleted. The file shows what you pay and to whom, but nobody can spend with it."; }
         HorizontalLayout {
             alignment: start;
             spacing: Theme.s2;
@@ -586,7 +592,7 @@ export component TxFileDialog inherits Dialog {
                 vertical-alignment: center;
             }
             Button {
-                text: "Save PSBT";
+                text: root.signed ? "Save" : "Save PSBT";
                 primary: root.drives.length > 0;
                 enabled: root.drives.length > 0;
                 clicked => { root.save(); }
@@ -597,9 +603,9 @@ export component TxFileDialog inherits Dialog {
             }
         }
         Rectangle { height: Theme.s2; }
-        SectionTitle { text: "2. Sign it there, then read it back"; }
-        Muted { text: "With the drive plugged in again, Gallium finds the signed file by itself, on any drive and whatever its name, and checks every signature."; }
-        HorizontalLayout {
+        if !root.signed: SectionTitle { text: "2. Sign it there, then read it back"; }
+        if !root.signed: Muted { text: "With the drive plugged in again, Gallium finds the signed file by itself, on any drive and whatever its name, and checks every signature."; }
+        if !root.signed: HorizontalLayout {
             alignment: start;
             Button {
                 text: "Read signed file";
@@ -635,6 +641,14 @@ export component CosignDialog inherits Dialog {
     // Sending it failed: again, or through this other server ("" none).
     in property <bool> failed;
     in property <string> other-server;
+    // Transaction files found on the drives, when there are several; the
+    // first entry asks to choose.
+    in property <[string]> files;
+    in-out property <int> file: 0;
+    callback load();
+    callback pick(int);
+    // The text is no longer what was reviewed.
+    callback changed-text();
     callback broadcast-other();
     callback review();
     callback broadcast();
@@ -645,7 +659,7 @@ export component CosignDialog inherits Dialog {
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
-        SectionTitle { text: "Paste a transaction"; }
+        SectionTitle { text: "Paste a transaction, or load its file"; }
         Muted { text: "A PSBT (base64 or hex), unsigned, partly signed (a cosigner's) or fully signed, or a raw transaction (hex). Gallium shows where every coin goes; then it can sign what is missing, or broadcast it once it is complete."; }
         TextEdit {
             accessible-label: "Transaction";
@@ -653,6 +667,18 @@ export component CosignDialog inherits Dialog {
             text <=> root.psbt;
             wrap: char-wrap;
             font-family: Theme.mono;
+            edited(t) => { root.changed-text(); }
+        }
+        if root.files.length > 0: HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "File"; }
+            ComboBox {
+                accessible-label: "File";
+                horizontal-stretch: 1;
+                model: root.files;
+                current-index <=> root.file;
+                selected(name) => { root.pick(root.file); }
+            }
         }
         if root.error != "": Text {
             accessible-live-region: polite;
@@ -662,6 +688,10 @@ export component CosignDialog inherits Dialog {
         }
         HorizontalLayout {
             spacing: Theme.s2;
+            Button {
+                text: "Load from file";
+                clicked => { root.load(); }
+            }
             Rectangle { }
             Button {
                 text: "Cancel";

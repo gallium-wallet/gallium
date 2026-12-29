@@ -1,17 +1,23 @@
 //! Transactions as files at the top of drives (a memory card, a USB
-//! stick), for what signs from files: the review's PSBT saved, and the
-//! signed copies of it found again, whatever their names.
+//! stick): the review's PSBT saved for what signs from files, its signed
+//! copies found again, whatever their names, the signed transaction saved,
+//! and any transaction's file loaded.
 
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
-use bitcoin::Psbt;
+use bitcoin::consensus::encode::serialize_hex;
+use bitcoin::{Psbt, Transaction};
 use gallium_core::device;
+
+use crate::setupfiles;
 
 /// Longest file read: devices take PSBTs of 2 MB, and hex is twice that.
 const MAX_SIZE: u64 = 5 * 1024 * 1024;
 /// Most files of the right kind looked into on one drive.
 const MAX_FILES: usize = 500;
+/// Most files offered to load.
+const MAX_OFFERED: usize = 50;
 /// How many names to try before giving up.
 const MAX_NAMES: usize = 100;
 /// What devices and wallets call them: a PSBT, or the finished transaction.
@@ -19,8 +25,8 @@ const KINDS: [&str; 3] = ["psbt", "txn", "tx"];
 
 /// The start of its file's name: the transaction's, so that one can be told
 /// from another on the device's list.
-fn stem(psbt: &Psbt) -> String {
-    let txid = psbt.unsigned_tx.compute_txid().to_string();
+fn stem(tx: &Transaction) -> String {
+    let txid = tx.compute_txid().to_string();
     format!("gallium-{}", &txid[..8])
 }
 
@@ -38,25 +44,33 @@ fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     Ok((bytes.len() as u64 <= MAX_SIZE).then_some(bytes))
 }
 
-/// Saves `psbt` at the top of `dir`, on the drive for good when this
-/// returns: the file's name. An existing file is never replaced; one that
-/// is the same already will do.
+/// Saves `psbt` at the top of `dir`: the file's name.
 pub fn save(dir: &Path, psbt: &Psbt) -> std::io::Result<String> {
-    let bytes = psbt.serialize();
+    write(dir, &stem(&psbt.unsigned_tx), "psbt", &psbt.serialize())
+}
+
+/// Saves the signed `tx` at the top of `dir`, as hex: the file's name.
+pub fn save_signed(dir: &Path, tx: &Transaction) -> std::io::Result<String> {
+    write(dir, &stem(tx), "txn", serialize_hex(tx).as_bytes())
+}
+
+/// Writes a file, on the drive for good when this returns. An existing one
+/// is never replaced; one that is the same already will do.
+fn write(dir: &Path, stem: &str, kind: &str, bytes: &[u8]) -> std::io::Result<String> {
     for n in 1..MAX_NAMES {
         let name = match n {
-            1 => format!("{}.psbt", stem(psbt)),
-            n => format!("{}-{n}.psbt", stem(psbt)),
+            1 => format!("{stem}.{kind}"),
+            n => format!("{stem}-{n}.{kind}"),
         };
         let path = dir.join(&name);
         match std::fs::File::create_new(&path) {
             Ok(mut f) => {
-                f.write_all(&bytes)?;
+                f.write_all(bytes)?;
                 f.sync_all()?;
                 return Ok(name);
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                if read(&path).is_ok_and(|b| b.as_ref() == Some(&bytes)) {
+                if read(&path).is_ok_and(|b| b.as_deref() == Some(bytes)) {
                     return Ok(name);
                 }
             }
@@ -64,6 +78,49 @@ pub fn save(dir: &Path, psbt: &Psbt) -> std::io::Result<String> {
         }
     }
     Err(std::io::Error::other("no free file name"))
+}
+
+/// The files at the top of `dir` that a transaction's name says they are.
+fn candidates(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let hidden = p
+                .file_name()
+                .is_none_or(|n| n.to_string_lossy().starts_with('.'));
+            let kind = p.extension().unwrap_or_default();
+            !hidden && KINDS.iter().any(|k| kind.eq_ignore_ascii_case(k))
+        })
+        .take(MAX_FILES)
+        .collect();
+    paths.sort();
+    Ok(paths)
+}
+
+/// The transactions on `drives`: each file's name and drive, for the
+/// screen, and its path; and whether a drive could not be looked at.
+pub fn list(drives: &[PathBuf]) -> (Vec<(String, PathBuf)>, bool) {
+    let mut out = Vec::new();
+    let mut unreadable = false;
+    for dir in drives {
+        let Ok(paths) = candidates(dir) else {
+            unreadable = true;
+            continue;
+        };
+        for path in paths {
+            if out.len() < MAX_OFFERED && text(&path).is_some() {
+                let label = format!("{} ({})", setupfiles::name(&path), setupfiles::name(dir));
+                out.push((label, path));
+            }
+        }
+    }
+    (out, unreadable)
+}
+
+/// The transaction in a file, as text to paste; `None` if there is none.
+pub fn text(path: &Path) -> Option<String> {
+    device::tx_file_text(&read(path).ok()??).ok()
 }
 
 /// What was found of a transaction on the drives.
@@ -88,23 +145,10 @@ pub fn look(drives: &[PathBuf], psbt: &Psbt) -> Found {
     }
     let before = merged.clone();
     for dir in drives {
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(paths) = candidates(dir) else {
             out.unreadable = true;
             continue;
         };
-        let mut paths: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                let hidden = p
-                    .file_name()
-                    .is_none_or(|n| n.to_string_lossy().starts_with('.'));
-                let kind = p.extension().unwrap_or_default();
-                !hidden && KINDS.iter().any(|k| kind.eq_ignore_ascii_case(k))
-            })
-            .take(MAX_FILES)
-            .collect();
-        paths.sort();
         for path in paths {
             let Ok(Some(bytes)) = read(&path) else {
                 continue;
@@ -128,7 +172,6 @@ pub fn look(drives: &[PathBuf], psbt: &Psbt) -> Found {
 mod tests {
     use super::*;
     use bitcoin::Network;
-    use bitcoin::consensus::encode::serialize_hex;
     use gallium_core::types::ScriptType;
     use gallium_hw::testing::{OTHERS, cosign, policy, psbt};
 
@@ -217,6 +260,33 @@ mod tests {
         let mut found = look(std::slice::from_ref(&d.0), &p).psbt.unwrap();
         assert!(device::finalize(&mut found));
         assert_eq!(found.extract_tx_unchecked_fee_rate(), tx);
+    }
+
+    /// The signed transaction is saved beside its PSBT, and both can be
+    /// loaded again, as can one written as bytes.
+    #[test]
+    fn saved_ones_can_be_loaded() {
+        let d = card("tx-load");
+        let p = unsigned();
+        let done = signed(&signed(&p, OTHERS[0]), OTHERS[1]);
+        let tx = done.extract_tx_unchecked_fee_rate();
+        let psbt = save(&d.0, &p).unwrap();
+        let txn = save_signed(&d.0, &tx).unwrap();
+        assert_eq!(txn, psbt.replace(".psbt", ".txn"));
+        assert_eq!(save_signed(&d.0, &tx).unwrap(), txn);
+        let bytes = bitcoin::consensus::serialize(&tx);
+        std::fs::write(d.0.join("z.tx"), bytes).unwrap();
+        std::fs::write(d.0.join("notes.txn"), "nothing").unwrap();
+
+        let (files, unreadable) = list(&[d.0.clone(), d.0.join("GONE")]);
+        assert!(unreadable);
+        let texts: Vec<String> = files.iter().map(|(_, p)| text(p).unwrap()).collect();
+        let hex = serialize_hex(&tx);
+        assert_eq!(texts, [p.to_string(), hex.clone(), hex]);
+        assert!(files[0].0.starts_with(&psbt), "{}", files[0].0);
+        for t in &texts {
+            assert!(device::parse_tx_text(t).is_ok());
+        }
     }
 
     #[test]

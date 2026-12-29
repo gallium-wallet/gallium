@@ -118,6 +118,13 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_tx_file();
     if let Some(w) = windows.borrow().get(before) {
         save(w, (620, 420), &dir.join("tx-file.png"));
+        app.borrow_mut().shot_tx_file_signed();
+        save(w, (620, 420), &dir.join("tx-file-signed.png"));
+    }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_load();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (620, 400), &dir.join("load-transaction.png"));
     }
     let before = windows.borrow().len();
     app.borrow_mut().shot_tx();

@@ -280,11 +280,16 @@ without it).
   `.tx` files (at most 5 MB, no links or hidden files) of the same
   transaction, by what is in them, and adds their signatures as a pasted
   PSBT's: those that verify. A finished transaction will do too, as a
-  Coldcard set to delete PSBTs leaves. The signer is not involved, so its
+  Coldcard set to delete PSBTs leaves. Once the transaction is signed, the
+  button is "Save to a drive…" and saves it as hex,
+  `gallium-<first 8 of its ID>.txn`, to send later or from another
+  computer. The signer is not involved, so its
   review and policy do not apply to what is signed this way, as with Copy
   PSBT: the device's screen is the check.
 - **Load transaction** (Tools): a PSBT (base64 or hex) or raw hex;
-  previews any transaction, signs a cosigner's PSBT in its own window,
+  "Load from file" puts one in the text box from the top of a drive
+  (`.psbt`, `.txn` or `.tx`, as text or bytes; of several files one is
+  chosen from a list). It previews any transaction, signs a cosigner's PSBT in its own window,
   copies raw hex. Raw hex is said to hold no partial signatures.
 
 ## History and display

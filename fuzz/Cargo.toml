@@ -22,6 +22,7 @@ gallium-nfc = { path = "../crates/nfc" }
 gallium-camera = { path = "../crates/camera" }
 gallium-hw-cktap = { path = "../crates/hw-cktap" }
 gallium-hw-tangem = { path = "../crates/hw-tangem" }
+gallium-hw-keycard = { path = "../crates/hw-keycard", features = ["mock"] }
 bitcoin = { version = "0.32", features = ["rand-std", "secp-recovery", "base64"] }
 bip39 = { version = "2.2", features = ["zeroize"] }
 serde = "1"
@@ -157,6 +158,13 @@ bench = false
 [[bin]]
 name = "tangem"
 path = "fuzz_targets/tangem.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keycard"
+path = "fuzz_targets/keycard.rs"
 test = false
 doc = false
 bench = false

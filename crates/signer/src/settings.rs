@@ -192,13 +192,14 @@ fn fill_devices(w: &SignerSettings, note: &str) {
         .map(|(id, name)| DeviceRow {
             name: match id {
                 "camera" => "Camera (reads QR codes, e.g. Passport's)".into(),
-                "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD, Tangem)".into(),
+                "nfc" => "NFC (card readers: TAPSIGNER, SATSCARD, Tangem, Keycard)".into(),
                 "bluetooth" => "Bluetooth (hardware wallets without a cable)".into(),
                 crate::hw::BLUETOOTH_WINDOW => {
                     "Bluetooth window (what is connected, and an X to end it)".into()
                 }
                 "tapsigner" => "TAPSIGNER (NFC card, no screen)".into(),
                 "tangem" => "Tangem (NFC card, no screen)".into(),
+                "keycard" => "Keycard (NFC card, no screen)".into(),
                 _ => name.into(),
             },
             on: !crate::hw::is_off(id),

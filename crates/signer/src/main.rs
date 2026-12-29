@@ -461,6 +461,14 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 "",
             )],
         ),
+        (
+            "Card PIN",
+            1,
+            vec![
+                device::pin_page("Keycard", Some(3), false),
+                device::pin_page("Keycard", Some(1), true),
+            ],
+        ),
         ("Watch", 1, watch),
         ("New key", 1, new_key),
         ("Multisig", 0, multisig_review(false, false)),
@@ -1117,6 +1125,11 @@ fn main() {
                 let _ = gallium_nfc::each_card(&mut |mut c| {
                     let reader = c.reader().to_string();
                     if let Some(what) = gallium_hw_tangem::card::identify(&mut c) {
+                        println!("{reader}: {what}");
+                        return;
+                    }
+                    #[cfg(feature = "keycard")]
+                    if let Some(what) = gallium_hw_keycard::identify(&mut c) {
                         println!("{reader}: {what}");
                         return;
                     }

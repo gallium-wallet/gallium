@@ -2240,6 +2240,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw-keycard"
+version = "1.1.2"
+dependencies = [
+ "aes",
+ "bip39",
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-nfc",
+ "getrandom 0.4.4",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "gallium-hw-ledger"
 version = "1.1.2"
 dependencies = [
@@ -2344,6 +2359,7 @@ dependencies = [
  "gallium-hw",
  "gallium-hw-bitbox",
  "gallium-hw-cktap",
+ "gallium-hw-keycard",
  "gallium-hw-ledger",
  "gallium-hw-qr",
  "gallium-hw-tangem",

@@ -166,19 +166,7 @@ until the author has received and spent with it (agreed 2026-12-29).
 
 ## Keycard (agreed 2026-12-29)
 
-A smart card with the keys, no screen, used with a card reader; Keycard
-Shell, which signs with one, is built (`FEATURES.md`). What is known from
-its source (`keycard-tech/status-keycard` fec96eb, Apache-2.0):
-
-- It signs a hash it is given and shows nothing, so the signer's review is
-  the only one, as with a TAPSIGNER. An encrypted channel and a PIN. Paths
-  up to 10 steps. Taproot signatures in applet version 4.
-- **Emulator**: the applet runs in jCardSim, a Java Card simulator, in
-  their own tests (`im.status.keycard.test.target=simulator`). It runs
-  inside the Java test program, so a small bridge to a socket is needed.
-  Their tests leave Taproot signing out on it. Not run here yet.
-- **Real device**: the author has ordered a Shell with two cards.
-
-To be built against jCardSim. Neither it nor the Shell is released as
-working until the author has received and spent with each on the real one
-(agreed 2026-12-29).
+The card and Keycard Shell are built (`FEATURES.md`) and run against the
+applet and the Shell's firmware on this computer (`TESTS.md` §2). Left:
+neither is released as working until the author has received and spent with
+each on the real one (a Shell with two cards is ordered).

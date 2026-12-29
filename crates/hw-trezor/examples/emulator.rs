@@ -329,7 +329,10 @@ impl Ui for TestUi {
                 );
                 format!("{:06}", info.code_entry_code.expect("code"))
             }
-            Ask::CardCode { .. } | Ask::AccessCode { .. } | Ask::Passcode { .. } => {
+            Ask::CardCode { .. }
+            | Ask::AccessCode { .. }
+            | Ask::Passcode { .. }
+            | Ask::Pin { .. } => {
                 panic!("a Trezor has no {what:?}")
             }
         }))

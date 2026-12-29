@@ -7,8 +7,10 @@ echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
                   cargo clippy -p gallium-gui -p gallium-signer -p gallium-hw-ledger --all-targets --features gallium-gui/demo,gallium-signer/demo,gallium-hw-ledger/emulator --locked -- -D warnings
                   # Coinkite's card emulator link and its example.
                   cargo clippy -p gallium-hw-cktap --all-targets --features emulator --locked -- -D warnings
+                  # The same for the Keycard applet's simulator.
+                  cargo clippy -p gallium-hw-keycard --all-targets --features emulator --locked -- -D warnings
                   # Bluetooth, the camera, USB and NFC have macOS backends of their own.
-                  cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-nfc -p gallium-hw-cktap -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer -p gallium-bluetooth -p gallium-gui --target aarch64-apple-darwin --locked -- -D warnings
+                  cargo-zigbuild clippy -p gallium-camera -p gallium-usb -p gallium-nfc -p gallium-hw-cktap -p gallium-hw-keycard -p gallium-hw-bitbox -p gallium-hw-trezor -p gallium-hw-ledger -p gallium-signer -p gallium-bluetooth -p gallium-gui --target aarch64-apple-darwin --locked -- -D warnings
                   # What of the app, the signer, Bluetooth and the camera is Windows' own.
                   cargo-zigbuild clippy -p gallium-gui -p gallium-signer -p gallium-bluetooth -p gallium-camera -p gallium-shape --target x86_64-pc-windows-gnu --locked -- -D warnings
 echo "== test";   cargo test --workspace --locked

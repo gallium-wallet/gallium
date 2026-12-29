@@ -6432,6 +6432,7 @@ private keys.",
                 &format!("{name}'s passcode\nfor signing."),
                 again.then_some("wrong code, try again"),
             ),
+            Ask::Pin { left, again } => pin_page(name, left, again),
         };
         self.ui.set_password(SharedString::new());
         self.show(LED_ALERT, vec![page]);
@@ -6870,6 +6871,23 @@ pub fn same_code_page(device: &str, code: &str) -> Page {
         &format!(
             "{device}:\nthe same code there?\nThen ✓ here and confirm\nit there too.\n\n✕ stops."
         ),
+    )
+}
+
+/// A card's PIN, with the tries it has `left` before it blocks itself, if
+/// known; `again` after a wrong one.
+pub fn pin_page(name: &str, left: Option<u8>, again: bool) -> Page {
+    let error = match (left, again) {
+        (Some(1), true) => Some("wrong PIN: ONE try left".to_string()),
+        (Some(1), false) => Some("ONE try left".to_string()),
+        (Some(n), true) => Some(format!("wrong PIN, {n} tries left")),
+        (None, true) => Some("not a PIN: 6 digits".to_string()),
+        (_, false) => None,
+    };
+    password(
+        "PIN",
+        &format!("{name}'s PIN, 6 digits.\nToo many wrong ones\nblock the card."),
+        error.as_deref(),
     )
 }
 

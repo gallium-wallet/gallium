@@ -445,6 +445,7 @@ dependencies = [
  "gallium-core",
  "gallium-hw",
  "gallium-hw-cktap",
+ "gallium-hw-keycard",
  "gallium-hw-qr",
  "gallium-hw-tangem",
  "gallium-nfc",
@@ -486,6 +487,20 @@ dependencies = [
  "gallium-nfc",
  "getrandom 0.4.4",
  "minicbor",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "gallium-hw-keycard"
+version = "1.1.2"
+dependencies = [
+ "aes",
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-nfc",
+ "getrandom 0.4.4",
  "thiserror",
  "zeroize",
 ]

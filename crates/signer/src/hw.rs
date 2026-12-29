@@ -28,7 +28,7 @@ fn off_path() -> Option<std::path::PathBuf> {
 }
 
 /// What can be turned off besides the devices: the camera (every QR
-/// read), NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem) and
+/// read), NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem, Keycard) and
 /// Bluetooth (the radio, whatever the device).
 ///
 /// And whether `gallium-bluetooth` shows its window, which is no code
@@ -239,7 +239,7 @@ pub fn is_off(id: &str) -> bool {
 
 /// Whether device `id` is a card on an NFC reader.
 pub fn is_nfc(id: &str) -> bool {
-    id == "tapsigner" || id == "tangem"
+    matches!(id, "tapsigner" | "tangem" | "keycard")
 }
 
 /// The SATSCARD reader, unless NFC is off or not built in.
@@ -300,6 +300,7 @@ pub fn built_in(id: &str) -> bool {
         || (id == "ledger" && cfg!(feature = "ledger"))
         || (id == "tapsigner" && cfg!(feature = "cktap"))
         || (id == "tangem" && cfg!(feature = "tangem"))
+        || (id == "keycard" && cfg!(feature = "keycard"))
 }
 
 /// The driver for device `id`, if this build has one and it is on: one
@@ -353,6 +354,8 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
         "tapsigner" => Some(Arc::new(gallium_hw_cktap::Tapsigner::new())),
         #[cfg(feature = "tangem")]
         "tangem" => Some(Arc::new(gallium_hw_tangem::Tangem::new())),
+        #[cfg(feature = "keycard")]
+        "keycard" => Some(Arc::new(gallium_hw_keycard::Keycard::new())),
         _ => None,
     }
 }
@@ -544,6 +547,8 @@ mod tests {
         assert_eq!(name("camera"), "Camera");
         assert_eq!(name("passport"), "Passport");
         assert!(read_off("").is_empty());
-        assert!(is_nfc("tapsigner") && is_nfc("tangem") && !is_nfc("trezor"));
+        assert!(["tapsigner", "tangem", "keycard"].into_iter().all(is_nfc));
+        // The Shell is read with the camera.
+        assert!(!is_nfc("trezor") && !is_nfc("keycard-shell"));
     }
 }

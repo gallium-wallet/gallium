@@ -581,6 +581,24 @@ fn main() {
     put("cktap", "tapsigner-derive", &card_script(3, &[&status_ts, &derive, &xpub, &status_ts]));
     put("cktap", "tapsigner-sign", &card_script(4, &[&status_ts, &read, &status_ts]));
 
+    // A Keycard: every call on each version, its replies as they are (the
+    // records run out at once), then with one record of each kind.
+    for choice in 0..=255u8 {
+        if choice >> 3 & 7 < 2 {
+            put("keycard", &format!("call{choice}"), &[choice]);
+        }
+    }
+    for what in 1..6u8 {
+        let record = [&[0x85, what, 4][..], &[0xA0, 2, 0x80, 0]].concat();
+        put("keycard", &format!("change{what}"), &record);
+    }
+    // The parsers' own shapes: 3.x and 4.x answers to SELECT, a key.
+    let first = [
+        &[0xA4, 0x5B, 0x8F, 16][..], &[1; 16], &[0x80, 33, 2], &[1; 32], &[2, 2, 3, 2, 2, 1, 5, 0x8E, 32],
+    ].concat();
+    put("keycard", "select-first", &[&[0][..], &first, &[7; 32], &[0x8D, 1, 0x1F]].concat());
+    put("keycard", "key", &[&[0, 0xA1, 0x43, 0x80, 0x41, 4][..], &[7; 64]].concat());
+
     let _ = ScriptType::ALL;
     println!("corpus written");
 }

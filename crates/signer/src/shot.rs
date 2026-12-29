@@ -154,6 +154,13 @@ pub fn run(dir: &str) {
         p.ui.set_bluetooth(false);
     }
     // Looking for a card on the NFC reader: the light on the title line.
+    if let Some(i) = p.scenario_index("Card PIN") {
+        p.set_scenario(i);
+        for pg in 0..2 {
+            p.ui.set_page(pg);
+            save(&window, &dir.join(format!("signer-card-pin-{pg}.png")));
+        }
+    }
     if let Some(i) = p.scenario_index("NFC card") {
         p.set_scenario(i);
         save(&window, &dir.join("signer-nfc.png"));
@@ -289,13 +296,17 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
         [
             ("Passport", true),
             ("Keycard Shell", true),
+            ("Keycard (NFC card, no screen)", true),
             ("BitBox02", true),
             ("Trezor", false),
             ("Ledger", true),
             ("TAPSIGNER (NFC card, no screen)", true),
             ("Tangem (NFC card, no screen)", true),
             ("Camera (reads QR codes, e.g. Passport's)", true),
-            ("NFC (card readers: TAPSIGNER, SATSCARD, Tangem)", false),
+            (
+                "NFC (card readers: TAPSIGNER, SATSCARD, Tangem, Keycard)",
+                false,
+            ),
         ]
         .map(|(name, on)| crate::DeviceRow {
             name: name.into(),

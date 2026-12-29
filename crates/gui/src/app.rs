@@ -178,7 +178,7 @@ fn ms_wallet_kind(w: &Wallet) -> Option<(i32, i32)> {
 
 /// The hardware wallets a multisig key row can read (`MsKey.device`; the
 /// same order as the device lists of the keys page in wizards.slint).
-const MS_DEVICES: [&str; 7] = [
+const MS_DEVICES: [&str; 8] = [
     "bitbox02",
     "trezor",
     "ledger",
@@ -186,6 +186,7 @@ const MS_DEVICES: [&str; 7] = [
     "tapsigner",
     "tangem",
     "keycard-shell",
+    "keycard",
 ];
 
 /// A SATSCARD as read for a sweep.
@@ -295,6 +296,7 @@ fn wizard_device(card: i32) -> Option<&'static str> {
         5 => Some("tapsigner"),
         6 => Some("tangem"),
         7 => Some("keycard-shell"),
+        8 => Some("keycard"),
         _ => None,
     }
 }
@@ -6295,7 +6297,7 @@ impl App {
     }
 
     /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
-    /// the signer, 2..=8 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 9 a
+    /// the signer, 2..=9 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 10 a
     /// key file here. A seed must give the imported key; a device is taken
     /// at the user's word and can be read to check it.
     fn ms_place(&mut self, i: i32, v: i32) {
@@ -6326,7 +6328,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            9 => MsRow {
+            10 => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -6337,7 +6339,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=8 => MsRow::on_device(&expected, v - 2),
+            2..=9 => MsRow::on_device(&expected, v - 2),
             _ => MsRow {
                 source: 2,
                 text: expected.clone(),
@@ -6954,7 +6956,7 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
-                    4 => 9,
+                    4 => 10,
                     _ => 0,
                 },
                 own_file: r.own_file,
@@ -7697,8 +7699,9 @@ impl App {
                     "trezor" => "Over USB; the Safe 7 over Bluetooth too",
                     "tapsigner" => "NFC card (also SATSCHIP); no screen",
                     "tangem" => "NFC card or ring; no screen",
+                    "keycard" => "NFC card; no screen",
                     "camera" => "Reads QR codes, e.g. Passport's",
-                    "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem",
+                    "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem, Keycard",
                     "bluetooth" => "Hardware wallets without a cable",
                     "bluetooth-window" => "What is connected over Bluetooth, and an X to end it",
                     _ => "",
@@ -8512,6 +8515,7 @@ impl App {
         self.fill_switches(vec![
             switch("passport", "Passport", true),
             switch("keycard-shell", "Keycard Shell", true),
+            switch("keycard", "Keycard", true),
             switch("bitbox02", "BitBox02", true),
             switch("trezor", "Trezor", false),
             switch("ledger", "Ledger", false),
@@ -8536,7 +8540,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 39] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 40] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -8554,7 +8558,7 @@ impl App {
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 7, 1),
-        ("new-keys-empty", false, 10, 3),
+        ("new-keys-empty", false, 11, 3),
         ("sweep-1-start", true, 0, 0),
         ("import-sweep-keys", true, 5, 1),
         ("import-sweep-keys-ready", true, 5, 2),
@@ -8567,6 +8571,7 @@ impl App {
         ("new-hw-tapsigner", false, 6, 2),
         ("new-hw-tangem", false, 7, 2),
         ("new-hw-keycard-shell", false, 8, 2),
+        ("new-hw-keycard", false, 9, 2),
         ("import-ms-keys", true, 1, 1),
         ("import-ms-file", true, 1, 1),
         ("import-ms-no-file", true, 1, 1),

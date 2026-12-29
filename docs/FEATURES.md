@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC) |
+| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
 
 
 ## Wallets
@@ -614,7 +614,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **Wizard** ("Multisig vault", its own card in New and Import): Start →
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger, Passport, Keycard Shell; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
+  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file, a key that
@@ -702,8 +702,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
 
 All devices are driven by the signer (USB, camera, NFC reader); the main
 app knows device ids and names only (`core::types::DEVICES`: passport,
-keycard-shell, bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
-anchor; a TAPSIGNER and a Tangem card have none (`core::types::has_screen`), so their wallets
+keycard-shell, keycard, bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
+anchor; a TAPSIGNER, a Tangem card and a Keycard have none (`core::types::has_screen`), so their wallets
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`core::device::check_signatures`)
@@ -723,8 +723,9 @@ review (`core::device::check_sighash`).
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
 | Tangem Wallet cards and rings | NFC card on a USB PC/SC reader | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
+| Keycard (applet 3.1 or later) | NFC card on a USB PC/SC reader | own driver (`gallium-hw-keycard`) over `gallium-nfc` |
 
-Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards and Keycard Shell are in
+Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards, Keycard and Keycard Shell are in
 `TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
@@ -733,7 +734,8 @@ Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards and Keycard Shell
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
   `hidapi`, on a thread of its own, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
   on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device:
-  `PASSPORT`, `KEYCARD_SHELL`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`.
+  `PASSPORT`, `KEYCARD_SHELL`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`,
+  `hw-keycard`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
   signer's Settings → Devices): each device this build supports (Passport,
@@ -749,7 +751,7 @@ Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards and Keycard Shell
   (Devices)"). The camera off is never opened or listed (the camera
   picker shows "Camera off", `--cameras` and `--camera-test` say so), so
   no QR code is read. NFC off turns off every card on a reader: the
-  TAPSIGNER and Tangem get no driver and SATSCARD reads are refused ("NFC is turned
+  TAPSIGNER, Tangem and Keycard get no driver and SATSCARD reads are refused ("NFC is turned
   off in the signer's Settings (Devices)"). The
   page says what is off keeps its code in the program but never runs it.
   Bluetooth has a switch too: off, `gallium-bluetooth` is ended and
@@ -983,7 +985,7 @@ carrying a CBOR map each way), over `crates/nfc`.
   it there until the signer is done, and try again"). `gallium-signer
   --nfc` lists the readers, the ATR of each card, and names Coinkite
   cards (product, ident, firmware, slot or path; for a card whose ATR
-  says Coinkite but which cannot be read, why) and Tangem cards;
+  says Coinkite but which cannot be read, why), Tangem cards and Keycards (applet version, whether set up);
   any other card is "not a card Gallium knows"). `gallium-signer --tangem`
   reads each Tangem card on a reader more closely, changing nothing: its
   settings, whether it derives keys and whether codes are set; then, with
@@ -1050,6 +1052,41 @@ Hardware wallet → Tangem, multisig key "Tangem (NFC)".
   changed only when all are good. Messages are signed the same way.
 - No screen: showing an address on it is refused.
 
+### Keycard
+
+`crates/hw-keycard` (id `keycard`): own code over `crates/nfc`; the source
+of each protocol fact is in `crates/hw-keycard/SOURCES.md`. New / Import →
+Hardware wallet → Keycard, multisig key "Keycard (NFC)". (Keycard Shell,
+which signs with such a card, is above.)
+
+- **Opening the card**: the signer waits for a card on a reader; other
+  cards are named and passed over ("not a Keycard"). Refused, with the
+  reason: a card that is not genuine (its certificate not signed by
+  Keycard's key, or not its own), an applet before 3.1 (it gives no
+  extended public keys), a card not set up or without a key (that is done
+  on a Keycard Shell or in another wallet), one holding keys of another
+  network, one blocked, and one with a pairing password of its own.
+- **PIN**: six digits typed on the signer, which shows the tries left
+  where the card tells them: from the start on version 4, after a wrong one
+  before. The card blocks itself when they are used up; unblocking it is
+  not in Gallium. The PIN goes to the card only inside its encrypted
+  channel. A second PIN, if the card has one, opens other keys with the
+  same master fingerprint: a wallet read with one PIN cannot be signed for
+  with the other ("was the wallet made with another PIN?").
+- **Applet 3.1** keeps a place for each program paired with it (100 in
+  all). Gallium takes one per session and gives it back once the PIN is
+  right; a session ended before that leaves its place taken. Later versions
+  pair for the session only.
+- **Accounts**: native and nested segwit and legacy; taproot from applet
+  4.0 on.
+- **Multisig keys** at the BIP48 path. A key more than eight steps deep is
+  refused, as the card derives ten at most.
+- **Signing**: one command per input; the key derived on the card must be
+  the one the PSBT names and each signature verify, and the PSBT is changed
+  only when all are good. Taproot outputs with scripts are refused. Messages
+  are signed the same way (not for taproot).
+- No screen: showing an address on it is refused.
+
 ### Ledger
 
 `crates/hw-ledger` (id `ledger`), Ledger's `ledger_bitcoin_client`
@@ -1074,7 +1111,7 @@ Sign / verify message (Tools; Close clears the window, and a signature
 coming later is not shown), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
-the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, TAPSIGNER and Tangem (no taproot without BIP-322).
+the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, TAPSIGNER, Tangem and Keycard (no taproot without BIP-322).
 
 ## Demo mode
 
@@ -1151,7 +1188,7 @@ address and the systems it is used on, linked to its license texts in
 `licenses/<project>.txt` (it adds the missing ones a project ships; the
 others were taken from the projects' repositories by hand). Also listed: the font, the
 word lists of SLIP-39 and of Electrum's old seeds, Trezor's message
-definitions, and Tangem's SDK, of which only protocol facts are used. It lists only; no build or check
+definitions, and Tangem's SDK, Keycard's applet and Keycard Shell's firmware, of which only protocol facts are used. It lists only; no build or check
 looks at the file.
 
 **Reproducible builds**: two builds of one commit are the same, byte for

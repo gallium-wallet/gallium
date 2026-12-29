@@ -1,0 +1,34 @@
+[package]
+name = "gallium-hw-keycard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Keycard, the smart card, for Gallium Signer (our own code, over gallium-nfc)."
+
+[dependencies]
+gallium-core.workspace = true
+gallium-hw.workspace = true
+gallium-nfc.workspace = true
+bitcoin.workspace = true
+aes = { workspace = true, features = ["zeroize"] }
+getrandom.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+bip39.workspace = true
+
+[features]
+# Talks to Keycard's applet in a simulator over a Unix socket instead of
+# NFC: tests only, never in the signer.
+emulator = []
+# The card in memory the tests use, for the fuzz target.
+mock = []
+
+[[example]]
+name = "keycard"
+required-features = ["emulator"]
+
+[lints]
+workspace = true

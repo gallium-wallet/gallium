@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/wayland", "crates/shape", "crates/hw-cktap", "crates/hw-tangem", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger", "crates/bluetooth"]
+members = ["crates/core", "crates/chain", "crates/store", "crates/pipe", "crates/gui", "crates/signer", "crates/harden", "crates/camera", "crates/hw", "crates/hw-qr", "crates/usb", "crates/nfc", "crates/wayland", "crates/shape", "crates/hw-cktap", "crates/hw-tangem", "crates/hw-keycard", "crates/hw-bitbox", "crates/hw-trezor", "crates/hw-ledger", "crates/bluetooth"]
 # Third-party code kept here as is (see each VENDORED.md): not linted or
 # tested as ours.
 exclude = ["vendor"]
@@ -38,6 +38,7 @@ gallium-wayland = { path = "crates/wayland" }
 gallium-shape = { path = "crates/shape" }
 gallium-hw-cktap = { path = "crates/hw-cktap" }
 gallium-hw-tangem = { path = "crates/hw-tangem" }
+gallium-hw-keycard = { path = "crates/hw-keycard" }
 gallium-hw-bitbox = { path = "crates/hw-bitbox" }
 gallium-hw-trezor = { path = "crates/hw-trezor" }
 gallium-hw-ledger = { path = "crates/hw-ledger" }

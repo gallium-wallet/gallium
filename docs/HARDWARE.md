@@ -16,7 +16,7 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
-| 2026-12-29 | Tangem card | Gallium (which build and system: not said): real coins moved "through Tangem", one of the transactions "quite big": 6 inputs, 1 output and the fee | works |
+| 2026-12-29 | Tangem card | Gallium (which build: not said), on the author's Mac: real coins moved "through Tangem", one of the transactions "quite big": 6 inputs, 1 output and the fee | works |
 | 2026-12-29 | SATSCARD | Gallium built by the author (which build and system: not said): read and its slot unsealed; then "Sweep" said "Not ready yet: this kind of wallet cannot be created so far", nothing sent | **the sweep does not work** |
 | 2026-12-29 | Tangem card | Gallium 0fd69fe, on the author's Mac: a new wallet, with the known right addresses; transactions signed, not broadcast; messages; the signing test of a multisig made before; a wrong access code and a card taken off too soon told properly | works |
 | 2026-12-29 | Tangem card | Gallium on Fedora (which build: not said): signed | works |

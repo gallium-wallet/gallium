@@ -115,6 +115,7 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 
 | Date | Build | What | Result |
 |---|---|---|---|
+| 2026-12-29 | v1.1.1 (adb69af) | the rented ARM server, Podman: `make verify-release`, 44 minutes | macOS, Linux and Windows as in the known checksums for ARM: 111 files, code signatures left out |
 | 2026-12-29 | v1.1.0, a clone from GitHub at the tag | a rented ARM server (4 cores of Neoverse N1, 8 GB), Podman: `make verify-release`, 44 minutes (a first `make` had filled its caches) | macOS, Linux and Windows as in the known checksums for ARM: 111 files, code signatures left out |
 | 2026-12-27 | v1.0.12, the `.deb` built on the tablet | the same tablet with Ubuntu 26.10 (kernel 7.3): the signer's `--self-check` | every lock on: seccomp, Landlock (version 11), AppArmor (profile gallium-signer) |
 | 2026-12-27 | v1.0.12, a clone from GitHub at the tag (`-q` taken out of `common.sh` by hand, to see the download) | the same tablet (Intel Core 3 N350, 16 GB), newly installed with Ubuntu 26.10 (kernel 7.3), Docker from docker.com: `make linux-deb`, 30 minutes with the first download | both `.deb` packages built, every file as in the known checksums in the tag; the signer linked with Docker's own open-files limits (soft 1024, hard 524288), which stopped 1.0.11 |

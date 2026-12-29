@@ -63,12 +63,6 @@ Steps:
    `gallium-bluetooth` is cut to its shape like the signer's
    (`crates/shape`; agreed 2026-12-28), or it may get the same black box.
 
-## The license texts of the projects used (agreed 2026-12-28)
-
-`THIRD-PARTY.md` links each project to `licenses/<project>.txt`, the texts
-it ships. Still to be added by hand: those of the projects that ship none
-(`packaging/build/third-party.sh` names them).
-
 ## The camera on Linux and on Windows (agreed 2026-12-27)
 
 For Passport. Both are built (`FEATURES.md`, "Foundation Passport") and

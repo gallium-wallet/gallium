@@ -1112,9 +1112,11 @@ and `make linux-flatpak` only say that they are not made yet.
 
 **Third-party projects**: `packaging/build/third-party.sh`, run by hand, writes `THIRD-PARTY.md`: every
 open source project built into the programs, with its version, license,
-address and the systems it is used on, linked to the license texts it
-ships, collected in `licenses/<project>.txt` (it adds those missing), and
-Tangem's SDK, of which only protocol facts are used. It lists only; no build or check
+address and the systems it is used on, linked to its license texts in
+`licenses/<project>.txt` (it adds the missing ones a project ships; the
+others were taken from the projects' repositories by hand). Also listed: the font, the
+word lists of SLIP-39 and of Electrum's old seeds, Trezor's message
+definitions, and Tangem's SDK, of which only protocol facts are used. It lists only; no build or check
 looks at the file.
 
 **Reproducible builds**: two builds of one commit are the same, byte for

@@ -3,10 +3,13 @@
 Made by `packaging/build/third-party.sh` from `Cargo.lock` and the crates' own manifests:
 do not edit. It lists what is built into the released programs, with the
 license and address each project states; each license links
-to the texts the project ships, in `licenses/`. Not listed: what is used only to
+to its texts in `licenses/`, as the project ships them or, where it ships none,
+from its repository. Not listed: what is used only to
 build or test Gallium, the compiler's own runtime, and what the system
-brings. Of `tangem-sdk-android` no code is built in, only facts of the card
-protocol are used.
+brings. Under "Not Rust packages" is also what Gallium's own code takes from
+others: word lists, and Trezor's message definitions, of which it has a
+hand-written subset. Of `tangem-sdk-android` no code is built in, only facts
+of the card protocol are used.
 
 ## Used directly (54)
 
@@ -18,8 +21,8 @@ protocol are used.
 | base64 | 0.22.1 | [MIT OR Apache-2.0](licenses/base64.txt) | all | https://github.com/marshallpierce/rust-base64 |
 | bip39 | 2.2.2 | [CC0-1.0](licenses/bip39.txt) | all | https://github.com/rust-bitcoin/rust-bip39/ |
 | bitbox-api | 0.13.0 | [Apache-2.0](licenses/bitbox-api.txt) | all | https://github.com/BitBoxSwiss/bitbox-api-rs/ |
-| bitcoin | 0.32.103 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
-| block2 | 0.6.2 | MIT | macOS | https://github.com/madsmtm/objc2 |
+| bitcoin | 0.32.103 | [CC0-1.0](licenses/bitcoin.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| block2 | 0.6.2 | [MIT](licenses/block2.txt) | macOS | https://github.com/madsmtm/objc2 |
 | btleplug | 0.13.7 | [MIT OR Apache-2.0 OR BSD-3-Clause](licenses/btleplug.txt) | macOS | https://github.com/deviceplug/btleplug |
 | chacha20poly1305 | 0.11.0 | [Apache-2.0 OR MIT](licenses/chacha20poly1305.txt) | all | https://github.com/RustCrypto/AEADs |
 | crypto-bigint | 0.6.1 | [Apache-2.0 OR MIT](licenses/crypto-bigint.txt) | all | https://github.com/RustCrypto/crypto-bigint |
@@ -27,14 +30,14 @@ protocol are used.
 | futures | 0.3.34 | [MIT OR Apache-2.0](licenses/futures.txt) | macOS, Linux | https://github.com/rust-lang/futures-rs |
 | getrandom | 0.4.4 | [MIT OR Apache-2.0](licenses/getrandom.txt) | all | https://github.com/rust-random/getrandom |
 | hidapi | 2.6.7 | [MIT](licenses/hidapi.txt) | all | https://github.com/ruabmbua/hidapi-rs |
-| ledger_bitcoin_client | 0.8.0 | Apache-2.0 | all | https://github.com/LedgerHQ/app-bitcoin |
+| ledger_bitcoin_client | 0.8.0 | [Apache-2.0](licenses/ledger_bitcoin_client.txt) | all | https://github.com/LedgerHQ/app-bitcoin |
 | libc | 0.2.191 | [MIT OR Apache-2.0](licenses/libc.txt) | all | https://github.com/rust-lang/libc |
 | minicbor | 2.3.1 | [BlueOak-1.0.0](licenses/minicbor.txt) | all | https://github.com/twittner/minicbor |
 | nusb | 0.2.9 | [Apache-2.0 OR MIT](licenses/nusb.txt) | all | https://github.com/kevinmehall/nusb |
-| objc2 | 0.6.5 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-foundation | 0.3.2 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
+| objc2 | 0.6.5 | [MIT](licenses/objc2.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-app-kit | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-app-kit.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-foundation | 0.3.2 | [MIT](licenses/objc2-foundation.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-user-notifications | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-user-notifications.txt) | macOS | https://github.com/madsmtm/objc2 |
 | pollster | 0.4.0 | [Apache-2.0 OR MIT](licenses/pollster.txt) | all | https://github.com/zesterer/pollster |
 | prost | 0.14.6 | [Apache-2.0](licenses/prost.txt) | all | https://github.com/tokio-rs/prost |
 | qrcode | 0.14.1 | [MIT OR Apache-2.0](licenses/qrcode.txt) | all | https://github.com/kennytm/qrcode-rust |
@@ -48,7 +51,7 @@ protocol are used.
 | subtle | 2.6.1 | [BSD-3-Clause](licenses/subtle.txt) | all | https://github.com/dalek-cryptography/subtle |
 | thiserror | 2.0.21 | [MIT OR Apache-2.0](licenses/thiserror.txt) | all | https://github.com/dtolnay/thiserror |
 | tokio | 1.54.2 | [MIT](licenses/tokio.txt) | all | https://github.com/tokio-rs/tokio |
-| trezor-noise-rust-crypto | 0.6.3 | Unlicense | all | https://github.com/trezor/noise-rust |
+| trezor-noise-rust-crypto | 0.6.3 | [Unlicense](licenses/trezor-noise-rust-crypto.txt) | all | https://github.com/trezor/noise-rust |
 | trezor-thp | 0.1.1 | [MIT OR Apache-2.0](licenses/trezor-thp.txt) | all | https://github.com/trezor/trezor-firmware/tree/main/rust/trezor-thp |
 | unicode-normalization | 0.1.26 | [(MIT OR Apache-2.0) AND Unicode-3.0](licenses/unicode-normalization.txt) | all | https://github.com/unicode-rs/unicode-normalization |
 | ur | 0.5.2 | [MIT](licenses/ur.txt) | all | https://github.com/dspicher/ur-rs/ |
@@ -73,7 +76,10 @@ protocol are used.
 |---|---|---|---|---|
 | DejaVu Sans Mono (font) | 2.37 | [Bitstream Vera and Arev](crates/gui/ui/fonts/LICENSE-DejaVu.txt) | all | https://dejavu-fonts.github.io |
 | tangem-sdk-android | 00fd1a0 | [MIT](licenses/tangem-sdk-android.txt) | all | https://github.com/tangem/tangem-sdk-android/tree/00fd1a0171fc0f16d505f8272e9910613299f9f6 |
-| Rust's standard library | the compiler's | MIT OR Apache-2.0 | all | https://github.com/rust-lang/rust |
+| trezor-firmware, `common` (message definitions) | not pinned | [LGPL-3.0](licenses/trezor-firmware-common.txt) | all | https://github.com/trezor/trezor-firmware/tree/main/common |
+| python-shamir-mnemonic (SLIP-39 word list, test vectors) | not pinned | [MIT](licenses/python-shamir-mnemonic.txt) | all | https://github.com/trezor/python-shamir-mnemonic |
+| Electrum (word list of its old seeds) | not pinned | [MIT](licenses/electrum.txt) | all | https://github.com/spesmilo/electrum |
+| Rust's standard library | the compiler's | [MIT OR Apache-2.0](licenses/rust-standard-library.txt) | all | https://github.com/rust-lang/rust |
 
 ## Brought along by those (400)
 
@@ -81,13 +87,13 @@ protocol are used.
 |---|---|---|---|---|
 | ab_glyph | 0.2.33 | [Apache-2.0](licenses/ab_glyph.txt) | Linux | https://github.com/alexheretic/ab-glyph |
 | ab_glyph_rasterizer | 0.1.10 | [Apache-2.0](licenses/ab_glyph_rasterizer.txt) | Linux | https://github.com/alexheretic/ab-glyph |
-| accesskit | 0.25.2 | MIT OR Apache-2.0 | all | https://github.com/AccessKit/accesskit |
-| accesskit_atspi_common | 0.21.2 | MIT OR Apache-2.0 | Linux | https://github.com/AccessKit/accesskit |
-| accesskit_consumer | 0.39.3 | MIT OR Apache-2.0 | all | https://github.com/AccessKit/accesskit |
-| accesskit_macos | 0.27.3 | MIT OR Apache-2.0 | macOS | https://github.com/AccessKit/accesskit |
-| accesskit_unix | 0.24.2 | MIT OR Apache-2.0 | Linux | https://github.com/AccessKit/accesskit |
-| accesskit_windows | 0.35.3 | MIT OR Apache-2.0 | Windows | https://github.com/AccessKit/accesskit |
-| accesskit_winit | 0.34.3 | Apache-2.0 | all | https://github.com/AccessKit/accesskit |
+| accesskit | 0.25.2 | [MIT OR Apache-2.0](licenses/accesskit.txt) | all | https://github.com/AccessKit/accesskit |
+| accesskit_atspi_common | 0.21.2 | [MIT OR Apache-2.0](licenses/accesskit_atspi_common.txt) | Linux | https://github.com/AccessKit/accesskit |
+| accesskit_consumer | 0.39.3 | [MIT OR Apache-2.0](licenses/accesskit_consumer.txt) | all | https://github.com/AccessKit/accesskit |
+| accesskit_macos | 0.27.3 | [MIT OR Apache-2.0](licenses/accesskit_macos.txt) | macOS | https://github.com/AccessKit/accesskit |
+| accesskit_unix | 0.24.2 | [MIT OR Apache-2.0](licenses/accesskit_unix.txt) | Linux | https://github.com/AccessKit/accesskit |
+| accesskit_windows | 0.35.3 | [MIT OR Apache-2.0](licenses/accesskit_windows.txt) | Windows | https://github.com/AccessKit/accesskit |
+| accesskit_winit | 0.34.3 | [Apache-2.0](licenses/accesskit_winit.txt) | all | https://github.com/AccessKit/accesskit |
 | adler2 | 2.0.1 | [0BSD OR MIT OR Apache-2.0](licenses/adler2.txt) | all | https://github.com/oyvindln/adler2 |
 | aead | 0.5.2 | [MIT OR Apache-2.0](licenses/aead.txt) | all | https://github.com/RustCrypto/traits |
 | aead | 0.6.1 | [MIT OR Apache-2.0](licenses/aead.txt) | all | https://github.com/RustCrypto/traits |
@@ -111,26 +117,26 @@ protocol are used.
 | atspi-common | 0.13.0 | [Apache-2.0 OR MIT](licenses/atspi-common.txt) | Linux | https://github.com/odilia-app/atspi |
 | atspi-proxies | 0.13.0 | [Apache-2.0 OR MIT](licenses/atspi-proxies.txt) | Linux | https://github.com/odilia-app/atspi |
 | base32 | 0.5.1 | [MIT OR Apache-2.0](licenses/base32.txt) | all | https://github.com/andreasots/base32 |
-| base58ck | 0.1.101 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| base58ck | 0.1.101 | [CC0-1.0](licenses/base58ck.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
 | base64 | 0.21.7 | [MIT OR Apache-2.0](licenses/base64.txt) | all | https://github.com/marshallpierce/rust-base64 |
 | base64 | 0.23.1 | [MIT OR Apache-2.0](licenses/base64.txt) | all | https://github.com/marshallpierce/rust-base64 |
 | base64ct | 1.8.3 | [Apache-2.0 OR MIT](licenses/base64ct.txt) | all | https://github.com/RustCrypto/formats |
-| basic-udev | 0.1.3 | MIT OR Apache-2.0 | Linux | https://github.com/xobs/basic-udev |
+| basic-udev | 0.1.3 | [MIT OR Apache-2.0](licenses/basic-udev.txt) | Linux | https://github.com/xobs/basic-udev |
 | bech32 | 0.11.1 | [MIT](licenses/bech32.txt) | all | https://github.com/rust-bitcoin/rust-bech32 |
-| bitcoin-consensus-encoding | 1.3.0 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
-| bitcoin-internals | 0.6.0 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
-| bitcoin-internals | 0.7.0 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
-| bitcoin-io | 0.1.101 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin |
-| bitcoin-units | 0.1.102 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
-| bitcoin_hashes | 0.14.101 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin |
-| bitcoin_hashes | 1.2.0 | CC0-1.0 | all | https://github.com/rust-bitcoin/rust-bitcoin |
+| bitcoin-consensus-encoding | 1.3.0 | [CC0-1.0](licenses/bitcoin-consensus-encoding.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| bitcoin-internals | 0.6.0 | [CC0-1.0](licenses/bitcoin-internals.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| bitcoin-internals | 0.7.0 | [CC0-1.0](licenses/bitcoin-internals.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| bitcoin-io | 0.1.101 | [CC0-1.0](licenses/bitcoin-io.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin |
+| bitcoin-units | 0.1.102 | [CC0-1.0](licenses/bitcoin-units.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin/ |
+| bitcoin_hashes | 0.14.101 | [CC0-1.0](licenses/bitcoin_hashes.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin |
+| bitcoin_hashes | 1.2.0 | [CC0-1.0](licenses/bitcoin_hashes.txt) | all | https://github.com/rust-bitcoin/rust-bitcoin |
 | bitflags | 1.3.2 | [MIT OR Apache-2.0](licenses/bitflags.txt) | macOS | https://github.com/bitflags/bitflags |
 | bitflags | 2.13.2 | [MIT OR Apache-2.0](licenses/bitflags.txt) | all | https://github.com/bitflags/bitflags |
 | blake2 | 0.10.6 | [MIT OR Apache-2.0](licenses/blake2.txt) | all | https://github.com/RustCrypto/hashes |
 | blake2 | 0.11.0 | [MIT OR Apache-2.0](licenses/blake2.txt) | all | https://github.com/RustCrypto/hashes |
 | block-buffer | 0.10.4 | [MIT OR Apache-2.0](licenses/block-buffer.txt) | all | https://github.com/RustCrypto/utils |
 | block-buffer | 0.12.2 | [MIT OR Apache-2.0](licenses/block-buffer.txt) | all | https://github.com/RustCrypto/utils |
-| block2 | 0.5.1 | MIT | macOS | https://github.com/madsmtm/objc2 |
+| block2 | 0.5.1 | [MIT](licenses/block2.txt) | macOS | https://github.com/madsmtm/objc2 |
 | blocking | 1.7.0 | [Apache-2.0 OR MIT](licenses/blocking.txt) | Linux | https://github.com/smol-rs/blocking |
 | bytemuck | 1.25.2 | [Zlib OR Apache-2.0 OR MIT](licenses/bytemuck.txt) | all | https://github.com/Lokathor/bytemuck |
 | byteorder | 1.5.1 | [Unlicense OR MIT](licenses/byteorder.txt) | all | https://github.com/BurntSushi/byteorder |
@@ -148,7 +154,7 @@ protocol are used.
 | chrono | 0.4.46 | [MIT OR Apache-2.0](licenses/chrono.txt) | all | https://github.com/chronotope/chrono |
 | cipher | 0.4.4 | [MIT OR Apache-2.0](licenses/cipher.txt) | all | https://github.com/RustCrypto/traits |
 | cipher | 0.5.2 | [MIT OR Apache-2.0](licenses/cipher.txt) | all | https://github.com/RustCrypto/traits |
-| clipboard-win | 5.5.0 | BSL-1.0 | Windows | https://github.com/DoumanAsh/clipboard-win |
+| clipboard-win | 5.5.0 | [BSL-1.0](licenses/clipboard-win.txt) | Windows | https://github.com/DoumanAsh/clipboard-win |
 | clru | 0.6.3 | [MIT](licenses/clru.txt) | all | https://github.com/marmeladema/clru-rs |
 | cmov | 0.5.4 | [Apache-2.0 OR MIT](licenses/cmov.txt) | all | https://github.com/RustCrypto/utils |
 | codepage-437 | 0.1.0 | [MIT](licenses/codepage-437.txt) | all | https://github.com/nabijaczleweli/codepage-437 |
@@ -183,8 +189,8 @@ protocol are used.
 | derive_more | 2.1.1 | [MIT](licenses/derive_more.txt) | all | https://github.com/JelteF/derive_more |
 | digest | 0.10.7 | [MIT OR Apache-2.0](licenses/digest.txt) | all | https://github.com/RustCrypto/traits |
 | digest | 0.11.3 | [MIT OR Apache-2.0](licenses/digest.txt) | all | https://github.com/RustCrypto/traits |
-| dispatch | 0.2.0 | MIT | macOS | http://github.com/SSheldon/rust-dispatch |
-| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
+| dispatch | 0.2.0 | [MIT](licenses/dispatch.txt) | macOS | http://github.com/SSheldon/rust-dispatch |
+| dispatch2 | 0.3.1 | [Zlib OR Apache-2.0 OR MIT](licenses/dispatch2.txt) | macOS | https://github.com/madsmtm/objc2 |
 | dlib | 0.5.3 | [MIT](licenses/dlib.txt) | Linux | https://github.com/elinorbgr/dlib |
 | downcast-rs | 1.2.1 | [MIT OR Apache-2.0](licenses/downcast-rs.txt) | Linux | https://github.com/marcianx/downcast-rs |
 | dpi | 0.1.2 | [Apache-2.0 AND MIT](licenses/dpi.txt) | all | https://github.com/rust-windowing/winit |
@@ -283,10 +289,10 @@ protocol are used.
 | litemap | 0.8.3 | [Unicode-3.0](licenses/litemap.txt) | all | https://github.com/unicode-org/icu4x |
 | lock_api | 0.4.14 | [MIT OR Apache-2.0](licenses/lock_api.txt) | macOS, Linux | https://github.com/Amanieu/parking_lot |
 | log | 0.4.35 | [MIT OR Apache-2.0](licenses/log.txt) | all | https://github.com/rust-lang/log |
-| lyon_algorithms | 1.0.22 | MIT OR Apache-2.0 | all | https://github.com/nical/lyon |
-| lyon_extra | 1.1.0 | MIT OR Apache-2.0 | all | https://github.com/nical/lyon |
-| lyon_geom | 1.0.20 | MIT OR Apache-2.0 | all | https://github.com/nical/lyon |
-| lyon_path | 1.0.19 | MIT OR Apache-2.0 | all | https://github.com/nical/lyon |
+| lyon_algorithms | 1.0.22 | [MIT OR Apache-2.0](licenses/lyon_algorithms.txt) | all | https://github.com/nical/lyon |
+| lyon_extra | 1.1.0 | [MIT OR Apache-2.0](licenses/lyon_extra.txt) | all | https://github.com/nical/lyon |
+| lyon_geom | 1.0.20 | [MIT OR Apache-2.0](licenses/lyon_geom.txt) | all | https://github.com/nical/lyon |
+| lyon_path | 1.0.19 | [MIT OR Apache-2.0](licenses/lyon_path.txt) | all | https://github.com/nical/lyon |
 | mach2 | 0.5.0 | [BSD-2-Clause OR MIT OR Apache-2.0](licenses/mach2.txt) | macOS | https://github.com/JohnTitor/mach2 |
 | memchr | 2.8.4 | [Unlicense OR MIT](licenses/memchr.txt) | all | https://github.com/BurntSushi/memchr |
 | memmap2 | 0.9.12 | [MIT OR Apache-2.0](licenses/memmap2.txt) | all | https://github.com/RazrFalcon/memmap2-rs |
@@ -297,8 +303,8 @@ protocol are used.
 | moxcms | 0.8.2 | [BSD-3-Clause OR Apache-2.0](licenses/moxcms.txt) | all | https://github.com/awxkee/moxcms.git |
 | muda | 0.21.2 | [Apache-2.0 OR MIT](licenses/muda.txt) | macOS, Windows | https://github.com/tauri-apps/muda |
 | nix | 0.30.1 | [MIT](licenses/nix.txt) | Linux | https://github.com/nix-rust/nix |
-| noise-protocol | 0.2.1 | Unlicense | all | https://github.com/sopium/noise-rust |
-| noise-rust-crypto | 0.6.2 | Unlicense | all | https://github.com/sopium/noise-rust |
+| noise-protocol | 0.2.1 | [Unlicense](licenses/noise-protocol.txt) | all | https://github.com/sopium/noise-rust |
+| noise-rust-crypto | 0.6.2 | [Unlicense](licenses/noise-rust-crypto.txt) | all | https://github.com/sopium/noise-rust |
 | num | 0.4.3 | [MIT OR Apache-2.0](licenses/num.txt) | all | https://github.com/rust-num/num |
 | num-bigint | 0.4.8 | [MIT OR Apache-2.0](licenses/num-bigint.txt) | all | https://github.com/rust-num/num-bigint |
 | num-complex | 0.4.6 | [MIT OR Apache-2.0](licenses/num-complex.txt) | all | https://github.com/rust-num/num-complex |
@@ -306,17 +312,17 @@ protocol are used.
 | num-iter | 0.1.46 | [MIT OR Apache-2.0](licenses/num-iter.txt) | all | https://github.com/rust-num/num-iter |
 | num-rational | 0.4.2 | [MIT OR Apache-2.0](licenses/num-rational.txt) | all | https://github.com/rust-num/num-rational |
 | num-traits | 0.2.19 | [MIT OR Apache-2.0](licenses/num-traits.txt) | all | https://github.com/rust-num/num-traits |
-| objc-sys | 0.3.5 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2 | 0.5.3 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-app-kit | 0.2.2 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-core-bluetooth | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-encode | 4.1.0 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-exception-helper | 0.1.1 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-foundation | 0.2.2 | MIT | macOS | https://github.com/madsmtm/objc2 |
-| objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | https://github.com/madsmtm/objc2 |
+| objc-sys | 0.3.5 | [MIT](licenses/objc-sys.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2 | 0.5.3 | [MIT](licenses/objc2.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-app-kit | 0.2.2 | [MIT](licenses/objc2-app-kit.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-core-bluetooth | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-core-bluetooth.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-core-foundation | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-core-foundation.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-core-graphics | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-core-graphics.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-core-text | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-core-text.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-encode | 4.1.0 | [MIT](licenses/objc2-encode.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-exception-helper | 0.1.1 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-exception-helper.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-foundation | 0.2.2 | [MIT](licenses/objc2-foundation.txt) | macOS | https://github.com/madsmtm/objc2 |
+| objc2-quartz-core | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-quartz-core.txt) | macOS | https://github.com/madsmtm/objc2 |
 | once_cell | 1.21.4 | [MIT OR Apache-2.0](licenses/once_cell.txt) | all | https://github.com/matklad/once_cell |
 | opaque-debug | 0.3.1 | [MIT OR Apache-2.0](licenses/opaque-debug.txt) | all | https://github.com/RustCrypto/utils |
 | ordered-stream | 0.2.0 | [MIT OR Apache-2.0](licenses/ordered-stream.txt) | Linux | https://github.com/danieldg/ordered-stream |
@@ -402,7 +408,7 @@ protocol are used.
 | swash | 0.2.11 | [Apache-2.0 OR MIT](licenses/swash.txt) | all | https://github.com/dfrg/swash |
 | syn | 3.0.10 | [MIT OR Apache-2.0](licenses/syn.txt) | Linux | https://github.com/dtolnay/syn |
 | sys-locale | 0.3.2 | [MIT OR Apache-2.0](licenses/sys-locale.txt) | all | https://github.com/1Password/sys-locale |
-| taffy | 0.15.1 | MIT | all | https://github.com/DioxusLabs/taffy |
+| taffy | 0.15.1 | [MIT](licenses/taffy.txt) | all | https://github.com/DioxusLabs/taffy |
 | thiserror | 1.0.69 | [MIT OR Apache-2.0](licenses/thiserror.txt) | Linux | https://github.com/dtolnay/thiserror |
 | tiny-skia | 0.11.4 | [BSD-3-Clause](licenses/tiny-skia.txt) | Linux | https://github.com/RazrFalcon/tiny-skia |
 | tiny-skia | 0.12.0 | [BSD-3-Clause](licenses/tiny-skia.txt) | all | https://github.com/linebender/tiny-skia |
@@ -414,7 +420,7 @@ protocol are used.
 | tokio-util | 0.7.20 | [MIT](licenses/tokio-util.txt) | macOS | https://github.com/tokio-rs/tokio |
 | tracing | 0.1.45 | [MIT](licenses/tracing.txt) | all | https://github.com/tokio-rs/tracing |
 | tracing-core | 0.1.37 | [MIT](licenses/tracing-core.txt) | all | https://github.com/tokio-rs/tracing |
-| trezor-noise-protocol | 0.2.1 | Unlicense | all | https://github.com/trezor/noise-rust |
+| trezor-noise-protocol | 0.2.1 | [Unlicense](licenses/trezor-noise-protocol.txt) | all | https://github.com/trezor/noise-rust |
 | ttf-parser | 0.25.1 | [MIT OR Apache-2.0](licenses/ttf-parser.txt) | Linux | https://github.com/harfbuzz/ttf-parser |
 | typenum | 1.20.1 | [MIT OR Apache-2.0](licenses/typenum.txt) | all | https://github.com/paholg/typenum |
 | unicase | 2.10.0 | [MIT OR Apache-2.0](licenses/unicase.txt) | all | https://github.com/seanmonstar/unicase |

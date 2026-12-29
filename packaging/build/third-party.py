@@ -19,10 +19,13 @@ HEAD = """# Open source projects used in Gallium
 Made by `packaging/build/third-party.sh` from `Cargo.lock` and the crates' own manifests:
 do not edit. It lists what is built into the released programs, with the
 license and address each project states; each license links
-to the texts the project ships, in `licenses/`. Not listed: what is used only to
+to its texts in `licenses/`, as the project ships them or, where it ships none,
+from its repository. Not listed: what is used only to
 build or test Gallium, the compiler's own runtime, and what the system
-brings. Of `tangem-sdk-android` no code is built in, only facts of the card
-protocol are used.
+brings. Under "Not Rust packages" is also what Gallium's own code takes from
+others: word lists, and Trezor's message definitions, of which it has a
+hand-written subset. Of `tangem-sdk-android` no code is built in, only facts
+of the card protocol are used.
 """
 # Kept in vendor/, with no address in its manifest (see its VENDORED.md).
 ADDRESS = {"trezor-thp": "https://github.com/trezor/trezor-firmware/tree/main/rust/trezor-thp"}
@@ -31,7 +34,13 @@ OTHERS = [
     ("DejaVu Sans Mono (font)", "2.37", "[Bitstream Vera and Arev](crates/gui/ui/fonts/LICENSE-DejaVu.txt)", "https://dejavu-fonts.github.io"),
     # No code of it: the protocol facts hw-tangem uses.
     ("tangem-sdk-android", "00fd1a0", "MIT", "https://github.com/tangem/tangem-sdk-android/tree/00fd1a0171fc0f16d505f8272e9910613299f9f6"),
-    ("Rust's standard library", "the compiler's", "MIT OR Apache-2.0", "https://github.com/rust-lang/rust"),
+    # hw-trezor/src/proto.rs: a hand-written subset of common/protob.
+    ("trezor-firmware, `common` (message definitions)", "not pinned", "[LGPL-3.0](licenses/trezor-firmware-common.txt)", "https://github.com/trezor/trezor-firmware/tree/main/common"),
+    # signer/data/slip39-words.txt; slip39-vectors.json is used by tests only.
+    ("python-shamir-mnemonic (SLIP-39 word list, test vectors)", "not pinned", "[MIT](licenses/python-shamir-mnemonic.txt)", "https://github.com/trezor/python-shamir-mnemonic"),
+    # core/data/electrum-old-words.txt.
+    ("Electrum (word list of its old seeds)", "not pinned", "[MIT](licenses/electrum.txt)", "https://github.com/spesmilo/electrum"),
+    ("Rust's standard library", "the compiler's", "[MIT OR Apache-2.0](licenses/rust-standard-library.txt)", "https://github.com/rust-lang/rust"),
 ]
 
 

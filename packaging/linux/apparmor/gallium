@@ -64,6 +64,11 @@ profile gallium /usr/bin/gallium {
   owner /mnt/*/*.[tT][xX][tT] r,
   owner /{media,run/media}/*/*.[tT][xX][tT] r,
   owner /{media,run/media}/*/*/*.[tT][xX][tT] r,
+  # A transaction, saved to a drive, and its signed copies read from one.
+  owner "/{media,mnt,run/media}/{*,*/*}/gallium-*.psbt" w,
+  owner "/{media,mnt,run/media}/{*,*/*}/*.[pP][sS][bB][tT]" r,
+  owner "/{media,mnt,run/media}/{*,*/*}/*.[tT][xX]" r,
+  owner "/{media,mnt,run/media}/{*,*/*}/*.[tT][xX][nN]" r,
 
   # The desktop: notifications, light or dark, screen readers. Where the
   # kernel cannot filter D-Bus messages, reaching the bus is reaching all

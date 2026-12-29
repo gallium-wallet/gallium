@@ -117,9 +117,8 @@ For `SECURITY.md` S19; left as it is for now.
 
 ## Hardware wallets
 
-- **Passport**: microSD files for signed PSBTs. For the Continuity
-  Camera trouble (`HARDWARE.md`, 2026-12-19): a friendlier scan page,
-  microSD, a USB webcam.
+- **Passport**: for the Continuity Camera trouble (`HARDWARE.md`,
+  2026-12-19): a friendlier scan page, a USB webcam.
 - **Other QR devices**: Keystone, SeedSigner and Jade as a `Profile` each
   in `hw-qr` and an entry in `core::types::DEVICES`.
 - **Coldcard** (Q, Mk5; the author, 2026-12-29): coming next, see

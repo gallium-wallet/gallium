@@ -434,6 +434,7 @@ fn dialog_controls_have_names() {
     dialog!(BumpDialog, |_| ());
     dialog!(ReviewDialog, |_| ());
     dialog!(CosignDialog, |_| ());
+    dialog!(TxFileDialog, |w| w.set_drives(names(&["CARD"])));
     dialog!(MessageDialog, |_| ());
     dialog!(SigningTestDialog, |w| w
         .set_rows(vm(vec![Default::default()])));
@@ -524,6 +525,7 @@ fn escape_closes_dialogs() {
     escapes!(AlertsDialog, on_dismiss, |_| (), true);
     escapes!(BumpDialog, on_cancel, |_| (), true);
     escapes!(CosignDialog, on_cancel, |_| (), true);
+    escapes!(TxFileDialog, on_dismiss, |_| (), true);
     escapes!(SettingsDialog, on_cancel, |_| (), true);
     escapes!(MessageDialog, on_dismiss, |_| (), true);
     escapes!(SigningTestDialog, on_dismiss, |_| (), true);

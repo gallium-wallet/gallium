@@ -394,6 +394,8 @@ export component ReviewDialog inherits Dialog {
     changed next-step => { root.take-keys(); }
     callback copy-psbt();
     callback paste-psbt();
+    // The PSBT as a file on a drive, and signed files from one.
+    callback files();
     callback copy-signed();
     // The transaction as it is so far (unsigned inputs empty), hex.
     callback copy-raw();
@@ -474,7 +476,7 @@ export component ReviewDialog inherits Dialog {
             wrap: word-wrap;
         }
         if !root.can-sign && !root.signed && root.devices.length == 0: Text {
-            text: "This wallet has no keys here: Copy PSBT, sign it on the other device or wallet, then Paste signed PSBT (from the clipboard).";
+            text: "This wallet has no keys here: copy the PSBT or save it to a drive, sign it on the other device or wallet, then paste the signed one or read its file.";
             color: Theme.muted;
             wrap: word-wrap;
         }
@@ -495,12 +497,17 @@ export component ReviewDialog inherits Dialog {
                 enabled: !root.busy;
                 clicked => { root.paste-psbt(); }
             }
+            if !root.signed: Button {
+                text: "Save / read file…";
+                enabled: !root.busy;
+                clicked => { root.files(); }
+            }
             if root.signed: Button {
                 text: "Copy raw signed transaction";
                 clicked => { root.copy-signed(); }
             }
             if !root.signed: Button {
-                text: "Copy raw (hex, no partial signatures)";
+                text: "Copy raw hex";
                 clicked => { root.copy-raw(); }
             }
             Rectangle { }
@@ -541,6 +548,76 @@ export component ReviewDialog inherits Dialog {
                 text: root.failed ? "Try again" : "Broadcast";
                 primary: true;
                 clicked => { root.broadcast(); }
+            }
+        }
+    }
+}
+
+// The review's PSBT saved to a drive, and its signed files read back.
+export component TxFileDialog inherits Dialog {
+    title: "Sign with a memory card or USB stick";
+    preferred-width: 620px;
+    in property <[string]> drives;
+    in-out property <int> drive: 0;
+    in property <string> message;
+    in property <bool> ok;
+    callback refresh();
+    callback save();
+    callback read();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        SectionTitle { text: "1. Save the transaction"; }
+        Muted { text: "For a hardware wallet that signs files (Coldcard, Passport), or another wallet program. No file is replaced or deleted. The file shows what you pay and to whom, but nobody can spend with it."; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.s2;
+            if root.drives.length > 0: ComboBox {
+                accessible-label: "Drive";
+                width: 260px;
+                model: root.drives;
+                current-index <=> root.drive;
+            }
+            if root.drives.length == 0: Muted {
+                text: "No drive found: plug it in, then Look again.";
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Save PSBT";
+                primary: root.drives.length > 0;
+                enabled: root.drives.length > 0;
+                clicked => { root.save(); }
+            }
+            Button {
+                text: "Look again";
+                clicked => { root.refresh(); }
+            }
+        }
+        Rectangle { height: Theme.s2; }
+        SectionTitle { text: "2. Sign it there, then read it back"; }
+        Muted { text: "With the drive plugged in again, Gallium finds the signed file by itself, on any drive and whatever its name, and checks every signature."; }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Read signed file";
+                clicked => { root.read(); }
+            }
+        }
+        if root.message != "": Text {
+            accessible-live-region: polite;
+            text: root.message;
+            color: root.ok ? Theme.positive : Theme.negative;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: "Close";
+                clicked => { root.dismiss(); }
             }
         }
     }

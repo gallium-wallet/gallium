@@ -147,9 +147,9 @@ Steps:
 USB is built for the Mk4, Mk5 and Q (`FEATURES.md`) and run against
 Coinkite's simulator (`TESTS.md` §2). Left, all to be built:
 
-- **microSD**: the signer saves the PSBT to a removable drive and reads the
-  signed one back; the same code for every device that signs from files
-  (agreed 2026-12-29). Coldcard first, and Passport (`IDEAS.md`).
+- **microSD**: transactions are built, for every wallet, in the shared
+  review window (`FEATURES.md`, "Sending"). Left: a Coldcard's accounts and
+  its key for a multisig from its export file, so that it never needs USB.
 - **QR codes**: only the Q scans them; its large ones are BBQr, which
   Gallium does not read or write (it has UR codes only).
 - **NFC**: on the NFC code there is (`crates/nfc`). A Coldcard's NFC is of

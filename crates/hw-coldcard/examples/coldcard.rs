@@ -220,6 +220,51 @@ fn main() {
     let u = user(&[("OK TO SEND?", "x")]);
     assert_eq!(c.sign_multisig(&mut p, net, ms, &u), Err(Error::Declined));
 
+    println!("== a file on its memory card");
+    let card_dir = std::path::Path::new(socket).with_file_name("work/MicroSD");
+    let before = psbt(&policy, net);
+    std::fs::write(card_dir.join("gallium-1.psbt"), before.serialize()).unwrap();
+    // Back to its first menu, whose first item is Ready To Sign; a Q has
+    // a key for cancel and takes the item's letter.
+    let q = card.run(
+        &Beside,
+        "import version\nRV.write(b'q' if version.has_qwerty else b'')",
+    ) == "q";
+    let (back, sign) = if q { ("\x1b", "r") } else { ("x", "y") };
+    let pause = || std::thread::sleep(Duration::from_millis(500));
+    // The simulator keeps the last text after it is gone.
+    card.run(&Beside, "sim_display.story = None");
+    let asked = (0..10).any(|_| {
+        card.press(&Beside, back);
+        pause();
+        card.press(&Beside, sign);
+        pause();
+        pause();
+        card.story(&Beside).contains("OK TO SEND?")
+    });
+    assert!(asked, "Ready To Sign: {}", card.story(&Beside));
+    let u = user(&[("OK TO SEND?", "y")]);
+    u.prompt(Prompt::Confirm);
+    let files = || {
+        std::fs::read_dir(&card_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+    };
+    let signed = (0..100).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        files().find(|p| p.to_string_lossy().ends_with("-part.psbt"))
+    });
+    u.done();
+    std::thread::sleep(Duration::from_secs(1));
+    let signed = std::fs::read(signed.expect("its signed file")).unwrap();
+    let signed = gallium_core::device::parse_tx_file(&signed).unwrap();
+    let mut p = before;
+    let merged = gallium_core::device::merge(&mut p, signed).unwrap();
+    assert!(merged.bad.is_empty() && !merged.complete);
+    assert!(cosign(&mut p, OTHERS[0], net), "final");
+    card.press(&Beside, back);
+
     println!("== a message");
     let path: DerivationPath = "84'/0'/0'/0/3".parse().unwrap();
     let u = user(&[("hello there", "y")]);

@@ -26,13 +26,14 @@ use crate::sending::Sending;
 use crate::settings::{Server, Settings};
 use crate::setupfiles::{self, SetupDrive};
 use crate::signer::{Purpose, SignerLink};
+use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, WalletFileRow,
-    WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, TxFileDialog,
+    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -745,45 +746,6 @@ fn bad_signatures(inputs: &[usize]) -> String {
     )
 }
 
-/// A transaction as pasted: a PSBT (base64 or hex), or a raw transaction
-/// (hex), unsigned or signed (its signatures become the PSBT's final ones).
-fn parse_tx_text(text: &str) -> Result<bitcoin::Psbt, String> {
-    if let Ok(p) = bitcoin::Psbt::from_str(text) {
-        return Ok(p);
-    }
-    let bytes = text
-        .len()
-        .is_multiple_of(2)
-        .then(|| {
-            (0..text.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-                .collect::<Option<Vec<u8>>>()
-        })
-        .flatten()
-        .ok_or("Not a PSBT (base64 or hex) or a transaction (hex).")?;
-    if bytes.starts_with(b"psbt\xff") {
-        return bitcoin::Psbt::deserialize(&bytes).map_err(|e| format!("PSBT: {e}"));
-    }
-    let tx: bitcoin::Transaction =
-        bitcoin::consensus::deserialize(&bytes).map_err(|e| format!("Transaction: {e}"))?;
-    let mut bare = tx.clone();
-    for i in &mut bare.input {
-        i.script_sig = bitcoin::ScriptBuf::new();
-        i.witness = bitcoin::Witness::new();
-    }
-    let mut psbt = bitcoin::Psbt::from_unsigned_tx(bare).map_err(|e| e.to_string())?;
-    for (pin, txin) in psbt.inputs.iter_mut().zip(&tx.input) {
-        if !txin.script_sig.is_empty() {
-            pin.final_script_sig = Some(txin.script_sig.clone());
-        }
-        if !txin.witness.is_empty() {
-            pin.final_script_witness = Some(txin.witness.clone());
-        }
-    }
-    Ok(psbt)
-}
-
 /// The hardware wallets holding keys of `w`: name, fingerprint.
 fn device_keys(w: &Wallet) -> Vec<(String, String)> {
     let name = |d: &str| gallium_core::types::device_name(d).to_string();
@@ -861,6 +823,9 @@ pub struct App {
     clipboard: Option<arboard::Clipboard>,
     review: Option<Review>,
     cosign: Option<CosignDialog>,
+    /// The review's PSBT as a file, and the drives its list shows.
+    tx_file: Option<TxFileDialog>,
+    tx_drives: Vec<std::path::PathBuf>,
     /// A loaded signed transaction that is not this wallet's.
     cosign_tx: Option<(bitcoin::Transaction, Sending)>,
     bump: Option<Bump>,
@@ -1090,6 +1055,8 @@ pub fn start(
             info: None,
             signing_test: None,
             info_drives: Vec::new(),
+            tx_file: None,
+            tx_drives: Vec::new(),
             import: None,
             watch: None,
             wizard: None,
@@ -3414,6 +3381,7 @@ impl App {
     }
 
     fn open_review(&mut self, draft: Draft, label: String) {
+        self.close_tx_file();
         if let Some(r) = self.review.take() {
             let _ = r.dialog.hide();
         }
@@ -3508,6 +3476,7 @@ impl App {
             d.set_label(label.into());
         }
         d.on_cancel(with_app!(self.me, |a| {
+            a.close_tx_file();
             if let Some(r) = a.review.take() {
                 let _ = r.dialog.hide();
                 if r.sending.unsure() {
@@ -3527,6 +3496,7 @@ impl App {
             }
         }));
         d.on_paste_psbt(with_app!(self.me, |a| a.review_paste()));
+        d.on_files(with_app!(self.me, |a| a.open_tx_file()));
         d.on_sign(with_app!(self.me, |a| a.review_sign()));
         d.on_sign_device(with_app!(self.me, |a, i: i32| a.review_sign_device(i)));
         d.on_sign_next(with_app!(self.me, |a| a.review_sign_next()));
@@ -3850,7 +3820,7 @@ impl App {
         d.set_can_broadcast(false);
         d.set_failed(false);
         d.set_other_server("".into());
-        let psbt = match parse_tx_text(&text) {
+        let psbt = match gallium_core::device::parse_tx_text(&text) {
             Ok(p) => p,
             Err(e) => return d.set_error(e.into()),
         };
@@ -3964,6 +3934,97 @@ impl App {
     }
 
     /// A signed PSBT from the clipboard (another device or wallet).
+    /// The review's PSBT to a drive and back, for a device or another
+    /// wallet that signs from files.
+    fn open_tx_file(&mut self) {
+        if self.review.is_none() {
+            return;
+        }
+        if self.tx_file.is_none() {
+            let d = TxFileDialog::new().expect("dialog");
+            d.on_refresh(with_app!(self.me, |a| a.tx_file_drives()));
+            d.on_save(with_app!(self.me, |a| a.tx_file_save()));
+            d.on_read(with_app!(self.me, |a| a.tx_file_read()));
+            d.on_dismiss(with_app!(self.me, |a| a.close_tx_file()));
+            self.tx_file = Some(d);
+        }
+        self.tx_file_drives();
+        if let Some(d) = &self.tx_file {
+            let _ = d.show();
+        }
+    }
+
+    fn close_tx_file(&mut self) {
+        if let Some(d) = self.tx_file.take() {
+            let _ = d.hide();
+        }
+    }
+
+    fn tx_file_drives(&mut self) {
+        self.tx_drives = setupfiles::drives();
+        let Some(d) = &self.tx_file else { return };
+        d.set_drives(vm(self
+            .tx_drives
+            .iter()
+            .map(|p| setupfiles::name(p).into())
+            .collect()));
+        d.set_drive(0);
+        d.set_message("".into());
+    }
+
+    fn tx_file_save(&mut self) {
+        let (Some(d), Some(r)) = (&self.tx_file, &self.review) else {
+            return;
+        };
+        let Some(dir) = self.tx_drives.get(d.get_drive().max(0) as usize) else {
+            return;
+        };
+        let saved = txfiles::save(dir, &r.psbt);
+        d.set_ok(saved.is_ok());
+        d.set_message(match &saved {
+            Ok(name) => format!("Saved {name}. Eject the drive, sign the file on the device, then bring the drive back and read the signed file here.").into(),
+            Err(e) => format!("Not saved: {e}").into(),
+        });
+        if saved.is_ok() {
+            self.review_left();
+        }
+    }
+
+    /// Adds the signatures found on any drive to the review.
+    fn tx_file_read(&mut self) {
+        let (Some(d), Some(r)) = (&self.tx_file, &self.review) else {
+            return;
+        };
+        d.set_ok(false);
+        if r.dialog.get_busy() {
+            return d.set_message(
+                "The signer is at work on this transaction: finish there first.".into(),
+            );
+        }
+        // The card may have been put back since the list was made.
+        let drives = setupfiles::drives();
+        let found = txfiles::look(&drives, &r.psbt);
+        let bad = bad_signatures(&found.bad);
+        let Some(psbt) = found.psbt else {
+            return d.set_message(if drives.is_empty() {
+                "No drive found: plug in the memory card or USB stick with the signed file.".into()
+            } else if !bad.is_empty() {
+                bad.into()
+            } else if found.unreadable {
+                "This computer does not let Gallium look at a drive: allow it in the system's privacy settings, or copy the signed PSBT and paste it.".into()
+            } else {
+                "No file with new signatures for this transaction. It ends in .psbt or .txn and must be at the top of the drive, not in a folder.".into()
+            });
+        };
+        self.close_tx_file();
+        self.review_add(&psbt.to_string());
+        if !bad.is_empty()
+            && let Some(r) = self.review.as_ref().filter(|r| r.signed.is_none())
+        {
+            r.dialog.set_error(bad.into());
+        }
+    }
+
     fn review_paste(&mut self) {
         let text = self
             .clipboard
@@ -4116,7 +4177,7 @@ impl App {
             });
         }
         rows.push(SignStep {
-            label: "Keys of other people or devices: Copy PSBT, send it to them, then Paste the signed PSBT they send back"
+            label: "Keys of other people or devices: copy or save the PSBT for them, then paste or read the signed one they give back"
                 .into(),
             state: 3,
         });
@@ -4216,7 +4277,7 @@ impl App {
             .is_none_or(|s| s.wallet.borrow().is_watch_only())
         {
             r.dialog.set_error(
-                "This wallet has no keys: Copy PSBT, sign it elsewhere, then Paste signed PSBT."
+                "This wallet has no keys: copy or save the PSBT, sign it elsewhere, then paste or read the signed one."
                     .into(),
             );
             return;
@@ -9103,6 +9164,16 @@ impl App {
         self.send_pay();
     }
 
+    /// The review's file dialog, a transaction saved.
+    pub fn shot_tx_file(&mut self) {
+        self.open_tx_file();
+        if let Some(d) = &self.tx_file {
+            d.set_drives(vm(vec!["COLDCARD".into()]));
+            d.set_ok(true);
+            d.set_message("Saved gallium-1a2b3c4d.psbt. Eject the drive, sign the file on the device, then bring the drive back and read the signed file here.".into());
+        }
+    }
+
     /// The same review, signed and refused by the server.
     pub fn shot_review_failed(&mut self) {
         if let Some(r) = &self.review {
@@ -9231,7 +9302,7 @@ mod flow_tests {
 mod load_tests {
     use bitcoin::hashes::Hash as _;
 
-    use super::{Chain, MsRow, SatscardRead, Unit, parse_tx_text};
+    use super::{Chain, MsRow, SatscardRead, Unit};
 
     #[test]
     fn fee_choices() {
@@ -9340,18 +9411,21 @@ mod load_tests {
         };
         let p = bitcoin::Psbt::from_unsigned_tx(tx.clone()).unwrap();
         // PSBT: base64 and hex.
-        assert_eq!(parse_tx_text(&p.to_string()).unwrap(), p);
+        assert_eq!(
+            gallium_core::device::parse_tx_text(&p.to_string()).unwrap(),
+            p
+        );
         let hex: String = p.serialize().iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(parse_tx_text(&hex).unwrap(), p);
+        assert_eq!(gallium_core::device::parse_tx_text(&hex).unwrap(), p);
         // A signed raw transaction: its witness becomes the final one.
         tx.input[0].witness = Witness::from_slice(&[vec![1u8; 71], vec![2u8; 33]]);
         let raw = bitcoin::consensus::encode::serialize_hex(&tx);
-        let q = parse_tx_text(&raw).unwrap();
+        let q = gallium_core::device::parse_tx_text(&raw).unwrap();
         assert_eq!(q.unsigned_tx.compute_txid(), tx.compute_txid());
         assert_eq!(
             q.inputs[0].final_script_witness,
             Some(tx.input[0].witness.clone())
         );
-        assert!(parse_tx_text("hello").is_err());
+        assert!(gallium_core::device::parse_tx_text("hello").is_err());
     }
 }

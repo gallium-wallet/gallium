@@ -86,8 +86,8 @@ not a risk beyond that of a typical wallet.
   the app these files, and so does their SELinux policy
   (`packaging/linux/selinux/gallium.cil`); not where both are off or
   in programs started from a build folder. On drives, where the app reads
-  multisig setup files, the AppArmor profile lets it read `.txt` files at
-  the top of each, not the `Gallium Keys` folder; SELinux cannot tell files
+  multisig setup files and transactions, the AppArmor profile lets it read
+  `.txt`, `.psbt`, `.txn` and `.tx` files at the top of each, not the `Gallium Keys` folder; SELinux cannot tell files
   there apart, so its policy lets the app read all of them, key files (sealed)
   too. SELinux has one type for all of
   the desktop's programs (`unconfined_t`), and the policy allows the app

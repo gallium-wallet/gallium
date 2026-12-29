@@ -2172,6 +2172,7 @@ dependencies = [
  "gallium-chain",
  "gallium-core",
  "gallium-harden",
+ "gallium-hw",
  "gallium-pipe",
  "gallium-wayland",
  "i-slint-backend-testing",

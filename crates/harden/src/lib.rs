@@ -510,6 +510,21 @@ pub fn drives() -> Vec<PathBuf> {
     roots.into_iter().filter(|r| r.is_dir()).collect()
 }
 
+/// [`drives`] but the system's own disk, each once.
+pub fn other_drives() -> Vec<PathBuf> {
+    let mut seen = Vec::new();
+    drives()
+        .into_iter()
+        .filter(|d| !is_system_drive(d))
+        .filter(|d| {
+            let c = d.canonicalize().unwrap_or_else(|_| d.clone());
+            let new = !seen.contains(&c);
+            seen.push(c);
+            new
+        })
+        .collect()
+}
+
 /// Whether another disk than its parent folder's is seen at `dir`.
 #[cfg(unix)]
 fn is_mounted(dir: &std::path::Path) -> bool {

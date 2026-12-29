@@ -190,7 +190,7 @@ SegWit.
   and extended through the signer, which shows each account's first
   address and each address before adding it (Wallet → Watch xpubs or
   addresses…). Watch-only wallets build unsigned transactions; they are
-  spent by Copy PSBT / Paste signed PSBT.
+  spent by Copy PSBT / Paste signed PSBT, or by files (see "Sending").
 - **Watched addresses in a wallet with keys** have no key: their coins
   cannot be spent, frozen or received to, are marked "watched only" and
   sit outside the balance on a "Watched" line (dashboard, status bar). An
@@ -271,6 +271,18 @@ without it).
   another open wallet holding a key, sign on a hardware wallet per key,
   Copy PSBT / Paste signed PSBT. Multisig signers are steps; the next
   starts by itself.
+- **Files on a drive** (`gui/src/txfiles.rs`): "Save / read file…" in the
+  review of every transaction, whatever signs it. "Save PSBT" writes it to
+  the top of the drive picked (a memory card, a USB stick; not the system's
+  own disk) as `gallium-<first 8 of its ID>.psbt`, with a number added
+  where another file has that name: no file is replaced or deleted. "Read
+  signed file" looks at the top of every drive for `.psbt`, `.txn` and
+  `.tx` files (at most 5 MB, no links or hidden files) of the same
+  transaction, by what is in them, and adds their signatures as a pasted
+  PSBT's: those that verify. A finished transaction will do too, as a
+  Coldcard set to delete PSBTs leaves. The signer is not involved, so its
+  review and policy do not apply to what is signed this way, as with Copy
+  PSBT: the device's screen is the check.
 - **Load transaction** (Tools): a PSBT (base64 or hex) or raw hex;
   previews any transaction, signs a cosigner's PSBT in its own window,
   copies raw hex. Raw hex is said to hold no partial signatures.
@@ -1112,7 +1124,9 @@ which signs with such a card, is above.)
 `crates/hw-coldcard` (id `coldcard`): the Mk4, Mk5 and Q over USB, own code
 over `crates/usb`; the source of each protocol fact is in
 `crates/hw-coldcard/SOURCES.md`. New / Import → Hardware wallet → Coldcard,
-multisig key "Coldcard (USB)". Not by memory card, QR codes or NFC.
+multisig key "Coldcard (USB)". Its accounts and keys are read over USB
+only; transactions can also go by memory card ("Sending", "Files on a
+drive"). Not by QR codes or NFC.
 
 - **Connecting**: a Coldcard's USB is off when new and there only after its
   PIN; the wizard and the signer say where it is turned on (Settings →

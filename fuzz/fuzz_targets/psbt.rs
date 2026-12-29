@@ -34,6 +34,16 @@ fn keys() -> &'static Keys {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // A file from a drive, merged into the review's PSBT.
+    if let Ok(p) = device::parse_tx_file(data) {
+        let mut mine = p.clone();
+        for i in &mut mine.inputs {
+            i.partial_sigs.clear();
+            i.final_script_sig = None;
+            i.final_script_witness = None;
+        }
+        let _ = device::merge(&mut mine, p);
+    }
     let Ok(psbt) = Psbt::deserialize(data) else {
         return;
     };

@@ -17,6 +17,7 @@ mod setupfiles;
 #[cfg(feature = "screenshot")]
 mod shot;
 mod signer;
+mod txfiles;
 
 /// Memory is zeroed when it is freed, whoever allocated it.
 #[global_allocator]

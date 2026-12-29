@@ -38,17 +38,17 @@ pub struct SetupFile {
 
 /// The mounted drives but the system's own disk, each once.
 pub fn drives() -> Vec<PathBuf> {
-    let mut seen = Vec::new();
-    gallium_harden::drives()
-        .into_iter()
-        .filter(|d| !gallium_harden::is_system_drive(d))
-        .filter(|d| {
-            let c = d.canonicalize().unwrap_or_else(|_| d.clone());
-            let new = !seen.contains(&c);
-            seen.push(c);
-            new
-        })
-        .collect()
+    gallium_harden::other_drives()
+}
+
+/// A drive's name for the screen.
+pub fn name(drive: &Path) -> String {
+    shown(
+        &drive
+            .file_name()
+            .unwrap_or(drive.as_os_str())
+            .to_string_lossy(),
+    )
 }
 
 /// A name for the screen: no control characters, not too long.
@@ -87,9 +87,8 @@ pub fn look(drives: &[PathBuf], network: Network) -> Vec<SetupDrive> {
 }
 
 fn look_at(dir: &Path, network: Network) -> SetupDrive {
-    let name = dir.file_name().unwrap_or(dir.as_os_str());
     let mut drive = SetupDrive {
-        name: shown(&name.to_string_lossy()),
+        name: name(dir),
         readable: true,
         files: Vec::new(),
         refused: Vec::new(),

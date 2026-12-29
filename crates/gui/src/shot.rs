@@ -115,6 +115,11 @@ pub fn run(dir: &str) {
         save(w, (980, 700), &dir.join("review-failed.png"));
     }
     let before = windows.borrow().len();
+    app.borrow_mut().shot_tx_file();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (620, 420), &dir.join("tx-file.png"));
+    }
+    let before = windows.borrow().len();
     app.borrow_mut().shot_tx();
     if let Some(w) = windows.borrow().get(before) {
         save(w, (980, 660), &dir.join("tx.png"));

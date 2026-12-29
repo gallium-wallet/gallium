@@ -1042,6 +1042,55 @@ fn drop_bad(psbt: &mut Psbt) -> Vec<usize> {
     bad
 }
 
+/// A transaction as pasted: a PSBT (base64 or hex), or a raw transaction
+/// (hex), unsigned or signed (its signatures become the PSBT's final ones).
+pub fn parse_tx_text(text: &str) -> Result<Psbt, String> {
+    if let Ok(p) = text.parse() {
+        return Ok(p);
+    }
+    let bytes = text
+        .len()
+        .is_multiple_of(2)
+        .then(|| {
+            (0..text.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+                .collect::<Option<Vec<u8>>>()
+        })
+        .flatten()
+        .ok_or("Not a PSBT (base64 or hex) or a transaction (hex).")?;
+    if bytes.starts_with(b"psbt\xff") {
+        return Psbt::deserialize(&bytes).map_err(|e| format!("PSBT: {e}"));
+    }
+    let tx: Transaction =
+        bitcoin::consensus::deserialize(&bytes).map_err(|e| format!("Transaction: {e}"))?;
+    let mut bare = tx.clone();
+    for i in &mut bare.input {
+        i.script_sig = ScriptBuf::new();
+        i.witness = Witness::new();
+    }
+    let mut psbt = Psbt::from_unsigned_tx(bare).map_err(|e| e.to_string())?;
+    for (pin, txin) in psbt.inputs.iter_mut().zip(&tx.input) {
+        if !txin.script_sig.is_empty() {
+            pin.final_script_sig = Some(txin.script_sig.clone());
+        }
+        if !txin.witness.is_empty() {
+            pin.final_script_witness = Some(txin.witness.clone());
+        }
+    }
+    Ok(psbt)
+}
+
+/// A transaction as a file holds it: a PSBT as bytes, or any of what
+/// [`parse_tx_text`] takes as text.
+pub fn parse_tx_file(bytes: &[u8]) -> Result<Psbt, String> {
+    if bytes.starts_with(b"psbt\xff") {
+        return Psbt::deserialize(bytes).map_err(|e| format!("PSBT: {e}"));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "Not a PSBT or a transaction.")?;
+    parse_tx_text(&text.split_whitespace().collect::<String>())
+}
+
 /// What [`merge`] did.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Merged {

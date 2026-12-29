@@ -179,14 +179,14 @@ impl radio::RadioLink for AirLink {
     }
 }
 
-/// What can be turned off: the devices this build supports (Passport and
-/// each driver compiled in), then the camera and NFC, and Bluetooth where
+/// What can be turned off: the devices this build supports (the QR
+/// ones and each driver compiled in), then the camera and NFC, and Bluetooth where
 /// `gallium-bluetooth` can use it (macOS, Linux,
 /// Windows).
 pub fn switches() -> Vec<(&'static str, &'static str)> {
     gallium_core::types::DEVICES
         .into_iter()
-        .filter(|(id, _)| *id == "passport" || built_in(id))
+        .filter(|(id, _)| gallium_hw_qr::profile(id).is_some() || built_in(id))
         .chain(FEATURES)
         .filter(|(id, _)| !id.starts_with("bluetooth") || gallium_pipe::radio::HERE)
         .collect()

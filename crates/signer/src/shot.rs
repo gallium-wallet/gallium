@@ -212,6 +212,15 @@ pub fn run(dir: &str) {
             save(&window, &dir.join(format!("signer-key-file-{pg}.png")));
         }
     }
+    // Keycard Shell: connect, sign, the densest codes, a multisig's setup
+    // and address.
+    if let Some(i) = p.scenario_index("Keycard Shell") {
+        p.set_scenario(i);
+        for pg in 0..5 {
+            p.ui.set_page(pg);
+            save(&window, &dir.join(format!("signer-shell-{pg}.png")));
+        }
+    }
     // The settings window with sample data.
     let _ = slint::ComponentHandle::hide(&p.ui);
     settings(&window, &dir.join("signer-settings.png"));
@@ -279,6 +288,7 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
     s.set_devices(ModelRc::new(VecModel::from(
         [
             ("Passport", true),
+            ("Keycard Shell", true),
             ("BitBox02", true),
             ("Trezor", false),
             ("Ledger", true),

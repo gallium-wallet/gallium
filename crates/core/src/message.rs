@@ -90,6 +90,18 @@ impl Wallet {
         let raw = B64
             .decode(text.trim())
             .map_err(|_| MessageError::Encoding)?;
+        self.message_signature_raw(addr, message, &raw, network)
+    }
+
+    /// The same for a device that hands back the 65 bytes themselves
+    /// (Keycard Shell).
+    pub fn message_signature_raw(
+        &self,
+        addr: AddrId,
+        message: &str,
+        raw: &[u8],
+        network: Network,
+    ) -> Result<String, MessageError> {
         if raw.len() != 65 {
             return Err(MessageError::Encoding);
         }

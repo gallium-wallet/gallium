@@ -270,6 +270,57 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(2, "RECEIVE ADDRESS")
         },
     ];
+    let keycard_shell = {
+        let p = &gallium_hw_qr::KEYCARD_SHELL;
+        let up = p.name.to_uppercase();
+        let codes = |n: usize| {
+            scan::psbt_images(p, &vec![7u8; n])
+                .unwrap_or_default()
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        };
+        vec![
+            Page {
+                big: format!("Connect {}", p.name).into(),
+                body: format!("On {}: {}\n\n✓ opens the camera here.", p.name, p.export).into(),
+                ..page(0, &up)
+            },
+            Page {
+                qr: codes(600),
+                body: format!("{}: {}\n✓ once it shows its own.", p.name, p.sign).into(),
+                ..page(12, &format!("SCAN WITH {up}"))
+            },
+            // The densest codes: a transaction as large as it takes.
+            Page {
+                qr: codes(25_000),
+                body: format!(
+                    "{}: {}\nIt lists change as a payment.\n✓ once it shows its own.",
+                    p.name, p.sign
+                )
+                .into(),
+                ..page(12, &format!("SCAN WITH {up}"))
+            },
+            Page {
+                qr: codes(600),
+                body: format!(
+                    "{} [73c5da0a]: {}\n✓ once it took it.",
+                    p.name, p.multisig_import
+                )
+                .into(),
+                ..page(12, "MULTISIG SETUP")
+            },
+            Page {
+                qr: qr::image(addr),
+                body: format!(
+                    "On {}: {},\nthen scan this code.",
+                    p.name, p.multisig_verify
+                )
+                .into(),
+                ..page(7, &format!("VERIFY ON {up}"))
+            },
+        ]
+    };
     let words = [
         "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract", "absurd",
         "abuse", "access", "accident",
@@ -472,7 +523,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             "Passport QR",
             1,
             vec![Page {
-                qr: scan::psbt_images(&[7u8; 600])
+                qr: scan::psbt_images(&gallium_hw_qr::PASSPORT, &[7u8; 600])
+                    .unwrap_or_default()
                     .into_iter()
                     .next()
                     .unwrap_or_default(),
@@ -578,6 +630,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 ..page(5, "PRIVATE KEY 2")
             }],
         ),
+        // The longest names and menu steps of a QR device.
+        ("Keycard Shell", 1, keycard_shell),
         // As `device::address_to_device` shows it for a QR device.
         ("Verify on Passport", 1, verify_passport),
         // A new key file, then a wallet's key file unlocked to sign, then

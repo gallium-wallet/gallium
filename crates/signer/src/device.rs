@@ -380,14 +380,14 @@ fn watch_pages(w: &gallium_core::wallet::Wallet, from: usize) -> Vec<Page> {
     keychain_pages(w, from, "WATCH ACCOUNT", None)
 }
 
-/// With `scan_on` (a QR device's name), each account's page is followed
+/// With `scan_on` (a QR device), each account's page is followed
 /// by its first address as a QR code, for the device to check (Passport:
 /// Verify Address).
 fn keychain_pages(
     w: &gallium_core::wallet::Wallet,
     from: usize,
     account_title: &str,
-    scan_on: Option<&str>,
+    scan_on: Option<&gallium_hw_qr::Profile>,
 ) -> Vec<Page> {
     use gallium_core::keys::KeychainKind;
     let kcs = &w.keychains()[from.min(w.keychains().len())..];
@@ -396,7 +396,10 @@ fn keychain_pages(
         let n = format!("{} of {}", i + 1, kcs.len());
         match &k.kind {
             KeychainKind::Account {
-                xpub, script_type, ..
+                xpub,
+                script_type,
+                path,
+                ..
             } => {
                 let first = w
                     .peek_fresh(k.id, false)
@@ -415,12 +418,13 @@ fn keychain_pages(
                     ),
                     false,
                 ));
-                if let Some(dev) = scan_on
+                if let Some(p) = scan_on
                     && !first.is_empty()
+                    && p.verifies(path)
                 {
                     pages.push(Page {
                         qr: crate::qr::image(&first),
-                        body: format!("On {dev}: Verify Address,\nthen scan this code.").into(),
+                        body: format!("On {}: {},\nthen scan this code.", p.name, p.verify).into(),
                         ..page(QR, account_title)
                     });
                 }
@@ -2850,11 +2854,15 @@ private keys.",
                 return Err(format!("[{fp}] is both a seed here and on a device"));
             }
             crate::hw::check_on(dev)?;
-            if crate::hw::driver(dev).is_none() && gallium_hw_qr::profile(dev).is_none() {
-                return Err(format!(
-                    "this signer cannot sign multisig with {}",
-                    gallium_core::types::device_name(dev)
-                ));
+            match gallium_hw_qr::profile(dev) {
+                Some(q) => q.takes_keys(p.keys.len())?,
+                None if crate::hw::driver(dev).is_none() => {
+                    return Err(format!(
+                        "this signer cannot sign multisig with {}",
+                        gallium_core::types::device_name(dev)
+                    ));
+                }
+                None => {}
             }
         }
         // Each seed here signs alone for the first address.
@@ -2975,7 +2983,10 @@ private keys.",
         };
         let name = p.name;
         let fps: Vec<String> = keys.iter().map(|(f, _)| format!("[{f}]")).collect();
-        let codes = scan::bytes_images(setup.as_bytes());
+        let codes = match scan::bytes_images(p, setup.as_bytes()) {
+            Ok(c) => c,
+            Err(e) => return self.finish(call, failed(e), None),
+        };
         let hint = format!(
             "{name} {}: {}\n✓ once it took it.",
             fps.join(" "),
@@ -2988,7 +2999,8 @@ private keys.",
             let verify = Page {
                 qr: crate::qr::image(&first),
                 body: format!(
-                    "On {name}: Verify Address,\nthen scan this code.\nIt should find it in\nthis multisig."
+                    "On {name}: {},\nthen scan this code.\nIt should find it in\nthis multisig.",
+                    p.multisig_verify
                 )
                 .into(),
                 ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
@@ -3139,7 +3151,7 @@ private keys.",
             "Multisig key",
             &format!(
                 "On {name}: {}\n\n✓ opens the camera here.",
-                p.multisig_export
+                p.multisig_export_on(chain.network())?
             ),
         );
         self.bring_to_front();
@@ -3182,8 +3194,8 @@ private keys.",
         k: gallium_core::multisig::MultiKey,
     ) {
         let body = format!(
-            "Read the multisig key\nof {} [{}].\n\n{} asks for the setup\nnext: Gallium shows it\nonce the wallet is made.",
-            p.name, k.fingerprint, p.name
+            "Read the multisig key\nof {} [{}].\n\nIt needs the setup too:\nGallium shows it once\nthe wallet is made.",
+            p.name, k.fingerprint
         );
         self.finish(
             call,
@@ -3272,7 +3284,7 @@ private keys.",
         if let Some(dev) = &held.device {
             let w = held.device_wallet(&name, &accounts)?;
             let n = w.keychains().len();
-            let qr = gallium_hw_qr::profile(&dev.id).is_some();
+            let qr = gallium_hw_qr::profile(&dev.id);
             let dev = gallium_core::types::device_name(&dev.id).to_string();
             let mut pages = vec![text(
                 "NEW WALLET",
@@ -3282,10 +3294,10 @@ private keys.",
                     held.fingerprint,
                     held.chain.name(),
                     if n == 1 { "" } else { "s" },
-                    if qr { "Scan" } else { "Compare" },
+                    if qr.is_some() { "Scan" } else { "Compare" },
                 ),
             )];
-            pages.extend(keychain_pages(&w, 0, "ACCOUNT", qr.then_some(dev.as_str())));
+            pages.extend(keychain_pages(&w, 0, "ACCOUNT", qr));
             self.bring_to_front();
             self.pages(call, pages, move |d, call| {
                 d.new_password(
@@ -4926,9 +4938,9 @@ private keys.",
     ) -> Result<(), String> {
         crate::hw::check_on(dev)?;
         let name = gallium_core::types::device_name(dev);
-        if gallium_hw_qr::profile(dev).is_some() {
+        if let Some(p) = gallium_hw_qr::profile(dev) {
             return self
-                .sign_message_by_qr(call, wallet, dev, restored, id, a, origin, message, summary);
+                .sign_message_by_qr(call, wallet, p, restored, id, a, origin, message, summary);
         }
         let driver = crate::hw::wallet_driver(dev, restored.demo)?
             .ok_or(format!("message signing with {name} comes later"))?;
@@ -4991,17 +5003,18 @@ private keys.",
         Ok(())
     }
 
-    /// Message signing on an air-gapped QR device (Passport): the request
+    /// Message signing on an air-gapped QR device. Passport: the request
     /// goes out as a plain-text code, `signmessage <path> ascii:<message>`
     /// (as Sparrow sends it), and the device's answer comes back as a
-    /// plain-text code of the base64 signature, which is checked against
-    /// the address before it goes to the wallet.
+    /// plain-text code of the base64 signature. Keycard Shell: UR codes,
+    /// `btc-sign-request` and `btc-signature`. Either way the signature is
+    /// checked against the address before it goes to the wallet.
     #[allow(clippy::too_many_arguments)]
     fn sign_message_by_qr(
         &mut self,
         call: u64,
         wallet: WalletId,
-        dev: &str,
+        p: &'static gallium_hw_qr::Profile,
         restored: gallium_core::wallet::Wallet,
         id: gallium_core::wallet::AddrId,
         a: bitcoin::Address,
@@ -5009,7 +5022,8 @@ private keys.",
         message: String,
         summary: String,
     ) -> Result<(), String> {
-        let name = gallium_core::types::device_name(dev).to_string();
+        use gallium_hw_qr::Messages;
+        let name = p.name;
         let info = restored.addr(id);
         if info.script_type == ScriptType::P2tr {
             return Err(format!(
@@ -5029,15 +5043,24 @@ private keys.",
                 "messages for {name} are limited to {MAX_QR_MESSAGE} characters (one QR code)"
             ));
         }
-        let (_, path) = restored.keychains()[info.keychain as usize]
+        let (fp, path) = restored.keychains()[info.keychain as usize]
             .full_path(info.path)
             .ok_or("this address has no path on the device")?;
-        let path = path.to_string();
-        let request = format!(
-            "signmessage m/{} ascii:{message}",
-            path.trim_start_matches("m/").replace('\'', "h")
-        );
-        let code = crate::qr::coarse(&request);
+        let mut request = [0u8; 16];
+        let codes = match p.messages {
+            Messages::Text => {
+                let path = path.to_string();
+                vec![crate::qr::coarse(&format!(
+                    "signmessage m/{} ascii:{message}",
+                    path.trim_start_matches("m/").replace('\'', "h")
+                ))]
+            }
+            Messages::Request => {
+                getrandom::fill(&mut request)
+                    .map_err(|e| format!("no randomness from the system: {e}"))?;
+                scan::message_images(p, &request, &message, fp, &path)?
+            }
+        };
         let net = self.wallets.get(wallet)?.network();
         let pages = vec![
             text("SIGN MESSAGE", "", &message),
@@ -5046,33 +5069,41 @@ private keys.",
         self.bring_to_front();
         self.pages(call, pages, move |d, call| {
             let hint = format!(
-                "On {name}: Sign a Message,\nSign with QR Code, scan\nthis. ✓ when it shows\nits signature."
+                "On {name}: {}, scan\nthis. ✓ when it shows\nits signature.",
+                p.sign_message
             );
             d.show_codes(
                 call,
                 &format!("SIGN ON {}", name.to_uppercase()),
                 &hint,
-                vec![code],
+                codes,
                 move |d, call| {
                     d.scan_text(
                         call,
                         &format!("{}'S SIGNATURE", name.to_uppercase()),
                         &format!("Show {name}'s signature\ncode to the camera."),
                         move |d, call, kind, data| {
-                            let sig = if kind == "text" {
-                                restored
+                            let sig = match p.messages {
+                                Messages::Text if kind == "text" => restored
                                     .message_signature_text(
                                         id,
                                         &message,
                                         &String::from_utf8_lossy(&data),
                                         net,
                                     )
-                                    .map_err(|e| failed(format!("{name}'s signature: {e}")))
-                            } else {
-                                Err(failed(format!(
-                                    "{name} showed a {kind} code, not a signature"
-                                )))
-                            };
+                                    .map_err(|e| e.to_string()),
+                                Messages::Request if kind == "btc-signature" => {
+                                    gallium_hw_qr::ur::message_signature(&kind, &data, &request)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|raw| {
+                                            restored
+                                                .message_signature_raw(id, &message, &raw, net)
+                                                .map_err(|e| e.to_string())
+                                        })
+                                }
+                                _ => Err(format!("a {kind} code, not a signature")),
+                            }
+                            .map_err(|e| failed(format!("{name}'s signature: {e}")));
                             match sig {
                                 Ok(signature) => d.approved(
                                     call,
@@ -5231,17 +5262,23 @@ private keys.",
             self.address_on_device(call, driver, net, info.script_type, fp, path, s);
             return Ok(());
         }
-        if gallium_hw_qr::profile(id).is_none() {
+        let p = gallium_hw_qr::profile(id).ok_or(format!(
+            "{} cannot show addresses",
+            gallium_core::types::device_name(id)
+        ))?;
+        let name = p.name;
+        if kc
+            .full_path(info.path)
+            .is_some_and(|(_, path)| !p.verifies(&path))
+        {
             return Err(format!(
-                "{} cannot show addresses",
-                gallium_core::types::device_name(id)
+                "{name} finds only addresses of its first Bitcoin account (mainnet, account 0)"
             ));
         }
-        let name = gallium_core::types::device_name(id);
         let pages = vec![
             Page {
                 qr: crate::qr::image(&s),
-                body: format!("On {name}: Verify Address,\nthen scan this code.").into(),
+                body: format!("On {name}: {},\nthen scan this code.", p.verify).into(),
                 ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
             },
             address(
@@ -5282,9 +5319,9 @@ private keys.",
             .key_devices
             .get(fp)
             .ok_or("that key is not on a hardware wallet")?;
-        if gallium_hw_qr::profile(dev).is_some() {
+        if let Some(p) = gallium_hw_qr::profile(dev) {
             crate::hw::check_on(dev)?;
-            let name = gallium_core::types::device_name(dev);
+            let name = p.name;
             let body = format!(
                 "{} · {}\n{}\n\n{name} [{fp}] should\nfind it in its multisig.",
                 policy.size(),
@@ -5294,7 +5331,7 @@ private keys.",
             let pages = vec![
                 Page {
                     qr: crate::qr::image(&s),
-                    body: format!("On {name}: Verify Address,\nthen scan this code.").into(),
+                    body: format!("On {name}: {},\nthen scan this code.", p.multisig_verify).into(),
                     ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
                 },
                 address("MULTISIG ADDRESS", "", &s, &body, false),
@@ -5729,7 +5766,10 @@ private keys.",
         let intro = text(
             &name.to_uppercase(),
             &format!("Connect {name}"),
-            &format!("On {name}: {}\n\n✓ opens the camera here.", p.export),
+            &format!(
+                "On {name}: {}\n\n✓ opens the camera here.",
+                p.export_on(chain.network())
+            ),
         );
         self.bring_to_front();
         self.pages(call, vec![intro], move |d, call| {
@@ -5796,6 +5836,10 @@ private keys.",
     ) -> Result<(), String> {
         crate::hw::check_on(dev)?;
         let qr = gallium_hw_qr::profile(dev);
+        if let Some(p) = qr {
+            // Said before the review, not after it.
+            p.request(&psbt)?;
+        }
         let demo = self.wallets.get(wallet)?.wallet()?.demo;
         let driver = match qr {
             Some(_) => None,
@@ -5878,8 +5922,25 @@ private keys.",
         p: &'static gallium_hw_qr::Profile,
     ) {
         let name = p.name;
-        let codes = scan::psbt_images(&psbt.serialize());
-        let hint = format!("{name}: {}\n✓ once it shows its own.", p.sign);
+        let codes = match p.request(&psbt).and_then(|b| scan::psbt_images(p, &b)) {
+            Ok(c) => c,
+            Err(e) => return self.finish(call, failed(e), None),
+        };
+        let change = psbt
+            .unsigned_tx
+            .output
+            .iter()
+            .zip(&review.outputs)
+            .any(|(o, r)| r.ours.is_some() && p.shows_change(&o.script_pubkey));
+        let hint = format!(
+            "{name}: {}{}\n✓ once it shows its own.",
+            p.sign,
+            if change {
+                "\nIt lists change as a payment."
+            } else {
+                ""
+            }
+        );
         let title = format!("SCAN WITH {}", name.to_uppercase());
         self.show_codes(call, &title, &hint, codes, move |d, call| {
             d.scan(
@@ -5918,8 +5979,9 @@ private keys.",
             .ok_or("that key is not on a hardware wallet of this wallet")?;
         let qr = gallium_hw_qr::profile(&dev);
         let driver = match qr {
-            Some(_) => {
+            Some(p) => {
                 crate::hw::check_on(&dev)?;
+                p.request(&psbt)?;
                 None
             }
             None => Some(
@@ -6165,7 +6227,13 @@ private keys.",
         let Some(proof) = proofs.get(i) else {
             return self.test_passed(call, p.name, "");
         };
-        let codes = scan::psbt_images(&proof.psbt.serialize());
+        let codes = match p
+            .request(&proof.psbt)
+            .and_then(|b| scan::psbt_images(p, &b))
+        {
+            Ok(c) => c,
+            Err(e) => return self.finish(call, failed(e), None),
+        };
         let n = match proofs.len() {
             1 => String::new(),
             all => format!(" ({} of {all})", i + 1),

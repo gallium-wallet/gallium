@@ -1,4 +1,4 @@
-//! The camera on the device's screen, for air-gapped devices (Passport):
+//! The camera on the device's screen, for air-gapped devices (Passport, Keycard Shell):
 //! a live picture, and the QR codes read from it on a worker thread.
 //!
 //! The chosen camera (Settings…) is kept in `<config>/Gallium/signer/camera`
@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use gallium_camera::{Access, Camera, Frame, reader};
+use gallium_hw_qr::{Profile, ur};
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 /// Width of the picture on the device's screen (its height follows).
@@ -173,34 +174,55 @@ fn preview(f: &Frame) -> Image {
     Image::from_rgb8(buf)
 }
 
-/// The QR codes of a PSBT as images, in the order to show them (plain
-/// parts, then mixed ones: a camera that missed some finishes from those).
-pub fn psbt_images(psbt: &[u8]) -> Vec<Image> {
-    gallium_hw_qr::ur::psbt_parts(psbt, FRAGMENT, extra(psbt.len()))
-        .iter()
-        .map(|p| crate::qr::coarse(p))
-        .collect()
+/// The QR codes of a PSBT as images for device `p`, in the order to show
+/// them (plain parts, then mixed ones: a camera that missed some finishes
+/// from those). An error if it is too long for the device.
+pub fn psbt_images(p: &Profile, psbt: &[u8]) -> Result<Vec<Image>, String> {
+    let f = fragment(p, psbt.len())?;
+    Ok(images(ur::psbt_parts(psbt, f, extra(psbt.len(), f))))
 }
 
 /// The QR codes of `data` (a multisig setup file) as `bytes` images, in
 /// the order to show them, like [`psbt_images`].
-pub fn bytes_images(data: &[u8]) -> Vec<Image> {
-    gallium_hw_qr::ur::bytes_parts(data, FRAGMENT, extra(data.len()))
-        .iter()
-        .map(|p| crate::qr::coarse(p))
-        .collect()
+pub fn bytes_images(p: &Profile, data: &[u8]) -> Result<Vec<Image>, String> {
+    let f = fragment(p, data.len())?;
+    Ok(images(ur::bytes_parts(data, f, extra(data.len(), f))))
 }
 
-/// Bytes per animated QR code: small enough for a phone-sized camera to
-/// read off a laptop screen.
-const FRAGMENT: usize = 60;
-
-fn parts(len: usize) -> usize {
-    (len + 5).div_ceil(FRAGMENT)
+/// The QR codes of a message to sign with the key at `path` of seed `fp`
+/// as `btc-sign-request` images; the device's answer names `id`.
+pub fn message_images(
+    p: &Profile,
+    id: &[u8; 16],
+    message: &str,
+    fp: bitcoin::bip32::Fingerprint,
+    path: &bitcoin::bip32::DerivationPath,
+) -> Result<Vec<Image>, String> {
+    // The path, the id and their headers around the message.
+    let len = message.len() + 100;
+    let f = fragment(p, len)?;
+    Ok(images(ur::message_parts(
+        id,
+        message.as_bytes(),
+        fp,
+        path,
+        f,
+        extra(len, f),
+    )))
 }
 
-fn extra(len: usize) -> usize {
-    parts(len).max(4)
+fn images(parts: Vec<String>) -> Vec<Image> {
+    parts.iter().map(|p| crate::qr::coarse(p)).collect()
+}
+
+fn fragment(p: &Profile, len: usize) -> Result<usize, String> {
+    p.fragment(len)
+        .ok_or_else(|| format!("too much data for {}", p.name))
+}
+
+/// How many mixed codes follow the plain ones.
+fn extra(len: usize, fragment: usize) -> usize {
+    (len + 5).div_ceil(fragment).max(4)
 }
 
 #[cfg(test)]
@@ -208,7 +230,8 @@ mod tests {
     #[test]
     fn psbt_codes_cover_the_message() {
         let psbt = vec![9u8; 950];
-        let parts = gallium_hw_qr::ur::psbt_parts(&psbt, super::FRAGMENT, super::extra(psbt.len()));
+        let f = gallium_hw_qr::FRAGMENT;
+        let parts = gallium_hw_qr::ur::psbt_parts(&psbt, f, super::extra(psbt.len(), f));
         let mut s = gallium_hw_qr::ur::Scanner::new();
         let mut done = false;
         for p in &parts {

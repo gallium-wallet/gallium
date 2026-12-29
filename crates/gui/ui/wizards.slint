@@ -46,8 +46,8 @@ export struct MsKey {
     source: int,
     device: int,
     // Imported (descriptor, setup file): where it is, `place` (0
-    // elsewhere, 1 seed words here, 2.. BitBox02, Trezor, Ledger, 5 a
-    // key file here), and its fingerprint.
+    // elsewhere, 1 seed words here, 2.. a hardware wallet, 9 a key
+    // file here), and its fingerprint.
     pasted: bool,
     place: int,
     fp: string,
@@ -317,9 +317,10 @@ global Devices {
         { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
         { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
         { mark: "TG", title: "Tangem", detail: "Tangem Wallet card or ring, tapped on an NFC reader with its access code. No screen: check on the signer.", badge: "NFC", enabled: true },
+        { mark: "KS", title: "Keycard Shell", detail: "Air-gapped, signs with a Keycard put into it: animated QR codes both ways, read with the camera.", badge: "QR", enabled: true },
     ];
-    out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6]];
-    out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "TAPSIGNER", "Tangem"];
+    out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6], all[7]];
+    out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "TAPSIGNER", "Tangem", "Keycard Shell"];
 }
 
 struct Fact {
@@ -367,8 +368,14 @@ global Facts {
         { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
         { key: "Needs", value: "Firmware 4.39 or later and a Bitcoin wallet made in Tangem's app; its access code, if you set one." },
     ];
+    property <[Fact]> d7: [
+        { key: "Connection", value: "None: animated QR codes both ways, read with the camera. Its own USB port is not used." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and Taproot. Taproot can be spent only with a Keycard of version 4 or later." },
+        { key: "It can", value: "Send (up to 40 coins at once), sign messages (not with Taproot), be a key of a multisig of up to 6 keys, check addresses with its Verify address." },
+        { key: "Needs", value: "A Keycard in it, set up there, and a camera, which only Gallium Signer uses." },
+    ];
     pure public function device(i: int) -> [Fact] {
-        return i == 1 ? root.d1 : i == 2 ? root.d2 : i == 3 ? root.d3 : i == 4 ? root.d4 : i == 5 ? root.d5 : root.d6;
+        return i == 1 ? root.d1 : i == 2 ? root.d2 : i == 3 ? root.d3 : i == 4 ? root.d4 : i == 5 ? root.d5 : i == 6 ? root.d6 : root.d7;
     }
     out property <[Fact]> seed: [
         { key: "Where", value: "Typed on Gallium Signer, which keeps the seed in the encrypted wallet file. Gallium gets public keys only." },
@@ -437,16 +444,16 @@ global Starts {
     out property <[WizOption]> new-cards: [
         { mark: "GS", title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "Several keys (e.g. 2 of 3) on different devices, signer seeds or with other people; any chosen number of them can spend.", badge: "", enabled: true },
-        Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5], Devices.all[6],
+        Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5], Devices.all[6], Devices.all[7],
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
     ];
-    out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 2, 4, 3];
-    out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 6, 0, 0];
+    out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 2, 2, 4, 3];
+    out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 6, 7, 0, 0];
     out property <[WizOption]> import-cards: [
         { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
-        { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger, Passport, TAPSIGNER or Tangem: its accounts are found and watched; it signs.", badge: "", enabled: true },
+        { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger, Passport, Keycard Shell, TAPSIGNER or Tangem: its accounts are found and watched; it signs.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "→", title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
@@ -696,7 +703,7 @@ export component WalletWizard inherits Dialog {
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
     // Devices whose accounts the signer reads so far.
-    property <bool> device-reads: root.device >= 1 && root.device <= 6;
+    property <bool> device-reads: root.device >= 1 && root.device <= 7;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 || root.source == 8 ? root.wallets.length > 0 : true)
         : root.page == 1 ? root.path-ok
@@ -1067,12 +1074,12 @@ export component WalletWizard inherits Dialog {
                                 accessible-label: "Where key " + (i + 1) + " is";
                                 width: 230px;
                                 model: k.not-tangem
-                                    ? ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Key file here"]
-                                    : ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Key file here"];
-                                // `place` 7 is Tangem, 8 a key file.
-                                current-index: k.not-tangem && k.place == 8 ? 7 : k.place;
+                                    ? ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Keycard Shell (QR)", "Key file here"]
+                                    : ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Keycard Shell (QR)", "Key file here"];
+                                // `place` 7 is Tangem: left out, the ones after it move up.
+                                current-index: k.not-tangem && k.place > 7 ? k.place - 1 : k.place;
                                 enabled: !k.busy;
-                                selected => { root.ms-place(i, k.not-tangem && self.current-index == 7 ? 8 : self.current-index); }
+                                selected => { root.ms-place(i, k.not-tangem && self.current-index >= 7 ? self.current-index + 1 : self.current-index); }
                             }
                         }
                         if k.pasted && k.source == 2: Text {
@@ -1119,7 +1126,7 @@ export component WalletWizard inherits Dialog {
                             ComboBox {
                                 accessible-label: "Device for key " + (i + 1);
                                 width: 230px;
-                                model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)"];
+                                model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Keycard Shell (QR)"];
                                 current-index: k.device;
                                 enabled: !k.busy;
                                 selected => { root.ms-device(i, self.current-index); }
@@ -1721,6 +1728,25 @@ export component WalletWizard inherits Dialog {
                         alignment: start;
                         Button {
                             text: root.seed-ok ? "Read it again" : "Read it on the signer";
+                            primary: !root.seed-ok;
+                            enabled: !root.seed-busy;
+                            clicked => { root.scan-device(); }
+                        }
+                    }
+                }
+
+                if root.page == 4 && root.source == 2 && root.device == 7: VerticalLayout {
+                    spacing: Theme.s3;
+                    DevicePanel {
+                        device: "Keycard Shell";
+                        howto: "Put your Keycard in, unlock it with its PIN, then: Connect software wallet → Bitcoin (on a test network: Others → Bitcoin Testnet). Keycard Shell then shows an animated QR code.";
+                        status: root.seed-busy ? "Continue on the signer: hold Keycard Shell's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Keycard Shell's export.";
+                        extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too). The first time, your computer asks to allow camera access." : ").") + " The signer keeps the accounts (public keys only); the Keycard keeps the keys. Do not use the Taproot account with a Keycard older than version 4: it cannot spend from it.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: root.seed-ok ? "Read it again" : "Open camera on the signer";
                             primary: !root.seed-ok;
                             enabled: !root.seed-busy;
                             clicked => { root.scan-device(); }

@@ -164,29 +164,21 @@ All ways are to be built: USB, microSD, QR codes (the Q) and NFC. Built and
 tested against the simulator before the Mk5 arrives; not released as working
 until the author has received and spent with it (agreed 2026-12-29).
 
-## Keycard and Keycard Shell (agreed 2026-12-29)
+## Keycard (agreed 2026-12-29)
 
-Two products. **Keycard** is a smart card with the keys, no screen, used
-with a card reader. **Keycard Shell** is a device with a screen, keypad and
-camera that signs with a Keycard put into it, over QR codes. What is known,
-from their source (`keycard-tech/status-keycard` fec96eb, Apache-2.0;
-`keycard-shell` b7c6f25, MIT):
+A smart card with the keys, no screen, used with a card reader; Keycard
+Shell, which signs with one, is built (`FEATURES.md`). What is known from
+its source (`keycard-tech/status-keycard` fec96eb, Apache-2.0):
 
-- **Keycard**: signs a hash it is given and shows nothing, so the signer's
-  review is the only one, as with a TAPSIGNER. An encrypted channel and a
-  PIN. Paths up to 10 steps. Taproot signatures in applet version 4.
-- **Shell**: UR codes, as Passport: `crypto-account` out, `crypto-psbt` in.
-  Taproot needs a Keycard of version 4; a multisig has at most 6 keys. It
-  also has USB.
-- **Emulator for the card**: the applet runs in jCardSim, a Java Card
-  simulator, in their own tests (`im.status.keycard.test.target=simulator`).
-  It runs inside the Java test program, so a small bridge to a socket is
-  needed. Their tests leave Taproot signing out on it. Not run here yet.
-- **Emulator for the Shell**: none found (2026-12-29). Its `tests/` folder
-  runs parts of the firmware on a computer, with made-up hardware; there is
-  no whole device to talk to.
+- It signs a hash it is given and shows nothing, so the signer's review is
+  the only one, as with a TAPSIGNER. An encrypted channel and a PIN. Paths
+  up to 10 steps. Taproot signatures in applet version 4.
+- **Emulator**: the applet runs in jCardSim, a Java Card simulator, in
+  their own tests (`im.status.keycard.test.target=simulator`). It runs
+  inside the Java test program, so a small bridge to a socket is needed.
+  Their tests leave Taproot signing out on it. Not run here yet.
 - **Real device**: the author has ordered a Shell with two cards.
 
-Both are to be built: the card against jCardSim, the Shell with tests only
-until it arrives; not released as working until the author has received and
-spent with each (agreed 2026-12-29).
+To be built against jCardSim. Neither it nor the Shell is released as
+working until the author has received and spent with each on the real one
+(agreed 2026-12-29).

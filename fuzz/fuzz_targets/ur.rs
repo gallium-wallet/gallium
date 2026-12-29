@@ -51,6 +51,7 @@ fuzz_target!(|data: &[u8]| {
             }
         }
         let _ = ur::psbt_of(t, rest);
+        let _ = ur::message_signature("btc-signature", rest, &[9; 16]);
         return;
     }
     // QR code texts, one per line, as the camera reads them.
@@ -65,6 +66,7 @@ fuzz_target!(|data: &[u8]| {
             let _ = ur::accounts(t, m, bitcoin::Network::Bitcoin);
             multisig(t, m, bitcoin::Network::Bitcoin);
             let _ = ur::psbt_of(t, m);
+            let _ = ur::message_signature(t, m, &[9; 16]);
             break;
         }
     }

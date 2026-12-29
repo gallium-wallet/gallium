@@ -122,8 +122,8 @@ For `SECURITY.md` S19; left as it is for now.
   microSD, a USB webcam.
 - **Other QR devices**: Keystone, SeedSigner and Jade as a `Profile` each
   in `hw-qr` and an entry in `core::types::DEVICES`.
-- **Coldcard** (Q, Mk5), **Keycard** and **Keycard Shell** (the author,
-  2026-12-29): coming next, see `PLAN.md`.
+- **Coldcard** (Q, Mk5) and **Keycard** (the author, 2026-12-29): coming
+  next, see `PLAN.md`.
 - **Trezor**: RBF original transactions (`orig_hash`), QR/NFC pairing,
   passphrase on the signer for models that can take it on the device.
 - **Ledger**: Bluetooth (left out of the Bluetooth work in `PLAN.md`:

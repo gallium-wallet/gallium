@@ -337,6 +337,18 @@ fn main() {
             .bytes(json.as_bytes())
             .expect("vec");
         put("ur", "multisig-json", &cbor);
+        // The same key in a `crypto-account`, as Keycard Shell shows it:
+        // wsh(key) with its use-info, origin and parent.
+        put("ur", "shell-multisig", &shell_account(k));
+        // Its answer to a message: request id, 65 bytes, public key.
+        let mut answer = vec![0u8];
+        let mut e = minicbor::Encoder::new(&mut answer);
+        e.map(3).expect("vec").u8(1).expect("vec");
+        e.tag(minicbor::data::Tag::new(37)).expect("vec");
+        e.bytes(&[9; 16]).expect("vec");
+        e.u8(2).expect("vec").bytes(&[31; 65]).expect("vec");
+        e.u8(3).expect("vec").bytes(&[2; 33]).expect("vec");
+        put("ur", "btc-signature", &answer);
     }
 
     // Pipe: a session from the app, and the signer's answers.
@@ -571,4 +583,35 @@ fn main() {
 
     let _ = ScriptType::ALL;
     println!("corpus written");
+}
+
+/// A `crypto-account` holding `wsh(k)`, after the target's mode byte.
+fn shell_account(k: &gallium_core::multisig::MultiKey) -> Vec<u8> {
+    use bitcoin::bip32::ChildNumber;
+    use minicbor::data::Tag;
+    let fp = u32::from_be_bytes(k.fingerprint.to_bytes());
+    let mut out = vec![0u8];
+    let mut e = minicbor::Encoder::new(&mut out);
+    let mut write = || -> Result<(), minicbor::encode::Error<std::convert::Infallible>> {
+        e.map(2)?.u8(1)?.u32(fp)?.u8(2)?.array(1)?;
+        for t in [308, 401, 303] {
+            e.tag(Tag::new(t))?;
+        }
+        e.map(5)?.u8(3)?.bytes(&k.xpub.public_key.serialize())?;
+        e.u8(4)?.bytes(k.xpub.chain_code.as_bytes())?;
+        e.u8(5)?.tag(Tag::new(305))?.map(2)?;
+        e.u8(1)?.u8(0)?.u8(2)?.u8(0)?;
+        e.u8(6)?.tag(Tag::new(304))?.map(2)?;
+        e.u8(1)?.array(2 * k.path.len() as u64)?;
+        for c in &k.path {
+            let (ChildNumber::Hardened { index } | ChildNumber::Normal { index }) = *c;
+            e.u32(index)?.bool(c.is_hardened())?;
+        }
+        e.u8(2)?.u32(fp)?;
+        e.u8(8)?
+            .u32(u32::from_be_bytes(k.xpub.parent_fingerprint.to_bytes()))?;
+        Ok(())
+    };
+    write().expect("vec");
+    out
 }

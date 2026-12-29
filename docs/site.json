@@ -27,7 +27,7 @@
     "repository": "https://github.com/gallium-wallet/gallium",
     "branch": "main",
     "license": "GPL-3.0-only",
-    "independent": "Gallium is a free, non-commercial and independent project. It is not made, endorsed or supported by Foundation, BitBox, Trezor, Ledger, Coinkite, Tangem or any other maker of the hardware it works with. Their names and trademarks belong to them and are used only to say what Gallium works with.",
+    "independent": "Gallium is a free, non-commercial and independent project. It is not made, endorsed or supported by Foundation, BitBox, Trezor, Ledger, Coinkite, Tangem, Keycard or any other maker of the hardware it works with. Their names and trademarks belong to them and are used only to say what Gallium works with.",
     "publish_builds": false,
     "download_url": ""
   },
@@ -60,7 +60,7 @@
     },
     {
       "title": "One signer for many devices",
-      "text": "Passport by QR, BitBox02, Trezor and Ledger over USB, TAPSIGNER and Tangem cards over NFC, in single-key wallets and multisig vaults. The signer's review comes first, and every signature a device returns is checked against exactly the reviewed transaction.",
+      "text": "Passport and Keycard Shell by QR, BitBox02, Trezor and Ledger over USB, TAPSIGNER and Tangem cards over NFC, in single-key wallets and multisig vaults. The signer's review comes first, and every signature a device returns is checked against exactly the reviewed transaction.",
       "source": "FEATURES.md#Hardware wallets"
     },
     {
@@ -254,6 +254,7 @@
     { "area": "Hardware wallets", "title": "Bluetooth support on Windows, with Trezor Safe 7", "text": "Use a Trezor Safe 7 without the cable, with nothing extra to install. The first time, the signer shows the pairing code: compare it with the one on the Trezor and confirm on both.", "source": "FEATURES.md#Trezor", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Clearer help with a Trezor over Bluetooth", "text": "The signer marks a Trezor Safe 7 that is ready to pair, tells you when its list of computers is full, and stops asking for the code if you cancel on the Trezor.", "source": "FEATURES.md#Trezor", "since": "1.1.1" },
     { "area": "Hardware wallets", "title": "Your computer's name on the Trezor", "text": "A Trezor Safe 7 asks about Gallium on the computer by its name, so you know which one is connecting. Computers paired before keep the name they had.", "source": "FEATURES.md#Trezor", "since": "1.1.0" },
+    { "area": "Hardware wallets", "title": "Keycard Shell", "text": "Accounts, signing, messages and multisig keys over QR codes, read with the camera; nothing is plugged in.", "source": "FEATURES.md#Keycard Shell", "since": "next" },
     { "area": "Hardware wallets", "title": "Camera support on Linux, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install. The built-in cameras of many newer laptops do not work.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Camera support on Windows, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
@@ -292,6 +293,7 @@
 
   "hardware": [
     { "name": "Foundation Passport", "via": ["QR"], "text": "Never plugged in: it and the computer read each other's QR codes with their cameras.", "transport": "Animated QR codes both ways, read with the computer's camera", "match": ["Passport"], "emulator": "", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.0.0" },
+    { "name": "Keycard Shell", "via": ["QR"], "text": "Never plugged in: put your Keycard in it; it and the computer read each other's QR codes.", "transport": "Animated QR codes both ways, read with the computer's camera", "match": ["Keycard Shell"], "emulator": "Keycard Shell", "source": "FEATURES.md#Keycard Shell", "since": "next" },
     { "name": "BitBox02", "via": ["USB"], "text": "Plug it in and compare the pairing code. Confirm on its screen.", "transport": "USB", "match": ["BitBox02"], "emulator": "BitBox02", "source": "FEATURES.md#BitBox02 (pipe 8)", "since": "1.0.0" },
     { "name": "Trezor Model One", "via": ["USB"], "text": "Plug it in and confirm on its screen.", "transport": "USB", "match": ["Trezor Model One"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
     { "name": "Trezor Model T", "via": ["USB"], "text": "Plug it in and confirm on its screen.", "transport": "USB", "match": ["Trezor Model T"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },

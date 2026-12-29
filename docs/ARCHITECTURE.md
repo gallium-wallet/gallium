@@ -70,7 +70,7 @@ crates/
 ├── hw-trezor/  # Trezor: protocol v1, THP (Safe 7)
 ├── hw-bitbox/  # BitBox02 through bitbox-api
 ├── hw-ledger/  # Ledger through ledger_bitcoin_client (USB HID, or Speculos TCP)
-├── hw-qr/      # UR codes (crypto-psbt, crypto-account, bytes), ColdCard-style JSON, Envoy and multisig key exports
+├── hw-qr/      # UR codes (crypto-psbt, crypto-account, bytes), ColdCard-style JSON, Envoy and multisig key exports, message requests; a profile per device (Passport, Keycard Shell)
 ├── hw-cktap/   # Coinkite's NFC cards (TAPSIGNER, SATSCHIP, SATSCARD): own Tap protocol code over nfc
 ├── hw-tangem/  # Tangem cards: commands, session encryption, driver; own code over nfc
 ├── usb/        # USB HID (system HID library) and raw USB (nusb); the only crate that talks to USB

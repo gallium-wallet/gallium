@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC) |
+| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC) |
 
 
 ## Wallets
@@ -39,13 +39,13 @@ SegWit.
 
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
   optional step for every wallet with keys on a hardware wallet, Passport
-  included. Its window explains the test and has a button per device; it
+  and Keycard Shell included. Its window explains the test and has a button per device; it
   opens once after such a wallet is made or imported (Skip closes it; the
   button says Done once every device has passed) and any time with Wallet → Signing test…. The signer comes up only when a button is
   clicked: the device signs a transaction that spends a made-up coin at
   the wallet's first address (each account's; the multisig's) back to the
-  wallet, a PSBT as in a real send, by the same driver call (Passport: by
-  QR codes). The coin is on no chain, so it can never be sent. The signer
+  wallet, a PSBT as in a real send, by the same driver call (Passport,
+  Keycard Shell: by QR codes). The coin is on no chain, so it can never be sent. The signer
   checks the signature against the address's key and tells the app only
   whether it passed. The coin is 1 sat (0.00000001 BTC), paid back
   whole, with no fee. A device with a screen signs once per account, a
@@ -614,7 +614,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **Wizard** ("Multisig vault", its own card in New and Import): Start →
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger, Passport; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
+  Trezor, Ledger, Passport, Keycard Shell; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file, a key that
@@ -684,6 +684,10 @@ Gallium runs as two processes, and a third that only does Bluetooth
   `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
   as for USB devices. "Show on Passport [fp]": the address as a code for
   Verify Address. The PSBT carries no global xpubs.
+- **On Keycard Shell** (QR): the same, with its own menu steps; the key
+  comes as a `crypto-account` (`hw_qr::ur::multisig_key`), for mainnet
+  only: on a test network it is refused before the camera opens. A
+  multisig of more than 6 keys is refused before the wallet is made.
 - **Setup file on microSD** (Information, multisig wallets): the drives
   mounted now (`gallium_harden::drives`, the system's own disk left out;
   "Look again" after inserting a card) in a list, and "Save setup file"
@@ -698,7 +702,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 
 All devices are driven by the signer (USB, camera, NFC reader); the main
 app knows device ids and names only (`core::types::DEVICES`: passport,
-bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
+keycard-shell, bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
 anchor; a TAPSIGNER and a Tangem card have none (`core::types::has_screen`), so their wallets
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
@@ -711,6 +715,7 @@ review (`core::device::check_sighash`).
 | Device | Transport | Library |
 |---|---|---|
 | Foundation Passport | animated QR (BC-UR) both ways, camera on macOS, Linux and Windows | `gallium-hw-qr`, `crates/camera`, Vision (macOS) / `rxing` |
+| Keycard Shell | animated QR (BC-UR) both ways, the same camera | the same |
 | BitBox02 | USB HID, Noise pairing | `bitbox-api` over `gallium-usb` |
 | Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
 | Trezor Safe 7 | USB or Bluetooth; THP (Noise XX) | own driver, vendored `trezor-thp` |
@@ -719,7 +724,7 @@ review (`core::device::check_sighash`).
 | SATSCARD (sweep only) | the same | the same |
 | Tangem Wallet cards and rings | NFC card on a USB PC/SC reader | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
 
-Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
+Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards and Keycard Shell are in
 `TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
@@ -727,12 +732,12 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   them, see "Wallets"; `Prompt`s; `Ui::cancelled` lets
   ✕ stop; one whole session per call on a worker thread); `usb` (HID via
   `hidapi`, on a thread of its own, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
-  on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device: only
-  `PASSPORT`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`.
+  on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device:
+  `PASSPORT`, `KEYCARD_SHELL`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
-  signer's Settings → Devices): each device this build supports (Passport
-  and each driver compiled in), the camera and NFC can be turned off.
+  signer's Settings → Devices): each device this build supports (Passport,
+  Keycard Shell and each driver compiled in), the camera and NFC can be turned off.
   The app shows them as the signer has them, and a change made on the
   signer shows there at once (pipe 17); turning one off there
   applies at once, turning one on waits for ✓ on the signer ("TURN ON?
@@ -810,6 +815,31 @@ Emulator suites for BitBox02, Trezor, Ledger and Coinkite's cards are in
   (`device::review_accounts`), PSBT out as animated QR, signed one read
   back; only its signatures and final scripts are taken
   (`device::take_signatures`). Message signing works too.
+
+### Keycard Shell
+
+A device with a screen and camera that signs with a Keycard put into it.
+As Passport (camera, UR, wizard, review and what is taken back), with
+`KEYCARD_SHELL` in `crates/hw-qr/src/lib.rs` for what differs. Not used:
+its USB port.
+
+- **Accounts**: native and nested segwit, legacy and taproot, account 0,
+  from its `crypto-account` export; on a test network from its Bitcoin
+  Testnet entry. The wizard says that taproot needs a Keycard of version 4
+  or later to spend; the signer cannot tell the version.
+- **Signing**: at most 40 coins and 40 outputs in one transaction, refused
+  before the review. It reads at most 128 codes per message: a longer PSBT
+  goes in denser codes (up to 200 bytes each), and one too long for that
+  without the previous transactions of its segwit coins (their signatures
+  cover the amount). Room is left for its signatures. Still too long: told
+  to spend fewer coins at once.
+- **Change** of a nested segwit account or a multisig is shown on its
+  screen as one more payment; the signer says so beside the code.
+- **Messages**: `btc-sign-request` out, `btc-signature` back, matched by
+  a random request id and checked against the address; not for taproot.
+- **Addresses**: its Verify address finds only those of account 0 on
+  mainnet; for others the signer offers no code to check, and "Show on
+  Keycard Shell" says why. A multisig's are checked in its own menu.
 
 ### BitBox02 (pipe 8)
 
@@ -1044,7 +1074,7 @@ Sign / verify message (Tools; Close clears the window, and a signature
 coming later is not shown), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
-the software signer, Passport, BitBox02, Trezor, Ledger, TAPSIGNER and Tangem (no taproot without BIP-322).
+the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, TAPSIGNER and Tangem (no taproot without BIP-322).
 
 ## Demo mode
 

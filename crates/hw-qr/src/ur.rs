@@ -11,6 +11,8 @@
 //!   newer `psbt` type is read too).
 //! - [`multisig_key`] reads a device's multisig (BIP48) key export;
 //!   [`bytes_parts`] shows it the multisig's setup file.
+//! - [`message_parts`] / [`message_signature`] carry a message to sign and
+//!   its signature (`btc-sign-request`, `btc-signature`: Keycard Shell).
 //!
 //! What a camera reads is hostile input: sizes are capped before anything
 //! is allocated, and every key that comes out is checked (network, depth,
@@ -203,10 +205,15 @@ fn parts_of(ur_type: &'static str, data: &[u8], fragment: usize, extra: usize) -
     minicbor::Encoder::new(&mut cbor)
         .bytes(data)
         .expect("writing to a Vec");
+    cbor_parts(ur_type, &cbor, fragment, extra)
+}
+
+/// The codes of a message that is CBOR already.
+fn cbor_parts(ur_type: &'static str, cbor: &[u8], fragment: usize, extra: usize) -> Vec<String> {
     if cbor.len() <= fragment {
-        return vec![ur::ur::encode(&cbor, &ur::Type::Custom(ur_type)).to_uppercase()];
+        return vec![ur::ur::encode(cbor, &ur::Type::Custom(ur_type)).to_uppercase()];
     }
-    let Ok(mut enc) = ur::Encoder::new(&cbor, fragment, ur_type) else {
+    let Ok(mut enc) = ur::Encoder::new(cbor, fragment, ur_type) else {
         return Vec::new();
     };
     let n = enc.fragment_count() + extra;
@@ -233,6 +240,76 @@ pub fn psbt_of(ur_type: &str, cbor: &[u8]) -> Result<Vec<u8>, UrError> {
 
 fn byte_string(cbor: &[u8]) -> Result<&[u8], UrError> {
     Decoder::new(cbor).bytes().map_err(bad)
+}
+
+// ------------------------------------------------------------ messages
+
+const TAG_UUID: u64 = 37;
+
+/// The QR codes of a message for a device to sign with the key at `path`
+/// of the seed `fingerprint`: a `btc-sign-request` (its data type 1, a
+/// message), which the device answers with a `btc-signature` naming `id`.
+pub fn message_parts(
+    id: &[u8; 16],
+    message: &[u8],
+    fingerprint: Fingerprint,
+    path: &DerivationPath,
+    fragment: usize,
+    extra: usize,
+) -> Vec<String> {
+    let mut cbor = Vec::with_capacity(message.len() + 80);
+    message_request(&mut cbor, id, message, fingerprint, path).expect("writing to a Vec");
+    cbor_parts("btc-sign-request", &cbor, fragment, extra)
+}
+
+fn message_request(
+    out: &mut Vec<u8>,
+    id: &[u8; 16],
+    message: &[u8],
+    fingerprint: Fingerprint,
+    path: &DerivationPath,
+) -> Result<(), minicbor::encode::Error<std::convert::Infallible>> {
+    use minicbor::data::Tag;
+    let mut e = minicbor::Encoder::new(out);
+    e.map(4)?;
+    e.u8(1)?.tag(Tag::new(TAG_UUID))?.bytes(id)?;
+    e.u8(2)?.bytes(message)?;
+    e.u8(3)?.u8(1)?;
+    e.u8(4)?.array(1)?.tag(Tag::new(TAG_KEYPATH[0]))?.map(2)?;
+    e.u8(1)?.array(2 * path.len() as u64)?;
+    for c in path {
+        let (ChildNumber::Hardened { index } | ChildNumber::Normal { index }) = *c;
+        e.u32(index)?.bool(c.is_hardened())?;
+    }
+    e.u8(2)?.u32(u32::from_be_bytes(fingerprint.to_bytes()))?;
+    Ok(())
+}
+
+/// The signature in a device's `btc-signature` answer to the request `id`:
+/// 65 bytes, header first. Not checked against the message yet.
+pub fn message_signature(ur_type: &str, cbor: &[u8], id: &[u8; 16]) -> Result<[u8; 65], UrError> {
+    if ur_type != "btc-signature" {
+        return Err(UrError::OtherType(ur_type.to_string()));
+    }
+    let mut d = Decoder::new(cbor);
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let (mut answers, mut signature) = (false, None);
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => {
+                if d.tag().map_err(bad)?.as_u64() != TAG_UUID {
+                    return Err(bad("request id"));
+                }
+                answers = d.bytes().map_err(bad)? == id;
+            }
+            2 => signature = Some(<[u8; 65]>::try_from(d.bytes().map_err(bad)?).map_err(bad)?),
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    if !answers {
+        return Err(bad("the signature is for another request"));
+    }
+    signature.ok_or_else(|| bad("no signature"))
 }
 
 // ------------------------------------------------------------ accounts
@@ -473,7 +550,8 @@ fn read_hdkey(d: &mut Decoder, network: Network) -> Result<HdKey, UrError> {
     })
 }
 
-/// `use-info`: whether the key is for a test network.
+/// `use-info`: whether the key is for a test network. Said by the network
+/// or, as Keycard Shell does too, by SLIP-44's coin type 1 (testnets).
 fn coin_info(d: &mut Decoder) -> Result<bool, UrError> {
     if d.datatype().map_err(bad)? == Type::Tag {
         let t = d.tag().map_err(bad)?.as_u64();
@@ -485,12 +563,12 @@ fn coin_info(d: &mut Decoder) -> Result<bool, UrError> {
     let mut testnet = false;
     for _ in 0..n {
         match d.u64().map_err(bad)? {
-            1 => {
-                if d.u64().map_err(bad)? != 0 {
-                    return Err(UrError::Unsupported("coins other than bitcoin".into()));
-                }
-            }
-            2 => testnet = d.u64().map_err(bad)? == 1,
+            1 => match d.u64().map_err(bad)? {
+                0 => {}
+                1 => testnet = true,
+                _ => return Err(UrError::Unsupported("coins other than bitcoin".into())),
+            },
+            2 => testnet |= d.u64().map_err(bad)? == 1,
             _ => d.skip().map_err(bad)?,
         }
     }
@@ -605,7 +683,9 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
 
 /// A device's multisig cosigner key (BIP48) for `script_type`, from its
 /// export: Passport → Connect Wallet → Sparrow (or Nunchuk, Keeper) →
-/// Multisig gives a `bytes` code of Coldcard's generic multisig JSON.
+/// Multisig gives a `bytes` code of Coldcard's generic multisig JSON,
+/// Keycard Shell → Connect software wallet → Bitcoin MultiSig a
+/// `crypto-account` of `wsh(key)` and `sh(wsh(key))`.
 pub fn multisig_key(
     ur_type: &str,
     cbor: &[u8],
@@ -618,11 +698,120 @@ pub fn multisig_key(
             let text = std::str::from_utf8(data).map_err(|_| bad("not text"))?;
             multisig_json(text, network, script_type)
         }
-        "crypto-account" | "account" | "crypto-output" | "output" | "crypto-hdkey" | "hdkey" => {
-            Err(UrError::SingleSig)
-        }
+        "crypto-account" | "account" => account_multisig_key(cbor, network, script_type),
+        "crypto-output" | "output" | "crypto-hdkey" | "hdkey" => Err(UrError::SingleSig),
         "crypto-psbt" | "psbt" => Err(UrError::OtherType(ur_type.to_string())),
         other => Err(UrError::Unsupported(other.to_string())),
+    }
+}
+
+/// The multisig key for `script_type` in a `crypto-account`.
+fn account_multisig_key(
+    cbor: &[u8],
+    network: Network,
+    script_type: ScriptType,
+) -> Result<MultiKey, UrError> {
+    let want: &[u64] = match script_type {
+        ScriptType::P2wshMulti => &[TAG_WSH],
+        ScriptType::P2shP2wshMulti => &[TAG_SH, TAG_WSH],
+        other => return Err(UrError::Unsupported(other.label().to_string())),
+    };
+    let mut d = Decoder::new(cbor);
+    let n = d.map().map_err(bad)?.ok_or_else(|| bad("indefinite map"))?;
+    let (mut master, mut found, mut single) = (None, None, false);
+    for _ in 0..n {
+        match d.u64().map_err(bad)? {
+            1 => master = Some(Fingerprint::from(d.u32().map_err(bad)?.to_be_bytes())),
+            2 => {
+                let k = d
+                    .array()
+                    .map_err(bad)?
+                    .ok_or_else(|| bad("indefinite array"))?;
+                if k as usize > MAX_ACCOUNTS {
+                    return Err(UrError::TooLarge);
+                }
+                for _ in 0..k {
+                    let start = d.position();
+                    let (scripts, key) = script_tags(&mut d)?;
+                    if key && scripts == want {
+                        if found.is_some() {
+                            return Err(bad("two keys for one script type"));
+                        }
+                        found = Some(read_hdkey(&mut d, network)?.into_account()?);
+                    } else {
+                        single |= key
+                            && matches!(
+                                scripts[..],
+                                [TAG_WPKH] | [TAG_PKH] | [TAG_TR] | [TAG_SH, TAG_WPKH]
+                            );
+                        d.set_position(start);
+                        d.skip().map_err(bad)?;
+                    }
+                }
+            }
+            _ => d.skip().map_err(bad)?,
+        }
+    }
+    let Some(k) = found else {
+        return Err(if single {
+            UrError::SingleSig
+        } else {
+            bad(format!("no {} key in it", script_type.label()))
+        });
+    };
+    if master.is_some_and(|m| m != k.fingerprint) {
+        return Err(bad("the key is from another device"));
+    }
+    check_bip48(&k.path, network, script_type)?;
+    Ok(MultiKey {
+        fingerprint: k.fingerprint,
+        path: k.path,
+        xpub: k.xpub,
+    })
+}
+
+/// The script tags around an output's key, outermost first, and whether a
+/// key follows them.
+fn script_tags(d: &mut Decoder) -> Result<(Vec<u64>, bool), UrError> {
+    let mut scripts = Vec::new();
+    for _ in 0..5 {
+        if d.datatype().map_err(bad)? != Type::Tag {
+            break;
+        }
+        let t = d.tag().map_err(bad)?.as_u64();
+        if TAG_HDKEY.contains(&t) {
+            return Ok((scripts, true));
+        }
+        if !TAG_OUTPUT.contains(&t) {
+            scripts.push(t);
+        }
+    }
+    Ok((scripts, false))
+}
+
+/// Refuses a path other than BIP48's for `network` and `script_type`.
+fn check_bip48(
+    path: &DerivationPath,
+    network: Network,
+    script_type: ScriptType,
+) -> Result<(), UrError> {
+    let coin = if network == Network::Bitcoin { 0 } else { 1 };
+    let script = match script_type {
+        ScriptType::P2wshMulti => 2,
+        ScriptType::P2shP2wshMulti => 1,
+        other => return Err(UrError::Unsupported(other.label().to_string())),
+    };
+    match path.as_ref() {
+        [
+            ChildNumber::Hardened { index: 48 },
+            ChildNumber::Hardened { index: c },
+            ChildNumber::Hardened { .. },
+            ChildNumber::Hardened { index: s },
+        ] if *c == coin && *s == script => Ok(()),
+        _ => Err(bad(format!(
+            "{path} is not a BIP48 {} path",
+            script_type.label()
+        ))),
     }
 }
 
@@ -642,9 +831,9 @@ pub fn multisig_json(
         return Err(UrError::TooLarge);
     }
     let v: serde_json::Value = serde_json::from_str(text).map_err(|_| bad("not JSON"))?;
-    let (names, script): (&[&str], u32) = match script_type {
-        ScriptType::P2wshMulti => (&["p2wsh"], 2),
-        ScriptType::P2shP2wshMulti => (&["p2wsh_p2sh", "p2sh_p2wsh"], 1),
+    let names: &[&str] = match script_type {
+        ScriptType::P2wshMulti => &["p2wsh"],
+        ScriptType::P2shP2wshMulti => &["p2wsh_p2sh", "p2sh_p2wsh"],
         other => return Err(UrError::Unsupported(other.label().to_string())),
     };
     let found = names.iter().find_map(|n| {
@@ -677,22 +866,7 @@ pub fn multisig_json(
     if path.len() != xpub.depth as usize {
         return Err(bad("path and key disagree"));
     }
-    let coin = if network == Network::Bitcoin { 0 } else { 1 };
-    let bip48 = match path.as_ref() {
-        [
-            ChildNumber::Hardened { index: 48 },
-            ChildNumber::Hardened { index: c },
-            ChildNumber::Hardened { .. },
-            ChildNumber::Hardened { index: s },
-        ] => *c == coin && *s == script,
-        _ => false,
-    };
-    if !bip48 {
-        return Err(bad(format!(
-            "{path} is not a BIP48 {} path",
-            script_type.label()
-        )));
-    }
+    check_bip48(&path, network, script_type)?;
     Ok(MultiKey {
         fingerprint,
         path,
@@ -980,7 +1154,12 @@ mod tests {
             Err(UrError::SingleSig)
         );
         assert_eq!(
-            multisig_key("crypto-account", &[], Network::Bitcoin, ms),
+            multisig_key(
+                "crypto-account",
+                &passport_export(false).0,
+                Network::Bitcoin,
+                ms
+            ),
             Err(UrError::SingleSig)
         );
         assert!(multisig_key("crypto-psbt", &[], Network::Bitcoin, ms).is_err());
@@ -1095,5 +1274,200 @@ mod tests {
             s.receive(&parts[0]),
             Ok(Progress::Part { seen: 1, .. })
         ));
+    }
+
+    /// A `crypto-account` as Keycard Shell writes it (`core.c`,
+    /// `core_display_public_bitcoin` and `…_multisig`, by `ur.cddl`):
+    /// every output tagged 308, each key with `is-private`, `use-info`
+    /// (coin type and network both saying testnet), origin, parent and
+    /// name.
+    fn shell_export(outputs: &[(&[u64], &str)], coin: u32) -> (Vec<u8>, Vec<AccountXpub>) {
+        use bitcoin::bip32::Xpriv;
+        use minicbor::data::Tag;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let master = Xpriv::new_master(Network::Bitcoin, &[42u8; 32]).unwrap();
+        let fp = master.fingerprint(&secp);
+        let num = |f: Fingerprint| u32::from_be_bytes(f.to_bytes());
+        let mut cbor = Vec::new();
+        let mut keys = Vec::new();
+        let mut e = minicbor::Encoder::new(&mut cbor);
+        e.map(2).unwrap().u8(1).unwrap().u32(num(fp)).unwrap();
+        e.u8(2).unwrap().array(outputs.len() as u64).unwrap();
+        for (tags, path) in outputs {
+            let path: DerivationPath = path.parse().unwrap();
+            let xpub = Xpub::from_priv(&secp, &master.derive_priv(&secp, &path).unwrap());
+            e.tag(Tag::new(308)).unwrap();
+            for t in *tags {
+                e.tag(Tag::new(*t)).unwrap();
+            }
+            e.tag(Tag::new(303)).unwrap().map(7).unwrap();
+            e.u8(2).unwrap().bool(false).unwrap();
+            let key = xpub.public_key.serialize();
+            e.u8(3).unwrap().bytes(&key).unwrap();
+            e.u8(4).unwrap().bytes(xpub.chain_code.as_bytes()).unwrap();
+            e.u8(5).unwrap().tag(Tag::new(305)).unwrap().map(2).unwrap();
+            e.u8(1).unwrap().u32(coin).unwrap();
+            e.u8(2).unwrap().u32(coin).unwrap();
+            e.u8(6).unwrap().tag(Tag::new(304)).unwrap().map(3).unwrap();
+            e.u8(1).unwrap().array(2 * path.len() as u64).unwrap();
+            for c in &path {
+                let (ChildNumber::Hardened { index } | ChildNumber::Normal { index }) = *c;
+                e.u32(index).unwrap().bool(c.is_hardened()).unwrap();
+            }
+            e.u8(2).unwrap().u32(num(fp)).unwrap();
+            e.u8(3).unwrap().u32(path.len() as u32).unwrap();
+            e.u8(8).unwrap().u32(num(xpub.parent_fingerprint)).unwrap();
+            e.u8(9).unwrap().str("Keycard Shell").unwrap();
+            keys.push(AccountXpub {
+                fingerprint: fp,
+                path,
+                xpub,
+            });
+        }
+        (cbor, keys)
+    }
+
+    #[test]
+    fn shell_accounts() {
+        for coin in [0, 1] {
+            let paths: Vec<String> = [84, 49, 44, 86]
+                .iter()
+                .map(|p| format!("m/{p}'/{coin}'/0'"))
+                .collect();
+            let (cbor, keys) = shell_export(
+                &[
+                    (&[TAG_WPKH], &paths[0]),
+                    (&[TAG_SH, TAG_WPKH], &paths[1]),
+                    (&[TAG_PKH], &paths[2]),
+                    (&[TAG_TR], &paths[3]),
+                ],
+                coin,
+            );
+            let (net, other) = match coin {
+                0 => (Network::Bitcoin, Network::Testnet4),
+                _ => (Network::Testnet4, Network::Bitcoin),
+            };
+            let a = accounts("crypto-account", &cbor, net).unwrap();
+            assert_eq!(
+                a.iter().map(|a| a.script_type).collect::<Vec<_>>(),
+                [
+                    ScriptType::P2wpkh,
+                    ScriptType::P2shP2wpkh,
+                    ScriptType::P2pkh,
+                    ScriptType::P2tr
+                ]
+            );
+            for (got, want) in a.iter().zip(&keys) {
+                assert_eq!(
+                    (&got.key.path, got.key.fingerprint),
+                    (&want.path, want.fingerprint)
+                );
+                assert_eq!(got.key.xpub.public_key, want.xpub.public_key);
+            }
+            assert!(matches!(
+                accounts("crypto-account", &cbor, other),
+                Err(UrError::Network { .. })
+            ));
+            assert_eq!(
+                multisig_key("crypto-account", &cbor, net, ScriptType::P2wshMulti),
+                Err(UrError::SingleSig)
+            );
+        }
+    }
+
+    #[test]
+    fn shell_multisig_key() {
+        let outputs: [(&[u64], &str); 3] = [
+            (&[TAG_WSH], "m/48'/0'/0'/2'"),
+            (&[TAG_SH, TAG_WSH], "m/48'/0'/0'/1'"),
+            (&[TAG_SH], "m/45'"),
+        ];
+        let read = |cbor: &[u8], net, st| multisig_key("crypto-account", cbor, net, st);
+        let (cbor, keys) = shell_export(&outputs, 0);
+        for (st, want) in [
+            (ScriptType::P2wshMulti, &keys[0]),
+            (ScriptType::P2shP2wshMulti, &keys[1]),
+        ] {
+            let k = read(&cbor, Network::Bitcoin, st).unwrap();
+            assert_eq!(
+                (k.fingerprint, &k.path, k.xpub),
+                (want.fingerprint, &want.path, want.xpub)
+            );
+        }
+        // The multisig export has no accounts of its own.
+        assert_eq!(
+            accounts("crypto-account", &cbor, Network::Bitcoin),
+            Err(UrError::Empty)
+        );
+        let ms = ScriptType::P2wshMulti;
+        assert!(matches!(
+            read(&cbor, Network::Testnet4, ms),
+            Err(UrError::Network { .. })
+        ));
+        assert!(read(&cbor, Network::Bitcoin, ScriptType::P2wpkh).is_err());
+        // Another script's path, no BIP48 path, the key missing, twice.
+        for bad in [
+            vec![(outputs[0].0, "m/48'/0'/0'/1'")],
+            vec![(outputs[0].0, "m/84'/0'/0'")],
+            vec![outputs[1], outputs[2]],
+            vec![outputs[0], outputs[0]],
+        ] {
+            assert!(read(&shell_export(&bad, 0).0, Network::Bitcoin, ms).is_err());
+        }
+        // Another device's fingerprint at the top.
+        let mut other = cbor.clone();
+        other[3] ^= 1;
+        assert!(read(&other, Network::Bitcoin, ms).is_err());
+        for n in 0..cbor.len() {
+            assert!(read(&cbor[..n], Network::Bitcoin, ms).is_err());
+        }
+    }
+
+    #[test]
+    fn message_request_and_signature() {
+        let id = [9u8; 16];
+        let fp = Fingerprint::from([1, 2, 3, 4]);
+        let path: DerivationPath = "m/84'/0'/0'/0/7".parse().unwrap();
+        let one = message_parts(&id, b"hi", fp, &path, 200, 4);
+        assert_eq!(one.len(), 1);
+        let (t, m) = scan(&one[0]);
+        assert_eq!(t, "btc-sign-request");
+        // By hand, from the firmware's `ur.cddl`.
+        let mut want = vec![0xa4, 0x01, 0xd8, 0x25, 0x50];
+        want.extend([9u8; 16]);
+        want.extend([0x02, 0x42, b'h', b'i', 0x03, 0x01]);
+        want.extend([0x04, 0x81, 0xd9, 0x01, 0x30, 0xa2, 0x01, 0x8a]);
+        want.extend([
+            0x18, 84, 0xf5, 0x00, 0xf5, 0x00, 0xf5, 0x00, 0xf4, 0x07, 0xf4,
+        ]);
+        want.extend([0x02, 0x1a, 1, 2, 3, 4]);
+        assert_eq!(m, want);
+        // A long one is animated.
+        assert!(message_parts(&id, &[b'a'; 900], fp, &path, 60, 4).len() > 10);
+
+        let answer = |id: &[u8], sig: &[u8]| {
+            let mut c = Vec::new();
+            let mut e = minicbor::Encoder::new(&mut c);
+            e.map(3).unwrap().u8(1).unwrap();
+            e.tag(minicbor::data::Tag::new(37))
+                .unwrap()
+                .bytes(id)
+                .unwrap();
+            e.u8(2).unwrap().bytes(sig).unwrap();
+            e.u8(3).unwrap().bytes(&[2u8; 33]).unwrap();
+            c
+        };
+        let good = answer(&id, &[31u8; 65]);
+        assert_eq!(
+            message_signature("btc-signature", &good, &id),
+            Ok([31u8; 65])
+        );
+        assert!(message_signature("crypto-psbt", &good, &id).is_err());
+        assert!(message_signature("btc-signature", &good, &[8u8; 16]).is_err());
+        assert!(message_signature("btc-signature", &answer(&id, &[31u8; 64]), &id).is_err());
+        assert!(message_signature("btc-signature", &[0xa0], &id).is_err());
+        for n in 0..good.len() {
+            assert!(message_signature("btc-signature", &good[..n], &id).is_err());
+        }
     }
 }

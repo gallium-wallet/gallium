@@ -13,7 +13,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Keycard Shell · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
@@ -43,6 +43,7 @@ Known security issues: 10 open (4 high, 4 medium, 2 low), each with its source i
 | Device | Connection | Run on a real device | Emulator suite |
 |---|---|---|---|
 | Foundation Passport | Animated QR codes both ways, read with the computer's camera | yes (2026-12-28) | — |
+| Keycard Shell | Animated QR codes both ways, read with the computer's camera | not yet | yes |
 | BitBox02 | USB | yes (2026-12-28) | yes |
 | Trezor Model One | USB | yes (2026-12-28) | yes |
 | Trezor Model T | USB | yes (2026-12-28) | yes |
@@ -93,7 +94,7 @@ Builds are reproducible on computers with the same kind of processor (Intel/AMD 
 
 ## Not affiliated with any hardware maker
 
-Gallium is a free, non-commercial and independent project. It is not made, endorsed or supported by Foundation, BitBox, Trezor, Ledger, Coinkite, Tangem or any other maker of the hardware it works with. Their names and trademarks belong to them and are used only to say what Gallium works with.
+Gallium is a free, non-commercial and independent project. It is not made, endorsed or supported by Foundation, BitBox, Trezor, Ledger, Coinkite, Tangem, Keycard or any other maker of the hardware it works with. Their names and trademarks belong to them and are used only to say what Gallium works with.
 
 ## License
 

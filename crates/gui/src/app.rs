@@ -7139,6 +7139,13 @@ impl App {
             );
             return;
         }
+        // Private keys, a brain wallet, a SATSCARD: the wizard says which.
+        if d.get_sweeping() {
+            if let Err(e) = self.sweep_sign(&d) {
+                fail(&d, &e);
+            }
+            return;
+        }
         let device = source == 2 && wizard_device(d.get_device()).is_some();
         if source == 3 && self.wiz_seed.is_none() {
             // No keys entered: an empty wallet to import them into later.
@@ -7183,11 +7190,6 @@ impl App {
                 match self.send_watch(Some(name), chain, &d.get_items(), d.get_xpub_type()) {
                     Ok(()) => go(&d),
                     Err(e) => fail(&d, &e),
-                }
-            }
-            5 | 7 => {
-                if let Err(e) = self.sweep_sign(&d) {
-                    fail(&d, &e);
                 }
             }
             _ => {

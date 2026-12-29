@@ -244,6 +244,27 @@ fn lists_work_by_keyboard() {
     assert_eq!(*picks.borrow(), [(0, 1), (1, 1)]);
 }
 
+/// Every kind of sweep offered ends in the sweep (`App::wizard_finish`
+/// goes by `sweeping`), a SATSCARD's too: by then its slot is unsealed.
+#[test]
+fn every_sweep_offered_ends_in_the_sweep() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.set_importing(true);
+    w.set_sweep_only(true);
+    let mut sources = vec![];
+    for choice in 0..3 {
+        w.set_choice(choice);
+        assert!(w.get_sweeping(), "sweep card {choice}");
+        sources.push(w.get_source());
+    }
+    sources.sort();
+    assert_eq!(sources, [5, 7, 8]);
+    w.set_sweep_only(false);
+    w.set_choice(0);
+    assert!(!w.get_sweeping());
+}
+
 /// The empty space beside a checkbox of the Send panel is not the
 /// checkbox: a click there must not tick it.
 #[test]

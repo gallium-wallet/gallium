@@ -116,6 +116,15 @@ Steps:
    and that the recommended way is to make the package (`make linux-deb`,
    `make linux-rpm`) and install it, which sets the policy up. Done: the website has the commands for both.
 
+## Transactions as files (agreed 2026-12-29)
+
+Two gaps the author found while testing files on a memory card:
+
+- **Tools → Load transaction**: a "Load from file" button; the file's
+  transaction goes into the text box that is there.
+- **Review window**: a transaction can still be saved to a drive after it
+  is signed; now the button goes away then.
+
 ## Coldcard (agreed 2026-12-29)
 
 USB and memory cards are built for the Mk4, Mk5 and Q, and QR codes for the

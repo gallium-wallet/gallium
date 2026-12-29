@@ -173,6 +173,25 @@ and replies on.
   commands go in the clear unless it asks for encryption or its owner set a
   code.
 
+## Network in a program of its own (the author, 2026-12-29)
+
+A small program with a tiny window, like `gallium-bluetooth`'s, that does
+all the networking: the Electrum servers (TLS, proxy) and any HTTP
+services added later, such as fee estimates. It has the internet but no
+wallet files and no pipe to the signer; the app keeps those and has no
+internet any more.
+
+- Pros: hostile replies from servers are read away from the app, which can
+  open the signer's files (`SECURITY.md` S1); a compromised app can no
+  longer send out by itself what it finds; `crates/chain` is a crate of
+  its own already.
+- Cons: one more program, protocol and fuzz target; a compromised helper
+  can still lie about balances and fees and sees every address, so the SPV
+  checks stay in the app; little gained on Windows while its sandbox is
+  not enforced there.
+- Perhaps later: its TLS and parsing in a tiny virtual machine (Apple's
+  Hypervisor framework, a guest in Rust without an operating system).
+
 ## Key storage backends (agreed 2026-12-19)
 
 Step 1 (slots and key files) is built, see `FEATURES.md`. The rest:

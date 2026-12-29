@@ -104,15 +104,14 @@ Steps:
 1. AppArmor: enforced (`FEATURES.md`, "Linux packages"); a
    notification works with it (`TESTS.md` §6), and so does a Trezor
    Model T (`HARDWARE.md`). So does a Tangem card on
-   Ubuntu (`HARDWARE.md`). Left: a key file on a stick and a multisig file
-   saved to one.
+   Ubuntu (`HARDWARE.md`), and a key file and a multisig file on a memory
+   card (`TESTS.md` §6).
 2. Both packages carry both policies, and the system loads the one it uses
    (agreed 2026-12-26): done, both are in both.
 3. SELinux: enforced (`FEATURES.md`, "Linux packages"). On a
    laptop with Fedora the BitBox02 and four Trezors work with
    it, and a Tangem card works on Fedora (`HARDWARE.md`), and a multisig file was saved to a stick and a
-   microSD card (`TESTS.md` §6). Left: a key file on a
-   stick.
+   microSD card, and a key file used from one (`TESTS.md` §6).
 4. Instructions on the website: why to have it, how to see that it is on,
    and that the recommended way is to make the package (`make linux-deb`,
    `make linux-rpm`) and install it, which sets the policy up. Done: the website has the commands for both.

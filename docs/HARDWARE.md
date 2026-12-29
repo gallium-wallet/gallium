@@ -16,6 +16,7 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-29 | Foundation Passport, memory card | Gallium 9b43a1f (Linux package 1.1.2-2), on macOS, Ubuntu, Fedora and Windows: a transaction of the Passport wallet saved to the card, signed on Passport, read back in Gallium and sent to a seed made in Gallium; the coins sent back from that seed to the Passport wallet | works |
 | 2026-12-29 | SATSCARD | Gallium built by the author after the fix of the run below (which commit and system: not said): the sweep "worked perfectly" | works |
 | 2026-12-29 | Tangem card | Gallium (which build: not said), on the author's Mac: real coins moved "through Tangem", one of the transactions "quite big": 6 inputs, 1 output and the fee | works |
 | 2026-12-29 | SATSCARD | Gallium built by the author (which build and system: not said): read and its slot unsealed; then "Sweep" said "Not ready yet: this kind of wallet cannot be created so far", nothing sent | **the sweep does not work** |

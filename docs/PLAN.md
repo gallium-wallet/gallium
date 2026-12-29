@@ -63,11 +63,6 @@ Steps:
    `gallium-bluetooth` is cut to its shape like the signer's
    (`crates/shape`; agreed 2026-12-28), or it may get the same black box.
 
-## A sweep starts with the default fee (agreed 2026-12-29)
-
-- The fee rate of a sweep starts at Settings' "Default fee" (Slow, Normal
-  or Fast), as in Send; now it is always Normal.
-
 ## The camera on Linux and on Windows (agreed 2026-12-27)
 
 For Passport. Both are built (`FEATURES.md`, "Foundation Passport") and

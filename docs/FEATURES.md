@@ -163,8 +163,8 @@ SegWit.
   must hash to its txid and pay the script), builds one sweep
   (`core::sweep`) to a fresh address of an open wallet, the signer reviews
   and signs (`SignHeld`), the app broadcasts. Nothing is saved. The last
-  step has the fee rate (1 to 300 sat/vB, at first the server's normal
-  estimate; Slow, Normal, Fast), the fee and what arrives, with the fee
+  step has the fee rate (1 to 300 sat/vB, at first the default fee of
+  Settings, as in Send; Slow, Normal, Fast from the server's estimates), the fee and what arrives, with the fee
   warnings of a payment. The address counts as given out once it is sent.
 - **Sweep a SATSCARD** (Import or Wallet → Sweep…; pipe 18): Destination, Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
   the card on an NFC reader without its code and answers each slot's

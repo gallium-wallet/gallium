@@ -1560,11 +1560,7 @@ impl App {
             Some(s) => s.client.fee_estimates(),
             None => self.chain.borrow().fee_estimates(),
         };
-        (match self.settings.fee_preset {
-            0 => est.slow,
-            2 => est.fast,
-            _ => est.normal,
-        }) as f32
+        fee_of(&est, self.settings.fee_preset as i32) as f32
     }
 
     fn policy(&self) -> SendPolicy {
@@ -5955,7 +5951,8 @@ impl App {
                     .into(),
                 );
                 self.sweep_coins = coins;
-                self.sweep_preset(1);
+                // As a payment does: at the default fee of Settings.
+                self.sweep_preset(self.settings.fee_preset as i32);
             }
             Err(e) => {
                 d.set_sweep_ready(false);
@@ -7249,12 +7246,7 @@ impl App {
         let Some(s) = self.sessions.get(idx) else {
             return;
         };
-        let est = s.client.fee_estimates();
-        let rate = match which {
-            0 => est.slow,
-            2 => est.fast,
-            _ => est.normal,
-        };
+        let rate = fee_of(&s.client.fee_estimates(), which);
         d.set_sweep_rate(rate.max(1.0).min(d.get_sweep_max_rate() as f64) as f32);
         self.sweep_quote();
     }
@@ -9157,6 +9149,16 @@ impl App {
     }
 }
 
+/// The estimate a fee choice stands for, in Settings and on a sweep's
+/// buttons: 0 slow, 2 fast, else normal.
+fn fee_of(est: &gallium_core::events::FeeEstimates, which: i32) -> f64 {
+    match which {
+        0 => est.slow,
+        2 => est.fast,
+        _ => est.normal,
+    }
+}
+
 #[cfg(test)]
 mod flow_tests {
     use slint::Model as _;
@@ -9213,6 +9215,20 @@ mod load_tests {
     use bitcoin::hashes::Hash as _;
 
     use super::{Chain, MsRow, SatscardRead, Unit, parse_tx_text};
+
+    #[test]
+    fn fee_choices() {
+        let est = gallium_core::events::FeeEstimates {
+            fast: 9.0,
+            normal: 4.0,
+            slow: 1.5,
+        };
+        // In the order Settings lists them; anything else is normal.
+        assert_eq!(
+            [0, 1, 2, 7].map(|i| super::fee_of(&est, i)),
+            [1.5, 4.0, 9.0, 4.0]
+        );
+    }
 
     #[test]
     fn satscard_slots_listed() {

@@ -19,6 +19,9 @@ and removed here; a dropped one is deleted.
   cached in `<config>/Gallium/decoys/`; busy addresses avoided. The author's
   idea for picking it up again: no big batch, one decoy address every few
   minutes, kept for later sessions.
+- **Fee estimates from other services** (the author, 2026-12-29): mempool
+  or others, to estimate the right fees, for Send and sweeps alike; for
+  later. Now they come from the Electrum servers only.
 - **SPV**: refresh the mainnet checkpoint each release; Testnet4 and
   Signet checkpoints.
 - **Main app file sandbox**: sandboxes are inherited and the app starts

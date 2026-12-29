@@ -136,3 +136,37 @@ The card and Keycard Shell are built (`FEATURES.md`) and run against the
 applet and the Shell's firmware on this computer (`TESTS.md` §2). Left:
 neither is released as working until the author has received and spent with
 each on the real one (a Shell with two cards is ordered).
+
+## A launcher, and walls around the app (agreed 2026-12-30)
+
+A separate small program, `gallium-launcher`, starts first on every
+system. It starts the app, the signer and `gallium-bluetooth`, each in a
+sandbox of its own, and connects them with pipes. The user sees only the
+others. It is about S1, S3, S5 and S21 of `SECURITY.md`. Built on the
+branch `launcher`, merged when the author has tested it.
+
+- The launcher takes no requests from the programs it starts: it only
+  sees that one has ended and starts it again (not too often), with new
+  pipes, and ends all when the app ends. It has no network code and holds
+  no pipe between the others.
+- It cannot lock itself in before it starts them, as sandboxes are
+  inherited (but with a Linux package's policy). On macOS and Linux each
+  program locks itself in first; on Windows the launcher makes its
+  AppContainer.
+- Opening Gallium again brings the app to the front; opening the inner
+  app by itself opens the launcher.
+
+Steps, each working by itself:
+
+1. The launcher, with no new walls, on all systems: everything as before.
+   The bundles, signing, Windows folders, Linux menu entries and
+   AppArmor / SELinux rules go with it.
+2. The app's wall on macOS: no wallet files, key files or signer's
+   folder, no programs started; its settings, drives, clipboard and
+   notifications still work.
+3. The app's wall on Windows, an AppContainer: settings, files on drives,
+   and a proxy on this computer (Tor), which an AppContainer cannot reach
+   by itself.
+4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
+   with the author's devices (USB, Bluetooth, camera, card reader). If one
+   cannot work there, step 3 stands without it.

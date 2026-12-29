@@ -24,13 +24,6 @@ and removed here; a dropped one is deleted.
   later. Now they come from the Electrum servers only.
 - **SPV**: refresh the mainnet checkpoint each release; Testnet4 and
   Signet checkpoints.
-- **Main app file sandbox**: sandboxes are inherited and the app starts
-  the signer, so fencing the app out of the wallets folder needs a small
-  unsandboxed launcher that starts signers. The signer may still write
-  anywhere in the user's files (only network and programs are denied).
-- **Windows signer network block**: an AppContainer, with file access to
-  the wallets folder only. Windows same-user isolation is the weakest
-  (other programs can read memory; the self-check says so).
 - **Windows signer memory** (agreed 2026-12-23): deny the user's other
   programs access to the signer's process, and let Windows hold the key
   that encrypts open wallets' secrets in memory (`CryptProtectMemory`).

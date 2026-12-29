@@ -164,9 +164,13 @@ export component SendTab inherits VerticalLayout {
         }
         Row {
             Rectangle { }
-            CheckBox {
-                text: "Replaceable (RBF): allows bumping the fee later";
-                checked <=> WalletUi.send-rbf;
+            // Not stretched: a checkbox takes clicks on all its width.
+            HorizontalLayout {
+                alignment: start;
+                CheckBox {
+                    text: "Replaceable (RBF): allows bumping the fee later";
+                    checked <=> WalletUi.send-rbf;
+                }
             }
         }
         Row {

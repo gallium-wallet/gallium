@@ -28,8 +28,8 @@ use crate::setupfiles::{self, SetupDrive};
 use crate::signer::{Purpose, SignerLink};
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
-    BumpDialog, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice, CompRow,
-    CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
+    BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice,
+    CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
     ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, WalletFileRow,
     WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
@@ -210,8 +210,27 @@ impl SatscardRead {
             .collect()
     }
 
-    /// The card's slots for the wizard, with the amounts found (if any).
-    fn status(&self, amounts: Option<&[u64]>, unit: Unit) -> String {
+    /// What the wizard says of the card, above its slots.
+    fn status(&self) -> String {
+        let mut s = format!(
+            "SATSCARD {} · {} slots, slot {} next",
+            self.card,
+            self.slots.len(),
+            self.active
+        );
+        if self.slots.iter().all(|s| s.state == "unused") {
+            s.push_str("\nNo slot holds a key yet.");
+        }
+        let unused = self.slots.iter().filter(|s| s.state == "unused").count();
+        if unused > 0 && unused < self.slots.len() {
+            s.push_str(&format!(" · {unused} not used yet"));
+        }
+        s
+    }
+
+    /// The slots that hold or held a key, for the wizard's list, with the
+    /// amounts found (if any).
+    fn rows(&self, amounts: Option<&[u64]>, unit: Unit) -> Vec<CardSlot> {
         let looked = self.looked_up();
         let amount = |i: usize| -> String {
             match amounts.and_then(|a| {
@@ -220,29 +239,23 @@ impl SatscardRead {
                     .position(|(j, _)| *j == i)
                     .and_then(|k| a.get(k))
             }) {
-                Some(v) => format!(" · {} {}", fmt::plain(*v, unit), fmt::unit_name(unit)),
+                Some(v) => format!("{} {}", fmt::plain(*v, unit), fmt::unit_name(unit)),
                 None => String::new(),
             }
         };
-        let mut lines = vec![format!(
-            "SATSCARD {} · {} slots, slot {} next",
-            self.card,
-            self.slots.len(),
-            self.active
-        )];
-        for (i, s) in self.slots.iter().enumerate() {
-            match s.state.as_str() {
-                "sealed" if i as u32 == self.active => {
-                    lines.push(format!("Slot {i}: sealed, {}{}", s.address, amount(i)))
-                }
-                "unsealed" => lines.push(format!("Slot {i}: unsealed, {}{}", s.address, amount(i))),
-                _ => {}
-            }
-        }
-        if !self.slots.iter().any(|s| s.state != "unused") {
-            lines.push("No slot holds a key yet.".into());
-        }
-        lines.join("\n")
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.state != "unused")
+            .map(|(i, s)| CardSlot {
+                name: format!("Slot {i}").into(),
+                state: s.state.as_str().into(),
+                address: fmt::shown(s.address.clone()).into(),
+                whole: looked.iter().any(|(j, _)| *j == i),
+                unsealed: s.state == "unsealed",
+                amount: amount(i).into(),
+            })
+            .collect()
     }
 
     fn can_unseal(&self) -> bool {
@@ -5351,6 +5364,7 @@ impl App {
             }
         }));
         d.on_read_satscard(with_app!(self.me, |a| a.wizard_read_satscard()));
+        d.on_satscard_copy(with_app!(self.me, |a, t: SharedString| a.copy(t.as_str())));
         d.on_satscard_keys(with_app!(self.me, |a, unseal: bool| a.wizard_satscard_keys(unseal)));
         d.on_read_more_accounts(with_app!(self.me, |a| a.read_more_accounts(true)));
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
@@ -5696,6 +5710,7 @@ impl App {
         d.set_satscard_can_unseal(false);
         d.set_satscard_unsealed(false);
         d.set_satscard_status("".into());
+        d.set_satscard_slots(vm(Vec::new()));
         d.set_seed_busy(true);
         d.set_seed_ok(false);
         d.set_sweep_ready(false);
@@ -5717,7 +5732,8 @@ impl App {
         d.set_satscard_read(true);
         d.set_satscard_can_unseal(r.can_unseal());
         d.set_satscard_unsealed(r.any_unsealed());
-        d.set_satscard_status(r.status(None, self.unit.get()).into());
+        d.set_satscard_status(r.status().into());
+        d.set_satscard_slots(vm(r.rows(None, self.unit.get())));
         let addrs: Vec<bitcoin::Address> = r.looked_up().into_iter().map(|(_, a)| a).collect();
         if !addrs.is_empty() {
             match self.wizard_target(r.chain) {
@@ -5739,7 +5755,7 @@ impl App {
         };
         match r {
             Ok(amounts) => {
-                d.set_satscard_status(card.status(Some(&amounts), self.unit.get()).into());
+                d.set_satscard_slots(vm(card.rows(Some(&amounts), self.unit.get())));
                 d.set_sweep_status("".into());
             }
             Err(e) => d.set_sweep_status(format!("The lookup failed: {e}").into()),
@@ -8885,20 +8901,24 @@ impl App {
                                 _ => "unused",
                             }
                             .into(),
-                            address: match i {
-                                0 => "bc1qdem0evh9kw0w482lfl2ktxm6ylp060km28z8fr",
-                                1 => "bc1qdem0rrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
-                                2 => "bc1qdem0d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
-                                _ => "",
-                            }
-                            .into(),
+                            // Made up; no key is known for them.
+                            address: if i > 2 {
+                                String::new()
+                            } else {
+                                let hash = [0x51 + 0x2f * i as u8; 20];
+                                let v = bitcoin::WitnessVersion::V0;
+                                let p = bitcoin::WitnessProgram::new(v, &hash).expect("20 bytes");
+                                bitcoin::Address::from_witness_program(p, bitcoin::Network::Bitcoin)
+                                    .to_string()
+                            },
                         })
                         .collect(),
                 };
                 d.set_satscard_read(true);
                 d.set_satscard_can_unseal(card.can_unseal());
                 d.set_satscard_unsealed(card.any_unsealed());
-                d.set_satscard_status(card.status(Some(&[0, 0, 125_000]), self.unit.get()).into());
+                d.set_satscard_status(card.status().into());
+                d.set_satscard_slots(vm(card.rows(Some(&[0, 0, 125_000]), self.unit.get())));
             }
             "import-brain-sweep" | "import-sweep-keys-ready" => {
                 d.set_brain_understood(true);
@@ -9189,7 +9209,52 @@ mod flow_tests {
 mod load_tests {
     use bitcoin::hashes::Hash as _;
 
-    use super::{MsRow, parse_tx_text};
+    use super::{Chain, MsRow, SatscardRead, Unit, parse_tx_text};
+
+    #[test]
+    fn satscard_slots_listed() {
+        let slot = |state: &str, address: &str| gallium_pipe::SatscardSlot {
+            state: state.into(),
+            address: address.into(),
+        };
+        let whole = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+        let mut card = SatscardRead {
+            card: "AAAAA".into(),
+            chain: Chain::Mainnet,
+            active: 2,
+            slots: vec![
+                slot("unsealed", whole),
+                slot("sealed", "bc1qw508d6qe___xw7kv8f3t4"),
+                slot("sealed", whole),
+                slot("unused", ""),
+            ],
+        };
+        // Unused ones are only counted; amounts go to the slots looked up,
+        // an address with its middle left out is not one to copy.
+        let rows = card.rows(Some(&[5, 7]), Unit::Sat);
+        let seen: Vec<_> = rows
+            .iter()
+            .map(|r| (r.name.as_str(), r.whole, r.unsealed, r.amount.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("Slot 0", true, true, "5 sat"),
+                ("Slot 1", false, false, ""),
+                ("Slot 2", true, false, "7 sat"),
+            ]
+        );
+        assert_eq!(rows[0].address, whole);
+        assert!(
+            card.rows(None, Unit::Sat)
+                .iter()
+                .all(|r| r.amount.is_empty())
+        );
+        assert!(card.status().ends_with("1 not used yet"));
+        card.slots = vec![slot("unused", ""); 2];
+        assert!(card.rows(None, Unit::Sat).is_empty());
+        assert!(card.status().contains("No slot holds a key yet"));
+    }
 
     #[test]
     fn devices_of_imported_keys() {

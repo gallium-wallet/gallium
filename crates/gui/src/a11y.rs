@@ -244,6 +244,40 @@ fn lists_work_by_keyboard() {
     assert_eq!(*picks.borrow(), [(0, 1), (1, 1)]);
 }
 
+/// The empty space beside a checkbox of the Send panel is not the
+/// checkbox: a click there must not tick it.
+#[test]
+fn send_checkboxes_are_as_wide_as_they_look() {
+    let w = main_window();
+    let g = w.global::<WalletUi>();
+    g.set_tab(1);
+    g.set_send_pay_many(false);
+    g.set_send_mixing_needed(true);
+    let click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        let button = slint::platform::PointerEventButton::Left;
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    for label in [
+        "Max",
+        "Allow mixing for this transaction",
+        "Replaceable (RBF): allows bumping the fee later",
+    ] {
+        let c = control(&w, AccessibleRole::Checkbox, label);
+        let (at, size) = (c.absolute_position(), c.size());
+        let before = c.accessible_checked();
+        let y = at.y + size.height / 2.0;
+        // Its text is at most 13 px a character wide, the box less than 40.
+        click(at.x + 40.0 + 13.0 * label.len() as f32, y);
+        assert_eq!(c.accessible_checked(), before, "{label}: beside it");
+        click(at.x + 8.0, y);
+        assert_ne!(c.accessible_checked(), before, "{label}: on it");
+    }
+}
+
 #[test]
 fn wizard_controls_have_names() {
     i_slint_backend_testing::init_no_event_loop();
@@ -258,6 +292,11 @@ fn wizard_controls_have_names() {
         w.set_ms_setup_files(names(&["Family · 2 of 3 · a.txt"]));
         w.set_ms_file_note("a note".into());
         w.set_wallets(names(&["Savings"]));
+        w.set_satscard_slots(vm(vec![CardSlot {
+            name: "Slot 0".into(),
+            whole: true,
+            ..Default::default()
+        }]));
         w.set_ms_rows(vm((0..5)
             .map(|source| MsKey {
                 source,

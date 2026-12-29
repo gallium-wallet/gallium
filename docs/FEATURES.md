@@ -169,7 +169,10 @@ SegWit.
 - **Sweep a SATSCARD** (Import or Wallet → Sweep…; pipe 18): Destination, Card, Sweep. "Read it on the signer" (`ReadSatscard`): the signer reads
   the card on an NFC reader without its code and answers each slot's
   state and address (`Satscard`); a card for another network than the
-  destination wallet's is refused. The app shows the slots and looks up
+  destination wallet's is refused. The app lists
+  the slots that hold or held a key (sealed or unsealed, the address with a
+  Copy button, the coins; of a sealed slot other than the active one the
+  card gives only the address's ends, which cannot be copied) and looks up
   the coins on the active sealed slot and the unsealed ones
   (`lookup::start_balances`). "Unseal and sweep…" (`SatscardKeys`,
   `unseal`): the signer warns that unsealing cannot be undone (✓

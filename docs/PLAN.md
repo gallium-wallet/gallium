@@ -63,18 +63,6 @@ Steps:
    `gallium-bluetooth` is cut to its shape like the signer's
    (`crates/shape`; agreed 2026-12-28), or it may get the same black box.
 
-## SATSCARD slots as a list (agreed 2026-12-29)
-
-In "Sweep a SATSCARD", the card's slots as a list instead of a text: each
-slot, whether it is sealed, unsealed or unused, its address and its coins.
-A slot's address can be copied.
-
-## Send: checkboxes only as wide as they look (agreed 2026-12-29)
-
-"Max" beside the amount takes clicks in the empty space to its right, so it
-can be ticked without noticing. It, and the other checkboxes of the Send
-panel, take clicks only on the box and its text.
-
 ## The camera on Linux and on Windows (agreed 2026-12-27)
 
 For Passport. Both are built (`FEATURES.md`, "Foundation Passport") and

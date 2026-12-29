@@ -8,7 +8,7 @@
 // wallets are still mock-ups. The step logic lives in this file.
 import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Badge, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
+import { Badge, Cell, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
 
 export struct WizOption {
     mark: string,
@@ -25,6 +25,17 @@ export struct FoundAccount {
     detail: string,
     badge: string,
     checked: bool,
+}
+
+/// A slot of a SATSCARD as read: `state` in words, its address (`whole`
+/// unless the card gave only its ends) and its coins, once looked up.
+export struct CardSlot {
+    name: string,
+    state: string,
+    address: string,
+    whole: bool,
+    unsealed: bool,
+    amount: string,
 }
 
 /// One key of a multisig: where it comes from (0 a new seed on the
@@ -536,6 +547,7 @@ export component WalletWizard inherits Dialog {
     // SATSCARD: the card as read (its slots and their coins), whether its
     // active slot can be unsealed, whether unsealed slots hold coins.
     in property <string> satscard-status;
+    in property <[CardSlot]> satscard-slots;
     in property <bool> satscard-read;
     in property <bool> satscard-can-unseal;
     in property <bool> satscard-unsealed;
@@ -591,6 +603,7 @@ export component WalletWizard inherits Dialog {
     // SATSCARD: read it; then its keys (unsealing the active slot or not).
     callback read-satscard();
     callback satscard-keys(bool);
+    callback satscard-copy(string);
     callback ms-changed();
     callback ms-text(int, string);
     callback ms-seed(int);
@@ -1485,6 +1498,42 @@ export component WalletWizard inherits Dialog {
                         accessible-live-region: polite;
                         text: root.satscard-status;
                         wrap: word-wrap;
+                    }
+                    if root.satscard-slots.length > 0: VerticalLayout {
+                        for s in root.satscard-slots: HorizontalLayout {
+                            height: 30px;
+                            spacing: Theme.s3;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                accessible-role: text;
+                                accessible-label: s.name + ", " + s.state + (s.address != "" ? ", " + s.address : "") + (s.amount != "" ? ", " + s.amount : "");
+                                HorizontalLayout {
+                                    spacing: Theme.s3;
+                                    Cell { width: 50px; text: s.name; }
+                                    Cell {
+                                        width: 90px;
+                                        text: s.state;
+                                        color: s.unsealed ? Theme.warning : Theme.text;
+                                    }
+                                    Cell {
+                                        horizontal-stretch: 1;
+                                        text: s.address;
+                                        font-family: Theme.mono;
+                                        dim: !s.whole;
+                                    }
+                                    Cell { width: 150px; text: s.amount; numeric: true; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: "Copy";
+                                    accessible-label: "Copy the address of " + s.name;
+                                    enabled: s.whole;
+                                    clicked => { root.satscard-copy(s.address); }
+                                }
+                            }
+                        }
                     }
                     HorizontalLayout {
                         alignment: start;

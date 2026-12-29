@@ -189,6 +189,14 @@ internet any more.
   can still lie about balances and fees and sees every address, so the SPV
   checks stay in the app; little gained on Windows while its sandbox is
   not enforced there.
+- Files: none of the user's, and no writing anywhere. The root
+  certificates are compiled in; the servers, the proxy and the
+  certificates the user trusted come from the app over the pipe, and
+  unknown certificates go back to it for the user to decide. Only what the
+  system needs to start it and to look up names may be read.
+- Open question: a window or none. A window needs fonts, graphics and the
+  window server, so a wider sandbox; without one the app would show the
+  network's state.
 - Perhaps later: its TLS and parsing in a tiny virtual machine (Apple's
   Hypervisor framework, a guest in Rust without an operating system).
 

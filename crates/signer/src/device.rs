@@ -62,8 +62,8 @@ const BIG_QR: i32 = 12;
 pub(crate) const CAMERA: i32 = 13;
 /// Several things to pick one of.
 pub(crate) const CHOICE: i32 = 14;
-/// Longest plain-text code read as an answer (a signature is ~88).
-const MAX_TEXT_CODE: usize = 1024;
+/// Longest plain-text code read as an answer.
+const MAX_TEXT_CODE: usize = gallium_hw_qr::MAX_TEXT;
 /// Longest message sent to a QR device to sign: it has to fit one code.
 const MAX_QR_MESSAGE: usize = 1000;
 /// How long each code of an animated QR code is shown.
@@ -464,7 +464,7 @@ fn keychain_pages(
                 {
                     pages.push(Page {
                         qr: crate::qr::image(&first),
-                        body: format!("On {}: {},\nthen scan this code.", p.name, p.verify).into(),
+                        body: p.verify_steps(false).into(),
                         ..page(QR, account_title)
                     });
                 }
@@ -3053,8 +3053,8 @@ private keys.",
             let verify = Page {
                 qr: crate::qr::image(&first),
                 body: format!(
-                    "On {name}: {},\nthen scan this code.\nIt should find it in\nthis multisig.",
-                    p.multisig_verify
+                    "{}\nIt should find it in\nthis multisig.",
+                    p.verify_steps(true)
                 )
                 .into(),
                 ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
@@ -3212,6 +3212,7 @@ private keys.",
         self.pages(call, vec![intro], move |d, call| {
             d.scan(
                 call,
+                p,
                 &format!("SCAN {}", name.to_uppercase()),
                 &format!("Hold up {name}'s\nmultisig QR code."),
                 move |d, call, kind, data| {
@@ -5059,7 +5060,7 @@ private keys.",
 
     /// Message signing on an air-gapped QR device. Passport: the request
     /// goes out as a plain-text code, `signmessage <path> ascii:<message>`
-    /// (as Sparrow sends it), and the device's answer comes back as a
+    /// (as Sparrow sends it; Coldcard Q the same), and the device's answer comes back as a
     /// plain-text code of the base64 signature. Keycard Shell: UR codes,
     /// `btc-sign-request` and `btc-signature`. Either way the signature is
     /// checked against the address before it goes to the wallet.
@@ -5091,6 +5092,11 @@ private keys.",
             return Err(format!(
                 "{name} signs plain ASCII messages only (letters, digits, punctuation, newlines)"
             ));
+        }
+        if p.codes == gallium_hw_qr::Codes::Bbqr
+            && let Some(rule) = gallium_core::device::coldcard_message_problem(message.as_bytes())
+        {
+            return Err(format!("{name} signs messages of {rule}"));
         }
         if message.len() > MAX_QR_MESSAGE {
             return Err(format!(
@@ -5332,7 +5338,7 @@ private keys.",
         let pages = vec![
             Page {
                 qr: crate::qr::image(&s),
-                body: format!("On {name}: {},\nthen scan this code.", p.verify).into(),
+                body: p.verify_steps(false).into(),
                 ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
             },
             address(
@@ -5385,7 +5391,7 @@ private keys.",
             let pages = vec![
                 Page {
                     qr: crate::qr::image(&s),
-                    body: format!("On {name}: {},\nthen scan this code.", p.multisig_verify).into(),
+                    body: p.verify_steps(true).into(),
                     ..page(QR, &format!("VERIFY ON {}", name.to_uppercase()))
                 },
                 address("MULTISIG ADDRESS", "", &s, &body, false),
@@ -5543,11 +5549,12 @@ private keys.",
     fn scan(
         &mut self,
         call: u64,
+        p: &gallium_hw_qr::Profile,
         title: &str,
         hint: &str,
         then: impl FnOnce(&mut Device, u64, String, Vec<u8>) + 'static,
     ) {
-        self.scan_with(call, title, hint, false, then)
+        self.scan_with(call, title, hint, p.plain(), then)
     }
 
     /// Like [`Device::scan`], and a single plain-text code (not UR) is an
@@ -5624,7 +5631,9 @@ private keys.",
         }
         for c in codes {
             let t = c.trim();
-            if s.plain && !t.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ur:")) {
+            let part = gallium_hw_qr::bbqr::is(t)
+                || t.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ur:"));
+            if s.plain && !part {
                 if t.len() > MAX_TEXT_CODE {
                     s.problem = "code too long".into();
                     continue;
@@ -5874,6 +5883,7 @@ private keys.",
         self.pages(call, vec![intro], move |d, call| {
             d.scan(
                 call,
+                p,
                 &format!("SCAN {}", name.to_uppercase()),
                 &format!("Hold up {name}'s\nQR code."),
                 move |d, call, kind, data| match gallium_hw_qr::ur::accounts(
@@ -6044,16 +6054,12 @@ private keys.",
         self.show_codes(call, &title, &hint, codes, move |d, call| {
             d.scan(
                 call,
+                p,
                 "READ SIGNED",
                 &format!("Hold up {name}'s\nsigned QR code."),
-                move |d, call, kind, data| {
-                    let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")));
-                    match r {
-                        Ok(signed) => d.device_signed(call, wallet, psbt, &signed, &review, name),
-                        Err(e) => d.finish(call, failed(e), None),
-                    }
+                move |d, call, kind, data| match gallium_hw_qr::signed(&kind, &data, &psbt) {
+                    Ok(signed) => d.device_signed(call, wallet, psbt, &signed, &review, name),
+                    Err(e) => d.finish(call, failed(e), None),
                 },
             )
         });
@@ -6345,12 +6351,11 @@ private keys.",
         self.show_codes(call, &title, &hint, codes, move |d, call| {
             d.scan(
                 call,
+                p,
                 "READ SIGNED",
                 &format!("Hold up {}'s\nsigned QR code.", p.name),
                 move |d, call, kind, data| {
-                    let r = gallium_hw_qr::ur::psbt_of(&kind, &data)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}")))
+                    let r = gallium_hw_qr::signed(&kind, &data, &proofs[i].psbt)
                         .and_then(|signed| proofs[i].check(&signed));
                     match r {
                         Ok(()) => d.test_by_qr(call, proofs, p, i + 1),

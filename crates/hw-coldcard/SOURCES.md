@@ -37,3 +37,17 @@ Commons Clause: read, and none of their code is here. Files are below
 | Names of 1 to 20 characters; a second multisig of the same name is not kept | `multisig.py:795`, `multisig.py:395` |
 | At most 15 keys, each of another wallet | `ckcc/constants.py:63`; `multisig.py:149` |
 | Once decided, the request to keep one is gone; a refusal is readable for two seconds | `auth.py:1500` |
+
+## QR codes (`COLDCARD_Q` and `bbqr.rs` in `crates/hw-qr`)
+
+The format is BBQr's own description, https://bbqr.org; what the Q does
+with it:
+
+| Fact | Source |
+|---|---|
+| Only the Q reads codes; its QR key does from the first menu | `ux_q1.py:938` |
+| It takes hex, Base32 and compressed parts, and sends Base32 | `bbqr.py:157`, `ux_q1.py:1220` |
+| The accounts: Advanced/Tools, Export Wallet, Generic JSON; one code of plain text up to 2000 characters, else BBQr | `flow.py`, `actions.py:1355`, `export.py:17` |
+| What came by QR is answered by QR: the finished transaction if it has all signatures, else the PSBT; up to 920 bytes as one code of hex | `auth.py:840` |
+| `signmessage <path> ascii:<message>`, the signature as Base64 | `msgsign.py:296`, `ux_q1.py:1172` |
+| An address is looked for after 1 is pressed | `ux_q1.py:1114` |

@@ -270,8 +270,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ..page(2, "RECEIVE ADDRESS")
         },
     ];
-    let keycard_shell = {
-        let p = &gallium_hw_qr::KEYCARD_SHELL;
+    let by_qr = |p: &gallium_hw_qr::Profile| {
         let up = p.name.to_uppercase();
         let codes = |n: usize| {
             scan::psbt_images(p, &vec![7u8; n])
@@ -312,11 +311,7 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             },
             Page {
                 qr: qr::image(addr),
-                body: format!(
-                    "On {}: {},\nthen scan this code.",
-                    p.name, p.multisig_verify
-                )
-                .into(),
+                body: p.verify_steps(true).into(),
                 ..page(7, &format!("VERIFY ON {up}"))
             },
         ]
@@ -644,7 +639,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             }],
         ),
         // The longest names and menu steps of a QR device.
-        ("Keycard Shell", 1, keycard_shell),
+        ("Keycard Shell", 1, by_qr(&gallium_hw_qr::KEYCARD_SHELL)),
+        ("Coldcard Q", 1, by_qr(&gallium_hw_qr::COLDCARD_Q)),
         // As `device::address_to_device` shows it for a QR device.
         ("Verify on Passport", 1, verify_passport),
         // A new key file, then a wallet's key file unlocked to sign, then

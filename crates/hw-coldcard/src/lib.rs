@@ -44,8 +44,7 @@ pub const MAX_PSBT: usize = 2 * 1024 * 1024;
 pub const MAX_PATH: usize = 12;
 /// Keys of a multisig it takes.
 pub const MAX_KEYS: usize = 15;
-/// Characters of a message it signs.
-pub const MESSAGE: std::ops::RangeInclusive<usize> = 2..=240;
+pub use gallium_core::device::coldcard_message_problem as message_problem;
 /// Characters of a multisig's name it takes, less a space and the four
 /// [`setup`] adds.
 const MAX_NAME: usize = 20 - 5;
@@ -148,23 +147,6 @@ fn steps(path: &DerivationPath) -> Result<String, Error> {
         true => "m".into(),
         false => format!("m/{path:#}"),
     })
-}
-
-/// Why it would not sign this text, checked here to say so plainly.
-pub fn message_problem(message: &[u8]) -> Option<&'static str> {
-    if !message.iter().all(|b| matches!(b, b' '..=b'~')) {
-        return Some("one line of plain English letters, digits and signs only");
-    }
-    if !MESSAGE.contains(&message.len()) {
-        return Some("from 2 to 240 characters");
-    }
-    if message.starts_with(b" ") || message.ends_with(b" ") {
-        return Some("no space at the start or the end");
-    }
-    if message.windows(3).any(|w| w == b"   ") {
-        return Some("no more than two spaces in a row");
-    }
-    None
 }
 
 /// A multisig as Coldcard's own text file describes it.

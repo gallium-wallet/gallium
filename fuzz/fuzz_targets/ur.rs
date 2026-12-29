@@ -1,5 +1,5 @@
-//! What a camera reads off an air-gapped device: UR codes (animated QR
-//! parts) and the account exports, multisig keys and PSBTs inside them.
+//! What a camera reads off an air-gapped device: UR and BBQr codes
+//! (animated QR parts) and the account exports, multisig keys and PSBTs inside them.
 #![no_main]
 use gallium_hw_qr::ur::{self, Progress, Scanner};
 use gallium_core::types::ScriptType;
@@ -22,13 +22,15 @@ fn multisig(t: &str, m: &[u8], net: bitcoin::Network) {
     }
 }
 
-const TYPES: [&str; 6] = [
+const TYPES: [&str; 8] = [
     "crypto-account",
     "crypto-output",
     "crypto-hdkey",
     "bytes",
     "crypto-psbt",
     "account",
+    "bbqr-json",
+    "text",
 ];
 
 fuzz_target!(|data: &[u8]| {

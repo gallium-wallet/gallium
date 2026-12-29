@@ -84,6 +84,8 @@ pub struct Scanner {
     /// Sequence numbers of the codes read (capped: a device keeps counting).
     seen: std::collections::BTreeSet<u64>,
     done: Option<(String, Vec<u8>)>,
+    /// A Coldcard Q's codes ([`crate::bbqr`]), instead.
+    bbqr: Option<crate::bbqr::Joiner>,
 }
 
 /// Most sequence numbers remembered for [`Progress::Part`]'s `seen`.
@@ -103,6 +105,17 @@ impl Scanner {
         let text = text.trim();
         if text.len() > MAX_TEXT {
             return Err(UrError::TooLarge);
+        }
+        if crate::bbqr::is(text) && self.total == 0 {
+            let (progress, file) = self
+                .bbqr
+                .get_or_insert_with(Default::default)
+                .receive(text)?;
+            self.done = file.map(|(f, data)| (f.kind().to_string(), data));
+            return Ok(progress);
+        }
+        if self.bbqr.is_some() {
+            return Err(UrError::OtherType("UR".into()));
         }
         let lower = text.to_ascii_lowercase();
         let rest = lower.strip_prefix("ur:").ok_or(UrError::NotUr)?;
@@ -234,6 +247,7 @@ pub fn psbt_of(ur_type: &str, cbor: &[u8]) -> Result<Vec<u8>, UrError> {
             Ok(d.bytes().map_err(bad)?.to_vec())
         }
         "bytes" => Ok(byte_string(cbor)?.to_vec()),
+        "bbqr-psbt" => Ok(cbor.to_vec()),
         other => Err(UrError::OtherType(other.to_string())),
     }
 }
@@ -316,6 +330,11 @@ pub fn message_signature(ur_type: &str, cbor: &[u8], id: &[u8; 16]) -> Result<[u
 
 /// The accounts in a device's export, for `network`.
 pub fn accounts(ur_type: &str, cbor: &[u8], network: Network) -> Result<Vec<Account>, UrError> {
+    // A Coldcard Q's Generic JSON: many codes, or one of plain text.
+    if matches!(ur_type, "bbqr-json" | "text") {
+        let text = std::str::from_utf8(cbor).map_err(|_| bad("not text"))?;
+        return export_accounts(&[text.to_string()], network);
+    }
     let mut d = Decoder::new(cbor);
     let found = match ur_type {
         "crypto-account" | "account" => account(&mut d, network)?,
@@ -728,6 +747,10 @@ pub fn multisig_key(
     script_type: ScriptType,
 ) -> Result<MultiKey, UrError> {
     match ur_type {
+        "bbqr-json" | "text" => {
+            let text = std::str::from_utf8(cbor).map_err(|_| bad("not text"))?;
+            multisig_json(text, network, script_type)
+        }
         "bytes" => {
             let data = byte_string(cbor)?;
             let text = std::str::from_utf8(data).map_err(|_| bad("not text"))?;

@@ -60,7 +60,7 @@
     },
     {
       "title": "One signer for many devices",
-      "text": "Passport and Keycard Shell by QR, BitBox02, Trezor, Ledger and Coldcard over USB, TAPSIGNER, Tangem cards and Keycard over NFC, in single-key wallets and multisig vaults. The signer's review comes first, and every signature a device returns is checked against exactly the reviewed transaction.",
+      "text": "Passport, Keycard Shell and Coldcard Q by QR, BitBox02, Trezor, Ledger and Coldcard over USB, TAPSIGNER, Tangem cards and Keycard over NFC, in single-key wallets and multisig vaults. The signer's review comes first, and every signature a device returns is checked against exactly the reviewed transaction.",
       "source": "FEATURES.md#Hardware wallets"
     },
     {
@@ -258,6 +258,7 @@
     { "area": "Hardware wallets", "title": "Keycard Shell", "text": "Accounts, signing, messages and multisig keys over QR codes, read with the camera; nothing is plugged in.", "source": "FEATURES.md#Keycard Shell", "since": "next" },
     { "area": "Hardware wallets", "title": "Keycard", "text": "Accounts, signing, messages and multisig keys with the card on an NFC reader, its PIN typed on the signer. Taproot with a card of version 4.", "source": "FEATURES.md#Keycard", "since": "next" },
     { "area": "Hardware wallets", "title": "Coldcard", "text": "Accounts, signing, messages, addresses on its screen and multisig keys with a Coldcard Mk4, Mk5 or Q on its USB cable; or without any cable, with files on its memory card.", "source": "FEATURES.md#Coldcard", "since": "next" },
+    { "area": "Hardware wallets", "title": "Coldcard Q by QR codes", "text": "Accounts, signing, messages and multisig keys with nothing plugged in: the Q and the computer read each other's screens.", "source": "FEATURES.md#Coldcard Q", "since": "next" },
     { "area": "Hardware wallets", "title": "Camera support on Linux, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install. The built-in cameras of many newer laptops do not work.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Camera support on Windows, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
@@ -304,7 +305,7 @@
     { "name": "Trezor Safe 5", "via": ["USB"], "text": "Plug it in and confirm on its screen.", "transport": "USB", "match": ["Trezor Safe 5"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
     { "name": "Trezor Safe 7", "via": ["Bluetooth"], "text": "No cable needed: pair it over Bluetooth and confirm on its screen.", "transport": "Bluetooth", "match": ["Trezor Safe 7"], "emulator": "Trezor", "source": "FEATURES.md#Trezor", "since": "1.0.0" },
     { "name": "Ledger Nano S Plus, X, Stax, Flex", "via": ["USB"], "text": "With its Bitcoin app, version 2 or later.", "transport": "USB, Bitcoin app 2.x", "match": ["Ledger"], "emulator": "Ledger", "source": "FEATURES.md#Ledger", "since": "1.0.0" },
-    { "name": "Coldcard Mk4, Mk5, Q", "via": ["USB"], "text": "Turn its USB on once in its settings, plug it in and enter its PIN; or carry files on its memory card. Confirm on its screen.", "transport": "USB, or files on a memory card", "match": ["Coldcard"], "emulator": "Coldcard", "source": "FEATURES.md#Coldcard", "since": "next" },
+    { "name": "Coldcard Mk4, Mk5, Q", "via": ["USB", "QR"], "text": "Turn its USB on once in its settings, plug it in and enter its PIN; or carry files on its memory card; or, with a Q, use QR codes. Confirm on its screen.", "transport": "USB, files on a memory card, or QR codes (Q only)", "match": ["Coldcard"], "emulator": "Coldcard", "source": "FEATURES.md#Coldcard", "since": "next" },
     { "name": "TAPSIGNER, SATSCHIP", "via": ["NFC"], "text": "Cards you hold on a card reader.", "transport": "NFC on a USB PC/SC reader", "match": ["TAPSIGNER", "SATSCHIP"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "name": "SATSCARD (sweep)", "via": ["NFC"], "text": "Move its coins to your wallet with a card reader.", "transport": "NFC on a USB PC/SC reader", "match": ["SATSCARD"], "emulator": "TAPSIGNER, SATSCARD", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "name": "Tangem cards and rings", "via": ["NFC"], "text": "Hold the card or ring on a USB card reader. It has no screen: check on the signer.", "transport": "NFC on a USB PC/SC reader", "match": ["Tangem"], "emulator": "", "source": "FEATURES.md#Tangem", "since": "1.0.1" },

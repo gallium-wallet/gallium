@@ -1042,6 +1042,23 @@ fn drop_bad(psbt: &mut Psbt) -> Vec<usize> {
     bad
 }
 
+/// Why it would not sign this text, checked here to say so plainly.
+pub fn coldcard_message_problem(message: &[u8]) -> Option<&'static str> {
+    if !message.iter().all(|b| matches!(b, b' '..=b'~')) {
+        return Some("one line of plain English letters, digits and signs only");
+    }
+    if !(2..=240).contains(&message.len()) {
+        return Some("from 2 to 240 characters");
+    }
+    if message.starts_with(b" ") || message.ends_with(b" ") {
+        return Some("no space at the start or the end");
+    }
+    if message.windows(3).any(|w| w == b"   ") {
+        return Some("no more than two spaces in a row");
+    }
+    None
+}
+
 /// A transaction as pasted: a PSBT (base64 or hex), or a raw transaction
 /// (hex), unsigned or signed (its signatures become the PSBT's final ones).
 pub fn parse_tx_text(text: &str) -> Result<Psbt, String> {
@@ -1059,11 +1076,16 @@ pub fn parse_tx_text(text: &str) -> Result<Psbt, String> {
         })
         .flatten()
         .ok_or("Not a PSBT (base64 or hex) or a transaction (hex).")?;
+    parse_tx_bytes(&bytes)
+}
+
+/// [`parse_tx_text`], from the bytes themselves.
+pub fn parse_tx_bytes(bytes: &[u8]) -> Result<Psbt, String> {
     if bytes.starts_with(b"psbt\xff") {
-        return Psbt::deserialize(&bytes).map_err(|e| format!("PSBT: {e}"));
+        return Psbt::deserialize(bytes).map_err(|e| format!("PSBT: {e}"));
     }
     let tx: Transaction =
-        bitcoin::consensus::deserialize(&bytes).map_err(|e| format!("Transaction: {e}"))?;
+        bitcoin::consensus::deserialize(bytes).map_err(|e| format!("Transaction: {e}"))?;
     let mut bare = tx.clone();
     for i in &mut bare.input {
         i.script_sig = ScriptBuf::new();

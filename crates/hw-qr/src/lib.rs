@@ -1,6 +1,7 @@
 //! Hardware wallets that talk only through QR codes (air-gapped).
 //!
-//! [`ur`] is the format they share (BC-UR); a [`Profile`] is what differs
+//! [`ur`] is the format most share (BC-UR), [`bbqr`] a Coldcard Q's; a
+//! [`Profile`] is what differs
 //! per device: its name, the steps to take on it, how it signs messages and
 //! what it can take. The signer does the rest the same way for each: it
 //! shows codes on its screen and reads the device's with the camera.
@@ -8,11 +9,18 @@
 use bitcoin::bip32::{ChildNumber, DerivationPath};
 use bitcoin::{Network, Psbt, Script};
 
+pub mod bbqr;
 pub mod ur;
 
 /// Bytes per animated QR code: small enough for a phone-sized camera to
 /// read off a laptop screen.
 pub const FRAGMENT: usize = 60;
+
+/// The same in BBQr: about as many characters as [`FRAGMENT`] in a UR.
+pub const BBQR_FRAGMENT: usize = 100;
+
+/// Most characters one QR code holds (version 40).
+pub const MAX_TEXT: usize = 4296;
 
 /// Most bytes put in one code for a device that takes few codes: beyond it
 /// they get too dense for a small camera.
@@ -29,6 +37,14 @@ pub enum Messages {
     Text,
     /// UR codes: `btc-sign-request` out, `btc-signature` back.
     Request,
+}
+
+/// How a device writes and reads what takes more than one code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Codes {
+    Ur,
+    /// BBQr; what fits in one code comes as plain text.
+    Bbqr,
 }
 
 /// The most a device takes, where its firmware has a fixed limit.
@@ -72,6 +88,7 @@ pub struct Profile {
     /// What the device does with a multisig setup it is shown.
     pub multisig_import: &'static str,
     pub messages: Messages,
+    pub codes: Codes,
     pub limits: Option<Limits>,
 }
 
@@ -93,6 +110,7 @@ pub const PASSPORT: Profile = Profile {
     // QR (`menus.py`, `ImportMultisigWalletFromQRFlow`; UR codes only).
     multisig_import: "scan it where Connect\nWallet asks, or Settings\n→ Bitcoin → Multisig\n→ Import from QR.",
     messages: Messages::Text,
+    codes: Codes::Ur,
     limits: None,
 };
 
@@ -112,6 +130,7 @@ pub const KEYCARD_SHELL: Profile = Profile {
     multisig_export: "\nConnect software wallet\n→ Bitcoin MultiSig.",
     multisig_import: "Addresses\n→ Bitcoin multisig\n→ Import multisig.",
     messages: Messages::Request,
+    codes: Codes::Ur,
     limits: Some(Limits {
         // `ur/ur.h`, UR_MAX_PART_COUNT.
         codes: 128,
@@ -131,22 +150,82 @@ pub const KEYCARD_SHELL: Profile = Profile {
     }),
 };
 
-pub const PROFILES: &[&Profile] = &[&PASSPORT, &KEYCARD_SHELL];
+/// Coldcard Q, the only Coldcard with a camera, from its firmware's source
+/// (Coldcard/firmware 8ba875b): `shared/ux_q1.py`, `flow.py`, `export.py`.
+/// `make coldcard-sim` runs it against the firmware itself.
+pub const COLDCARD_Q: Profile = Profile {
+    id: "coldcard-q",
+    name: "Coldcard Q",
+    export: "Advanced/Tools\n→ Export Wallet\n→ Generic JSON,\nthen the QR key.",
+    // The network is a setting of its own.
+    export_test: "Advanced/Tools\n→ Export Wallet\n→ Generic JSON,\nthen the QR key\n(set to Testnet first).",
+    sign: "press QR.",
+    sign_message: "press QR",
+    verify: "press QR",
+    multisig_verify: "press QR",
+    multisig_export: "Advanced/Tools\n→ Export Wallet\n→ Generic JSON,\nthen the QR key.",
+    multisig_import: "press QR,\nscan it, then approve it.",
+    messages: Messages::Text,
+    codes: Codes::Bbqr,
+    limits: Some(Limits {
+        codes: bbqr::MAX_CODES,
+        inputs: usize::MAX,
+        outputs: usize::MAX,
+        // MAX_SIGNERS, `multisig.py`.
+        keys: 15,
+        verifies_first: false,
+        hash_change_shown: false,
+        multisig_mainnet: false,
+    }),
+};
+
+pub const PROFILES: &[&Profile] = &[&PASSPORT, &KEYCARD_SHELL, &COLDCARD_Q];
 
 /// The QR device with this id.
 pub fn profile(id: &str) -> Option<&'static Profile> {
     PROFILES.iter().copied().find(|p| p.id == id)
 }
 
+/// A device's answer to `asked`, whatever it is written in: the PSBT with
+/// its signatures, or, from a Coldcard Q that had all it needed, the
+/// finished transaction. That one's signatures are checked here, against
+/// what `asked` says it spends.
+pub fn signed(kind: &str, data: &[u8], asked: &Psbt) -> Result<Psbt, String> {
+    use gallium_core::device::{merge, parse_tx_bytes, parse_tx_text};
+    let answer = match kind {
+        "text" => parse_tx_text(std::str::from_utf8(data).map_err(|e| e.to_string())?.trim())?,
+        k if k == bbqr::File::Transaction.kind() => parse_tx_bytes(data)?,
+        _ => {
+            let b = ur::psbt_of(kind, data).map_err(|e| e.to_string())?;
+            return Psbt::deserialize(&b).map_err(|e| format!("PSBT: {e}"));
+        }
+    };
+    let mut whole = asked.clone();
+    let done = merge(&mut whole, answer).map_err(|e| e.to_string())?;
+    match done.bad.first() {
+        Some(i) => Err(format!("the signature for input {i} does not fit")),
+        None => Ok(whole),
+    }
+}
+
 impl Profile {
+    /// Whether a single code of plain text may be this device's answer.
+    pub fn plain(&self) -> bool {
+        self.codes == Codes::Bbqr
+    }
+
     /// Bytes per code for a message of `len` bytes: [`FRAGMENT`], or more
     /// where the device takes only so many codes. None: too long for it.
     pub fn fragment(&self, len: usize) -> Option<usize> {
         let Some(l) = self.limits else {
             return Some(FRAGMENT);
         };
-        // The CBOR header around a byte string is at most 5 bytes.
-        let need = (len + 5).div_ceil(l.codes).max(FRAGMENT);
+        let need = match self.codes {
+            // The CBOR header around a byte string is at most 5 bytes.
+            Codes::Ur => (len + 5).div_ceil(l.codes).max(FRAGMENT),
+            // Whole groups of 5 bytes.
+            Codes::Bbqr => (len.div_ceil(l.codes).div_ceil(5) * 5).max(BBQR_FRAGMENT),
+        };
         (need <= MAX_FRAGMENT).then_some(need)
     }
 
@@ -206,6 +285,21 @@ impl Profile {
             || matches!(path.as_ref(), [_, coin, account, ..] if *coin == first && *account == first)
     }
 
+    /// What to do on the device with an address's code, a multisig's or not.
+    pub fn verify_steps(&self, multisig: bool) -> String {
+        let steps = if multisig {
+            self.multisig_verify
+        } else {
+            self.verify
+        };
+        let scan = match self.codes {
+            Codes::Ur => "then scan this code.",
+            // Coldcard Q shows what it scanned and waits for the 1.
+            Codes::Bbqr => "scan this code, then press 1.",
+        };
+        format!("On {}: {steps},\n{scan}", self.name)
+    }
+
     /// The steps to show the accounts for `network`.
     pub fn export_on(&self, network: Network) -> &'static str {
         match network {
@@ -253,6 +347,12 @@ mod tests {
         }
         assert_eq!(KEYCARD_SHELL.fragment(7_675), Some(FRAGMENT));
         assert_eq!(KEYCARD_SHELL.fragment(25_596), None);
+        for len in [1, 129_500, 129_501, 259_000] {
+            let f = COLDCARD_Q.fragment(len).unwrap();
+            assert!(f.is_multiple_of(5) && f <= MAX_FRAGMENT, "{len}");
+            assert!(bbqr::parts(bbqr::File::Psbt, &vec![7; len], f).is_some());
+        }
+        assert_eq!(COLDCARD_Q.fragment(259_001), None);
     }
 
     #[test]
@@ -295,6 +395,54 @@ mod tests {
         assert_eq!(PASSPORT.request(&long), Ok(long.serialize()));
         assert!(shell.takes_keys(6).is_ok() && shell.takes_keys(7).is_err());
         assert!(PASSPORT.takes_keys(15).is_ok());
+        assert!(COLDCARD_Q.takes_keys(15).is_ok() && COLDCARD_Q.takes_keys(16).is_err());
+    }
+
+    /// A Coldcard Q's finished transaction is taken only with signatures
+    /// that fit the one it was asked to sign.
+    #[test]
+    fn finished_transactions() {
+        use gallium_core::types::ScriptType;
+        use gallium_hw::testing::{OTHERS, cosign, master, policy_with, psbt};
+        let (net, st) = (Network::Bitcoin, ScriptType::P2wshMulti);
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let words = "all all all all all all all all all all all all";
+        let m = master(words, net);
+        let path = gallium_core::multisig::bip48_path(0, 0, st).unwrap();
+        let key = gallium_core::multisig::MultiKey {
+            fingerprint: m.fingerprint(&secp),
+            xpub: bitcoin::bip32::Xpub::from_priv(&secp, &m.derive_priv(&secp, &path).unwrap()),
+            path,
+        };
+        let asked = psbt(&policy_with(key, net, st), net);
+        let mut done = asked.clone();
+        assert!(!cosign(&mut done, words, net));
+        // Its part of the signatures, as a PSBT.
+        let part = signed("bbqr-psbt", &done.serialize(), &asked).unwrap();
+        assert_eq!(part, done);
+        assert!(cosign(&mut done, OTHERS[0], net));
+        let mut tx = done.extract_tx_unchecked_fee_rate();
+        let raw = |tx: &bitcoin::Transaction| bitcoin::consensus::serialize(tx);
+        let whole = signed("bbqr-transaction", &raw(&tx), &asked).unwrap();
+        assert!(
+            whole
+                .inputs
+                .iter()
+                .all(|i| i.final_script_witness.is_some())
+        );
+        let hex = bitcoin::consensus::encode::serialize_hex(&tx).to_uppercase();
+        assert_eq!(signed("text", hex.as_bytes(), &asked), Ok(whole));
+        // A signature changed, another payment, and no transaction.
+        let good = tx.clone();
+        let mut w = tx.input[1].witness.to_vec();
+        w[1][20] ^= 1;
+        tx.input[1].witness = bitcoin::Witness::from_slice(&w);
+        assert!(signed("bbqr-transaction", &raw(&tx), &asked).is_err());
+        tx = good;
+        tx.output[0].value += bitcoin::Amount::from_sat(1);
+        assert!(signed("bbqr-transaction", &raw(&tx), &asked).is_err());
+        assert!(signed("text", b"hello", &asked).is_err());
+        assert!(signed("bbqr-text", &[], &asked).is_err());
     }
 
     #[test]
@@ -320,6 +468,12 @@ mod tests {
         assert!(shell.multisig_export_on(Network::Bitcoin).is_ok());
         assert!(shell.multisig_export_on(Network::Testnet).is_err());
         assert!(PASSPORT.multisig_export_on(Network::Testnet).is_ok());
+        assert_eq!(
+            PASSPORT.verify_steps(false),
+            "On Passport: Verify Address,\nthen scan this code."
+        );
+        assert!(shell.verify_steps(true).contains("multisig"));
+        assert!(COLDCARD_Q.verify_steps(false).ends_with("then press 1."));
     }
 
     #[test]

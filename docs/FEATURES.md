@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB or files), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
+| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB or files), Coldcard Q (QR), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
 
 
 ## Wallets
@@ -38,14 +38,14 @@ types are looked up, those with history ticked, a fresh one gets Native
 SegWit.
 
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
-  optional step for every wallet with keys on a hardware wallet, Passport
-  and Keycard Shell included. Its window explains the test and has a button per device; it
+  optional step for every wallet with keys on a hardware wallet, Passport,
+  Keycard Shell and Coldcard Q included. Its window explains the test and has a button per device; it
   opens once after such a wallet is made or imported (Skip closes it; the
   button says Done once every device has passed) and any time with Wallet → Signing test…. The signer comes up only when a button is
   clicked: the device signs a transaction that spends a made-up coin at
   the wallet's first address (each account's; the multisig's) back to the
   wallet, a PSBT as in a real send, by the same driver call (Passport,
-  Keycard Shell: by QR codes). The coin is on no chain, so it can never be sent. The signer
+  Keycard Shell, Coldcard Q: by QR codes). The coin is on no chain, so it can never be sent. The signer
   checks the signature against the address's key and tells the app only
   whether it passed. The coin is 1 sat (0.00000001 BTC), paid back
   whole, with no fee. A device with a screen signs once per account, a
@@ -626,7 +626,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **Wizard** ("Multisig vault", its own card in New and Import): Start →
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard, Coldcard; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
+  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard, Coldcard, Coldcard Q; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file, a key that
@@ -701,6 +701,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
   comes as a `crypto-account` (`hw_qr::ur::multisig_key`), for mainnet
   only: on a test network it is refused before the camera opens. A
   multisig of more than 6 keys is refused before the wallet is made.
+- **On Coldcard Q** (QR): the same, with its own menu steps and BBQr codes;
+  the key comes from its Generic JSON export, for account 0 unless another
+  is chosen there. At most 15 keys.
 - **Setup file on microSD** (Information, multisig wallets): the drives
   mounted now (`gallium_harden::drives`, the system's own disk left out;
   "Look again" after inserting a card) in a list, and "Save setup file"
@@ -734,6 +737,7 @@ review (`core::device::check_sighash`).
 | Trezor Safe 7 | USB or Bluetooth; THP (Noise XX) | own driver, vendored `trezor-thp` |
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
 | Coldcard Mk4, Mk5, Q | USB HID, encrypted; files on a memory card | own driver (`gallium-hw-coldcard`) |
+| Coldcard Q | animated QR (BBQr) both ways, the same camera | `gallium-hw-qr`, `crates/camera` |
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
 | Tangem Wallet cards and rings | NFC card on a USB PC/SC reader | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
@@ -1125,7 +1129,8 @@ which signs with such a card, is above.)
 over `crates/usb`; the source of each protocol fact is in
 `crates/hw-coldcard/SOURCES.md`. New / Import → Hardware wallet → Coldcard,
 multisig key "Coldcard (USB, file)". Its memory card does for accounts,
-multisig keys and transactions. Not by QR codes or NFC.
+multisig keys and transactions. A Q without a cable: "Coldcard Q". Not
+by NFC.
 
 - **Connecting**: a Coldcard's USB is off when new and there only after its
   PIN; the wizard and the signer say where it is turned on (Settings →
@@ -1161,13 +1166,36 @@ multisig keys and transactions. Not by QR codes or NFC.
   the number of keys and their fingerprints, all it can tell; where it turns
   out to be another one with the same people, it is given this one too.
 
+### Coldcard Q
+
+A Q by QR codes only (id `coldcard-q`), an entry of its own in the list: a
+wallet made as "Coldcard" signs over USB or by files, one made as "Coldcard
+Q" by codes. As Passport (camera, wizard, review), with `COLDCARD_Q` in
+`crates/hw-qr/src/lib.rs` for what differs.
+
+- **Codes**: BBQr (`hw-qr/src/bbqr.rs`): parts in any order, all but the
+  last of one length, hex, Base32 or compressed, at most 4 MiB. Gallium's
+  hold 100 bytes each, up to 200 in a long transaction; one too long for
+  1295 of them (259 KB, without the previous transactions of its segwit
+  coins) is refused before the review. A single code of plain text is read
+  too.
+- **Accounts**: native and nested segwit and legacy, of the one account
+  number exported (0 unless another is chosen on the Q).
+- **Signing**: it answers with the finished transaction, or in a multisig
+  that needs more keys with the PSBT; the signer checks a finished one's
+  signatures against the transaction reviewed (`hw_qr::signed`). Fees above
+  10 % it refuses by default.
+- **Messages**: the same texts as over USB.
+- **Addresses**: scanned with its QR key; it looks for them once 1 is
+  pressed.
+
 ## Message signing
 
 Sign / verify message (Tools; Close clears the window, and a signature
 coming later is not shown), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
-the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, Coldcard, TAPSIGNER, Tangem and Keycard (no taproot without BIP-322).
+the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, Coldcard, Coldcard Q, TAPSIGNER, Tangem and Keycard (no taproot without BIP-322).
 
 ## Demo mode
 

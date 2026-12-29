@@ -48,6 +48,7 @@ slint-build = "1.19"
 qrcode = { version = "0.14", default-features = false }
 ur = "0.5"
 minicbor = { version = "2", features = ["alloc"] }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

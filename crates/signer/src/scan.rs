@@ -1,4 +1,4 @@
-//! The camera on the device's screen, for air-gapped devices (Passport, Keycard Shell):
+//! The camera on the device's screen, for air-gapped devices (Passport, Keycard Shell, Coldcard Q):
 //! a live picture, and the QR codes read from it on a worker thread.
 //!
 //! The chosen camera (Settings…) is kept in `<config>/Gallium/signer/camera`
@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use gallium_camera::{Access, Camera, Frame, reader};
-use gallium_hw_qr::{Profile, ur};
+use gallium_hw_qr::{Codes, Profile, bbqr, ur};
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 /// Width of the picture on the device's screen (its height follows).
@@ -179,6 +179,9 @@ fn preview(f: &Frame) -> Image {
 /// from those). An error if it is too long for the device.
 pub fn psbt_images(p: &Profile, psbt: &[u8]) -> Result<Vec<Image>, String> {
     let f = fragment(p, psbt.len())?;
+    if p.codes == Codes::Bbqr {
+        return bbqr_images(p, bbqr::File::Psbt, psbt, f);
+    }
     Ok(images(ur::psbt_parts(psbt, f, extra(psbt.len(), f))))
 }
 
@@ -186,6 +189,9 @@ pub fn psbt_images(p: &Profile, psbt: &[u8]) -> Result<Vec<Image>, String> {
 /// the order to show them, like [`psbt_images`].
 pub fn bytes_images(p: &Profile, data: &[u8]) -> Result<Vec<Image>, String> {
     let f = fragment(p, data.len())?;
+    if p.codes == Codes::Bbqr {
+        return bbqr_images(p, bbqr::File::Text, data, f);
+    }
     Ok(images(ur::bytes_parts(data, f, extra(data.len(), f))))
 }
 
@@ -209,6 +215,12 @@ pub fn message_images(
         f,
         extra(len, f),
     )))
+}
+
+fn bbqr_images(p: &Profile, file: bbqr::File, data: &[u8], f: usize) -> Result<Vec<Image>, String> {
+    bbqr::parts(file, data, f)
+        .map(images)
+        .ok_or_else(|| format!("too much data for {}", p.name))
 }
 
 fn images(parts: Vec<String>) -> Vec<Image> {

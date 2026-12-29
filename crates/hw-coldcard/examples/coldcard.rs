@@ -114,6 +114,216 @@ fn refused<T: std::fmt::Debug>(r: Result<T, Error>, why: &str) {
     println!("  refused: {e}");
 }
 
+/// Python that keeps every text the simulator makes a QR code of.
+const WATCH_CODES: &str = "\
+import sys, uqr, qrs
+class W:
+    real = uqr
+    seen = []
+    Mode_ALPHANUMERIC = uqr.Mode_ALPHANUMERIC
+    Mode_NUMERIC = uqr.Mode_NUMERIC
+    Mode_BYTE = uqr.Mode_BYTE
+    def make(self, t, **k):
+        made = W.real.make(t, **k)
+        W.seen.append(t if isinstance(t, str) else bytes(t).decode())
+        return made
+qrs.watch = W
+sys.modules['uqr'] = qrs.uqr = W()";
+
+/// A Coldcard Q without a cable: the codes it shows are read, and those
+/// for it put where its scanner leaves them.
+struct Q<'a>(&'a Emulator);
+
+impl Q<'_> {
+    const QR: &'static str = "\x11";
+    const ENTER: &'static str = "\r";
+
+    fn press(&self, key: &str) {
+        self.0.press(&Beside, key);
+        std::thread::sleep(Duration::from_millis(700));
+    }
+
+    fn home(&self) {
+        for _ in 0..8 {
+            self.0.press(&Beside, "\x1b");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        self.0.run(
+            &Beside,
+            "sim_display.story = None\nimport qrs\nqrs.watch.seen.clear()",
+        );
+    }
+
+    fn until(&self, text: &str) {
+        let found = (0..60).any(|_| {
+            std::thread::sleep(Duration::from_millis(200));
+            self.0.story(&Beside).contains(text)
+        });
+        assert!(found, "no {text:?}: {}", self.0.story(&Beside));
+    }
+
+    /// What it shows, as the signer reads it: plain text, or its parts.
+    fn read(&self) -> (String, Vec<u8>) {
+        let mut scanner = gallium_hw_qr::ur::Scanner::new();
+        for i in 0..100 {
+            std::thread::sleep(Duration::from_millis(100));
+            let one = format!(
+                "import qrs\nif len(qrs.watch.seen) > {i}: RV.write(qrs.watch.seen[{i}].encode())"
+            );
+            let text = (0..100)
+                .find_map(|_| {
+                    let t = self.0.run(&Beside, &one);
+                    std::thread::sleep(Duration::from_millis(50));
+                    (!t.is_empty()).then_some(t)
+                })
+                .expect("a code");
+            if !gallium_hw_qr::bbqr::is(&text) {
+                println!(
+                    "  one code, {} characters: {:.60}…{}",
+                    text.len(),
+                    text,
+                    &text[text.len().saturating_sub(40)..]
+                );
+                return ("text".into(), text.into_bytes());
+            }
+            if scanner.receive(&text).unwrap() == gallium_hw_qr::ur::Progress::Complete {
+                let (kind, data) = scanner.message().unwrap();
+                println!("  {} codes, {kind}", i + 1);
+                return (kind.into(), data.into());
+            }
+        }
+        panic!("too many codes");
+    }
+
+    /// Its QR key, and the codes in front of it.
+    fn scan(&self, codes: &[String]) {
+        self.press(Self::QR);
+        for c in codes {
+            self.0.run(
+                &Beside,
+                &format!("import glob\nglob.SCAN._q.put_nowait({c:?}.encode())"),
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// What the signer does with a Coldcard Q, all of it by QR codes and with
+/// the menu steps the signer names.
+fn by_qr(card: &Emulator, net: Network) {
+    use gallium_hw_qr::{COLDCARD_Q as P, bbqr, signed, ur};
+    println!("== by QR codes");
+    let secp = Secp256k1::new();
+    let words = master(WORDS, net);
+    let q = Q(card);
+    // With names of its own, which the class then finds.
+    let watch = format!("exec({WATCH_CODES:?}, {{}})");
+    assert_eq!(card.run(&Beside, &watch), "");
+    let codes =
+        |file, data: &[u8]| bbqr::parts(file, data, P.fragment(data.len()).unwrap()).unwrap();
+
+    // Advanced/Tools, Export Wallet, Generic JSON, QR.
+    q.home();
+    for key in ["t", "x", "G", Q::ENTER] {
+        q.press(key);
+    }
+    q.until("Saves JSON file");
+    q.press(Q::ENTER);
+    q.press(Q::QR);
+    let (kind, data) = q.read();
+    let accounts = ur::accounts(&kind, &data, net).unwrap();
+    assert_eq!(accounts.len(), 3);
+    for a in &accounts {
+        let x = Xpub::from_priv(&secp, &words.derive_priv(&secp, &a.key.path).unwrap());
+        assert_eq!(a.key.xpub, x);
+    }
+    let own = ur::multisig_key(&kind, &data, net, ScriptType::P2wshMulti).unwrap();
+
+    // The signing test on each account: it answers with a finished
+    // transaction, checked here.
+    use gallium_core::wallet::Wallet;
+    let mut wallet = Wallet::watch_only("Q", gallium_core::types::Chain::Mainnet);
+    for a in accounts {
+        let k = a.key;
+        wallet.add_account_xpub("account", k.xpub, k.path, k.fingerprint, a.script_type);
+    }
+    wallet.recompute();
+    let proofs = gallium_hw::proof::Proof::all(&wallet, None, false).unwrap();
+    for proof in &proofs {
+        q.home();
+        q.scan(&codes(bbqr::File::Psbt, &P.request(&proof.psbt).unwrap()));
+        q.until("OK TO SEND?");
+        q.press(Q::ENTER);
+        let (kind, data) = q.read();
+        let answer = signed(&kind, &data, &proof.psbt).unwrap();
+        proof.check(&answer).unwrap();
+        // One byte off, and it is refused.
+        let mut psbt = proof.psbt.clone();
+        psbt.unsigned_tx.output[0].value += Amount::from_sat(1);
+        assert!(signed(&kind, &data, &psbt).is_err());
+    }
+
+    // A multisig from its setup file, then its part of a signature.
+    // It has the same one from the cable, under another name: forgotten.
+    let forget = "from glob import settings\nsettings.set('multisig', [])";
+    assert_eq!(card.run(&Beside, forget), "");
+    let policy = policy_with(own, net, ScriptType::P2wshMulti);
+    q.home();
+    q.scan(&codes(
+        bbqr::File::Text,
+        policy.setup_file("By codes").as_bytes(),
+    ));
+    q.until("Create new multisig wallet?");
+    q.press(Q::ENTER);
+    let mut p = psbt(&policy, net);
+    q.home();
+    q.scan(&codes(bbqr::File::Psbt, &P.request(&p).unwrap()));
+    q.until("OK TO SEND?");
+    q.press(Q::ENTER);
+    let (kind, data) = q.read();
+    let answer = signed(&kind, &data, &p).unwrap();
+    gallium_core::device::check_signatures(&answer).unwrap();
+    let gained = gallium_core::device::take_signatures(&mut p, &answer).unwrap();
+    assert_eq!(gained, p.inputs.len());
+    assert!(cosign(&mut p, OTHERS[0], net), "final");
+
+    // An address of its own.
+    let path: DerivationPath = "84'/0'/0'/0/3".parse().unwrap();
+    let key = words
+        .derive_priv(&secp, &path)
+        .unwrap()
+        .to_keypair(&secp)
+        .public_key();
+    let own = bitcoin::Address::p2wpkh(&bitcoin::CompressedPublicKey(key), net).to_string();
+    q.home();
+    q.scan(&[own.to_uppercase()]);
+    q.until("verify ownership");
+    q.press("1");
+    q.until("Verified Address");
+
+    // A message: the signature comes as one code of plain text.
+    q.home();
+    q.scan(&["signmessage m/84h/0h/0h/0/3 ascii:hello there".into()]);
+    q.until("hello there");
+    q.press(Q::ENTER);
+    q.press(Q::QR);
+    q.until("export signature QR only");
+    q.press(Q::ENTER);
+    let (kind, data) = q.read();
+    assert_eq!(kind, "text");
+    let sig = String::from_utf8(data).unwrap();
+    let sig: bitcoin::sign_message::MessageSignature = {
+        use bitcoin::base64::{Engine, engine::general_purpose::STANDARD};
+        let mut raw = STANDARD.decode(sig).unwrap();
+        // BIP137's header for a segwit address, as the library knows it.
+        raw[0] -= 8;
+        bitcoin::sign_message::MessageSignature::from_slice(&raw).unwrap()
+    };
+    let digest = bitcoin::sign_message::signed_msg_hash("hello there");
+    assert_eq!(sig.recover_pubkey(&secp, digest).unwrap().inner, key);
+    q.home();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let [_, socket] = &args[..] else {
@@ -286,6 +496,10 @@ fn main() {
     assert!(merged.bad.is_empty() && !merged.complete);
     assert!(cosign(&mut p, OTHERS[0], net), "final");
     card.press(&Beside, back);
+
+    if q {
+        by_qr(&card, net);
+    }
 
     println!("== a message");
     let path: DerivationPath = "84'/0'/0'/0/3".parse().unwrap();

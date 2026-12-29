@@ -12,7 +12,7 @@ hand-written subset. Of `tangem-sdk-android`, `status-keycard`,
 `keycard-shell` and Coldcard's firmware no code is built in, only facts of their
 protocols are used.
 
-## Used directly (54)
+## Used directly (55)
 
 | Project | Version | License | Built in on | Address |
 |---|---|---|---|---|
@@ -34,6 +34,7 @@ protocols are used.
 | ledger_bitcoin_client | 0.8.0 | [Apache-2.0](licenses/ledger_bitcoin_client.txt) | all | https://github.com/LedgerHQ/app-bitcoin |
 | libc | 0.2.191 | [MIT OR Apache-2.0](licenses/libc.txt) | all | https://github.com/rust-lang/libc |
 | minicbor | 2.3.1 | [BlueOak-1.0.0](licenses/minicbor.txt) | all | https://github.com/twittner/minicbor |
+| miniz_oxide | 0.8.9 | [MIT OR Zlib OR Apache-2.0](licenses/miniz_oxide.txt) | all | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | nusb | 0.2.9 | [Apache-2.0 OR MIT](licenses/nusb.txt) | all | https://github.com/kevinmehall/nusb |
 | objc2 | 0.6.5 | [MIT](licenses/objc2.txt) | macOS | https://github.com/madsmtm/objc2 |
 | objc2-app-kit | 0.3.2 | [Zlib OR Apache-2.0 OR MIT](licenses/objc2-app-kit.txt) | macOS | https://github.com/madsmtm/objc2 |
@@ -85,7 +86,7 @@ protocols are used.
 | Electrum (word list of its old seeds) | not pinned | [MIT](licenses/electrum.txt) | all | https://github.com/spesmilo/electrum |
 | Rust's standard library | the compiler's | [MIT OR Apache-2.0](licenses/rust-standard-library.txt) | all | https://github.com/rust-lang/rust |
 
-## Brought along by those (400)
+## Brought along by those (399)
 
 | Project | Version | License | Built in on | Address |
 |---|---|---|---|---|
@@ -302,7 +303,6 @@ protocols are used.
 | memmap2 | 0.9.12 | [MIT OR Apache-2.0](licenses/memmap2.txt) | all | https://github.com/RazrFalcon/memmap2-rs |
 | memoffset | 0.9.1 | [MIT](licenses/memoffset.txt) | all | https://github.com/Gilnaa/memoffset |
 | miniscript | 12.3.8 | [CC0-1.0](licenses/miniscript.txt) | all | https://github.com/rust-bitcoin/rust-miniscript/ |
-| miniz_oxide | 0.8.9 | [MIT OR Zlib OR Apache-2.0](licenses/miniz_oxide.txt) | all | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | miniz_oxide | 0.9.1 | [MIT OR Zlib OR Apache-2.0](licenses/miniz_oxide.txt) | all | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | moxcms | 0.8.2 | [BSD-3-Clause OR Apache-2.0](licenses/moxcms.txt) | all | https://github.com/awxkee/moxcms.git |
 | muda | 0.21.2 | [Apache-2.0 OR MIT](licenses/muda.txt) | macOS, Windows | https://github.com/tauri-apps/muda |

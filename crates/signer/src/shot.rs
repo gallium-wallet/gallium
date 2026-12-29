@@ -165,6 +165,13 @@ pub fn run(dir: &str) {
         p.set_scenario(i);
         save(&window, &dir.join("signer-coldcard.png"));
     }
+    if let Some(i) = p.scenario_index("Coldcard Q") {
+        p.set_scenario(i);
+        for pg in 0..5 {
+            p.ui.set_page(pg);
+            save(&window, &dir.join(format!("signer-coldcard-q-{pg}.png")));
+        }
+    }
     if let Some(i) = p.scenario_index("NFC card") {
         p.set_scenario(i);
         save(&window, &dir.join("signer-nfc.png"));

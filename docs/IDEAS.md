@@ -254,8 +254,8 @@ PSBT files. A separate project with its own code; first on testnet.
 - **Candidates**, none tried: MP3 players that run Rockbox (the author's
   Sansa C240; a plugin, transactions by microSD card), jailbroken Kindles
   (files over USB), Nintendo 3DS and DSi (cameras, so perhaps by QR
-  codes), PSP, PS Vita, old digital cameras (Canon with CHDK). Their
-  radios, where they have one, stay off.
+  codes), PSP, PS Vita, old digital cameras (Canon with CHDK), Flipper
+  Zero.
 - To solve: good randomness on old hardware (dice rolls typed in), a seed
   encrypted with a password that is bearable to type there, a paper backup
   (old batteries and memory fail).

@@ -145,10 +145,13 @@ sandbox of its own, and connects them with pipes. The user sees only the
 others. It is about S1, S3, S5 and S21 of `SECURITY.md`. Built on the
 branch `launcher`, merged when the author has tested it.
 
-- The launcher takes no requests from the programs it starts: it only
-  sees that one has ended and starts it again (not too often), with new
-  pipes, and ends all when the app ends. It has no network code and holds
-  no pipe between the others.
+- The launcher starts the app. The signer and `gallium-bluetooth` it
+  starts when the app asks, with one letter, `S` or `B`; anything else is
+  ignored: no names, paths or options. It gives the app its ends of the
+  new pipes and keeps none. A program that ended stays off until asked for
+  again (not too often), so switching the signer off, and Bluetooth only
+  when needed, work as before. When the app ends, it ends them all. It has
+  no network code.
 - It cannot lock itself in before it starts them, as sandboxes are
   inherited (but with a Linux package's policy). On macOS and Linux each
   program locks itself in first; on Windows the launcher makes its

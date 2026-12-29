@@ -243,6 +243,22 @@ relays end-to-end encrypted messages (CoreBluetooth). The phone reviews
 on its own from the PSBT. iOS background limits: in practice "tap the
 notification, Face ID".
 
+## Old devices from a drawer as signers (the author, 2026-12-29)
+
+A program for an old device makes its signer: it has its own seed, shows
+amounts and addresses, and signs. Used as one key of a multisig, never
+alone: no single device ever has all the keys, and a stolen one cannot
+spend. For Gallium it is one more public key and signed PSBT files. A
+separate project with its own code; first on testnet.
+
+- **Rockbox signer**: a plugin for old MP3 players that run Rockbox (the
+  author's Sansa C240), transactions carried by microSD card.
+- **Old Kindle** (jailbroken): the same with a larger screen, transactions
+  carried as files over USB, Wi-Fi off.
+- To solve: good randomness on old hardware (dice rolls typed in), a seed
+  encrypted with a password that is bearable to type there, a paper backup
+  (old batteries and memory fail).
+
 ## Other signer options
 
 - 2-of-2 / 2-of-3 multisig with the virtual signer as one cosigner,

@@ -8,8 +8,9 @@ from its repository. Not listed: what is used only to
 build or test Gallium, the compiler's own runtime, and what the system
 brings. Under "Not Rust packages" is also what Gallium's own code takes from
 others: word lists, and Trezor's message definitions, of which it has a
-hand-written subset. Of `tangem-sdk-android`, `status-keycard` and
-`keycard-shell` no code is built in, only facts of the card protocols are used.
+hand-written subset. Of `tangem-sdk-android`, `status-keycard`,
+`keycard-shell` and Coldcard's firmware no code is built in, only facts of their
+protocols are used.
 
 ## Used directly (54)
 
@@ -78,6 +79,7 @@ hand-written subset. Of `tangem-sdk-android`, `status-keycard` and
 | tangem-sdk-android | 00fd1a0 | [MIT](licenses/tangem-sdk-android.txt) | all | https://github.com/tangem/tangem-sdk-android/tree/00fd1a0171fc0f16d505f8272e9910613299f9f6 |
 | status-keycard | 4.0.1 | Apache-2.0 | all | https://github.com/keycard-tech/status-keycard/tree/37393a2cbe9a54352cc8d69e97fc7ea08a840625 |
 | keycard-shell | b7c6f25 | MIT | all | https://github.com/keycard-tech/keycard-shell |
+| Coldcard firmware | 8ba875b | MIT with the Commons Clause | all | https://github.com/Coldcard/firmware |
 | trezor-firmware, `common` (message definitions) | not pinned | [LGPL-3.0](licenses/trezor-firmware-common.txt) | all | https://github.com/trezor/trezor-firmware/tree/main/common |
 | python-shamir-mnemonic (SLIP-39 word list, test vectors) | not pinned | [MIT](licenses/python-shamir-mnemonic.txt) | all | https://github.com/trezor/python-shamir-mnemonic |
 | Electrum (word list of its old seeds) | not pinned | [MIT](licenses/electrum.txt) | all | https://github.com/spesmilo/electrum |

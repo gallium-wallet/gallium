@@ -161,6 +161,10 @@ pub fn run(dir: &str) {
             save(&window, &dir.join(format!("signer-card-pin-{pg}.png")));
         }
     }
+    if let Some(i) = p.scenario_index("Coldcard connect") {
+        p.set_scenario(i);
+        save(&window, &dir.join("signer-coldcard.png"));
+    }
     if let Some(i) = p.scenario_index("NFC card") {
         p.set_scenario(i);
         save(&window, &dir.join("signer-nfc.png"));
@@ -300,6 +304,7 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
             ("BitBox02", true),
             ("Trezor", false),
             ("Ledger", true),
+            ("Coldcard", true),
             ("TAPSIGNER (NFC card, no screen)", true),
             ("Tangem (NFC card, no screen)", true),
             ("Camera (reads QR codes, e.g. Passport's)", true),

@@ -1,5 +1,5 @@
 //! The interface between Gallium Signer and a connected hardware wallet
-//! (BitBox02, Trezor, Ledger over USB, the Trezor Safe 7 over Bluetooth too; TAPSIGNER, Tangem and Keycard over NFC). Each device's
+//! (BitBox02, Trezor, Ledger, Coldcard over USB, the Trezor Safe 7 over Bluetooth too; TAPSIGNER, Tangem and Keycard over NFC). Each device's
 //! driver is a crate of its own (`gallium-hw-bitbox`, …) holding its
 //! vendor library or protocol; the signer only sees this. Air-gapped QR devices are not drivers: see
 //! `gallium-hw-qr`.

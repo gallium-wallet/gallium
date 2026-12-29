@@ -6753,6 +6753,12 @@ impl Device {
 pub fn hw_page(name: &str, p: &gallium_hw::Prompt, confirm: &str) -> Page {
     use gallium_hw::Prompt;
     match p {
+        // Its USB is off until turned on, and not there before its PIN.
+        Prompt::Connect if name == "Coldcard" => text(
+            "CONNECT",
+            "Plug in Coldcard",
+            "Enter its PIN. Its USB\nmust be on: Settings >\nHardware On/Off >\nUSB Port.\n\n✕ stops.",
+        ),
         Prompt::Connect => text(
             "CONNECT",
             &format!("Plug in {name}"),

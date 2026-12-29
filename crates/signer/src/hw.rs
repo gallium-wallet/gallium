@@ -298,6 +298,7 @@ pub fn built_in(id: &str) -> bool {
     (id == "bitbox02" && cfg!(feature = "bitbox"))
         || (id == "trezor" && cfg!(feature = "trezor"))
         || (id == "ledger" && cfg!(feature = "ledger"))
+        || (id == "coldcard" && cfg!(feature = "coldcard"))
         || (id == "tapsigner" && cfg!(feature = "cktap"))
         || (id == "tangem" && cfg!(feature = "tangem"))
         || (id == "keycard" && cfg!(feature = "keycard"))
@@ -350,6 +351,8 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
             bluetooth(),
             gallium_harden::computer_name(),
         ))),
+        #[cfg(feature = "coldcard")]
+        "coldcard" => Some(Arc::new(gallium_hw_coldcard::Coldcard::new())),
         #[cfg(feature = "cktap")]
         "tapsigner" => Some(Arc::new(gallium_hw_cktap::Tapsigner::new())),
         #[cfg(feature = "tangem")]

@@ -603,6 +603,11 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             ],
         ),
         (
+            "Coldcard connect",
+            2,
+            vec![device::hw_page("Coldcard", &gallium_hw::Prompt::Connect, "")],
+        ),
+        (
             "BitBox02 confirm",
             2,
             vec![device::hw_page(

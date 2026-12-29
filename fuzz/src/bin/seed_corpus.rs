@@ -592,6 +592,22 @@ fn main() {
         let record = [&[0x85, what, 4][..], &[0xA0, 2, 0x80, 0]].concat();
         put("keycard", &format!("change{what}"), &record);
     }
+    // A Coldcard: the same, its replies changed behind the encryption or
+    // on the cable.
+    for choice in 0..=255u8 {
+        if choice & 0x38 == 0 {
+            put("coldcard", &format!("call{choice}"), &[choice]);
+        }
+    }
+    for what in 1..6u8 {
+        put("coldcard", &format!("change{what}"), &[5, 0, 0, 0, 0, what, 4, 0xA0, 2, 3, 3]);
+    }
+    let reply = |kind: &[u8], rest: &[u8]| [&[0][..], kind, rest].concat();
+    let file = [&80u32.to_le_bytes()[..], &[7; 32]].concat();
+    put("coldcard", "file", &reply(b"strx", &file));
+    put("coldcard", "message", &reply(b"smrx", &[&[2, 0, 0, 0, b'b', b'c'][..], &[31; 65]].concat()));
+    put("coldcard", "key", &reply(b"mypb", &[&[4; 68][..], &[1, 0, 0, 0, b'x']].concat()));
+
     // The parsers' own shapes: 3.x and 4.x answers to SELECT, a key.
     let first = [
         &[0xA4, 0x5B, 0x8F, 16][..], &[1; 16], &[0x80, 33, 2], &[1; 32], &[2, 2, 3, 2, 2, 1, 5, 0x8E, 32],

@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
+| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
 
 
 ## Wallets
@@ -614,7 +614,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **Wizard** ("Multisig vault", its own card in New and Import): Start →
   Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
   m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
+  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard, Coldcard; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
   file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
   majority until set by hand. Refused: two keys with one fingerprint.
   Warned: m = n, 1 of n, several signer seeds in one file, a key that
@@ -667,7 +667,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   BitBox02: registered on first use (names made unique), signed with
   `force_script_config`. Ledger: wallet policy registered on first use
   (name ≤ 16 ASCII), HMAC kept by policy id in
-  `<config>/Gallium/signer/ledger.json`. The wallet file's `key_devices`
+  `<config>/Gallium/signer/ledger.json`. Coldcard: kept on it on first use
+  (see "Coldcard"). The wallet file's `key_devices`
   (fingerprint → device) is set only by the signer. "Sign on Trezor [fp]"
   and "Show on Trezor [fp]" per device key.
 - **On Passport** (QR, no pipe change): the key is read with the camera
@@ -702,7 +703,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 
 All devices are driven by the signer (USB, camera, NFC reader); the main
 app knows device ids and names only (`core::types::DEVICES`: passport,
-keycard-shell, keycard, bitbox02, trezor, ledger, tapsigner, tangem). The device screen is the trust
+keycard-shell, keycard, bitbox02, trezor, ledger, coldcard, tapsigner, tangem). The device screen is the trust
 anchor; a TAPSIGNER, a Tangem card and a Keycard have none (`core::types::has_screen`), so their wallets
 offer no "Show on …". The signer's
 review and policy always come first, and every signature a device returns
@@ -720,12 +721,13 @@ review (`core::device::check_sighash`).
 | Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
 | Trezor Safe 7 | USB or Bluetooth; THP (Noise XX) | own driver, vendored `trezor-thp` |
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
+| Coldcard Mk4, Mk5, Q | USB HID, encrypted | own driver (`gallium-hw-coldcard`) |
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
 | Tangem Wallet cards and rings | NFC card on a USB PC/SC reader | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
 | Keycard (applet 3.1 or later) | NFC card on a USB PC/SC reader | own driver (`gallium-hw-keycard`) over `gallium-nfc` |
 
-Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards, Keycard and Keycard Shell are in
+Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycard and Keycard Shell are in
 `TESTS.md` §2.
 
 - **Crates**: `hw` (`Driver`: present, accounts,
@@ -735,7 +737,7 @@ Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards, Keycard and Keyc
   `hidapi`, on a thread of its own, raw USB via `nusb`, no libusb); `nfc` (PC/SC: readers, a card
   on one, APDUs); `hw-qr` (BC-UR, one `Profile` per QR device:
   `PASSPORT`, `KEYCARD_SHELL`); `hw-bitbox`, `hw-trezor`, `hw-ledger`, `hw-cktap`, `hw-tangem`,
-  `hw-keycard`.
+  `hw-keycard`, `hw-coldcard`.
   In the signer `hw.rs` maps ids to drivers, each behind a cargo feature.
 - **Devices on or off** (the app's Settings → Devices, pipe 16, and the
   signer's Settings → Devices): each device this build supports (Passport,
@@ -765,7 +767,7 @@ Emulator suites for BitBox02, Trezor, Ledger, Coinkite's cards, Keycard and Keyc
   first time or its use needs. Seed words, private keys and watch-only have
   such a list too (where the keys are, accounts or addresses, what it can
   do).
-- **PINs**: BitBox02, Ledger and newer Trezors on the device (the signer
+- **PINs**: BitBox02, Ledger, Coldcard and newer Trezors on the device (the signer
   says so); Trezor Model One: scrambled on the device, a blank 3×3 grid on
   the signer (positions only).
 
@@ -1105,13 +1107,44 @@ which signs with such a card, is above.)
   sandbox exception (`gallium-harden` feature `emulator`) are not in
   release builds.
 
+### Coldcard
+
+`crates/hw-coldcard` (id `coldcard`): the Mk4, Mk5 and Q over USB, own code
+over `crates/usb`; the source of each protocol fact is in
+`crates/hw-coldcard/SOURCES.md`. New / Import → Hardware wallet → Coldcard,
+multisig key "Coldcard (USB)". Not by memory card, QR codes or NFC.
+
+- **Connecting**: a Coldcard's USB is off when new and there only after its
+  PIN; the wizard and the signer say where it is turned on (Settings →
+  Hardware On/Off → USB Port). Each call agrees on a new key, and the
+  Coldcard's master key must sign it. Refused, with the reason: one without
+  a wallet, one set to another network, one with another wallet open than
+  the one asked for (a passphrase is entered on it), and one that another
+  program has to itself until it restarts.
+- **Accounts**: native and nested segwit and legacy. No taproot: its
+  firmware does not sign for it.
+- **Signing**: the transaction is shown and approved on the Coldcard, which
+  returns signatures only; the PSBT is changed when they are all good.
+  Transactions over 2 MB are refused. Its own limits hold, and what it says
+  is shown: by default it refuses a fee above 10 %.
+- **Addresses** are shown until put away on its screen.
+- **Messages**: one line of 2 to 240 plain English characters, not more than
+  two spaces in a row, none at either end; others are refused before they
+  are sent.
+- **Multisig**: up to 15 keys, no two of the same wallet. The multisig is
+  given to the Coldcard to keep the first time, and checked there; its name
+  is cut to 15 characters and gets four more that go with its keys, as a
+  Coldcard does not keep two of one name. Whether it has it is asked by
+  the number of keys and their fingerprints, all it can tell; where it turns
+  out to be another one with the same people, it is given this one too.
+
 ## Message signing
 
 Sign / verify message (Tools; Close clears the window, and a signature
 coming later is not shown), on the signer: legacy "Bitcoin Signed
 Message" with BIP-137 headers for P2PKH, nested and native segwit;
 verification accepts the Electrum/Trezor segwit convention. Works with
-the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, TAPSIGNER, Tangem and Keycard (no taproot without BIP-322).
+the software signer, Passport, Keycard Shell, BitBox02, Trezor, Ledger, Coldcard, TAPSIGNER, Tangem and Keycard (no taproot without BIP-322).
 
 ## Demo mode
 
@@ -1188,7 +1221,7 @@ address and the systems it is used on, linked to its license texts in
 `licenses/<project>.txt` (it adds the missing ones a project ships; the
 others were taken from the projects' repositories by hand). Also listed: the font, the
 word lists of SLIP-39 and of Electrum's old seeds, Trezor's message
-definitions, and Tangem's SDK, Keycard's applet and Keycard Shell's firmware, of which only protocol facts are used. It lists only; no build or check
+definitions, and Tangem's SDK, Keycard's applet and the firmware of Keycard Shell and Coldcard, of which only protocol facts are used. It lists only; no build or check
 looks at the file.
 
 **Reproducible builds**: two builds of one commit are the same, byte for

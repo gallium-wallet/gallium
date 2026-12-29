@@ -144,25 +144,13 @@ Steps:
 
 ## Coldcard (agreed 2026-12-29)
 
-The Coldcard Q and Mk5 as hardware wallets. What is known, from Coinkite's
-source (`Coldcard/firmware` 8ba875b, `ckcc-protocol` 650c54b; MIT with
-Commons Clause: read, never copied):
+USB is built for the Mk4, Mk5 and Q (`FEATURES.md`) and run against
+Coinkite's simulator (`TESTS.md` §2). Left, all to be built: microSD, QR
+codes (only the Q scans them; its large ones are BBQr, which Gallium does
+not read or write: it has UR codes only) and NFC.
 
-- **Ways to reach them**: both have USB (its own protocol, encrypted),
-  microSD and NFC. Only the Q scans QR codes; its large ones are BBQr,
-  which Gallium does not read or write (it has UR codes only).
-- **Taproot**: the normal firmware refuses to spend it ("Install EDGE
-  firmware to spend taproot").
-- **Emulator**: Coinkite's own simulator, one program for both
-  (`unix/simulator.py`, `--mk5` or `--q1`, also `--headless`). It takes the
-  USB protocol over a Unix socket, has folders for the microSD card, and the
-  Q's scanner reads from a file or the clipboard. Not run here yet.
-- **Real device**: the author has ordered a Mk5; the Q would have the
-  simulator only.
-
-All ways are to be built: USB, microSD, QR codes (the Q) and NFC. Built and
-tested against the simulator before the Mk5 arrives; not released as working
-until the author has received and spent with it (agreed 2026-12-29).
+Not released as working until the author has received and spent with a real
+one (a Mk5 is ordered; the Q would have the simulator only).
 
 ## Keycard (agreed 2026-12-29)
 

@@ -1,0 +1,265 @@
+//! The driver against Coldcard's own firmware in Coinkite's simulator, end
+//! to end: `make coldcard-sim` starts a new one of each model, on mainnet,
+//! with the seed of [`WORDS`], and runs this against it.
+//!
+//!     coldcard SOCKET
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use bitcoin::hashes::Hash;
+use bitcoin::secp256k1::{Message, Secp256k1, ecdsa};
+use bitcoin::{Amount, Network};
+use gallium_core::types::ScriptType;
+use gallium_hw::testing::{OTHERS, cosign, master, policy_with, psbt};
+use gallium_hw::{Driver, Error, Multisig, Prompt, Ui};
+use gallium_hw_coldcard::Coldcard;
+use gallium_hw_coldcard::emulator::Emulator;
+
+const WORDS: &str = "all all all all all all all all all all all all";
+
+/// Whoever looks at the simulator from beside.
+struct Beside;
+
+impl Ui for Beside {
+    fn prompt(&self, _: Prompt) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// Reads the screen while something is to be confirmed there: presses the
+/// key that goes with the text it finds.
+struct User {
+    card: Emulator,
+    /// In the order they are to come.
+    answers: Vec<(&'static str, &'static str)>,
+    /// How many of them came; more than there are start over.
+    given: Arc<AtomicUsize>,
+    wallet: Option<Fingerprint>,
+    watching: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
+}
+
+impl User {
+    fn new(card: &Emulator, answers: &[(&'static str, &'static str)]) -> User {
+        User {
+            card: card.clone(),
+            answers: answers.to_vec(),
+            given: Arc::default(),
+            wallet: None,
+            watching: Mutex::new(None),
+        }
+    }
+
+    fn look_away(&self) {
+        if let Some((stop, t)) = self.watching.lock().unwrap().take() {
+            stop.store(true, Ordering::Relaxed);
+            t.join().unwrap();
+        }
+    }
+
+    /// Every answer was asked for, once.
+    fn done(&self) {
+        self.look_away();
+        assert_eq!(self.given.load(Ordering::Relaxed), self.answers.len());
+    }
+}
+
+impl Drop for User {
+    fn drop(&mut self) {
+        self.look_away();
+    }
+}
+
+impl Ui for User {
+    fn prompt(&self, p: Prompt) {
+        self.look_away();
+        if p != Prompt::Confirm {
+            return;
+        }
+        let (card, answers) = (self.card.clone(), self.answers.clone());
+        let (given, stop) = (self.given.clone(), Arc::new(AtomicBool::new(false)));
+        let stopped = stop.clone();
+        let watch = move || {
+            while !stopped.load(Ordering::Relaxed) {
+                let next = given.load(Ordering::Relaxed) % answers.len();
+                let story = card.story(&Beside);
+                if story.contains(answers[next].0) {
+                    card.press(&Beside, answers[next].1);
+                    given.fetch_add(1, Ordering::Relaxed);
+                    // Until that text is gone.
+                    while !stopped.load(Ordering::Relaxed) && card.story(&Beside) == story {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        *self.watching.lock().unwrap() = Some((stop, std::thread::spawn(watch)));
+    }
+    fn cancelled(&self) -> bool {
+        false
+    }
+    fn wallet(&self) -> Option<Fingerprint> {
+        self.wallet
+    }
+}
+
+fn refused<T: std::fmt::Debug>(r: Result<T, Error>, why: &str) {
+    let e = r.unwrap_err().to_string();
+    assert!(e.contains(why), "{e}");
+    println!("  refused: {e}");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let [_, socket] = &args[..] else {
+        panic!("usage: coldcard SOCKET");
+    };
+    let net = Network::Bitcoin;
+    let secp = Secp256k1::new();
+    let card = Emulator(socket.into());
+    let c = Coldcard::with(card.clone());
+    let user = |a: &[(&'static str, &'static str)]| User::new(&card, a);
+    let words = master(WORDS, net);
+    let fp = words.fingerprint(&secp);
+    assert!(c.present());
+
+    println!("== accounts");
+    let every = ScriptType::ALL.map(|t| (t, 1));
+    let accounts = c.accounts(net, &every, &user(&[])).unwrap();
+    assert_eq!(accounts.len(), 3, "all but taproot");
+    for a in &accounts {
+        let expected = Xpub::from_priv(&secp, &words.derive_priv(&secp, &a.key.path).unwrap());
+        assert_eq!((a.key.xpub, a.key.fingerprint), (expected, fp));
+        println!("  {} {}", a.key.path, a.key.xpub);
+    }
+
+    println!("== the wrong network, the wrong wallet");
+    refused(c.accounts(Network::Testnet, &every, &user(&[])), "network");
+    let mut other = user(&[]);
+    other.wallet = Some(Fingerprint::from([1, 2, 3, 4]));
+    refused(c.accounts(net, &every, &other), "another wallet");
+
+    println!("== addresses");
+    for a in &accounts {
+        let at: DerivationPath = a.key.path.extend([0u32.into(), 7u32.into()]);
+        let key = words.derive_priv(&secp, &at).unwrap();
+        let key = bitcoin::CompressedPublicKey(key.to_keypair(&secp).public_key());
+        let expected = match a.script_type {
+            ScriptType::P2pkh => bitcoin::Address::p2pkh(key, net),
+            ScriptType::P2wpkh => bitcoin::Address::p2wpkh(&key, net),
+            _ => bitcoin::Address::p2shwpkh(&key, net),
+        }
+        .to_string();
+        let u = user(&[("Compare this payment address", "x")]);
+        assert_eq!(c.show_address(net, a.script_type, &at, &u), Ok(expected));
+        u.done();
+    }
+
+    println!("== the signing test new wallets go through");
+    let wanted: Vec<_> = accounts.iter().map(|a| (a.script_type, 0)).collect();
+    let u = user(&[("to approve", "y")]);
+    gallium_hw::testing::signing_test(&c, net, &wanted, &u);
+
+    println!("== multisig, finished with another key");
+    for st in ScriptType::MULTI {
+        // Account 1: not the one the signing test had it keep.
+        let path = gallium_core::multisig::device_path(c.id(), 0, 1, st).unwrap();
+        let key = c.key(net, &path, &user(&[])).unwrap();
+        let policy = policy_with(key, net, st);
+        let name = if st == ScriptType::P2wshMulti {
+            "Vault #1"
+        } else {
+            "Nested"
+        };
+        let ms = Multisig {
+            name,
+            policy: &policy,
+        };
+        let before = psbt(&policy, net);
+
+        // It has one of the same keys' owners: it finds out only once
+        // asked that it is another.
+        let mut p = before.clone();
+        let u = user(&[("Create new multisig wallet?", "x")]);
+        // A real one says so for two seconds; the simulator does not wait.
+        refused(c.sign_multisig(&mut p, net, ms, &u), "refused there");
+        assert_eq!(p, before);
+
+        let u = user(&[("Create new multisig wallet?", "y"), ("OK TO SEND?", "y")]);
+        c.sign_multisig(&mut p, net, ms, &u).unwrap();
+        assert!(cosign(&mut p, OTHERS[0], net), "final");
+        u.done();
+
+        let u = user(&[("Compare this payment address", "x")]);
+        let expected = policy.address(&secp, true, 5, net).unwrap().to_string();
+        assert_eq!(c.show_multisig_address(net, ms, true, 5, &u), Ok(expected));
+        u.done();
+        println!("  {}", st.short());
+    }
+
+    println!("== a large fee, and no");
+    let path = gallium_core::multisig::device_path(c.id(), 0, 0, ScriptType::P2wshMulti).unwrap();
+    let key = c.key(net, &path, &user(&[])).unwrap();
+    let policy = policy_with(key, net, ScriptType::P2wshMulti);
+    let ms = Multisig {
+        name: "Signing test",
+        policy: &policy,
+    };
+    let mut p = psbt(&policy, net);
+    p.unsigned_tx.output[1].value = Amount::from_sat(8_000);
+    let before = p.clone();
+    let u = user(&[("nothing to press", "x")]);
+    refused(c.sign_multisig(&mut p, net, ms, &u), "Network fee bigger");
+    assert_eq!(p, before);
+    let mut p = psbt(&policy, net);
+    let u = user(&[("OK TO SEND?", "x")]);
+    assert_eq!(c.sign_multisig(&mut p, net, ms, &u), Err(Error::Declined));
+
+    println!("== a message");
+    let path: DerivationPath = "84'/0'/0'/0/3".parse().unwrap();
+    let u = user(&[("hello there", "y")]);
+    let text = "hello there";
+    let (id, sig) = c
+        .sign_message(net, ScriptType::P2wpkh, &path, text.as_bytes(), &u)
+        .unwrap();
+    let digest = bitcoin::sign_message::signed_msg_hash(text).to_byte_array();
+    let id = ecdsa::RecoveryId::from_i32(id.into()).unwrap();
+    let sig = ecdsa::RecoverableSignature::from_compact(&sig, id).unwrap();
+    let key = secp.recover_ecdsa(&Message::from_digest(digest), &sig);
+    let expected = words.derive_priv(&secp, &path).unwrap();
+    assert_eq!(key.unwrap(), expected.to_keypair(&secp).public_key());
+
+    println!("== the texts it signs are the ones the driver sends");
+    for text in [
+        "a",
+        "ab",
+        " ab",
+        "ab ",
+        "a  b",
+        "a   b",
+        "a\nb",
+        "é",
+        &"x".repeat(240),
+        &"x".repeat(241),
+    ] {
+        let ours = gallium_hw_coldcard::message_problem(text.as_bytes()).is_none();
+        let check = format!(
+            "from msgsign import validate_text_for_signing as v\ntry:\n v(bytes({:?}))\n RV.write(b'yes')\nexcept Exception: RV.write(b'no')",
+            text.as_bytes()
+        );
+        let its = card.run(&Beside, &check);
+        assert_eq!(its == "yes", ours, "{text:?}: {its}");
+    }
+
+    println!("== twelve steps, and thirteen");
+    let deep = |n| DerivationPath::from(vec![0u32.into(); n]);
+    c.key(net, &deep(12), &user(&[])).unwrap();
+    refused(c.key(net, &deep(13), &user(&[])), "at most 12 steps");
+
+    println!("all passed");
+}

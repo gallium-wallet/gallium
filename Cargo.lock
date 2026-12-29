@@ -2240,6 +2240,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallium-hw-coldcard"
+version = "1.1.2"
+dependencies = [
+ "aes",
+ "bip39",
+ "bitcoin",
+ "gallium-core",
+ "gallium-hw",
+ "gallium-usb",
+ "getrandom 0.4.4",
+ "zeroize",
+]
+
+[[package]]
 name = "gallium-hw-keycard"
 version = "1.1.2"
 dependencies = [
@@ -2359,6 +2373,7 @@ dependencies = [
  "gallium-hw",
  "gallium-hw-bitbox",
  "gallium-hw-cktap",
+ "gallium-hw-coldcard",
  "gallium-hw-keycard",
  "gallium-hw-ledger",
  "gallium-hw-qr",

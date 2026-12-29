@@ -13,7 +13,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Keycard Shell · Keycard · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Keycard Shell · Keycard · Coldcard · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
@@ -51,6 +51,7 @@ Known security issues: 10 open (4 high, 4 medium, 2 low), each with its source i
 | Trezor Safe 5 | USB | yes (2026-12-28) | yes |
 | Trezor Safe 7 | Bluetooth | yes (2026-12-29) | yes |
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
+| Coldcard Mk4, Mk5, Q | USB, encrypted | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | yes (2026-12-29) | yes |
 | Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-29) | — |

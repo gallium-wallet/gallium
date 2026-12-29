@@ -1,0 +1,33 @@
+[package]
+name = "gallium-hw-coldcard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Coldcard over USB for Gallium Signer (our own code, over gallium-usb)."
+
+[dependencies]
+gallium-core.workspace = true
+gallium-hw.workspace = true
+gallium-usb.workspace = true
+bitcoin.workspace = true
+aes = { workspace = true, features = ["zeroize"] }
+getrandom.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+bip39.workspace = true
+
+[features]
+# Talks to Coldcard's own firmware in its simulator over a Unix socket
+# instead of USB: tests only, never in the signer.
+emulator = []
+# The Coldcard in memory the tests use, for the fuzz target.
+mock = []
+
+[[example]]
+name = "coldcard"
+required-features = ["emulator"]
+
+[lints]
+workspace = true

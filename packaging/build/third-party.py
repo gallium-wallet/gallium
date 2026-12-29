@@ -24,8 +24,9 @@ from its repository. Not listed: what is used only to
 build or test Gallium, the compiler's own runtime, and what the system
 brings. Under "Not Rust packages" is also what Gallium's own code takes from
 others: word lists, and Trezor's message definitions, of which it has a
-hand-written subset. Of `tangem-sdk-android`, `status-keycard` and
-`keycard-shell` no code is built in, only facts of the card protocols are used.
+hand-written subset. Of `tangem-sdk-android`, `status-keycard`,
+`keycard-shell` and Coldcard's firmware no code is built in, only facts of their
+protocols are used.
 """
 # Kept in vendor/, with no address in its manifest (see its VENDORED.md).
 ADDRESS = {"trezor-thp": "https://github.com/trezor/trezor-firmware/tree/main/rust/trezor-thp"}
@@ -37,6 +38,8 @@ OTHERS = [
     # The same for hw-keycard: the card's applet, and two facts of the Shell.
     ("status-keycard", "4.0.1", "Apache-2.0", "https://github.com/keycard-tech/status-keycard/tree/37393a2cbe9a54352cc8d69e97fc7ea08a840625"),
     ("keycard-shell", "b7c6f25", "MIT", "https://github.com/keycard-tech/keycard-shell"),
+    # The same for hw-coldcard.
+    ("Coldcard firmware", "8ba875b", "MIT with the Commons Clause", "https://github.com/Coldcard/firmware"),
     # hw-trezor/src/proto.rs: a hand-written subset of common/protob.
     ("trezor-firmware, `common` (message definitions)", "not pinned", "[LGPL-3.0](licenses/trezor-firmware-common.txt)", "https://github.com/trezor/trezor-firmware/tree/main/common"),
     # signer/data/slip39-words.txt; slip39-vectors.json is used by tests only.

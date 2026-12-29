@@ -23,6 +23,7 @@ gallium-hw-qr.workspace = true
 gallium-hw-bitbox = { workspace = true, optional = true }
 gallium-hw-trezor = { workspace = true, optional = true }
 gallium-hw-ledger = { workspace = true, optional = true }
+gallium-hw-coldcard = { workspace = true, optional = true }
 gallium-hw-cktap = { workspace = true, optional = true }
 gallium-hw-tangem.workspace = true
 gallium-hw-keycard = { workspace = true, optional = true }
@@ -37,7 +38,7 @@ serde.workspace = true
 png = { version = "0.18", optional = true }
 
 [features]
-default = ["bitbox", "trezor", "ledger", "cktap", "tangem", "keycard"]
+default = ["bitbox", "trezor", "ledger", "coldcard", "cktap", "tangem", "keycard"]
 # Hardware wallets, one feature each (the driver crate and its vendor
 # library or protocol come with it): USB ones, and Coinkite's NFC cards
 # (TAPSIGNER, SATSCARD), Keycard's and Tangem's (the Tangem crate is always
@@ -46,6 +47,7 @@ default = ["bitbox", "trezor", "ledger", "cktap", "tangem", "keycard"]
 bitbox = ["dep:gallium-hw-bitbox"]
 trezor = ["dep:gallium-hw-trezor"]
 ledger = ["dep:gallium-hw-ledger"]
+coldcard = ["dep:gallium-hw-coldcard"]
 cktap = ["dep:gallium-hw-cktap"]
 tangem = []
 keycard = ["dep:gallium-hw-keycard"]

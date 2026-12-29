@@ -178,7 +178,7 @@ fn ms_wallet_kind(w: &Wallet) -> Option<(i32, i32)> {
 
 /// The hardware wallets a multisig key row can read (`MsKey.device`; the
 /// same order as the device lists of the keys page in wizards.slint).
-const MS_DEVICES: [&str; 8] = [
+const MS_DEVICES: [&str; 9] = [
     "bitbox02",
     "trezor",
     "ledger",
@@ -187,6 +187,7 @@ const MS_DEVICES: [&str; 8] = [
     "tangem",
     "keycard-shell",
     "keycard",
+    "coldcard",
 ];
 
 /// A SATSCARD as read for a sweep.
@@ -297,6 +298,7 @@ fn wizard_device(card: i32) -> Option<&'static str> {
         6 => Some("tangem"),
         7 => Some("keycard-shell"),
         8 => Some("keycard"),
+        9 => Some("coldcard"),
         _ => None,
     }
 }
@@ -6297,7 +6299,7 @@ impl App {
     }
 
     /// Where imported key `i` is: 0 elsewhere (Copy PSBT), 1 seed words on
-    /// the signer, 2..=9 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 10 a
+    /// the signer, 2..=10 a hardware wallet ([`MS_DEVICES`]`[v - 2]`), 11 a
     /// key file here. A seed must give the imported key; a device is taken
     /// at the user's word and can be read to check it.
     fn ms_place(&mut self, i: i32, v: i32) {
@@ -6328,7 +6330,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            10 => MsRow {
+            11 => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -6339,7 +6341,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=9 => MsRow::on_device(&expected, v - 2),
+            2..=10 => MsRow::on_device(&expected, v - 2),
             _ => MsRow {
                 source: 2,
                 text: expected.clone(),
@@ -6956,7 +6958,7 @@ impl App {
                 place: match r.source {
                     1 => 1,
                     3 => 2 + r.device,
-                    4 => 10,
+                    4 => 11,
                     _ => 0,
                 },
                 own_file: r.own_file,
@@ -7695,7 +7697,7 @@ impl App {
             .map(|s| SwitchRow {
                 detail: match s.id.as_str() {
                     "passport" | "keycard-shell" => "Air-gapped: QR codes, read with the camera",
-                    "bitbox02" | "ledger" => "Over USB",
+                    "bitbox02" | "ledger" | "coldcard" => "Over USB",
                     "trezor" => "Over USB; the Safe 7 over Bluetooth too",
                     "tapsigner" => "NFC card (also SATSCHIP); no screen",
                     "tangem" => "NFC card or ring; no screen",
@@ -8519,6 +8521,7 @@ impl App {
             switch("bitbox02", "BitBox02", true),
             switch("trezor", "Trezor", false),
             switch("ledger", "Ledger", false),
+            switch("coldcard", "Coldcard", true),
             switch("tapsigner", "TAPSIGNER", true),
             switch("tangem", "Tangem", true),
             switch("camera", "Camera", true),
@@ -8540,7 +8543,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 40] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 41] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -8558,7 +8561,7 @@ impl App {
         ("import-4-accounts", true, 0, 3),
         ("import-5-finish", true, 0, 4),
         ("import-brain", true, 7, 1),
-        ("new-keys-empty", false, 11, 3),
+        ("new-keys-empty", false, 12, 3),
         ("sweep-1-start", true, 0, 0),
         ("import-sweep-keys", true, 5, 1),
         ("import-sweep-keys-ready", true, 5, 2),
@@ -8572,6 +8575,7 @@ impl App {
         ("new-hw-tangem", false, 7, 2),
         ("new-hw-keycard-shell", false, 8, 2),
         ("new-hw-keycard", false, 9, 2),
+        ("new-hw-coldcard", false, 10, 2),
         ("import-ms-keys", true, 1, 1),
         ("import-ms-file", true, 1, 1),
         ("import-ms-no-file", true, 1, 1),

@@ -80,35 +80,9 @@ real computers, the Trezors not in a virtual machine (`HARDWARE.md`,
 
 ## Notifications (agreed 2026-12-26)
 
-The system's own notifications, sent by the app only (the signer is not
-involved), while Gallium runs with the wallet open.
-
-- **When**: an incoming payment is first seen (once: not again when it
-  confirms); a payment sent from here confirms; coins are spent by a
-  transaction this Gallium did not send (a cosigner, the same seed
-  elsewhere); a new entry in Alerts.
-- **Not**: for sending itself, a replacement by our own fee bump or cancel,
-  dust frozen automatically, connections, fees, or the history a restore or
-  first sync loads. After a wallet is opened again, one summary of what is
-  new.
-- **Off by default**, one switch in Settings; the system's permission is
-  asked for only when it is turned on. No amounts, addresses or wallet
-  names in the text, unless a second switch, "Show amounts", is on (amounts
-  only).
-- **A click** brings Gallium to the front and, where the system allows it,
-  opens the transaction.
-- **A test** (2026-12-26): built (`FEATURES.md`, "History and display").
-  Left: the author presses it, on macOS first.
-
-Steps:
-
-1. Done (2026-12-26): macOS, run by the author (`TESTS.md` §6).
-2. Linux: built (`FEATURES.md`, "History and display"); the test
-   notification shown on Ubuntu and on Fedora with GNOME and KDE, and
-   clicked on Ubuntu and KDE (`TESTS.md` §6). Left: one about a payment.
-3. Windows: built (as above), never run. Left: the author sees one and
-   clicks it on Windows, turns the switch off and finds the registry key
-   gone.
+Built (`FEATURES.md`, "History and display") and work on macOS, Linux and
+Windows (`TESTS.md` §6). Left: on Windows, the author turns the switch off
+and finds the registry key gone.
 
 ## AppArmor and SELinux policies (agreed 2026-12-26)
 
@@ -129,15 +103,16 @@ Steps:
 
 1. AppArmor: enforced (`FEATURES.md`, "Linux packages"); a
    notification works with it (`TESTS.md` §6), and so does a Trezor
-   Model T (`HARDWARE.md`). Left: a Tangem card, a key
-   file on a stick and a multisig file saved to one.
+   Model T (`HARDWARE.md`). A Tangem card works on
+   Linux (`HARDWARE.md`). Left: a key file on a stick and a multisig file
+   saved to one.
 2. Both packages carry both policies, and the system loads the one it uses
    (agreed 2026-12-26): done, both are in both.
 3. SELinux: enforced (`FEATURES.md`, "Linux packages"). On a
    laptop with Fedora the BitBox02 and four Trezors work with
    it (`HARDWARE.md`), and a multisig file was saved to a stick and a
-   microSD card (`TESTS.md` §6). Left: a Tangem card, a
-   key file on a stick.
+   microSD card (`TESTS.md` §6). Left: a key file on a
+   stick.
 4. Instructions on the website: why to have it, how to see that it is on,
    and that the recommended way is to make the package (`make linux-deb`,
    `make linux-rpm`) and install it, which sets the policy up. Done: the website has the commands for both.

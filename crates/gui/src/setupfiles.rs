@@ -14,6 +14,8 @@ const MAX_FILES: usize = 500;
 const MAX_OFFERED: usize = 50;
 /// Most files named that cannot be used.
 const MAX_NAMED: usize = 3;
+/// Most of a device's export files taken (the signer takes no more).
+const MAX_EXPORTS: usize = 20;
 /// Longest part of a file's or drive's name shown.
 const MAX_SHOWN: usize = 32;
 
@@ -136,6 +138,62 @@ fn look_at(dir: &Path, network: Network) -> SetupDrive {
     drive
 }
 
+/// A Coldcard's export files (Advanced/Tools > Export Wallet > Generic
+/// JSON) at the top of `drives`, their text, those of one wallet only:
+/// `Err` says why there is none to take. The signer reads what is in them.
+pub fn coldcard_exports(drives: &[PathBuf]) -> Result<Vec<String>, String> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for dir in drives {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+                    && !p
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            })
+            .take(MAX_FILES)
+            .collect();
+        paths.sort();
+        for p in paths {
+            let Ok(Some(text)) = read_text(&p) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            let fp = v
+                .get("xfp")
+                .and_then(|x| x.as_str())
+                .filter(|f| f.len() == 8 && f.bytes().all(|b| b.is_ascii_hexdigit()));
+            let Some(fp) = fp.filter(|_| v.get("bip84").is_some()) else {
+                continue;
+            };
+            if !found.iter().any(|(_, t)| *t == text) {
+                found.push((fp.to_ascii_lowercase(), text));
+            }
+        }
+    }
+    let mut wallets: Vec<&str> = found.iter().map(|(f, _)| f.as_str()).collect();
+    wallets.sort_unstable();
+    wallets.dedup();
+    match wallets[..] {
+        [] => Err("No export file found at the top of a memory card or USB stick. On the Coldcard: Advanced/Tools → Export Wallet → Generic JSON; then plug its card in here.".into()),
+        [_] => {
+            found.truncate(MAX_EXPORTS);
+            Ok(found.into_iter().map(|(_, t)| t).collect())
+        }
+        _ => Err(format!(
+            "Export files of several wallets are there ({}): leave only the right one's on the card.",
+            wallets.join(", ")
+        )),
+    }
+}
+
 impl SetupFile {
     /// In the wizard's list: `Family · 2 of 3 · x.txt`.
     pub fn label(&self) -> String {
@@ -196,6 +254,33 @@ mod tests {
             .unwrap()
             .policy;
         (text, p)
+    }
+
+    /// Only one wallet's export files are taken, each once.
+    #[test]
+    fn exports_of_one_wallet() {
+        let base = std::env::temp_dir().join(format!("gallium-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let drives = [base.clone(), base.join("GONE")];
+        let put = |n: &str, t: &str| std::fs::write(base.join(n), t).unwrap();
+        put("notes.json", "{\"xfp\": \"0F056943\"}");
+        put("bad.json", "{");
+        put(".hidden.json", "{\"xfp\":\"0F056943\",\"bip84\":{}}");
+        assert!(
+            coldcard_exports(&drives)
+                .unwrap_err()
+                .starts_with("No export")
+        );
+        let one = "{\"xfp\":\"0F056943\",\"account\":0,\"bip84\":{}}";
+        put("coldcard-export.json", one);
+        put("copy.JSON", one);
+        put("coldcard-export-2.json", &one.replace(":0,", ":1,"));
+        assert_eq!(coldcard_exports(&drives).unwrap().len(), 2);
+        put("other.json", &one.replace("0F05", "0F06"));
+        let why = coldcard_exports(&drives).unwrap_err();
+        assert!(why.contains("0f056943, 0f066943"), "{why}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

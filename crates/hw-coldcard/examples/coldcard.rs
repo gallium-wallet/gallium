@@ -220,8 +220,30 @@ fn main() {
     let u = user(&[("OK TO SEND?", "x")]);
     assert_eq!(c.sign_multisig(&mut p, net, ms, &u), Err(Error::Declined));
 
-    println!("== a file on its memory card");
+    println!("== its export files");
     let card_dir = std::path::Path::new(socket).with_file_name("work/MicroSD");
+    let exports = [0, 1].map(|n| {
+        let export = format!(
+            "import ujson\nfrom export import generate_generic_export as g\nr = g({n})\nr = r[0] if isinstance(r, tuple) else r\nf = open('MicroSD/export-{n}.json', 'wt')\nf.write(r if isinstance(r, str) else ujson.dumps(r))\nf.close()"
+        );
+        card.run(&Beside, &export);
+        std::fs::read_to_string(card_dir.join(format!("export-{n}.json"))).unwrap()
+    });
+    use gallium_hw_qr::ur;
+    let read = ur::export_accounts(&exports, net).unwrap();
+    assert_eq!(read.len(), 6);
+    let usb = |n| c.accounts(net, &ScriptType::ALL.map(|t| (t, n)), &user(&[]));
+    let usb = [usb(0).unwrap(), usb(1).unwrap()].concat();
+    for a in &usb {
+        assert!(read.contains(a), "{} is not in its file", a.key.path);
+    }
+    for st in ScriptType::MULTI {
+        let path = gallium_core::multisig::device_path(c.id(), 0, 0, st).unwrap();
+        let key = c.key(net, &path, &user(&[])).unwrap();
+        assert_eq!(ur::multisig_json(&exports[0], net, st).unwrap(), key);
+    }
+
+    println!("== a file on its memory card");
     let before = psbt(&policy, net);
     std::fs::write(card_dir.join("gallium-1.psbt"), before.serialize()).unwrap();
     // Back to its first menu, whose first item is Ready To Sign; a Q has

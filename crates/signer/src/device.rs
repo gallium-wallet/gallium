@@ -354,6 +354,46 @@ fn hw_via(device: &str, via: Option<gallium_pipe::Via>) -> Result<Option<gallium
     }))
 }
 
+/// The name of a device whose export files are taken, if it is one and on.
+fn exporting(device: &str) -> Result<String, String> {
+    if device != "coldcard" {
+        return Err("no export files are read for this device".into());
+    }
+    crate::hw::check_on(device)?;
+    Ok(gallium_core::types::device_name(device).to_string())
+}
+
+/// The BIP48 key at `path` in a device's export files, all of one wallet.
+fn export_key(
+    files: &[String],
+    path: &bitcoin::bip32::DerivationPath,
+    network: bitcoin::Network,
+) -> Result<gallium_core::multisig::MultiKey, String> {
+    use bitcoin::bip32::ChildNumber;
+    let script_type = match path.as_ref().get(3) {
+        Some(ChildNumber::Hardened { index: 2 }) => ScriptType::P2wshMulti,
+        Some(ChildNumber::Hardened { index: 1 }) => ScriptType::P2shP2wshMulti,
+        _ => return Err(format!("it has only BIP48 keys, not {path}")),
+    };
+    let mut found: Option<gallium_core::multisig::MultiKey> = None;
+    for f in files.iter().take(gallium_hw_qr::ur::MAX_EXPORTS) {
+        let k =
+            gallium_hw_qr::ur::multisig_json(f, network, script_type).map_err(|e| e.to_string())?;
+        if found
+            .as_ref()
+            .is_some_and(|o| o.fingerprint != k.fingerprint)
+        {
+            return Err("the files are of different wallets".into());
+        }
+        if found.as_ref().is_none_or(|o| o.path != *path) {
+            found = Some(k);
+        }
+    }
+    found.filter(|k| k.path == *path).ok_or(format!(
+        "no key for m/{path} in it: export that account number too"
+    ))
+}
+
 /// "2 accounts, 5 addresses".
 fn count_items(items: &[WatchItem]) -> String {
     let accts = items
@@ -1287,8 +1327,15 @@ impl Device {
             Request::DeviceAccounts {
                 device,
                 network,
+                exports,
                 via,
-            } => self.device_accounts(id, &device, &network, via),
+            } if exports.is_empty() => self.device_accounts(id, &device, &network, via),
+            Request::DeviceAccounts {
+                device,
+                network,
+                exports,
+                ..
+            } => self.export_accounts(id, &device, &network, &exports),
             Request::EnterBrain { network } => self.enter_brain(id, &network),
             Request::ReadSatscard { network } => self.read_satscard(id, &network),
             Request::SatscardKeys {
@@ -1332,7 +1379,14 @@ impl Device {
                 device,
                 network,
                 path,
-            } => self.device_key(id, &device, &network, &path),
+                exports,
+            } if exports.is_empty() => self.device_key(id, &device, &network, &path),
+            Request::DeviceKey {
+                device,
+                network,
+                path,
+                exports,
+            } => self.export_key(id, &device, &network, &path, &exports),
             Request::WalletSeed { wallet } => self.wallet_seed(id, wallet),
             Request::SignHeld { seed, psbt, to } => self.sign_held(id, seed, psbt, to),
             Request::ForgetSeed { seed } => {
@@ -5702,6 +5756,51 @@ private keys.",
         Ok(())
     }
 
+    /// A device's accounts from its own export files, which came by the
+    /// app: they are compared with the device by their first addresses when
+    /// the wallet is made ([`Device::create_from_seed`]).
+    fn export_accounts(
+        &mut self,
+        call: u64,
+        device: &str,
+        network: &str,
+        files: &[String],
+    ) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or("unknown network")?;
+        self.room_to_hold()?;
+        let name = exporting(device)?;
+        let accounts = gallium_hw_qr::ur::export_accounts(files, chain.network())
+            .map_err(|e| format!("{name}'s export file: {e}"))?;
+        self.device_read(call, device, &name, accounts, chain, "", None);
+        Ok(())
+    }
+
+    /// A device's multisig key at `path` from its own export files.
+    fn export_key(
+        &mut self,
+        call: u64,
+        device: &str,
+        network: &str,
+        path: &str,
+        files: &[String],
+    ) -> Result<(), String> {
+        let chain = Chain::parse(network).ok_or("unknown network")?;
+        let (_, path) = wallets::parse_path(path)?;
+        let name = exporting(device)?;
+        let k = export_key(files, &path, chain.network())
+            .map_err(|e| format!("{name}'s export file: {e}"))?;
+        let body = format!(
+            "The multisig key of\n{name} [{}]\nfrom its file.",
+            k.fingerprint
+        );
+        self.finish(
+            call,
+            Response::SeedKey { key: k.expr() },
+            Some(result(true, &body)),
+        );
+        Ok(())
+    }
+
     /// More accounts of a kept seed: at once, or read from its hardware
     /// wallet and kept with the others.
     fn read_accounts(
@@ -7263,6 +7362,33 @@ mod tests {
     use gallium_core::events::{ChainEvent, TxStatus};
     use gallium_core::types::Chain;
     use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+
+    /// A multisig key from export files: the one asked for, or none.
+    #[test]
+    fn keys_from_export_files() {
+        use bitcoin::bip32::{DerivationPath, Xpriv, Xpub};
+        let net = bitcoin::Network::Bitcoin;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let file = |seed: u8, account: u32| {
+            let m = Xpriv::new_master(net, &[seed; 32]).unwrap();
+            let path = format!("m/48h/0h/{account}h/2h");
+            let p: DerivationPath = path.parse().unwrap();
+            let x = Xpub::from_priv(&secp, &m.derive_priv(&secp, &p).unwrap());
+            let fp = m.fingerprint(&secp);
+            format!(r#"{{"xfp":"{fp}","bip48_2":{{"deriv":"{path}","xpub":"{x}"}}}}"#)
+        };
+        let path = |p: &str| p.parse::<DerivationPath>().unwrap();
+        let (first, second) = (file(7, 0), file(7, 1));
+        let both = [first.clone(), second];
+        for p in ["48'/0'/0'/2'", "48'/0'/1'/2'"] {
+            assert_eq!(export_key(&both, &path(p), net).unwrap().path, path(p));
+        }
+        let none = |f: &[String], p: &str| export_key(f, &path(p), net).unwrap_err();
+        assert!(none(&both, "48'/0'/2'/2'").contains("account number"));
+        assert!(none(&both, "84'/0'/0'").contains("BIP48"));
+        assert!(none(&[first, file(8, 0)], "48'/0'/0'/2'").contains("different wallets"));
+        assert!(exporting("trezor").is_err() && exporting("coldcard").is_ok());
+    }
 
     fn fund(w: &mut Wallet, spk: &ScriptBuf, sats: u64) -> OutPoint {
         let tx = Transaction {

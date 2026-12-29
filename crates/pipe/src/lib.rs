@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 33;
+pub const VERSION: u32 = 34;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -301,6 +301,11 @@ pub enum Request {
     DeviceAccounts {
         device: String,
         network: String,
+        /// The device's own export files, their text, in place of the
+        /// device (a Coldcard's memory card): public keys, which the user
+        /// compares by their first addresses when the wallet is made.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exports: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via: Option<Via>,
     },
@@ -510,6 +515,9 @@ pub enum Request {
         device: String,
         network: String,
         path: String,
+        /// As in [`Request::DeviceAccounts`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exports: Vec<String>,
     },
     /// From the radio, passed on by the app. Never answered.
     Radio {

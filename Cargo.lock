@@ -2249,6 +2249,7 @@ dependencies = [
  "bitcoin",
  "gallium-core",
  "gallium-hw",
+ "gallium-hw-qr",
  "gallium-usb",
  "getrandom 0.4.4",
  "zeroize",

@@ -679,6 +679,41 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
     Ok(out)
 }
 
+/// The most export files taken at once.
+pub const MAX_EXPORTS: usize = 20;
+
+/// The accounts in a Coldcard's export files (Generic JSON, one for each
+/// account number), all of one wallet and at their standard paths.
+pub fn export_accounts(files: &[String], network: Network) -> Result<Vec<Account>, UrError> {
+    if files.len() > MAX_EXPORTS {
+        return Err(UrError::TooLarge);
+    }
+    let mut out: Vec<Account> = Vec::new();
+    for f in files {
+        for a in coldcard_json(f, network)? {
+            if out.iter().any(|o| o.key.fingerprint != a.key.fingerprint) {
+                return Err(bad("the files are of different wallets"));
+            }
+            let coin = if network == Network::Bitcoin { 0 } else { 1 };
+            let standard = matches!(a.key.path.as_ref(), [
+                ChildNumber::Hardened { index: p },
+                ChildNumber::Hardened { index: c },
+                ChildNumber::Hardened { .. },
+            ] if *p == a.script_type.purpose() && *c == coin);
+            if !standard {
+                return Err(bad(format!("{} is not an account's path", a.key.path)));
+            }
+            if !out.iter().any(|o| o.key.path == a.key.path) {
+                out.push(a);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(bad("no accounts in it"));
+    }
+    Ok(out)
+}
+
 // ------------------------------------------------------------ multisig
 
 /// A device's multisig cosigner key (BIP48) for `script_type`, from its
@@ -820,7 +855,8 @@ fn check_bip48(
 /// script type the key and its path, `p2wsh` / `p2wsh_deriv`
 /// (`m/48'/coin'/account'/2'`) and `p2wsh_p2sh` / `p2wsh_p2sh_deriv`
 /// (`…/1'`; Coldcard also writes it `p2sh_p2wsh`). The key must be a
-/// BIP48 key for `network` at that path: a key of another script type
+/// BIP48 key for `network` at that path (or, in its Generic JSON, the
+/// sections `bip48_2` and `bip48_1`): a key of another script type
 /// (its SLIP-132 prefix), network or depth is refused.
 pub fn multisig_json(
     text: &str,
@@ -841,7 +877,15 @@ pub fn multisig_json(
         let d = v.get(format!("{n}_deriv"))?.as_str()?;
         Some((x, d))
     });
-    let Some((x, deriv)) = found else {
+    // Coldcard's Generic JSON holds them beside the accounts.
+    let generic = || {
+        let s = v.get(match script_type {
+            ScriptType::P2wshMulti => "bip48_2",
+            _ => "bip48_1",
+        })?;
+        Some((s.get("xpub")?.as_str()?, s.get("deriv")?.as_str()?))
+    };
+    let Some((x, deriv)) = found.or_else(generic) else {
         let single = ["bip44", "bip49", "bip84", "bip86"]
             .iter()
             .any(|s| v.get(s).is_some());
@@ -1062,6 +1106,52 @@ mod tests {
             .next_part()
             .unwrap();
         assert!(matches!(s.receive(&other), Err(UrError::OtherType(_))));
+    }
+
+    /// Coldcard's Generic JSON: one file for each account number.
+    #[test]
+    fn coldcard_export_files() {
+        use bitcoin::bip32::Xpriv;
+        let net = Network::Bitcoin;
+        let secp = bitcoin::secp256k1::Secp256k1::new();
+        let file = |seed: u8, coin: u32, n: u32| {
+            let m = Xpriv::new_master(net, &[seed; 32]).unwrap();
+            let section = |name: &str, path: String| {
+                let p: DerivationPath = path.parse().unwrap();
+                let x = Xpub::from_priv(&secp, &m.derive_priv(&secp, &p).unwrap());
+                format!(r#""{name}":{{"xfp":"00000000","deriv":"{path}","xpub":"{x}"}}"#)
+            };
+            let s = [
+                section("bip44", format!("m/44h/{coin}h/{n}h")),
+                section("bip49", format!("m/49h/{coin}h/{n}h")),
+                section("bip84", format!("m/84h/{coin}h/{n}h")),
+                section("bip48_1", format!("m/48h/{coin}h/{n}h/1h")),
+                section("bip48_2", format!("m/48h/{coin}h/{n}h/2h")),
+            ];
+            let fp = m.fingerprint(&secp).to_string().to_uppercase();
+            format!(
+                r#"{{"chain":"BTC","xfp":"{fp}","account":{n},{}}}"#,
+                s.join(",")
+            )
+        };
+        let (a, b) = (file(7, 0, 0), file(7, 0, 1));
+        let read = export_accounts(&[a.clone(), b.clone(), a.clone()], net).unwrap();
+        assert_eq!(read.len(), 6);
+        assert!(
+            read.iter()
+                .all(|x| x.key.fingerprint == read[0].key.fingerprint)
+        );
+        for (st, last) in [(ScriptType::P2wshMulti, 2), (ScriptType::P2shP2wshMulti, 1)] {
+            let k = multisig_json(&b, net, st).unwrap();
+            assert_eq!(k.path.to_string(), format!("48'/0'/1'/{last}'"));
+            assert_eq!(k.fingerprint, read[0].key.fingerprint);
+        }
+        // Two wallets, another coin's path, another network, nothing.
+        assert!(export_accounts(&[a.clone(), file(8, 0, 0)], net).is_err());
+        assert!(export_accounts(&[file(7, 1, 0)], net).is_err());
+        assert!(export_accounts(std::slice::from_ref(&a), Network::Testnet4).is_err());
+        assert!(export_accounts(&["{}".into()], net).is_err());
+        assert!(export_accounts(&vec![a; MAX_EXPORTS + 1], net).is_err());
     }
 
     /// Passport's multisig export (`wallets/multisig_json.py`) of a test

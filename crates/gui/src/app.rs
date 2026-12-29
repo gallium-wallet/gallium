@@ -862,6 +862,8 @@ pub struct App {
     info_asked: Option<(String, i32)>,
     /// How the wizard's Trezor was connected, for reading it again.
     wiz_via: Option<Via>,
+    /// The accounts are from a device's export files: there are no more.
+    wiz_files: bool,
     /// The multisig keys in the wizard.
     ms: Vec<MsRow>,
     /// The drives found for the wizard's import from a file.
@@ -1069,6 +1071,7 @@ pub fn start(
             other_path: String::new(),
             info_asked: None,
             wiz_via: None,
+            wiz_files: false,
             ms: Vec::new(),
             ms_drives: Vec::new(),
             ms_look_rx: None,
@@ -5412,9 +5415,12 @@ impl App {
                 .collect::<Vec<_>>(),
         )));
         d.on_check_seed(with_app!(self.me, |a| a.wizard_seed(true)));
-        d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device(None)));
-        d.on_scan_trezor(with_app!(self.me, |a, air: bool| a
-            .wizard_scan_device(Some(if air { Via::Bluetooth } else { Via::Usb }))));
+        d.on_scan_device(with_app!(self.me, |a| a.wizard_scan_device(None, Vec::new())));
+        d.on_scan_file(with_app!(self.me, |a| a.wizard_scan_file()));
+        d.on_scan_trezor(with_app!(self.me, |a, air: bool| a.wizard_scan_device(
+            Some(if air { Via::Bluetooth } else { Via::Usb }),
+            Vec::new()
+        )));
         d.set_bluetooth(gallium_pipe::radio::HERE);
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
@@ -5680,7 +5686,8 @@ impl App {
     /// animated QR export, with the signer's camera; BitBox02: over USB).
     /// Kept on the signer and looked up like a typed seed's. `via`: how a
     /// Trezor is connected.
-    fn wizard_scan_device(&mut self, via: Option<Via>) {
+    /// `exports`: the device's export files, in place of the device.
+    fn wizard_scan_device(&mut self, via: Option<Via>, exports: Vec<String>) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
@@ -5690,6 +5697,7 @@ impl App {
         let chain = Self::wizard_chain(&d);
         self.wizard_reset_seed();
         self.wiz_via = via;
+        self.wiz_files = !exports.is_empty();
         d.set_seed_busy(true);
         d.set_seed_ok(false);
         d.set_seed_status("".into());
@@ -5697,10 +5705,23 @@ impl App {
             Request::DeviceAccounts {
                 device: device.into(),
                 network: chain.name().into(),
+                exports,
                 via,
             },
             Purpose::WizardSeed { typed: true, chain },
         );
+    }
+
+    /// A Coldcard's accounts from the export file on its memory card.
+    fn wizard_scan_file(&mut self) {
+        match setupfiles::coldcard_exports(&setupfiles::drives()) {
+            Ok(files) => self.wizard_scan_device(None, files),
+            Err(e) => {
+                if let Some(d) = &self.wizard {
+                    d.set_seed_status(e.into());
+                }
+            }
+        }
     }
 
     /// Private keys, or a brain wallet's phrase, on the signer.
@@ -6132,6 +6153,9 @@ impl App {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
+        if self.wiz_files && d.get_source() == 2 {
+            return d.set_scan_status("For more accounts, export each account number on the device to its memory card, then go back and read its files again.".into());
+        }
         let asked = lookup::missing(&self.found, every);
         let Some((seed, _)) = self.wiz_seed.filter(|_| !asked.is_empty()) else {
             return;
@@ -6702,8 +6726,17 @@ impl App {
             r.key = None;
             r.busy = true;
             r.status = String::new();
+            let id = MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize];
+            // A Coldcard's, from its memory card if its export is there.
+            let exports = match id {
+                "coldcard" => {
+                    setupfiles::coldcard_exports(&setupfiles::drives()).unwrap_or_default()
+                }
+                _ => Vec::new(),
+            };
             let req = Request::DeviceKey {
-                device: MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize].into(),
+                exports,
+                device: id.into(),
                 network: chain.name().into(),
                 path,
             };
@@ -7758,7 +7791,8 @@ impl App {
             .map(|s| SwitchRow {
                 detail: match s.id.as_str() {
                     "passport" | "keycard-shell" => "Air-gapped: QR codes, read with the camera",
-                    "bitbox02" | "ledger" | "coldcard" => "Over USB",
+                    "bitbox02" | "ledger" => "Over USB",
+                    "coldcard" => "Over USB, or files on a memory card",
                     "trezor" => "Over USB; the Safe 7 over Bluetooth too",
                     "tapsigner" => "NFC card (also SATSCHIP); no screen",
                     "tangem" => "NFC card or ring; no screen",

@@ -51,7 +51,7 @@ Known security issues: 10 open (4 high, 4 medium, 2 low), each with its source i
 | Trezor Safe 5 | USB | yes (2026-12-28) | yes |
 | Trezor Safe 7 | Bluetooth | yes (2026-12-29) | yes |
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
-| Coldcard Mk4, Mk5, Q | USB, encrypted | not yet | yes |
+| Coldcard Mk4, Mk5, Q | USB, or files on a memory card | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | yes (2026-12-29) | yes |
 | Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-29) | — |

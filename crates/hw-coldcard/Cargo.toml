@@ -17,6 +17,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 bip39.workspace = true
+gallium-hw-qr.workspace = true
 
 [features]
 # Talks to Coldcard's own firmware in its simulator over a Unix socket

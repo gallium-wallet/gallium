@@ -49,6 +49,10 @@ fuzz_target!(|data: &[u8]| {
             for st in [ScriptType::P2wshMulti, ScriptType::P2shP2wshMulti] {
                 let _ = ur::multisig_json(text, bitcoin::Network::Bitcoin, st);
             }
+            // As a file from a device's memory card.
+            if let Ok(a) = ur::export_accounts(&[text.into()], bitcoin::Network::Bitcoin) {
+                assert!(!a.is_empty());
+            }
         }
         let _ = ur::psbt_of(t, rest);
         let _ = ur::message_signature("btc-signature", rest, &[9; 16]);

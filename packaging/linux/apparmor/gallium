@@ -69,6 +69,8 @@ profile gallium /usr/bin/gallium {
   owner "/{media,mnt,run/media}/{*,*/*}/*.[pP][sS][bB][tT]" r,
   owner "/{media,mnt,run/media}/{*,*/*}/*.[tT][xX]" r,
   owner "/{media,mnt,run/media}/{*,*/*}/*.[tT][xX][nN]" r,
+  # A Coldcard's public keys, from its export file.
+  owner "/{media,mnt,run/media}/{*,*/*}/*.[jJ][sS][oO][nN]" r,
 
   # The desktop: notifications, light or dark, screen readers. Where the
   # kernel cannot filter D-Bus messages, reaching the bus is reaching all

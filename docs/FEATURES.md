@@ -25,7 +25,7 @@ built, it is described here from the code and removed there.
 | Backend | Electrum protocol over TCP/TLS/SOCKS5 (Tor); several servers compared or split; SPV on mainnet |
 | Networks | mainnet, Testnet4, Signet (public servers, no SPV checkpoint), regtest, demo |
 | Platforms | macOS (Apple Silicon, signed and notarized `.dmg`), Linux and Windows builds (x86-64, aarch64) |
-| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
+| Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB or files), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
 
 
 ## Wallets
@@ -733,7 +733,7 @@ review (`core::device::check_sighash`).
 | Trezor Model One, T, Safe 3, Safe 5 | USB (raw; HID for old Model One firmware), protocol v1 | own driver |
 | Trezor Safe 7 | USB or Bluetooth; THP (Noise XX) | own driver, vendored `trezor-thp` |
 | Ledger Nano S Plus, X, Stax, Flex | USB HID (APDU) | `ledger_bitcoin_client` 0.8, Bitcoin app 2.x |
-| Coldcard Mk4, Mk5, Q | USB HID, encrypted | own driver (`gallium-hw-coldcard`) |
+| Coldcard Mk4, Mk5, Q | USB HID, encrypted; files on a memory card | own driver (`gallium-hw-coldcard`) |
 | TAPSIGNER, SATSCHIP | NFC card on a USB PC/SC reader (APDU, CBOR) | own driver (`gallium-hw-cktap`) over `gallium-nfc` |
 | SATSCARD (sweep only) | the same | the same |
 | Tangem Wallet cards and rings | NFC card on a USB PC/SC reader | own driver (`gallium-hw-tangem`) over `gallium-nfc` |
@@ -1124,9 +1124,8 @@ which signs with such a card, is above.)
 `crates/hw-coldcard` (id `coldcard`): the Mk4, Mk5 and Q over USB, own code
 over `crates/usb`; the source of each protocol fact is in
 `crates/hw-coldcard/SOURCES.md`. New / Import → Hardware wallet → Coldcard,
-multisig key "Coldcard (USB)". Its accounts and keys are read over USB
-only; transactions can also go by memory card ("Sending", "Files on a
-drive"). Not by QR codes or NFC.
+multisig key "Coldcard (USB, file)". Its memory card does for accounts,
+multisig keys and transactions. Not by QR codes or NFC.
 
 - **Connecting**: a Coldcard's USB is off when new and there only after its
   PIN; the wizard and the signer say where it is turned on (Settings →
@@ -1135,6 +1134,16 @@ drive"). Not by QR codes or NFC.
   a wallet, one set to another network, one with another wallet open than
   the one asked for (a passphrase is entered on it), and one that another
   program has to itself until it restarts.
+- **By memory card**: "Read its file from a memory card" in the wizard
+  takes the accounts from the Coldcard's Generic JSON exports
+  (Advanced/Tools → Export Wallet) at the top of any drive: a file for each
+  account number, all of one wallet (`gui/src/setupfiles.rs`; at most 64 KB
+  each and 20 of them). The app finds them and the signer reads them; each
+  account's first address is shown on the signer to compare, as for every
+  device's new wallet. A multisig's key is taken from such a file if one is
+  there, else over USB. Transactions: "Sending", "Files on a drive".
+  Messages, addresses on its screen and the signing test need USB; a
+  multisig is given to it with the setup file ("Multisig").
 - **Accounts**: native and nested segwit and legacy. No taproot: its
   firmware does not sign for it.
 - **Signing**: the transaction is shown and approved on the Coldcard, which

@@ -245,19 +245,17 @@ notification, Face ID".
 
 ## Second life for old hardware (the author, 2026-12-29)
 
-A program for an old device makes it a companion signer: it has its own seed, shows
-amounts and addresses, and signs. Used as one key of a multisig, never
-alone: no single device ever has all the keys, and a stolen one cannot
-spend. For Gallium it is one more public key and signed PSBT files. A
-separate project with its own code; first on testnet.
+A program for an old device makes it a companion signer: it has its own
+seed, shows amounts and addresses, and signs. Used as one key of a
+multisig, never alone: no single device ever has all the keys, and a
+stolen one cannot spend. For Gallium it is one more public key and signed
+PSBT files. A separate project with its own code; first on testnet.
 
-- **Rockbox signer**: a plugin for old MP3 players that run Rockbox (the
-  author's Sansa C240), transactions carried by microSD card.
-- **Old Kindle** (jailbroken): the same with a larger screen, transactions
-  carried as files over USB, Wi-Fi off.
-- **Other candidates**, none tried: Nintendo 3DS and DSi (cameras, so
-  perhaps by QR codes), PSP, PS Vita, old digital cameras (Canon with
-  CHDK). Their radios, where they have one, stay off.
+- **Candidates**, none tried: MP3 players that run Rockbox (the author's
+  Sansa C240; a plugin, transactions by microSD card), jailbroken Kindles
+  (files over USB), Nintendo 3DS and DSi (cameras, so perhaps by QR
+  codes), PSP, PS Vita, old digital cameras (Canon with CHDK). Their
+  radios, where they have one, stay off.
 - To solve: good randomness on old hardware (dice rolls typed in), a seed
   encrypted with a password that is bearable to type there, a paper backup
   (old batteries and memory fail).

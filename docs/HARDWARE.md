@@ -16,6 +16,7 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-29 | SATSCARD | Gallium built by the author (which build and system: not said): read and its slot unsealed; then "Sweep" said "Not ready yet: this kind of wallet cannot be created so far", nothing sent | **the sweep does not work** |
 | 2026-12-29 | Tangem card | Gallium 0fd69fe, on the author's Mac: a new wallet, with the known right addresses; transactions signed, not broadcast; messages; the signing test of a multisig made before; a wrong access code and a card taken off too soon told properly | works |
 | 2026-12-29 | Tangem card | Gallium on Fedora (which build: not said): signed | works |
 | 2026-12-29 | Trezor Safe 7, Bluetooth (macOS) | Gallium after 1.1.0 (the app built last, 668655c), on the author's Mac: removed and added again "in all combinations"; the app said that the Trezor is in pairing mode when it was; "all worked perfectly". No coins said to be received or sent | works |
@@ -112,4 +113,5 @@ Short hashes name builds from before this repository's first commit.
 
 - Ledger (anything, multisig included)
 - Trezor Safe 7 over USB (the author's has its USB port turned off on purpose)
-- TAPSIGNER, SATSCHIP, SATSCARD (anything)
+- TAPSIGNER, SATSCHIP (anything)
+- SATSCARD: the sweep itself (reading and unsealing were)

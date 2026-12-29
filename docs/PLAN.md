@@ -145,9 +145,17 @@ Steps:
 ## Coldcard (agreed 2026-12-29)
 
 USB is built for the Mk4, Mk5 and Q (`FEATURES.md`) and run against
-Coinkite's simulator (`TESTS.md` §2). Left, all to be built: microSD, QR
-codes (only the Q scans them; its large ones are BBQr, which Gallium does
-not read or write: it has UR codes only) and NFC.
+Coinkite's simulator (`TESTS.md` §2). Left, all to be built:
+
+- **microSD**: the signer saves the PSBT to a removable drive and reads the
+  signed one back; the same code for every device that signs from files
+  (agreed 2026-12-29). Coldcard first, and Passport (`IDEAS.md`).
+- **QR codes**: only the Q scans them; its large ones are BBQr, which
+  Gallium does not read or write (it has UR codes only).
+- **NFC**: on the NFC code there is (`crates/nfc`). A Coldcard's NFC is of
+  another kind (ISO 15693) than the cards'; the author tries it on the real
+  Mk5, and then it stays, gets another reader or another way, or is dropped
+  (agreed 2026-12-29).
 
 Not released as working until the author has received and spent with a real
 one (a Mk5 is ordered; the Q would have the simulator only).

@@ -1,5 +1,5 @@
 // Small shared building blocks.
-import { Palette } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { AddrLine, FlowCard } from "types.slint";
 
@@ -508,6 +508,7 @@ component FlowCardView inherits Rectangle {
     in property <bool> interactive;
     callback show-address(int);
     callback expand-qr();
+    callback copy(string);
     border-radius: 6px;
     border-width: 1px;
     border-color: Theme.line;
@@ -518,74 +519,84 @@ component FlowCardView inherits Rectangle {
         width: 4px;
         background: root.card.color;
     }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 6px;
-        padding-bottom: 6px;
-        spacing: 8px;
-        if root.card.qr-text != "": Rectangle {
-            width: 44px;
-            height: 44px;
-            y: (parent.height - self.height) / 2;
-            background: white;
-            border-radius: 2px;
-            Image {
-                x: 2px;
-                y: 2px;
-                width: parent.width - 4px;
-                height: parent.height - 4px;
-                source: root.card.qr;
-                image-rendering: pixelated;
-            }
-            qa := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.expand-qr(); }
-            }
-            Rectangle {
-                border-radius: 2px;
-                border-width: qa.has-hover ? 1px : 0;
-                border-color: Palette.accent-background;
+    ContextMenuArea {
+        // The fee has no address.
+        enabled: root.card.qr-text != "";
+        Menu {
+            MenuItem {
+                title: "Copy address";
+                activated => { root.copy(root.card.qr-text); }
             }
         }
-        VerticalLayout {
-            spacing: 2px;
-            HorizontalLayout {
-                Text {
-                    text: root.card.tag;
-                    color: root.card.color;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            if root.card.qr-text != "": Rectangle {
+                width: 44px;
+                height: 44px;
+                y: (parent.height - self.height) / 2;
+                background: white;
+                border-radius: 2px;
+                Image {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    source: root.card.qr;
+                    image-rendering: pixelated;
+                }
+                qa := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.expand-qr(); }
+                }
+                Rectangle {
+                    border-radius: 2px;
+                    border-width: qa.has-hover ? 1px : 0;
+                    border-color: Palette.accent-background;
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                HorizontalLayout {
+                    Text {
+                        text: root.card.tag;
+                        color: root.card.color;
+                        font-size: Theme.font-small;
+                        font-weight: 700;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.card.amount;
+                        font-family: Theme.mono;
+                        font-size: Theme.font;
+                        horizontal-alignment: right;
+                    }
+                }
+                if root.card.lines.length > 0: Rectangle {
+                    property <bool> clickable: root.interactive && root.card.addr >= 0;
+                    AddressView {
+                        lines: root.card.lines;
+                        size: 12px;
+                        hover: parent.clickable && aa.has-hover;
+                    }
+                    aa := TouchArea {
+                        enabled: parent.clickable;
+                        mouse-cursor: parent.clickable ? pointer : default;
+                        clicked => { root.show-address(root.card.addr); }
+                    }
+                }
+                if root.card.note != "": Text {
+                    text: root.card.note;
                     font-size: Theme.font-small;
-                    font-weight: 700;
+                    color: Theme.muted;
                     overflow: elide;
-                    horizontal-stretch: 1;
                 }
-                Text {
-                    text: root.card.amount;
-                    font-family: Theme.mono;
-                    font-size: Theme.font;
-                    horizontal-alignment: right;
-                }
+                Rectangle { vertical-stretch: 1; }
             }
-            if root.card.lines.length > 0: Rectangle {
-                property <bool> clickable: root.interactive && root.card.addr >= 0;
-                AddressView {
-                    lines: root.card.lines;
-                    size: 12px;
-                    hover: parent.clickable && aa.has-hover;
-                }
-                aa := TouchArea {
-                    enabled: parent.clickable;
-                    mouse-cursor: parent.clickable ? pointer : default;
-                    clicked => { root.show-address(root.card.addr); }
-                }
-            }
-            if root.card.note != "": Text {
-                text: root.card.note;
-                font-size: Theme.font-small;
-                color: Theme.muted;
-                overflow: elide;
-            }
-            Rectangle { vertical-stretch: 1; }
         }
     }
 }
@@ -598,6 +609,7 @@ export component FlowView inherits Rectangle {
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
     callback show-address(int);
+    callback copy(string);
     // The fee is always among the outputs.
     property <length> card-h: 32px + max(1, root.outputs[0].rows) * 19px;
     property <length> gap: 8px;
@@ -687,6 +699,7 @@ export component FlowView inherits Rectangle {
         width: root.col-w;
         height: root.card-h;
         show-address(id) => { root.show-address(id); }
+        copy(address) => { root.copy(address); }
         expand-qr => {
             root.big-qr = c.qr;
             root.big-text = c.qr-text;
@@ -702,6 +715,7 @@ export component FlowView inherits Rectangle {
         width: root.col-w;
         height: root.card-h;
         show-address(id) => { root.show-address(id); }
+        copy(address) => { root.copy(address); }
         expand-qr => {
             root.big-qr = c.qr;
             root.big-text = c.qr-text;
@@ -715,28 +729,45 @@ export component FlowView inherits Rectangle {
         y: root.big-y;
         width: 300px;
         Rectangle {
-            background: white;
+            background: Theme.card;
             border-radius: 8px;
             border-width: 1px;
             border-color: Theme.line;
             drop-shadow-blur: 12px;
             drop-shadow-color: #0004;
             VerticalLayout {
-                padding: 16px;
+                padding: 8px;
+                padding-bottom: 16px;
                 spacing: 10px;
-                Image {
-                    width: 268px;
-                    height: 268px;
-                    source: root.big-qr;
-                    image-rendering: pixelated;
+                // White in dark mode too, with a margin: readers need it.
+                Rectangle {
+                    width: 284px;
+                    height: 284px;
+                    background: white;
+                    border-radius: 4px;
+                    Image {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px;
+                        source: root.big-qr;
+                        image-rendering: pixelated;
+                    }
                 }
                 Text {
                     text: root.big-text;
-                    color: black;
+                    color: Theme.text;
                     font-family: Theme.mono;
                     font-size: Theme.font-small;
                     wrap: char-wrap;
                     horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Copy address";
+                        clicked => { root.copy(root.big-text); }
+                    }
                 }
             }
         }

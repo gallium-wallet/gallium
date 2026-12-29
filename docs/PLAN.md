@@ -63,11 +63,6 @@ Steps:
    `gallium-bluetooth` is cut to its shape like the signer's
    (`crates/shape`; agreed 2026-12-28), or it may get the same black box.
 
-## Copy an address from the transaction review (agreed 2026-12-29)
-
-- A right click on a tile with a QR code offers "Copy address".
-- Where the QR code is shown large, the address below it can be copied.
-
 ## The camera on Linux and on Windows (agreed 2026-12-27)
 
 For Passport. Both are built (`FEATURES.md`, "Foundation Passport") and

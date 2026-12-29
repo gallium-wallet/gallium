@@ -25,6 +25,7 @@ component FlowScroll inherits ScrollView {
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
     callback show-address(int);
+    callback copy(string);
     // A narrow window scrolls sideways: addresses are never cut off.
     content-width: max(self.visible-width, fv.min-width);
     content-height: fv.height;
@@ -34,6 +35,7 @@ component FlowScroll inherits ScrollView {
         outputs: root.outputs;
         interactive: root.interactive;
         show-address(id) => { root.show-address(id); }
+        copy(address) => { root.copy(address); }
     }
 }
 
@@ -226,6 +228,7 @@ export component TxDialog inherits Dialog {
             inputs: root.inputs;
             outputs: root.outputs;
             show-address(id) => { root.show-address(id); }
+            copy(address) => { root.copy(address); }
         }
         if root.bump != 0: HorizontalLayout {
             spacing: Theme.s2;
@@ -394,6 +397,8 @@ export component ReviewDialog inherits Dialog {
     callback copy-signed();
     // The transaction as it is so far (unsigned inputs empty), hex.
     callback copy-raw();
+    // An address of the flow.
+    callback copy(string);
     // An own address in the flow, to show on the signer.
     callback show-address(int);
 
@@ -421,6 +426,7 @@ export component ReviewDialog inherits Dialog {
             // Not while the signer is reviewing this transaction.
             interactive: !root.busy;
             show-address(id) => { root.show-address(id); }
+            copy(address) => { root.copy(address); }
         }
         if root.error != "": Text {
             accessible-live-region: polite;

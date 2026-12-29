@@ -244,6 +244,67 @@ fn lists_work_by_keyboard() {
     assert_eq!(*picks.borrow(), [(0, 1), (1, 1)]);
 }
 
+/// In a transaction's flow, an address is copied by a right click
+/// anywhere on its tile, and below its enlarged QR code; not the fee's.
+#[test]
+fn flow_addresses_are_copied() {
+    i_slint_backend_testing::init_no_event_loop();
+    let card = |tag: &str, address: &str| FlowCard {
+        tag: tag.into(),
+        qr_text: address.into(),
+        rows: 2,
+        addr: -1,
+        ..Default::default()
+    };
+    macro_rules! copies {
+        ($t:ident) => {{
+            let w = $t::new().unwrap();
+            w.set_inputs(vm(vec![card("from", "bc1qfrom")]));
+            w.set_outputs(vm(vec![card("to", "bc1qto"), card("fee", "")]));
+            let copied = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+            w.on_copy({
+                let copied = copied.clone();
+                move |t| copied.borrow_mut().push(t.into())
+            });
+            open(&w);
+            let click = |at: slint::LogicalPosition, dx: f32, dy: f32, button| {
+                let position = slint::LogicalPosition::new(at.x + dx, at.y + dy);
+                w.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                w.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+            };
+            use slint::platform::PointerEventButton::{Left, Right};
+            let tiles: Vec<_> =
+                ElementHandle::find_by_element_type_name(&w, "FlowCardView").collect();
+            assert_eq!(tiles.len(), 3);
+            // On the QR code and beside it.
+            for (tile, address) in [(0, "bc1qfrom"), (1, "bc1qto"), (2, "")] {
+                for dx in [30.0, 200.0] {
+                    click(tiles[tile].absolute_position(), dx, 30.0, Right);
+                    press(&w, Key::DownArrow);
+                    press(&w, Key::Return);
+                    let got = std::mem::take(&mut *copied.borrow_mut());
+                    let want: &[&str] = if address.is_empty() { &[] } else { &[address] };
+                    assert_eq!(got, want, "{} {tile} {dx}", stringify!($t));
+                }
+            }
+            click(tiles[1].absolute_position(), 30.0, 30.0, Left);
+            let b = control(&w, AccessibleRole::Button, "Copy address");
+            // Its place is told within the popup, which is as high as the
+            // tile and 300 px wide in the middle of the flow.
+            let (from, to) = (tiles[0].absolute_position(), tiles[1].absolute_position());
+            let middle = (from.x + to.x + tiles[1].size().width) / 2.0;
+            let popup = slint::LogicalPosition::new(middle - 150.0, to.y);
+            let at = b.absolute_position();
+            click(popup, at.x + 10.0, at.y + 10.0, Left);
+            assert_eq!(*copied.borrow(), ["bc1qto"], "{}", stringify!($t));
+        }};
+    }
+    copies!(TxDialog);
+    copies!(ReviewDialog);
+}
+
 /// Every kind of sweep offered ends in the sweep (`App::wizard_finish`
 /// goes by `sweeping`), a SATSCARD's too: by then its slot is unsealed.
 #[test]

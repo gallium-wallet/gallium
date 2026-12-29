@@ -289,7 +289,9 @@ without it).
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
   Each card shows the whole address in groups of 4, with its label
-  below; the cards grow with it.
+  below; the cards grow with it. A right click on a card copies its
+  address; a click on its QR code shows the code large, with the address
+  and "Copy address" below it.
 - **Transaction window**: the wallet's name, status, date, amounts, fee
   and origin above the flow view, and the label to edit.
 - Addresses grouped in 4s, first and last group emphasised. Receive and

@@ -3418,6 +3418,7 @@ impl App {
         let Some(s) = self.session() else { return };
         let unit = self.unit.get();
         let d = ReviewDialog::new().expect("dialog");
+        d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
         {
             let w = s.wallet.borrow();
             let comp = w

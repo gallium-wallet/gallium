@@ -13,7 +13,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 ## Features
 
 - **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
@@ -21,7 +21,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Setup file from a USB stick or microSD · Existing wallets as keys
 - **Builds**: Reproducible builds · Packages checked while you make them · Known checksums of each release · One command for every platform · Packages for Linux
-- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use · Notifications
+- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Notifications
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
 
@@ -51,7 +51,7 @@ Known security issues: 10 open (4 high, 4 medium, 2 low), each with its source i
 | Trezor Safe 7 | Bluetooth | yes (2026-12-29) | yes |
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
-| SATSCARD (sweep) | NFC on a USB PC/SC reader | not yet | yes |
+| SATSCARD (sweep) | NFC on a USB PC/SC reader | yes (2026-12-29) | yes |
 | Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-29) | — |
 
 Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).
@@ -71,7 +71,7 @@ Recommended: check out the tag of a release and build that; without it you build
 ```sh
 git clone https://github.com/gallium-wallet/gallium.git
 cd gallium
-git checkout v1.1.1
+git checkout v1.1.2
 make linux-deb  # Ubuntu, Debian: a package in dist/
 make linux-rpm  # Fedora: a package in dist/
 make macos-dmg  # Mac: a disk image in dist/, for this Mac only

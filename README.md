@@ -44,17 +44,17 @@ Known security issues: 9 open (5 high, 3 medium, 1 low), each with its source in
 |---|---|---|---|
 | Foundation Passport | Animated QR codes both ways, read with the computer's camera | yes (2026-12-29) | — |
 | Keycard Shell | Animated QR codes both ways, read with the computer's camera | not yet | yes |
-| BitBox02 | USB | yes (2026-12-28) | yes |
-| Trezor Model One | USB | yes (2026-12-28) | yes |
-| Trezor Model T | USB | yes (2026-12-28) | yes |
+| BitBox02 | USB | yes (2026-12-30) | yes |
+| Trezor Model One | USB | yes (2026-12-30) | yes |
+| Trezor Model T | USB | yes (2026-12-30) | yes |
 | Trezor Safe 3 | USB | yes (2026-12-28) | yes |
 | Trezor Safe 5 | USB | yes (2026-12-28) | yes |
-| Trezor Safe 7 | Bluetooth | yes (2026-12-29) | yes |
+| Trezor Safe 7 | Bluetooth | yes (2026-12-30) | yes |
 | Ledger Nano S Plus, X, Stax, Flex | USB, Bitcoin app 2.x | not yet | yes |
 | Coldcard Mk4, Mk5, Q | USB, files on a memory card, or QR codes (Q only) | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | yes (2026-12-29) | yes |
-| Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-29) | — |
+| Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-30) | — |
 | Keycard | NFC on a USB PC/SC reader | not yet | yes |
 
 Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).

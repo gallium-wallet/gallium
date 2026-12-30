@@ -36,7 +36,10 @@ built, it is described here from the code and removed there.
   closed (`ARCHITECTURE.md` §1). Started by itself, `gallium` opens it.
 - Opened again while it runs, Gallium comes to the front; no second one
   starts. (On Linux only where the desktop gives the user a runtime folder,
-  `$XDG_RUNTIME_DIR`.)
+  `$XDG_RUNTIME_DIR`. On Wayland it asks to come to the front with the token
+  the desktop gives what is opened from its menu; typed in a terminal
+  without one, no second Gallium starts, but the window may stay where
+  it is.)
 
 ## Wallets
 

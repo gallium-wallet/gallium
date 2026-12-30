@@ -16,6 +16,16 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-30 | Trezor Model T, USB | Gallium 0360271, started by its launcher, the package 1.1.2-4 on Fedora and on Ubuntu (what was done: not said) | works |
+| 2026-12-30 | Trezor Safe 7, Bluetooth (Linux) | Gallium 0360271, started by its launcher, the package 1.1.2-4 on Fedora and on Ubuntu (what was done: not said) | works |
+| 2026-12-30 | Camera (Linux) | Gallium 0360271, started by its launcher, the package 1.1.2-4 on Fedora and on Ubuntu (what it read: not said) | works |
+| 2026-12-30 | BitBox02, USB | Gallium 0360271, started by its launcher, on Windows (what was done: not said) | works |
+| 2026-12-30 | Trezor Safe 7, Bluetooth (Windows) | Gallium 0360271, started by its launcher, on Windows (what was done: not said) | works |
+| 2026-12-30 | Camera (Windows) | Gallium 0360271, started by its launcher, on Windows (what it read: not said) | works |
+| 2026-12-30 | Tangem card | Gallium 0360271, started by its launcher, on the author's Mac: a wallet made with it through the card reader. Nothing said to be signed | works |
+| 2026-12-30 | Trezor Model One, USB | Gallium 0360271, started by its launcher, on the author's Mac (what was done: not said) | works |
+| 2026-12-30 | Trezor Safe 7, Bluetooth (macOS) | Gallium 0360271, started by its launcher, on the author's Mac (what was done: not said) | works |
+| 2026-12-30 | Camera (macOS) | Gallium 0360271, started by its launcher, on the author's Mac (what it read: not said): macOS asked for permission first | works |
 | 2026-12-29 | Foundation Passport, memory card | Gallium 9b43a1f (Linux package 1.1.2-2), on macOS, Ubuntu, Fedora and Windows: a transaction of the Passport wallet saved to the card, signed on Passport, read back in Gallium and sent to a seed made in Gallium; the coins sent back from that seed to the Passport wallet | works |
 | 2026-12-29 | SATSCARD | Gallium built by the author after the fix of the run below (which commit and system: not said): the sweep "worked perfectly" | works |
 | 2026-12-29 | Tangem card | Gallium (which build: not said), on the author's Mac: real coins moved "through Tangem", one of the transactions "quite big": 6 inputs, 1 output and the fee | works |

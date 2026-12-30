@@ -140,10 +140,9 @@ each on the real one (a Shell with two cards is ordered).
 ## A launcher, and walls around the app (agreed 2026-12-30)
 
 A separate small program, `gallium-launcher`, starts first on every system
-and starts the app, the signer and `gallium-bluetooth`. That is step 1,
-built on the branch `launcher` (`ARCHITECTURE.md` §1); left: the author's
-test with their devices, then the merge. With it each program can have a
-sandbox of its own. It is about S1, S2 (Windows), S3, S4 and S21 of
+and starts the app, the signer and `gallium-bluetooth`. That was step 1,
+built (`ARCHITECTURE.md` §1). With it each program can have a sandbox of
+its own. It is about S1, S2 (Windows), S3, S4 and S21 of
 `SECURITY.md`.
 
 It cannot lock itself in before it starts them, as sandboxes are inherited

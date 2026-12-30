@@ -239,9 +239,8 @@ pub fn run(dir: &str) {
             save(&window, &dir.join(format!("signer-shell-{pg}.png")));
         }
     }
-    // The settings window with sample data.
     let _ = slint::ComponentHandle::hide(&p.ui);
-    settings(&window, &dir.join("signer-settings.png"));
+    settings(&window, dir);
     approvals(&window, &dir.join("signer-approvals.png"));
     // The windows share one surface: another program's comes last, so it
     // cannot stay on the signer's shots.
@@ -283,7 +282,8 @@ fn approvals(window: &MinimalSoftwareWindow, path: &Path) {
     save_sized(window, path, 860.0, 560.0);
 }
 
-fn settings(window: &MinimalSoftwareWindow, path: &Path) {
+/// Each page of the settings window, with sample data.
+fn settings(window: &MinimalSoftwareWindow, dir: &Path) {
     use crate::{CheckRow, SignerSettings};
     use slint::{ModelRc, VecModel};
     let s = SignerSettings::new().expect("settings");
@@ -303,34 +303,28 @@ fn settings(window: &MinimalSoftwareWindow, path: &Path) {
         "iPhone Camera".into(),
     ])));
     s.set_camera_index(2);
-    s.set_devices(ModelRc::new(VecModel::from(
-        [
-            ("Passport", true),
-            ("Keycard Shell", true),
-            ("Keycard (NFC card, no screen)", true),
-            ("BitBox02", true),
-            ("Trezor", false),
-            ("Ledger", true),
-            ("Coldcard", true),
-            ("TAPSIGNER (NFC card, no screen)", true),
-            ("Tangem (NFC card, no screen)", true),
-            ("Camera (reads QR codes, e.g. Passport's)", true),
-            (
-                "NFC (card readers: TAPSIGNER, SATSCARD, Tangem, Keycard)",
-                false,
-            ),
-        ]
-        .map(|(name, on)| crate::DeviceRow {
+    let devices = crate::hw::switches()
+        .into_iter()
+        .map(|(id, name)| crate::DeviceRow {
             name: name.into(),
-            on,
+            detail: gallium_pipe::switch_about(id).into(),
+            on: !matches!(id, "trezor" | "nfc"),
         })
-        .to_vec(),
-    )));
+        .collect::<Vec<_>>();
+    s.set_devices(ModelRc::new(VecModel::from(devices)));
+    s.set_listeners("Example Launcher: keyboard\nExample Mouse Tool: mouse".into());
     s.set_no_mixing(true);
     s.set_max_daily("1".into());
     s.set_max_fee_rate("500".into());
     s.set_max_fee_percent("10".into());
     s.set_status("Saved in the wallet file.".into());
     let _ = slint::ComponentHandle::show(&s);
-    save_sized(window, path, 520.0, 720.0);
+    for (page, name) in ["policy", "devices", "camera", "security"]
+        .into_iter()
+        .enumerate()
+    {
+        s.set_page(page as i32);
+        let path = dir.join(format!("signer-settings-{name}.png"));
+        save_sized(window, &path, 860.0, 620.0);
+    }
 }

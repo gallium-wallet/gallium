@@ -189,8 +189,3 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
-
-## The signer's Settings like the app's (agreed 2026-12-30)
-
-The signer's Settings window gets the look of the app's: categories on the
-left, the chosen one's page of cards on the right.

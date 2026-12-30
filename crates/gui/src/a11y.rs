@@ -561,6 +561,38 @@ fn escape_closes_an_open_list_first() {
     assert_eq!(closed.get(), 1, "the window");
 }
 
+/// The field that had the keyboard goes with its page of Settings.
+#[test]
+fn escape_works_after_another_section_is_clicked() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = SettingsDialog::new().unwrap();
+    w.set_page(4);
+    let n = std::rc::Rc::new(std::cell::Cell::new(0));
+    w.on_cancel({
+        let n = n.clone();
+        move || n.set(n.get() + 1)
+    });
+    open(&w);
+    let click = |role, label: &str| {
+        let e = control(&w, role, label);
+        let (at, size) = (e.absolute_position(), e.size());
+        let position =
+            slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        let button = slint::platform::PointerEventButton::Left;
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    click(AccessibleRole::TextInput, "SOCKS5 proxy (Tor)");
+    press(&w, "x");
+    assert_eq!(w.get_tor_proxy(), "x", "the field has the keyboard");
+    click(AccessibleRole::Tab, "General");
+    assert_eq!(w.get_page(), 0);
+    press(&w, Key::Escape);
+    assert_eq!(n.get(), 1);
+}
+
 #[test]
 fn escape_works_after_the_pressed_button_is_gone() {
     i_slint_backend_testing::init_no_event_loop();

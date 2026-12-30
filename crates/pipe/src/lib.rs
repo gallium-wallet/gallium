@@ -562,6 +562,31 @@ pub struct Switch {
     pub on: bool,
 }
 
+impl Switch {
+    /// How it is reached or what it is for, as both Settings say it.
+    pub fn about(&self) -> &'static str {
+        switch_about(&self.id)
+    }
+}
+
+/// [`Switch::about`] by id ("" for an unknown one).
+pub fn switch_about(id: &str) -> &'static str {
+    match id {
+        "passport" | "keycard-shell" | "coldcard-q" => "Air-gapped: QR codes, read with the camera",
+        "bitbox02" | "ledger" => "Over USB",
+        "coldcard" => "Over USB, or files on a memory card",
+        "trezor" => "Over USB; the Safe 7 over Bluetooth too",
+        "tapsigner" => "NFC card (also SATSCHIP); no screen",
+        "tangem" => "NFC card or ring; no screen",
+        "keycard" => "NFC card; no screen",
+        "camera" => "Reads QR codes, e.g. Passport's",
+        "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem, Keycard",
+        "bluetooth" => "Hardware wallets without a cable",
+        "bluetooth-window" => "What is connected over Bluetooth, and an X to end it",
+        _ => "",
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct WalletFile {

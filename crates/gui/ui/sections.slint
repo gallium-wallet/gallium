@@ -1,0 +1,180 @@
+// What a Settings window is made of, the app's and the signer's: a sidebar
+// of sections, and cards of rows for the page of each.
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Muted, Press } from "widgets.slint";
+
+// A line icon on a 24-unit grid.
+export component Icon inherits Path {
+    in property <color> tint: Theme.muted;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: 1.8px;
+    fill: transparent;
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    border-radius: 18px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 18px;
+        pressed => { root.clicked(); }
+    }
+    background: root.active
+        ? Palette.accent-background.transparentize(0.82)
+        : ta.has-hover ? Theme.header : transparent;
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: root.icon;
+                tint: root.active ? Palette.accent-background : Theme.muted;
+            }
+        }
+        Text {
+            accessible-role: none;
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Palette.accent-background : Theme.text;
+        }
+    }
+    // Has the keyboard after a click, without a ring: the control that had
+    // it goes with its page, and Escape would no longer reach the window.
+    quiet := FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-tab-navigation: false;
+    }
+    ta := TouchArea {
+        clicked => {
+            quiet.focus();
+            root.clicked();
+        }
+    }
+}
+
+// The sidebar's column: the window's name above its `NavItem`s.
+export component Sidebar inherits VerticalLayout {
+    width: 220px;
+    padding: Theme.s3;
+    padding-top: Theme.s4;
+    spacing: 2px;
+    alignment: start;
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        Text {
+            text: "Settings";
+            font-size: Theme.font-title;
+            font-weight: 600;
+            height: 40px;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle { height: Theme.s2; }
+    @children
+}
+
+export component PageTitle inherits Text {
+    height: 40px;
+    vertical-alignment: center;
+    font-size: Theme.font-title;
+    font-weight: 600;
+}
+
+// The small heading above a card.
+export component CardTitle inherits Text {
+    font-weight: 600;
+    color: Theme.muted;
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    VerticalLayout {
+        @children
+    }
+}
+
+// One setting: title and description on the left, its control on the
+// right. Every row but the first has a line above it.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> first;
+    in property <bool> dim;
+    // Clickable: the whole row opens something (shown with a chevron).
+    in property <bool> link;
+    callback clicked();
+    background: root.link && ta.has-hover ? Theme.stripe : transparent;
+    if root.link: Rectangle {
+        accessible-role: button;
+        accessible-label: root.title;
+        accessible-action-default => { root.clicked(); }
+        Press {
+            radius: 8px;
+            pressed => { root.clicked(); }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.link;
+        clicked => { root.clicked(); }
+    }
+    if !root.first: Rectangle {
+        x: Theme.s4;
+        y: 0;
+        width: parent.width - 2 * Theme.s4;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        min-height: 56px;
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        padding-top: Theme.s3;
+        padding-bottom: Theme.s3;
+        spacing: Theme.s6;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: root.dim ? Theme.muted : Theme.text;
+                wrap: word-wrap;
+            }
+            if root.description != "": Muted {
+                text: root.description;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+            if root.link: VerticalLayout {
+                alignment: center;
+                Icon { commands: "M9 6 L15 12 L9 18"; }
+            }
+        }
+    }
+}

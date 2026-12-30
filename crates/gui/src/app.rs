@@ -7892,23 +7892,7 @@ impl App {
         let rows: Vec<SwitchRow> = switches
             .into_iter()
             .map(|s| SwitchRow {
-                detail: match s.id.as_str() {
-                    "passport" | "keycard-shell" | "coldcard-q" => {
-                        "Air-gapped: QR codes, read with the camera"
-                    }
-                    "bitbox02" | "ledger" => "Over USB",
-                    "coldcard" => "Over USB, or files on a memory card",
-                    "trezor" => "Over USB; the Safe 7 over Bluetooth too",
-                    "tapsigner" => "NFC card (also SATSCHIP); no screen",
-                    "tangem" => "NFC card or ring; no screen",
-                    "keycard" => "NFC card; no screen",
-                    "camera" => "Reads QR codes, e.g. Passport's",
-                    "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem, Keycard",
-                    "bluetooth" => "Hardware wallets without a cable",
-                    "bluetooth-window" => "What is connected over Bluetooth, and an X to end it",
-                    _ => "",
-                }
-                .into(),
+                detail: s.about().into(),
                 name: s.name.as_str().into(),
                 on: s.on,
             })

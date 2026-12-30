@@ -273,7 +273,7 @@ not a risk beyond that of a typical wallet.
   - Linux: **not protected** (any program you run can do it)
   - Windows: **not protected** (any program you run can do it)
 - **Source**: `crates/signer/ui/signer.slint` (`SignerSettings`: Slint's
-  own `Button` "Save policy", `CheckBox` and `LineEdit`, which offer
+  own `Button` "Save policy", `Switch` and `LineEdit`, which offer
   "press" and "set value" to the accessibility interface by themselves);
   `crates/signer/src/settings.rs` (`save`, `device_on`: applied at once,
   no ✓ or password); the app can open the window (`FEATURES.md`,

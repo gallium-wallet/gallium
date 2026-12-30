@@ -1,9 +1,10 @@
 // The Settings window: sections in a sidebar, each section a page of
 // cards; a row is a title and a short description with its control
 // beside it.
-import { Button, ComboBox, LineEdit, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ScrollView, SpinBox, Switch } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Muted, Press, Dialog } from "widgets.slint";
+import { Card, CardTitle, Icon, NavItem, PageTitle, SettingRow, Sidebar } from "sections.slint";
 
 export struct ServerRow {
     host: string,
@@ -23,148 +24,6 @@ export struct SwitchRow {
     name: string,
     detail: string,
     on: bool,
-}
-
-// A line icon on a 24-unit grid.
-component Icon inherits Path {
-    in property <color> tint: Theme.muted;
-    width: 18px;
-    height: 18px;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    stroke: root.tint;
-    stroke-width: 1.8px;
-    fill: transparent;
-}
-
-component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <bool> active;
-    callback clicked();
-    height: 36px;
-    border-radius: 18px;
-    accessible-role: tab;
-    accessible-label: root.text;
-    accessible-item-selectable: true;
-    accessible-item-selected: root.active;
-    accessible-action-default => { root.clicked(); }
-    Press {
-        radius: 18px;
-        pressed => { root.clicked(); }
-    }
-    background: root.active
-        ? Palette.accent-background.transparentize(0.82)
-        : ta.has-hover ? Theme.header : transparent;
-    HorizontalLayout {
-        padding-left: Theme.s4;
-        padding-right: Theme.s3;
-        spacing: Theme.s3;
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                commands: root.icon;
-                tint: root.active ? Palette.accent-background : Theme.muted;
-            }
-        }
-        Text {
-            accessible-role: none;
-            text: root.text;
-            vertical-alignment: center;
-            font-weight: root.active ? 600 : 400;
-            color: root.active ? Palette.accent-background : Theme.text;
-        }
-    }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
-component PageTitle inherits Text {
-    font-size: Theme.font-title;
-    font-weight: 600;
-}
-
-// The small heading above a card.
-component CardTitle inherits Text {
-    font-weight: 600;
-    color: Theme.muted;
-}
-
-component Card inherits Rectangle {
-    background: Theme.card;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.line;
-    clip: true;
-    VerticalLayout {
-        @children
-    }
-}
-
-// One setting: title and description on the left, its control on the
-// right. Every row but the first has a line above it.
-component SettingRow inherits Rectangle {
-    in property <string> title;
-    in property <string> description;
-    in property <bool> first;
-    in property <bool> dim;
-    // Clickable: the whole row opens something (shown with a chevron).
-    in property <bool> link;
-    callback clicked();
-    background: root.link && ta.has-hover ? Theme.stripe : transparent;
-    if root.link: Rectangle {
-        accessible-role: button;
-        accessible-label: root.title;
-        accessible-action-default => { root.clicked(); }
-        Press {
-            radius: 8px;
-            pressed => { root.clicked(); }
-        }
-    }
-    ta := TouchArea {
-        enabled: root.link;
-        clicked => { root.clicked(); }
-    }
-    if !root.first: Rectangle {
-        x: Theme.s4;
-        y: 0;
-        width: parent.width - 2 * Theme.s4;
-        height: 1px;
-        background: Theme.line;
-    }
-    HorizontalLayout {
-        min-height: 56px;
-        padding-left: Theme.s4;
-        padding-right: Theme.s4;
-        padding-top: Theme.s3;
-        padding-bottom: Theme.s3;
-        spacing: Theme.s6;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.title;
-                color: root.dim ? Theme.muted : Theme.text;
-                wrap: word-wrap;
-            }
-            if root.description != "": Muted {
-                text: root.description;
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            VerticalLayout {
-                alignment: center;
-                @children
-            }
-            if root.link: VerticalLayout {
-                alignment: center;
-                Icon { commands: "M9 6 L15 12 L9 18"; }
-            }
-        }
-    }
 }
 
 // A round button holding an icon.
@@ -251,24 +110,7 @@ export component SettingsDialog inherits Dialog {
     VerticalLayout {
         HorizontalLayout {
             vertical-stretch: 1;
-            // Sidebar.
-            VerticalLayout {
-                width: 220px;
-                padding: Theme.s3;
-                padding-top: Theme.s4;
-                spacing: 2px;
-                alignment: start;
-                HorizontalLayout {
-                    padding-left: Theme.s4;
-                    Text {
-                        text: "Settings";
-                        font-size: Theme.font-title;
-                        font-weight: 600;
-                        height: 40px;
-                        vertical-alignment: center;
-                    }
-                }
-                Rectangle { height: Theme.s2; }
+            Sidebar {
                 NavItem {
                     text: "General";
                     // Sliders.
@@ -321,7 +163,7 @@ export component SettingsDialog inherits Dialog {
 
                     if root.page == 0: VerticalLayout {
                         spacing: Theme.s2;
-                        PageTitle { text: "General"; height: 40px; vertical-alignment: center; }
+                        PageTitle { text: "General"; }
                         CardTitle { text: "Display"; }
                         Card {
                             SettingRow {
@@ -377,7 +219,7 @@ export component SettingsDialog inherits Dialog {
 
                     if root.page == 1: VerticalLayout {
                         spacing: Theme.s2;
-                        PageTitle { text: "Transactions"; height: 40px; vertical-alignment: center; }
+                        PageTitle { text: "Transactions"; }
                         CardTitle { text: "Sending"; }
                         Card {
                             SettingRow {
@@ -466,7 +308,7 @@ export component SettingsDialog inherits Dialog {
 
                     if root.page == 2: VerticalLayout {
                         spacing: Theme.s2;
-                        PageTitle { text: "Servers"; height: 40px; vertical-alignment: center; }
+                        PageTitle { text: "Servers"; }
                         Muted {
                             text: "Each wallet connects to the first servers of its own network in this list that are on. A server turned off stays in the list. The demo chain ignores these settings.";
                         }
@@ -603,7 +445,7 @@ export component SettingsDialog inherits Dialog {
 
                     if root.page == 3: VerticalLayout {
                         spacing: Theme.s2;
-                        PageTitle { text: "Devices"; height: 40px; vertical-alignment: center; }
+                        PageTitle { text: "Devices"; }
                         Muted {
                             text: "Hardware wallets, the camera, NFC and Bluetooth, as Gallium Signer has them. What is off is never run: its code stays in the program but cannot be reached, so there is less to attack. Turn off what you do not use.";
                         }
@@ -643,7 +485,7 @@ export component SettingsDialog inherits Dialog {
 
                     if root.page == 4: VerticalLayout {
                         spacing: Theme.s2;
-                        PageTitle { text: "Privacy and security"; height: 40px; vertical-alignment: center; }
+                        PageTitle { text: "Privacy and security"; }
                         CardTitle { text: "Connection"; }
                         Card {
                             SettingRow {

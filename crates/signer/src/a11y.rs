@@ -8,7 +8,9 @@ use std::rc::Rc;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, ElementRoot};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, SharedString, VecModel};
+use slint::{
+    ComponentHandle, LogicalPosition, Model, ModelRc, PhysicalSize, SharedString, VecModel,
+};
 
 use crate::*;
 
@@ -53,6 +55,8 @@ fn controls(w: &(impl ElementRoot + ComponentHandle)) -> Vec<ElementHandle> {
                         | AccessibleRole::List
                         | AccessibleRole::ListItem
                         | AccessibleRole::RadioButton
+                        | AccessibleRole::Tab
+                        | AccessibleRole::Switch
                         | AccessibleRole::TextInput
                 )
             )
@@ -326,6 +330,69 @@ fn choices_by_keyboard() {
     assert_eq!(answers.get(), (0, 1));
 }
 
+fn control(w: &(impl ElementRoot + ComponentHandle), name: &str) -> ElementHandle {
+    controls(w)
+        .into_iter()
+        .find(|e| e.accessible_label().is_some_and(|l| l == name))
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// Escape closes the settings, also once the control that had the keyboard
+/// is gone: with its page, or as its row is made anew.
+#[test]
+fn settings_close_with_escape() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = SignerSettings::new().unwrap();
+    w.set_wallets(vm(vec!["Savings".into()]));
+    let rows = |on| {
+        vm(vec![DeviceRow {
+            name: "Trezor".into(),
+            detail: "Over USB".into(),
+            on,
+        }])
+    };
+    w.set_devices(rows(true));
+    let closed = Rc::new(Cell::new(0));
+    w.on_dismiss({
+        let c = closed.clone();
+        move || c.set(c.get() + 1)
+    });
+    w.on_device_on({
+        let w = w.as_weak();
+        move |_, on| w.unwrap().set_devices(rows(on))
+    });
+    open(&w);
+    let click = |name: &str| {
+        let e = control(&w, name);
+        let (at, size) = (e.absolute_position(), e.size());
+        let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        let button = PointerEventButton::Left;
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        tick(1);
+    };
+    let escape = || {
+        let text: SharedString = Key::Escape.into();
+        w.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        w.window().dispatch_event(WindowEvent::KeyReleased { text });
+        closed.get()
+    };
+    assert_eq!(escape(), 1);
+    click("Most per transaction, in BTC");
+    assert_eq!(escape(), 2, "from a field");
+    click("Devices");
+    assert_eq!(w.get_page(), 1);
+    assert_eq!(escape(), 3, "after the field's page");
+    click("Trezor");
+    assert!(!w.get_devices().row_data(0).unwrap().on);
+    assert_eq!(escape(), 4, "after the switch's row");
+}
+
 #[test]
 fn other_windows_controls_have_names() {
     i_slint_backend_testing::init_no_event_loop();
@@ -333,10 +400,20 @@ fn other_windows_controls_have_names() {
     w.set_wallets(vm(vec!["Savings".into()]));
     w.set_devices(vm(vec![DeviceRow {
         name: "Trezor".into(),
+        detail: "Over USB".into(),
         on: true,
     }]));
     open(&w);
-    assert!(all_named(&w, "settings") >= 9);
+    // The four sections and Close, and what each page adds.
+    for (section, own) in [
+        ("Wallet policy", 7),
+        ("Devices", 1),
+        ("Camera", 1),
+        ("Security", 0),
+    ] {
+        control(&w, section).invoke_accessible_default_action();
+        assert!(all_named(&w, section) >= 5 + own, "{section}");
+    }
 
     let w = SignerApprovals::new().unwrap();
     w.set_rows(vm(vec![ApprovalRow {

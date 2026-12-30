@@ -559,10 +559,17 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Graphite, Titanium, Signal Orange, Paper), ✕/✓ buttons, hold-to-sign,
   keyboard drawer. Hidden until a request (or a new security phrase),
   then brought to the front (on Linux with Wayland by a token the app gets
-  from the desktop, `ARCHITECTURE.md` §4, where the desktop gives them). ≡ menu: theme, Settings… (what the OS
-  enforces, each open wallet's policy, camera, devices), Approvals…. Packaged as
+  from the desktop, `ARCHITECTURE.md` §4, where the desktop gives them). ≡ menu: theme, Settings…, Approvals…. Packaged as
   `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon). Beside it
   `Gallium Bluetooth.app` (own icon; not in the Dock, with its window or without).
+- **The signer's Settings** (`SignerSettings`): laid out like the app's (both
+  are made of `gui/ui/sections.slint`), always dark: four sections in a
+  sidebar, each a page of cards. Wallet policy: the open wallet to set, whether
+  its compartments are kept apart, and its limits (per transaction, per 24
+  hours, fee rate, fee), kept on Save policy. Devices: the switches (see
+  "Devices on or off"). Camera: which one to use. Security: the self-check
+  (each line enforced, partly, not enforced or not used) and, on macOS, who
+  may be listening. All but the policy applies at once. Escape closes it.
 - **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
   sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging and no core dumps. It writes only to its own folders and,
   on macOS, to key files in a drive's `Gallium Keys` folder, on Linux (where

@@ -1,7 +1,10 @@
 // Gallium Signer: a virtual hardware wallet. The device body, screen and
 // buttons are drawn entirely from a `Skin`, so new skins are data only.
-import { ScrollView, ListView, LineEdit, TextEdit, ComboBox, CheckBox, Button, Palette } from "std-widgets.slint";
+import { ScrollView, ListView, LineEdit, TextEdit, ComboBox, Button, Palette, Switch } from "std-widgets.slint";
 import { Skin } from "skin.slint";
+import { Theme } from "../../gui/ui/theme.slint";
+import { Muted } from "../../gui/ui/widgets.slint";
+import { Card, CardTitle, NavItem, PageTitle, SettingRow, Sidebar } from "../../gui/ui/sections.slint";
 import "../../gui/ui/fonts/DejaVuSansMono.ttf";
 import "../../gui/ui/fonts/DejaVuSansMono-Bold.ttf";
 
@@ -1716,6 +1719,7 @@ export component SignerWindow inherits Window {
 
 export struct DeviceRow {
     name: string,
+    detail: string,
     on: bool,
 }
 
@@ -1750,42 +1754,32 @@ component Note inherits Text {
     wrap: word-wrap;
 }
 
-// A limit: a label, a field, its unit.
-component Limit inherits HorizontalLayout {
-    in property <string> label;
+// A limit of a wallet's policy.
+component LimitRow inherits SettingRow {
     in property <string> unit;
     in-out property <string> value <=> field.text;
-    spacing: 8px;
-    Text {
-        text: root.label;
-        color: #d0d0d0;
-        font-size: 12px;
-        vertical-alignment: center;
-        width: 150px;
-    }
+    description: "In " + root.unit + ".";
     field := LineEdit {
-        accessible-label: root.label + ", in " + root.unit;
-        horizontal-stretch: 1;
+        accessible-label: root.title + ", in " + root.unit;
+        width: 160px;
         input-type: decimal;
         placeholder-text: "no limit";
     }
-    Text {
-        text: root.unit;
-        color: #9a9a9a;
-        font-size: 12px;
-        vertical-alignment: center;
-        width: 44px;
-    }
 }
 
-// The signer's settings: what the OS enforces and each open wallet's
-// policy. Typed here, on the signer; the main app has no part.
+// The signer's settings, made like the app's: each open wallet's policy,
+// devices, the camera, and what the OS enforces. Set here, on the signer;
+// of these the main app can only ask for the devices' switches.
 export component SignerSettings inherits Window {
     icon: @image-url("../../../assets/signer-icon-window.png");
     title: "Gallium Signer settings";
     background: #1c1d20;
-    preferred-width: 520px;
-    preferred-height: 720px;
+    preferred-width: 860px;
+    preferred-height: 620px;
+    min-width: 720px;
+    min-height: 440px;
+    // 0 wallet policy, 1 devices, 2 camera, 3 security
+    in-out property <int> page: 0;
     in property <[CheckRow]> checks;
     // The programs that may get what is typed, one per line ("": the
     // system does not tell).
@@ -1812,178 +1806,260 @@ export component SignerSettings inherits Window {
     callback pick-wallet(int);
     callback save-policy();
     callback dismiss();
+    // A policy is shown, to be saved.
+    property <bool> policy: root.page == 0 && root.wallets.length > 0;
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
-    ScrollView {
+    // Escape closes from anywhere in the window.
+    forward-focus: scope;
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
         VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
-            alignment: start;
-            Heading {
-                text: "Self-check";
-            }
-            Note {
-                text: "What the operating system enforces for this signer, tested now, and which of its locks are on.";
-            }
-            for c in root.checks: HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    accessible-label: c.state == 0 ? "Enforced:" : c.state == 1 ? "Partly enforced:" : c.state == 2 ? "Not enforced:" : "Not used:";
-                    text: c.state == 0 ? "✓" : c.state == 1 ? "!" : c.state == 2 ? "✕" : "–";
-                    font-family: Mono.family;
-                    color: c.state == 0 ? #5fd38d : c.state == 1 ? #f0b44c : c.state == 2 ? #ff6b6b : #9a9ba1;
-                    font-size: 14px;
-                    font-weight: 700;
-                    width: 16px;
-                }
-                VerticalLayout {
-                    Text {
-                        text: c.name;
-                        color: #e8e8e8;
-                        font-size: 12px;
-                        font-weight: 700;
+            HorizontalLayout {
+                vertical-stretch: 1;
+                Sidebar {
+                    NavItem {
+                        text: "Wallet policy";
+                        // A list with ticks.
+                        icon: "M4 6 L6 8 L9 4 M4 17 L6 19 L9 15 M12 6 L20 6 M12 17 L20 17";
+                        active: root.page == 0;
+                        clicked => { root.page = 0; }
                     }
-                    Note {
-                        text: c.detail;
+                    NavItem {
+                        text: "Devices";
+                        // A hardware wallet: a small device with a screen.
+                        icon: "M7 3 L17 3 L17 21 L7 21 Z M9.5 6 L14.5 6 L14.5 11 L9.5 11 Z M12 16 L12 17";
+                        active: root.page == 1;
+                        clicked => { root.page = 1; }
                     }
-                }
-            }
-            Rectangle {
-                height: 1px;
-                background: #3a3b40;
-            }
-            if root.listeners != "": VerticalLayout {
-                spacing: 10px;
-                Heading {
-                    text: "Who may be listening";
-                }
-                Note {
-                    text: "These programs may be monitoring your keyboard or mouse: they asked macOS for input meant for other programs. Many do it for good reasons, such as shortcuts.";
-                }
-                Text {
-                    text: root.listeners;
-                    color: #e8e8e8;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
-                Note {
-                    text: "While you type a password, seed words or a PIN on the signer, macOS keeps the keys from programs that listen this way.";
-                }
-                Note {
-                    text: "The list is not complete: macOS does not tell which programs see your screen or use its accessibility features. See System Settings → Privacy & Security: Accessibility, Input Monitoring, and Screen & System Audio Recording.";
+                    NavItem {
+                        text: "Camera";
+                        icon: "M3 7 L8 7 L10 4 L14 4 L16 7 L21 7 L21 19 L3 19 Z M12 9 A4 4 0 1 1 11.99 9 Z";
+                        active: root.page == 2;
+                        clicked => { root.page = 2; }
+                    }
+                    NavItem {
+                        text: "Security";
+                        // A shield.
+                        icon: "M12 3 L19 6 L19 11 C19 16 16 19 12 21 C8 19 5 16 5 11 L5 6 Z";
+                        active: root.page == 3;
+                        clicked => { root.page = 3; }
+                    }
                 }
                 Rectangle {
-                    height: 1px;
-                    background: #3a3b40;
+                    width: 1px;
+                    background: Theme.line;
+                }
+
+                // The section's page.
+                ScrollView {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding: Theme.s6;
+                        padding-top: Theme.s4;
+                        spacing: Theme.s2;
+                        alignment: start;
+
+                        if root.page == 0: VerticalLayout {
+                            spacing: Theme.s2;
+                            PageTitle { text: "Wallet policy"; }
+                            Muted {
+                                text: "Gallium Signer refuses to sign what breaks these rules. They are kept in the wallet file and can be changed only here, not in Gallium.";
+                            }
+                            Rectangle { height: Theme.s2; }
+                            Card {
+                                if root.wallets.length == 0: SettingRow {
+                                    first: true;
+                                    title: "No wallet is open";
+                                    description: "Open one in Gallium to set its limits.";
+                                }
+                                if root.wallets.length > 0: SettingRow {
+                                    first: true;
+                                    title: "Wallet";
+                                    description: "Each open wallet has rules of its own.";
+                                    ComboBox {
+                                        accessible-label: "Wallet";
+                                        width: 220px;
+                                        model: root.wallets;
+                                        current-index <=> root.wallet-index;
+                                        selected => { root.pick-wallet(self.current-index); }
+                                    }
+                                }
+                            }
+                            if root.policy: Rectangle { height: Theme.s3; }
+                            if root.policy: CardTitle { text: "Compartments"; }
+                            if root.policy: Card {
+                                SettingRow {
+                                    first: true;
+                                    title: "Keep compartments apart";
+                                    description: "Never spend coins of two compartments together.";
+                                    Switch {
+                                        accessible-label: "Keep compartments apart";
+                                        checked <=> root.no-mixing;
+                                    }
+                                }
+                            }
+                            if root.policy: Rectangle { height: Theme.s3; }
+                            if root.policy: CardTitle { text: "Limits"; }
+                            if root.policy: Card {
+                                LimitRow {
+                                    first: true;
+                                    title: "Most per transaction";
+                                    unit: "BTC";
+                                    value <=> root.max-send;
+                                }
+                                LimitRow {
+                                    title: "Most per 24 hours";
+                                    unit: "BTC";
+                                    value <=> root.max-daily;
+                                }
+                                LimitRow {
+                                    title: "Highest fee rate";
+                                    unit: "sat/vB";
+                                    value <=> root.max-fee-rate;
+                                }
+                                LimitRow {
+                                    title: "Highest fee";
+                                    unit: "% of the amount sent";
+                                    value <=> root.max-fee-percent;
+                                }
+                            }
+                            if root.policy: Muted {
+                                text: "Empty or 0: no limit. What this signer approved: ≡ → Approvals….";
+                            }
+                        }
+
+                        if root.page == 1: VerticalLayout {
+                            spacing: Theme.s2;
+                            PageTitle { text: "Devices"; }
+                            Muted {
+                                text: "What is off is never started: a hardware wallet's driver does not run, the camera is never opened. Its code stays in this program but cannot be reached, so there is less to attack: turn off what you do not use. Wallets that need it cannot sign or show addresses until it is on again.";
+                            }
+                            Rectangle { height: Theme.s2; }
+                            CardTitle { text: "On or off"; }
+                            Card {
+                                for d[i] in root.devices: SettingRow {
+                                    first: i == 0;
+                                    dim: !d.on;
+                                    title: d.name;
+                                    description: d.detail;
+                                    Switch {
+                                        accessible-label: d.name;
+                                        checked: d.on;
+                                        toggled => {
+                                            root.device-on(i, self.checked);
+                                            // The rows are made anew.
+                                            scope.focus();
+                                        }
+                                    }
+                                }
+                            }
+                            Muted {
+                                text: "Changes apply at once.";
+                            }
+                        }
+
+                        if root.page == 2: VerticalLayout {
+                            spacing: Theme.s2;
+                            PageTitle { text: "Camera"; }
+                            Muted {
+                                text: "Reads QR codes from air-gapped devices (Passport, Keycard Shell)." + (Platform.os == OperatingSystemType.macos ? " An iPhone near this Mac can be the camera (Continuity Camera)." : "");
+                            }
+                            Rectangle { height: Theme.s2; }
+                            Card {
+                                SettingRow {
+                                    first: true;
+                                    dim: !root.camera-on;
+                                    title: "Camera to use";
+                                    description: root.camera-note;
+                                    ComboBox {
+                                        accessible-label: "Camera to use";
+                                        width: 220px;
+                                        enabled: root.camera-on;
+                                        model: root.cameras;
+                                        current-index <=> root.camera-index;
+                                        selected => { root.pick-camera(self.current-index); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.page == 3: VerticalLayout {
+                            spacing: Theme.s2;
+                            PageTitle { text: "Security"; }
+                            CardTitle { text: "Self-check"; }
+                            Muted {
+                                text: "What the operating system enforces for this signer, tested now, and which of its locks are on.";
+                            }
+                            Card {
+                                for c[i] in root.checks: SettingRow {
+                                    first: i == 0;
+                                    title: c.name;
+                                    description: c.detail;
+                                    Text {
+                                        text: c.state == 0 ? "Enforced" : c.state == 1 ? "Partly" : c.state == 2 ? "Not enforced" : "Not used";
+                                        color: c.state == 0 ? Theme.positive : c.state == 1 ? Theme.warning : c.state == 2 ? Theme.negative : Theme.muted;
+                                        font-weight: 600;
+                                    }
+                                }
+                            }
+                            if root.listeners != "": Rectangle { height: Theme.s3; }
+                            if root.listeners != "": CardTitle { text: "Who may be listening"; }
+                            if root.listeners != "": Card {
+                                SettingRow {
+                                    first: true;
+                                    title: "These programs may be monitoring your keyboard or mouse";
+                                    description: root.listeners;
+                                }
+                                SettingRow {
+                                    title: "What you type here is kept from them";
+                                    description: "While you type a password, seed words or a PIN on the signer, macOS keeps the keys from programs that listen this way.";
+                                }
+                                SettingRow {
+                                    title: "The list is not complete";
+                                    description: "These asked macOS for input meant for other programs; many do it for good reasons, such as shortcuts. macOS does not tell which programs see your screen or use its accessibility features. See System Settings → Privacy & Security: Accessibility, Input Monitoring, and Screen & System Audio Recording.";
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Heading {
-                text: "Camera";
-            }
-            Note {
-                text: "Reads QR codes from air-gapped devices (Passport, Keycard Shell)." + (Platform.os == OperatingSystemType.macos ? " An iPhone near this Mac can be the camera (Continuity Camera)." : "");
-            }
-            ComboBox {
-                accessible-label: "Camera";
-                enabled: root.camera-on;
-                model: root.cameras;
-                current-index <=> root.camera-index;
-                selected => { root.pick-camera(self.current-index); }
-            }
-            if root.camera-note != "": Note {
-                text: root.camera-note;
-            }
+
+            // Footer.
             Rectangle {
                 height: 1px;
-                background: #3a3b40;
-            }
-            Heading {
-                text: "Devices";
-            }
-            Note {
-                text: "What is off is never started: a hardware wallet's driver does not run, the camera is never opened. Its code stays in this program but cannot be reached, so there is less to attack: turn off what you do not use. Wallets that need it cannot sign or show addresses until it is on again.";
-            }
-            for d[i] in root.devices: CheckBox {
-                text: d.name;
-                checked: d.on;
-                toggled => { root.device-on(i, self.checked); }
-            }
-            if root.devices-note != "": Note {
-                text: root.devices-note;
-            }
-            Rectangle {
-                height: 1px;
-                background: #3a3b40;
-            }
-            Heading {
-                text: "Wallet policy";
-            }
-            if root.wallets.length == 0: Note {
-                text: "Open a wallet in Gallium to set its limits. They are kept in the wallet file, read only by this signer.";
-            }
-            if root.wallets.length > 0: VerticalLayout {
-                spacing: 8px;
-                ComboBox {
-                    accessible-label: "Wallet";
-                    model: root.wallets;
-                    current-index <=> root.wallet-index;
-                    selected => { root.pick-wallet(self.current-index); }
-                }
-                Note {
-                    text: "The signer refuses to sign what breaks these rules. Empty or 0: no limit.";
-                }
-                CheckBox {
-                    text: "Keep compartments apart (never spend coins of two together)";
-                    checked <=> root.no-mixing;
-                }
-                Limit {
-                    label: "Most per transaction";
-                    unit: "BTC";
-                    value <=> root.max-send;
-                }
-                Limit {
-                    label: "Most per 24 hours";
-                    unit: "BTC";
-                    value <=> root.max-daily;
-                }
-                Limit {
-                    label: "Highest fee rate";
-                    unit: "sat/vB";
-                    value <=> root.max-fee-rate;
-                }
-                Limit {
-                    label: "Highest fee";
-                    unit: "%";
-                    value <=> root.max-fee-percent;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        accessible-live-region: polite;
-                        text: root.status;
-                        color: root.status-bad ? #ff6b6b : #9a9a9a;
-                        font-size: 11px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    Button {
-                        text: "Save policy";
-                        primary: true;
-                        clicked => { root.save-policy(); }
-                    }
-                }
-                Note {
-                    text: "What this signer approved: ≡ → Approvals…";
-                }
+                background: Theme.line;
             }
             HorizontalLayout {
-                alignment: end;
-                Chip {
+                padding: Theme.s3;
+                padding-left: Theme.s4;
+                spacing: Theme.s2;
+                Text {
+                    property <bool> bad: root.page == 0 ? root.status-bad : true;
+                    accessible-live-region: polite;
+                    text: root.page == 0 ? root.status : root.page == 1 ? root.devices-note : "";
+                    color: self.bad ? Theme.negative : Theme.muted;
+                    font-size: self.bad ? Theme.font : Theme.font-small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button {
                     text: "Close";
-                    ink: #e8e8e8;
                     clicked => { root.dismiss(); }
+                }
+                if root.policy: Button {
+                    text: "Save policy";
+                    primary: true;
+                    clicked => { root.save-policy(); }
                 }
             }
         }

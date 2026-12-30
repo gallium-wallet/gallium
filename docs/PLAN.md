@@ -151,14 +151,23 @@ itself in first; on Windows none has a sandbox.
 Steps, each working by itself:
 
 2. The app's wall on macOS is built (`ARCHITECTURE.md` §3).
-3. The app's wall on Windows: dropped (2026-12-30), to keep Gallium simpler.
-   It was built on the branch `windows-app-wall`, not merged: an
-   AppContainer needs a second helper program for drives and for this
-   computer's addresses. In the author's try of it the app reached their
-   own server, but not the public ones they tried, nor any over Tor (cause
-   not found).
+3. The app's wall on Windows: tried and dropped (2026-12-30). It was built
+   on the branch `windows-app-wall`, not merged.
+   - Why: other programs on Windows have both the internet and the user's
+     files anyway. The wall would hold back Gallium's own app only, so it
+     helps only if someone takes over that app through its connection, and
+     it costs a second helper program. Not worth it: Gallium stays simpler.
+   - What an AppContainer took from the app, tried on the author's Windows
+     11 PC: files on USB sticks (also with the capability
+     `removableStorage`), connections to this computer, so Tor, and
+     notifications. The first two need a helper program outside it, the
+     last the launcher.
+   - What worked: the wallets, the home folder and starting programs were
+     refused to the app; settings, the clipboard, servers in the home
+     network, and files and connections the helper handed over.
+   - The author's try of Gallium itself in it: `TESTS.md` §6.
 4. The signer and `gallium-bluetooth` in AppContainers on Windows: dropped
-   with it.
+   with it, not tried.
 5. Namespaces on Linux (needs only step 1): the launcher starts each
    program in a user, mount, process and IPC namespace of its own, without
    root, and all but the app in a network namespace too. A program sees

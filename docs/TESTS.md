@@ -187,3 +187,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-27 | 5fd3775, package 1.0.12-3 | A multisig setup file (2 of 2) imported; the same file imported again with the number of signatures changed to 1 | works; the two vaults have different addresses |
 | 2026-12-27 | a458d40, package 1.0.12-5 | A multisig of Trezor and Tangem imported from its setup file, each key's device chosen | works; Tangem not offered for the first key |
 | 2026-12-30 | 1fb8e3f | macOS: the signer's Settings with their new sections | all good |
+| 2026-12-30 | 843191a (branch `windows-app-wall`, not merged) | Windows 11: the app in an AppContainer with `gallium-helper` | windows normal, the signer stays in the background; files saved to and read from a drive; the author's local server connects, `electrum.blockstream.info` and a bitaroo server do not, one connection took several minutes, none over Tor; Settings say the app is kept from the files |

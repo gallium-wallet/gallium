@@ -30,7 +30,7 @@ None of them leaves Gallium below such a wallet:
   and the means to ask for a password with a screen of its own. The
   policy and approval log it can rewrite or roll back are protections a
   typical wallet does not have.
-- **S2–S4** are gaps in the signer's sandbox (`crates/harden`); a
+- **S2–S4** and **S23** are gaps in the signer's sandbox (`crates/harden`); a
   typical wallet keeps its keys with no sandbox at all.
 - **S21** (Windows, in part some Linux) leaves the Bluetooth program
   without a full sandbox; a
@@ -220,6 +220,32 @@ not a risk beyond that of a typical wallet.
 - **Impact**: a compromised signer can ask user services to act for it,
   for example `org.freedesktop.systemd1` to start a program outside the
   filter, or receive an open internet socket from another process.
+
+### S23 — macOS: the signer can have a system service use the internet for it (high)
+
+- **In short**: The signer cannot open an internet connection itself, but
+  macOS has a service that downloads and uploads for programs. If someone
+  took over the signer, they could use it to send out your keys.
+- **Where**:
+  - macOS: **not protected**
+  - Windows: **not protected** (nothing keeps the signer off the internet
+    there, see S3)
+  - Linux: **protected** (against this; what the signer can ask of the
+    desktop there is S4)
+- **Source**: `crates/harden/src/macos.rs` (`SIGNER_PROFILE`: `(allow
+  default)`, so every Mach service but RunningBoard can be asked;
+  `deny network*` is about the signer's own sockets).
+- **Issue**: with this profile on, a test program was refused a connection
+  and a name lookup, but got a web page through a background `NSURLSession`,
+  which `nsurlsessiond` fetches outside the sandbox (macOS 27.3.1,
+  2026-12-30). It could change the preferences of other programs too,
+  through `cfprefsd`. Which other services act for the signer has not been
+  looked at. The app and `gallium-bluetooth` may only ask the services
+  their profiles list; this one is not among them.
+- **Impact**: code running in the signer has the internet in both
+  directions, defeating "no network": the keys of open wallets and typed
+  passwords can leave the computer. Gallium's own code never uses the
+  service.
 
 ### S19 — Programs with screen reader access can read seed words off the signer (medium)
 

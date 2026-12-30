@@ -172,7 +172,7 @@
         "kind": "signer",
         "has": ["Your keys and passwords", "Hardware wallets"],
         "not": ["Internet", "Starting other programs"],
-        "attacked": "The keys of unlocked wallets are in its memory, but it has no internet connection of its own to send them out. macOS and Linux enforce that, Windows not yet; the gaps still open are listed under Security.",
+        "attacked": "The keys of unlocked wallets are in its memory, but it has no internet connection of its own to send them out. macOS and Linux refuse it one, Windows not yet; the gaps still open are listed under Security.",
         "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"
       },
       {
@@ -327,7 +327,7 @@
 
   "hardening": [
     { "title": "The signer cannot reach the internet", "text": "Your keys are in a program the system itself keeps offline.",
-      "macOS": {"state": "yes", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"},
+      "macOS": {"state": "no", "note": "It cannot connect itself, but it could ask macOS to do it", "source": "SECURITY.md#S23 — macOS: the signer can have a system service use the internet for it (high)"},
       "Linux": {"state": "yes", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"},
       "Windows": {"state": "no", "note": "It has no network code, but Windows would not stop it", "source": "SECURITY.md#S3 — Windows: the signer's sandbox is not enforced (high)"} },
     { "title": "The signer cannot start other programs", "text": "So it cannot get another program to go online for it.",

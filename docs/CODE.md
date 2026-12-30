@@ -33,6 +33,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: Each `Raw::read` submits a transfer, and when the time is up cancels it (`transfer_blocking` in `nusb` 0.2.9). If a packet comes in just then, the transfer ends as cancelled with the packet in it; `read` returns "nothing came" for every cancelled transfer and drops it, and the message is never complete. Through a virtual machine's USB forwarding each cancel takes a longer way. The BitBox02 is read through the kernel's HID driver, which cancels nothing.
 - **Defensive Improvement**: Leave the transfer pending when the time is up and take it up again at the next read (`submit` once, then `wait_next_complete`, which does not cancel). It is then cancelled only when the connection is closed.
 
+### C27 — Holding ✓ to sign takes longer where drawing is slow
+- **Source**: `crates/signer/ui/signer.slint` (the `Timer` that moves `hold`).
+- **Found by**: the author, in a virtual machine with macOS (2026-12-30).
+- **Finding**: The hold is meant to take 1.2 seconds, but time is not measured: each tick of a 16 ms timer adds 0.016 / 1.2. Where ticks come later than that, the hold takes as much longer. In the virtual machine, which has no OpenGL graphics card (`Apple Software Renderer`), a processor core was fully busy drawing and the hold took about ten seconds. It never gets shorter than meant.
+- **Defensive Improvement**: Add the time passed since the last tick (`animation-tick()`), with an upper limit per tick, so that a single long stall cannot finish a hold whose release is still waiting to be handled.
+
 ## Building Transactions
 
 ## Secrets in Memory

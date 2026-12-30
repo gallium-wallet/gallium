@@ -157,6 +157,7 @@ const APP_PROFILE: &str = r##"
 (allow file-read*
   (subpath "/Library/ColorSync/Profiles")
   (subpath "/Library/Fonts")
+  (subpath "/Library/Input Methods")
   (subpath "/Library/Keyboard Layouts")
   (literal "/Library/Preferences/.GlobalPreferences.plist")
   (literal "/Library/Preferences/com.apple.HIToolbox.plist")
@@ -164,6 +165,7 @@ const APP_PROFILE: &str = r##"
   (subpath "@HOME@/Library/ColorSync")
   (subpath "@HOME@/Library/Fonts")
   (subpath "@HOME@/Library/KeyBindings")
+  (subpath "@HOME@/Library/Input Methods")
   (subpath "@HOME@/Library/Keyboard Layouts")
   (subpath "@OWN@"))
 (allow file-read* file-write* (subpath "@CACHE@/@ID@"))

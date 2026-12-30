@@ -3098,10 +3098,10 @@ private keys.",
         error: Option<&str>,
         then: impl FnOnce(&mut Device, u64, Zeroizing<String>) + 'static,
     ) {
-        let body = format!("Password for the key file\n{label}\nseed [{fp}]");
+        let body = format!("New password for\nkey file {label}\nseed [{fp}]");
         self.ask_password(
             call,
-            password("KEY FILE", &body, error),
+            password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
                 if pw1.is_empty() {
                     return d.new_key_file_password(
@@ -3112,7 +3112,7 @@ private keys.",
                         then,
                     );
                 }
-                let body = format!("Repeat the password of\nkey file {label}");
+                let body = format!("Repeat the new password for\nkey file {label}");
                 d.ask_password(
                     call,
                     password("REPEAT", &body, None),

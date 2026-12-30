@@ -651,8 +651,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             vec![
                 device::key_file_page(1),
                 Page {
-                    body: "Password for the key file\nSavings\nseed [73c5da0a]".into(),
-                    ..page(5, "KEY FILE")
+                    body: "New password for\nkey file Savings\nseed [73c5da0a]".into(),
+                    ..page(5, "NEW PASSWORD")
                 },
                 Page {
                     body: "Unlock to sign with\nkey file Savings\nseed [73c5da0a] on drive KEYS"

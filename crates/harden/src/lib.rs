@@ -522,7 +522,8 @@ const SYSTEM_FOLDERS: [&str; 17] = [
 const DRIVES: [&str; 3] = ["/media", "/run/media", "/mnt"];
 
 /// The top folders of mounted drives, as the OS lists them: macOS
-/// `/Volumes/*`, Windows' drive letters, Linux's `/media/<user>/*`,
+/// `/Volumes/*` but what the Finder does not show (Recovery, Time Machine's
+/// folders, which no program may look at), Windows' drive letters, Linux's `/media/<user>/*`,
 /// `/run/media/<user>/*`, `/media/*` and `/mnt/*` (but `/media/<user>`,
 /// which only holds the drives). The system's own disk may be among them
 /// (macOS lists it in `/Volumes` too).
@@ -538,6 +539,8 @@ pub fn drives() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "macos") {
         roots = children(std::path::Path::new("/Volumes"));
+        #[cfg(target_os = "macos")]
+        roots.retain(|r| !macos::hidden_volume(r));
     } else if cfg!(windows) {
         for l in b'A'..=b'Z' {
             roots.push(PathBuf::from(format!("{}:\\", l as char)));

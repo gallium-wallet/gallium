@@ -679,7 +679,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   key here the vault can be made too; the last page says that it only
   watches.
 - **Import from a drive** (`gui/src/setupfiles.rs`): "From a file…" beside the pasted
-  descriptor lists the mounted drives (but the system's own disk) and, for
+  descriptor lists the mounted drives (but the system's own disk and, on
+  macOS, volumes the Finder hides) and, for
   the one picked, the setup files at its top, not in folders: `.txt` files
   (at most 64 KB, no links or hidden files) with any of the above in them,
   by name, size (2 of 3) and file. "Import file" takes one, "Look again"

@@ -371,6 +371,24 @@ pub fn deny_attach() -> Result<(), String> {
     }
 }
 
+/// `sys/mount.h`: not to be shown to the user as a volume.
+const MNT_DONTBROWSE: u32 = 0x0010_0000;
+
+/// Whether `path` is on a volume the Finder does not show. Plain folders in
+/// `/Volumes` are too: they are on the system's data volume, which has the
+/// mark. False if macOS does not say.
+pub fn hidden_volume(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `path` ends in NUL and `fs` is writable for one `statfs`.
+    let rc = unsafe { libc::statfs(path.as_ptr(), fs.as_mut_ptr()) };
+    // SAFETY: `statfs` returned 0, so it filled `fs`.
+    rc == 0 && unsafe { fs.assume_init() }.f_flags & MNT_DONTBROWSE != 0
+}
+
 const CS_OPS_STATUS: u32 = 0;
 const CS_VALID: u32 = 0x1;
 const CS_ADHOC: u32 = 0x2;

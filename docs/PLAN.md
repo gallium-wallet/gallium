@@ -186,15 +186,9 @@ Steps, each working by itself:
 
 ## Typing on the signer, on macOS (agreed 2026-12-30)
 
-1. Secure keyboard entry while the signer has a field to type in: most
-   programs that listen to the keyboard then get nothing.
-2. An emergency stop: the signer ends itself when it stays busy for several
-   seconds without work of its own (`CODE.md` C28), instead of taking the
-   Mac with it. Not during password checks, nor where drawing is slow.
-3. In the signer's Settings and in Gallium's own, each checking for itself
-   (addresses in the app's window are worth protecting too), the programs that may be reading the keyboard
-   or mouse now, by name, and how many more whose name macOS does not give.
-   It says that the list is not complete, and never that nobody listens.
+Secure keyboard entry, the emergency stop and the list of programs that may
+be listening, in both Settings, are built (`FEATURES.md`). Left: tried by the
+author on their Mac.
 
 ## A warning on X11 (agreed 2026-12-30)
 

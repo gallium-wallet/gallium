@@ -1145,6 +1145,7 @@ component Device inherits Rectangle {
     property <int> choice: -1;
     // Is a text field on the page, which has the keyboard?
     property <bool> typing: root.current.kind == 5 || root.current.kind == 8;
+    out property <bool> takes-keys: root.typing || root.current.kind == 9 || root.current.kind == 11;
 
     width: 340px;
     height: root.base-height + (root.drawer ? root.drawer-height : 0px);
@@ -1668,6 +1669,11 @@ export component SignerWindow inherits Window {
     out property <length> device-width: device.width;
     out property <length> device-height: device.height;
     out property <length> device-radius: device.border-radius;
+    // Is something secret typed on this page: a password, seed words, a PIN
+    // or random keys?
+    out property <bool> takes-keys: device.takes-keys;
+    callback takes-keys-changed();
+    changed takes-keys => { root.takes-keys-changed(); }
     callback reshaped();
     changed device-height => { root.reshaped(); }
     changed device-radius => { root.reshaped(); }
@@ -1781,6 +1787,9 @@ export component SignerSettings inherits Window {
     preferred-width: 520px;
     preferred-height: 720px;
     in property <[CheckRow]> checks;
+    // The programs that may get what is typed, one per line ("": the
+    // system does not tell).
+    in property <string> listeners;
     in property <[string]> wallets;
     in-out property <int> wallet-index;
     in-out property <bool> no-mixing;
@@ -1843,6 +1852,31 @@ export component SignerSettings inherits Window {
             Rectangle {
                 height: 1px;
                 background: #3a3b40;
+            }
+            if root.listeners != "": VerticalLayout {
+                spacing: 10px;
+                Heading {
+                    text: "Who may be listening";
+                }
+                Note {
+                    text: "These programs may be monitoring your keyboard or mouse: they asked macOS for input meant for other programs. Many do it for good reasons, such as shortcuts.";
+                }
+                Text {
+                    text: root.listeners;
+                    color: #e8e8e8;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Note {
+                    text: "While you type a password, seed words or a PIN on the signer, macOS keeps the keys from programs that listen this way.";
+                }
+                Note {
+                    text: "The list is not complete: macOS does not tell which programs see your screen or use its accessibility features. See System Settings → Privacy & Security: Accessibility, Input Monitoring, and Screen & System Audio Recording.";
+                }
+                Rectangle {
+                    height: 1px;
+                    background: #3a3b40;
+                }
             }
             Heading {
                 text: "Camera";

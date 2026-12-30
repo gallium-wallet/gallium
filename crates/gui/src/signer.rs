@@ -387,6 +387,9 @@ impl SignerLink {
                 Incoming::Msg(Reply::Event {
                     event: Event::Closing,
                 }) => self.end("switched off on the device".into()),
+                Incoming::Msg(Reply::Event {
+                    event: Event::StoppedItself,
+                }) => self.end("it stopped itself: macOS kept it busy without end".into()),
                 // Turned on or off in the signer's Settings: show it in ours.
                 Incoming::Msg(Reply::Event {
                     event: Event::SwitchesChanged,

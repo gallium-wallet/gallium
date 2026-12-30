@@ -230,6 +230,9 @@ export component SettingsDialog inherits Dialog {
     // such lock on this system).
     in property <string> lock;
     in property <string> lock-state;
+    // The programs that may get what is typed, one per line ("": the
+    // system does not tell).
+    in property <string> listeners;
     in-out property <int> servers-at-once: 1;
     in-out property <bool> split-addresses;
     in property <string> message;
@@ -673,6 +676,19 @@ export component SettingsDialog inherits Dialog {
                             if root.lock != "": SettingRow {
                                 title: root.lock;
                                 description: root.lock-state + " With this on, the system keeps this app away from your wallet files and key files. What holds for the signer is in its own Settings.";
+                            }
+                        }
+                        if root.listeners != "": Rectangle { height: Theme.s3; }
+                        if root.listeners != "": CardTitle { text: "Who may be listening"; }
+                        if root.listeners != "": Card {
+                            SettingRow {
+                                first: true;
+                                title: "These programs may be monitoring your keyboard or mouse";
+                                description: root.listeners;
+                            }
+                            SettingRow {
+                                title: "The list is not complete";
+                                description: "These asked macOS for input meant for other programs; many do it for good reasons, such as shortcuts. macOS does not tell which programs see your screen, and with it your addresses and balance, or use its accessibility features. See System Settings → Privacy & Security: Accessibility, Input Monitoring, and Screen & System Audio Recording.";
                             }
                         }
                     }

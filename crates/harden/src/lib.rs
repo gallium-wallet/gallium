@@ -38,11 +38,15 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod input;
 #[cfg(target_os = "linux")]
 mod landlock;
 pub mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "macos", test))]
+mod listen;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
@@ -667,6 +671,85 @@ pub fn end_now() -> ! {
 #[cfg(windows)]
 pub fn end_now() -> ! {
     windows::end_now()
+}
+
+/// A program that gets input meant for others from the system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listener {
+    pub name: String,
+    /// Part of the system itself.
+    pub system: bool,
+    pub keys: bool,
+    pub mouse: bool,
+}
+
+/// See [`listeners`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listeners {
+    pub named: Vec<Listener>,
+    /// Processes more whose name the system does not give.
+    pub nameless: usize,
+}
+
+impl Listeners {
+    /// One line per program, and one for those without a name.
+    pub fn text(&self) -> String {
+        let mut lines: Vec<String> = self
+            .named
+            .iter()
+            .map(|l| {
+                let what = match (l.keys, l.mouse) {
+                    (true, true) => "keyboard and mouse",
+                    (true, false) => "keyboard",
+                    (false, true) => "mouse",
+                    (false, false) => "special keys or gestures",
+                };
+                let system = if l.system { " (part of macOS)" } else { "" };
+                format!("• {}{system}: {what}", l.name)
+            })
+            .collect();
+        match self.nameless {
+            0 => {}
+            n if lines.is_empty() => lines.push(format!("• {n} whose name macOS does not give")),
+            n => lines.push(format!("• and {n} more whose name macOS does not give")),
+        }
+        if lines.is_empty() {
+            lines.push("None found of the kind macOS tells of.".into());
+        }
+        lines.join("\n")
+    }
+}
+
+/// The programs that have asked macOS for the input meant for others (event
+/// taps), switched on now or not. Not all that can listen: macOS does not
+/// tell of those that see the screen, use its accessibility interface or
+/// read the keyboard itself. `None` on other systems.
+pub fn listeners() -> Option<Listeners> {
+    #[cfg(target_os = "macos")]
+    return input::listeners();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Keeps what is typed from the programs [`listeners`] finds, as long as it
+/// is on (macOS; elsewhere nothing happens). It holds for the whole system:
+/// only on while this process has the keyboard. From the main thread.
+pub fn secure_typing(on: bool) {
+    #[cfg(target_os = "macos")]
+    input::secure_typing(on);
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
+/// Calls `stop`, from a thread of its own, once this process floods the
+/// system with messages (macOS; elsewhere never). A system library that is
+/// refused something can ask for it again without end, and take the whole
+/// Mac with it.
+pub fn on_flood(stop: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    input::on_flood(stop);
+    #[cfg(not(target_os = "macos"))]
+    drop(stop);
 }
 
 /// The report as plain text (one line per check), for `--self-check`.

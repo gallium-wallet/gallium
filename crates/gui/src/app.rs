@@ -7800,6 +7800,8 @@ impl App {
             d.set_lock(c.name.into());
             d.set_lock_state(c.detail.into());
         }
+        let listeners = gallium_harden::listeners();
+        d.set_listeners(listeners.map(|l| l.text()).unwrap_or_default().into());
         d.set_servers_at_once(st.servers_at_once.max(1) as i32);
         d.set_split_addresses(st.split_addresses);
         let servers = Rc::new(VecModel::from(

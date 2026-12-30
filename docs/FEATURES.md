@@ -580,6 +580,21 @@ Gallium runs as two processes, and a third that only does Bluetooth
   says whether your home folder and wallets folder were refused to it, and
   `gallium --self-check` (inside `Gallium.app/Contents/Helpers/Gallium.app`)
   prints it.
+- **Secure keyboard entry** (macOS, `secure_typing`): while the signer's
+  window has the keyboard and shows a page for a password, seed words, a
+  PIN or random keys, macOS gives the keys to no program that listens with
+  an event tap. Off again as soon as the page or the window changes. Not in
+  the app, where no password is typed.
+- **Who may be listening** (macOS, `listeners`): the signer's Settings and
+  Gallium's (Privacy and security) each list the programs that asked macOS
+  for keyboard or mouse input meant for others, switched on now or not:
+  their name, which of the two, whether they are part of macOS, and how
+  many have no name macOS gives. Both say that the list is not complete:
+  macOS does not tell which programs see the screen or use its
+  accessibility features. Read when the Settings open.
+- **Emergency stop** (macOS, `on_flood`): after three seconds in a row with
+  more than 10 000 messages to the system a second the signer ends itself,
+  and Gallium says "it stopped itself: macOS kept it busy without end".
 - **What the self-check tries** (`crates/harden/src/lib.rs`,
   `self_check`), on macOS and Linux: it opens a socket on 127.0.0.1 (nothing is
   sent), starts `true`, a program that does nothing, and on Linux opens a

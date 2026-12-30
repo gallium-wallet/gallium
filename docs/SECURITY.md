@@ -297,7 +297,8 @@ not a risk beyond that of a typical wallet.
   button for that.
 - **Where**:
   - macOS: **partly** (only programs you allowed under Privacy &
-    Security)
+    Security; what you type on the signer's password, seed word and PIN
+    pages is kept from those that listen to the keyboard)
   - Linux with Wayland: **protected**
   - Linux with X11: **not protected**
   - Windows: **not protected**

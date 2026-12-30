@@ -104,6 +104,8 @@ fn fill(w: &SignerSettings) {
         })
         .collect();
     w.set_checks(ModelRc::new(VecModel::from(checks)));
+    let listeners = gallium_harden::listeners();
+    w.set_listeners(listeners.map(|l| l.text()).unwrap_or_default().into());
     fill_cameras(w);
     fill_devices(w, "");
     let mut records = Vec::new();

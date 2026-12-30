@@ -43,6 +43,7 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Source**: `crates/harden/src/macos.rs` (`no_autofill`, `SIGNER_SERVICES`).
 - **Found by**: Claude, after a test build without the setting froze the author's Mac (2026-12-30).
 - **Finding**: While a text field has the focus (seen on the password page and on the seed word page, which is not a password field) AppKit opens its AutoFill helper (`com.apple.SafariPlatformSupport.Helper`). The signer's sandbox refuses it, and AppKit then tries again without end (measured: thousands of times a second), moving the keyboard focus each time, until the Mac stops responding. `NSAutoFillHeuristicsEnabled`, set for the signer's process only, keeps AppKit from asking (tried on macOS 27.3.1). Apple does not document it: a macOS version that ignores it would bring the flood back, and another refused service could be asked for the same way.
+- **What limits it**: `on_flood` (`crates/harden/src/input.rs`): the signer ends itself after three seconds in a row of more than 10 000 messages to the system a second, and Gallium says so. The Mac is safe, but the signer could not be used.
 - **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on a page of the signer with a text field with each new macOS version, before a release.
 
 ## Building Transactions

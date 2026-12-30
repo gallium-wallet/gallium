@@ -21,6 +21,29 @@ fn quit() {
     let _ = slint::quit_event_loop();
 }
 
+/// Other programs do not get what is typed on a page that takes keys, as
+/// long as the signer's window has the keyboard.
+#[cfg(target_os = "macos")]
+fn secure_typing(ui: &SignerWindow) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let focused = std::rc::Rc::new(std::cell::Cell::new(false));
+    let set = {
+        let (weak, focused) = (ui.as_weak(), focused.clone());
+        move || {
+            let typing = weak.upgrade().is_some_and(|ui| ui.get_takes_keys());
+            gallium_harden::secure_typing(typing && focused.get());
+        }
+    };
+    ui.on_takes_keys_changed(set.clone());
+    ui.window().on_winit_window_event(move |_, e| {
+        if let WindowEvent::Focused(on) = e {
+            focused.set(*on);
+            set();
+        }
+        EventResult::Propagate
+    });
+}
+
 /// The signer cannot show its window: says why, and ends.
 fn stop<T>(why: &slint::PlatformError) -> T {
     gallium_harden::fail(
@@ -91,6 +114,23 @@ pub fn run() {
         &phrase,
         new_phrase,
     ));
+
+    gallium_harden::on_flood({
+        let ob = outbox.clone();
+        move || {
+            if let Some(out) = ob.get() {
+                out.send(Reply::Event {
+                    event: Event::StoppedItself,
+                });
+            }
+            let _ = slint::invoke_from_event_loop(quit);
+            // Time to write what is unsaved, if the event loop still runs.
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            gallium_harden::end_now()
+        }
+    });
+    #[cfg(target_os = "macos")]
+    secure_typing(&ui);
 
     // Switching the device off: tell the app, then quit.
     let closing = {

@@ -152,17 +152,35 @@ itself in first; on Windows the launcher makes its AppContainer.
 Steps, each working by itself:
 
 2. The app's wall on macOS is built (`ARCHITECTURE.md` §3).
-3. The app's wall on Windows, an AppContainer: settings, files on drives,
-   and what runs on this computer (Tor, the user's own server), which an
-   AppContainer cannot reach by itself: the launcher connects to it and
-   hands the app the open connection (tried on Windows, with Tor Browser).
-   - 127.0.0.1:9050 and :9150 (Tor) without asking. Any other address on
-     this computer only after ✓ on the signer, once: asked when a server or
-     proxy there is added, or first used if it was set before. The answer is
-     kept in the signer's folder, out of the app's reach.
-   - The internet and the home network by two capabilities, `internetClient`
-     and `privateNetworkClientServer` (tried on Windows: without the second a
-     server in the same network is blocked when Windows has it as private).
+3. The app's wall on Windows (design agreed 2026-12-30, each part tried on
+   the author's PC but the ✓ on the signer):
+   - The app in an AppContainer with the capabilities `internetClient` and
+     `privateNetworkClientServer` (without the second a server in the same
+     network is blocked when Windows has it as private). It keeps its
+     settings, which the launcher opens to it, and nothing else of the
+     user's.
+   - A new small program, the helper, on Windows only, listens to the app
+     for what an AppContainer cannot do, so that the launcher need not. Its
+     wall is a restricted token at low integrity: the wallets, the home
+     folder, starting programs and other programs' memory are closed to it.
+     It takes four requests, fuzzed:
+     - list the files Gallium knows (`.psbt`, `.txn`, `.tx`, `.txt`,
+       `.json`) at the top of drives other than `C:`;
+     - open one of them for reading, by its number in the list;
+     - save a new file, its name checked, never over one that is there;
+     - connect to an address on this computer. 127.0.0.1:9050 and :9150
+       (Tor) without asking; any other only after ✓ on the signer, once:
+       asked when a server or proxy there is added, or first used if it was
+       set before. The answers are kept in the signer's folder, out of the
+       app's reach; the launcher tells them to the helper.
+   - The helper hands the app the open file or connection itself, so what is
+     in them does not pass through it.
+   - Notifications: Windows takes them from neither of the two, so the
+     launcher shows them. It still takes only single letters, one for each
+     kind of news, and has the texts itself; it tells the app of a click, and
+     limits how often they come. On Windows they have no amounts and no
+     counts.
+   - Settings and the self-check say what holds.
 4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
    with the author's devices (USB, Bluetooth, camera, card reader). If one
    cannot work there, step 3 stands without it.

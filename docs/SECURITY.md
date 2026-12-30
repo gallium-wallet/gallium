@@ -37,8 +37,6 @@ None of them leaves Gallium below such a wallet:
   typical wallet does its Bluetooth in the program that has the keys.
 - **S9**: on Windows, Gallium's files get the permissions any file
   written in that folder gets.
-- **S15** lets a compromised app stop the signer; nothing is signed or
-  revealed by it.
 - **S19** shows secrets on the signer's screen to programs that may use
   the system's accessibility interface, as any window does whose toolkit
   supports it and that does not hold them back.
@@ -353,23 +351,6 @@ not a risk beyond that of a typical wallet.
 - **Issue**: on Windows, wallet files, key files and pairing files
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
-
-## Requests from the app
-
-### S15 — A save from the app can crash the signer (low)
-
-- **In short**: A taken-over app could make the signer stop. It starts
-  again by itself.
-- **Source**: `crates/signer/src/wallets.rs` (`OpenWallet::update`: a key
-  the signer does not know is named in the refusal by
-  `&xpub[..xpub.len().min(12)]` and `&pubkey[..pubkey.len().min(12)]`,
-  byte slices of strings from the app's `WalletData`).
-- **Issue**: a slice ending inside a multi-byte character panics; an
-  account's `xpub` or an imported key's `pubkey` with one across byte 12
-  makes `update` panic instead of refusing the save.
-- **Impact**: a compromised app can end the signer process at will; it
-  is started again for the next call. Nothing is signed or revealed by
-  it.
 
 ## Limits of the design
 

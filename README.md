@@ -36,7 +36,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 - **Reproducible builds**: Computers with the same kind of processor build one commit to the same bytes, so anyone can check a build against the published source: with `make verify-release` against the known checksums of a release, or with `make verify` against a build of your own.
 - **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
 
-Known security issues: 11 open (5 high, 4 medium, 2 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
+Known security issues: 10 open (5 high, 4 medium, 1 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
 
 ## Hardware wallets
 

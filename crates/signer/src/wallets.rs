@@ -199,15 +199,14 @@ impl OpenWallet {
             .iter()
             .find(|k| !self.allowed.contains(k) && !self.in_vault(k))
         {
+            // The app's text: cut by characters, as bytes could split one.
+            let short = |s: &str| s.chars().take(12).collect::<String>();
             let what = match k {
-                KeyId::Account { xpub, .. } => format!("account {}…", &xpub[..xpub.len().min(12)]),
-                KeyId::Imported { pubkey } => format!("key {}…", &pubkey[..pubkey.len().min(12)]),
+                KeyId::Account { xpub, .. } => format!("account {}…", short(xpub)),
+                KeyId::Imported { pubkey } => format!("key {}…", short(pubkey)),
                 KeyId::Address { address } => format!("address {address}"),
                 KeyId::Multisig { .. } => "multisig".to_string(),
-                KeyId::ElectrumOld { mpk } => format!(
-                    "old Electrum seed {}…",
-                    mpk.chars().take(12).collect::<String>()
-                ),
+                KeyId::ElectrumOld { mpk } => format!("old Electrum seed {}…", short(mpk)),
             };
             return Err(format!("the signer does not know {what}: not saved"));
         }
@@ -1859,6 +1858,17 @@ mod tests {
         let mut d = good.clone();
         d.keychains.push(other.public().keychains[0].clone());
         assert!(w.update(d).is_err());
+        // Nor one whose text cannot be cut after 12 bytes: refused, by name.
+        let odd = format!("{}é{}", "x".repeat(11), "x".repeat(20));
+        let mut d = good.clone();
+        d.keychains.push(other.public().keychains[0].clone());
+        d.keychains.last_mut().unwrap().xpub = Some(odd.clone());
+        let e = w.update(d.clone()).unwrap_err();
+        assert!(e.contains("account xxxxxxxxxxxé…"), "{e}");
+        let k = d.keychains.last_mut().unwrap();
+        (k.kind, k.pubkey) = ("imported".into(), Some(odd));
+        let e = w.update(d).unwrap_err();
+        assert!(e.contains("key xxxxxxxxxxxé…"), "{e}");
         // Removing a key.
         let mut d = good.clone();
         d.keychains.pop();

@@ -206,11 +206,6 @@ The signer's Seatbelt profile refuses all writing but to its own folders and
 drives, and what the system needs for its window, as Landlock does on Linux
 (`SECURITY.md` S2). Tried with the author's devices.
 
-## A save that crashes the signer (agreed 2026-12-30)
-
-`OpenWallet::update` names an unknown key without cutting a character in
-two, with a test that has one across byte 12 (`SECURITY.md` S15).
-
 ## A warning on X11 (agreed 2026-12-30)
 
 On Linux with X11 the signer says clearly that other programs can see and

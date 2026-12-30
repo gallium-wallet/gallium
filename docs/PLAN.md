@@ -160,7 +160,9 @@ Steps, each working by itself:
      this computer only after ✓ on the signer, once: asked when a server or
      proxy there is added, or first used if it was set before. The answer is
      kept in the signer's folder, out of the app's reach.
-   - To try first: a server in the home network.
+   - The internet and the home network by two capabilities, `internetClient`
+     and `privateNetworkClientServer` (tried on Windows: without the second a
+     server in the same network is blocked when Windows has it as private).
 4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
    with the author's devices (USB, Bluetooth, camera, card reader). If one
    cannot work there, step 3 stands without it.

@@ -197,8 +197,6 @@ internet any more.
 
 - **Wayland**: are there extensions that make it more secure, against
   passwords being shared and the screen being captured?
-- **The computer itself**: check whether Secure Boot is on, and on a Mac
-  whether its disk integrity protection is.
 - **TPM**: look at it again, on all systems (what came of it so far: "Key
   storage backends", "A key on this computer's TPM").
 - **Others**: what do established programs, such as Signal or password

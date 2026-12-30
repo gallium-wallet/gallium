@@ -199,3 +199,9 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
+
+## The computer's own protection (agreed 2026-12-30)
+
+Gallium says whether the computer started with Secure Boot, and on a Mac
+whether System Integrity Protection is on. In the app's Settings, on macOS,
+Linux and Windows; only shown, nothing is refused.

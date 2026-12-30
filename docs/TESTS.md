@@ -134,6 +134,7 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 
 | Date | Build | What | Result |
 |---|---|---|---|
+| 2026-12-30 | 35b2e39, `Gallium.app` built on the Mac | macOS, Apple Silicon: Settings, Privacy and security, "This computer" | Secure Boot and System Integrity Protection both shown as on |
 | 2026-12-30 | 35b2e39, the Windows programs | Windows 11 PC with Secure Boot turned off: Settings, Privacy and security, "This computer" | shown, and off, as it is |
 | 2026-12-29 | b892767 (Linux package 1.1.2-3) | one transaction carried on an SD card between macOS, Fedora, Ubuntu and Windows: saved unsigned and signed, loaded with Tools → Load transaction on each, signed on macOS, Fedora and Windows (with what kind of wallet: not said), discarded or its window kept open in between; the signed file loaded on Fedora and broadcast | "it all worked perfectly" |
 | 2026-12-29 | 9b43a1f (Linux package 1.1.2-2) | macOS, Ubuntu, Fedora and Windows, with AppArmor or SELinux, Landlock or Seatbelt, and seccomp on where the system has them: seeds created or imported with a key file of their own (two passwords), the key file moved to an SD card, the wallet copied to the card and from it to another system; a message signed with the key file on the PC, on the card, and nowhere; transactions signed with and without a key file, and with it on the card, and sent | "all behaved as it should" |

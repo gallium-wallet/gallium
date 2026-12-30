@@ -510,7 +510,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
 | Shows | history, balances, Send form | every password prompt, transaction review, receive address, seed words, private key |
 
 - **Passwords**: one per wallet, typed only on the signer (its own
-  keyboard available; no OS keystrokes), always under the
+  keyboard available, no OS keystrokes; used in turn with the real one,
+  each letter still goes to the end), always under the
   per-installation **security phrase** ("missing? don't type"). A wallet
   may have no password: the signer warns ("Anyone who gets the file can
   spend the coins") and such a file opens in the background without

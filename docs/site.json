@@ -289,6 +289,8 @@
   ],
 
   "fixes": [
+    { "text": "A password typed partly on the signer's own keyboard and partly on the real one got its letters in the wrong order. They now stay as typed. If a password you set that way no longer opens your wallet, open it with the version you had, typing it the same way, and set a new one there with only one of the two.", "source": "FEATURES.md#Signer (trusted side)", "since": "next" },
+    { "text": "With a YubiKey plugged in, the signer took it for a wrong card. It now asks for your card, also after a wrong one was taken off the reader.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "next" },
     { "text": "The last step of sweeping a SATSCARD stopped with \"Not ready yet\" before anything was sent. It now sends the coins to your wallet, those of a slot already unsealed too.", "source": "FEATURES.md#Wallets", "since": "1.1.2" },
     { "text": "On Windows the signer no longer has a black box around it.", "source": "ARCHITECTURE.md#4. App–signer protocol (`crates/pipe`)", "since": "1.1.0" },
     { "text": "Building on Linux no longer stops with `ProcessFdQuotaExceeded` where Docker lets a program open only 1024 files at first: the build raises that limit itself.", "source": "FEATURES.md#Build and release", "since": "1.0.12" },

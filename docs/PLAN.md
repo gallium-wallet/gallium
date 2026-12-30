@@ -142,7 +142,8 @@ each on the real one (a Shell with two cards is ordered).
 A separate small program, `gallium-launcher`, starts first on every
 system. It starts the app, the signer and `gallium-bluetooth`, each in a
 sandbox of its own, and connects them with pipes. The user sees only the
-others. It is about S1, S3, S4, S5 and S21 of `SECURITY.md`. Built on the
+others. It is about S1, S2 (Windows), S3, S4, S5 and S21
+of `SECURITY.md`. Built on the
 branch `launcher`, merged when the author has tested it.
 
 - The launcher starts the app. The signer and `gallium-bluetooth` it
@@ -176,16 +177,39 @@ Steps, each working by itself:
 5. Namespaces on Linux (needs only step 1): the launcher starts each
    program in a user, mount, process and IPC namespace of its own, without
    root, and all but the app in a network namespace too. A program sees
-   only the files, sockets and devices it needs: the signer no D-Bus and,
-   on Wayland, no X11; `gallium-bluetooth` only the system's D-Bus. Then
+   only the files, sockets and devices it needs: the signer no D-Bus
+   (but see screen readers below) and, on Wayland, no X11; `gallium-bluetooth` only the system's D-Bus. Then
    each locks itself in as today, and no program may make more namespaces.
    The AppArmor and SELinux rules allow the launcher this (Ubuntu refuses
    it without them). Tried first with the author's devices.
+   - Screen readers reach the signer over D-Bus, so the user chooses, on
+     the signer, on its first run. Until then, and for those who already
+     use Gallium, they work as today. Off: no D-Bus at all, which also
+     closes S19 and S20 on Linux. On: the session's D-Bus as today, so S4
+     stays as it is. Turning them on later needs ✓ on the signer.
+   - The choice is kept in the signer's folder, out of the app's reach where
+     a policy or namespaces hold it back; the launcher only reads it when
+     it starts the signer.
+   - Two policies for the signer in both AppArmor and SELinux, one without
+     D-Bus and one with it. Without a choice made by the launcher the
+     system takes the strict one; the launcher may ask for the other as it
+     starts the signer (`/proc/self/attr`, without root), and for no third.
    - Where namespaces cannot be made, or a program's window does not open
      in them (two tries), it starts without them, and the self-check says
      so. Decided before the program is connected to anything, and never
      once its namespaces have worked, so that a program taken over cannot
      crash its way out.
+
+## The signer writes only its own files on macOS (agreed 2026-12-30)
+
+The signer's Seatbelt profile refuses all writing but to its own folders and
+drives, and what the system needs for its window, as Landlock does on Linux
+(`SECURITY.md` S2). Tried with the author's devices.
+
+## A save that crashes the signer (agreed 2026-12-30)
+
+`OpenWallet::update` names an unknown key without cutting a character in
+two, with a test that has one across byte 12 (`SECURITY.md` S15).
 
 ## A warning on X11 (agreed 2026-12-30)
 

@@ -74,7 +74,7 @@ Recommended: check out the tag of a release and build that; without it you build
 ```sh
 git clone https://github.com/gallium-wallet/gallium.git
 cd gallium
-git checkout v1.1.2
+git checkout v1.2.0
 make linux-deb  # Ubuntu, Debian: a package in dist/
 make linux-rpm  # Fedora: a package in dist/
 make macos-dmg  # Mac: a disk image in dist/, for this Mac only

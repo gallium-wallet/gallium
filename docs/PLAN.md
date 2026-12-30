@@ -176,7 +176,3 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
-
-## Before the next release (agreed 2026-12-30)
-
-- The wizard lists the untested hardware wallets last.

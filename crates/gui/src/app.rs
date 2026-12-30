@@ -178,15 +178,16 @@ fn ms_wallet_kind(w: &Wallet) -> Option<(i32, i32)> {
     w.has_seed().then_some((1, 0))
 }
 
-/// The hardware wallets a multisig key row can read (`MsKey.device`; the
-/// same order as the device lists of the keys page in wizards.slint).
-const MS_DEVICES: [&str; 10] = [
+/// The hardware wallets in the order the wizard lists them, those never run
+/// with a real one ([`gallium_core::types::untested`]) last: `Devices` in
+/// wizards.slint and the device lists of its keys page (`MsKey.device`).
+pub(crate) const MS_DEVICES: [&str; 10] = [
     "bitbox02",
     "trezor",
-    "ledger",
     "passport",
-    "tapsigner",
     "tangem",
+    "ledger",
+    "tapsigner",
     "keycard-shell",
     "keycard",
     "coldcard",
@@ -292,19 +293,9 @@ fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 /// The wizard's device card (`Devices` in wizards.slint) as a device id,
 /// for the devices that work so far.
 fn wizard_device(card: i32) -> Option<&'static str> {
-    match card {
-        1 => Some("bitbox02"),
-        2 => Some("trezor"),
-        3 => Some("ledger"),
-        4 => Some("passport"),
-        5 => Some("tapsigner"),
-        6 => Some("tangem"),
-        7 => Some("keycard-shell"),
-        8 => Some("keycard"),
-        9 => Some("coldcard"),
-        10 => Some("coldcard-q"),
-        _ => None,
-    }
+    MS_DEVICES
+        .get(usize::try_from(card).ok()?.checked_sub(1)?)
+        .copied()
 }
 
 fn field(k: &str, v: impl Into<String>) -> Field {
@@ -8784,7 +8775,7 @@ impl App {
         ("new-hw-3-connect", false, 3, 2),
         ("new-hw-3-read", false, 3, 2),
         ("new-hw-4-accounts", false, 2, 3),
-        ("new-hw-passport", false, 5, 2),
+        ("new-hw-passport", false, 4, 2),
         ("import-1-start", true, 0, 0),
         ("import-2-seed", true, 0, 1),
         ("import-3-enter", true, 0, 2),
@@ -8801,10 +8792,10 @@ impl App {
         ("import-keys-addresses", true, 3, 3),
         ("import-brain-sweep", true, 7, 3),
         ("import-satscard", true, 6, 2),
-        ("new-hw-untested", false, 4, 1),
+        ("new-hw-untested", false, 6, 1),
         ("import-hw-untested", true, 2, 1),
-        ("new-hw-tapsigner", false, 6, 2),
-        ("new-hw-tangem", false, 7, 2),
+        ("new-hw-tapsigner", false, 7, 2),
+        ("new-hw-tangem", false, 5, 2),
         ("new-hw-keycard-shell", false, 8, 2),
         ("new-hw-keycard", false, 9, 2),
         ("new-hw-coldcard", false, 10, 2),
@@ -8875,7 +8866,7 @@ impl App {
                 d.set_custom_path("m/84'/0'/7'".into());
                 self.path_edited();
             }
-            "import-hw-untested" => d.set_hw_device(3),
+            "import-hw-untested" => d.set_hw_device(5),
             "import-2-seed" => d.set_passphrase(true),
             "import-3-enter" | "import-4-accounts" | "import-5-finish" => {
                 d.set_seed_ok(true);

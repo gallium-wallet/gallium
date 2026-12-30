@@ -850,7 +850,7 @@ Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycar
   ids ignored, files over 4 KiB not read).
 - **Untested ones are said** (`core::types::untested`): the wizard marks
   Ledger, TAPSIGNER, Keycard Shell, Keycard, Coldcard and Coldcard Q
-  "untested" in the list, and its Details step warns that Gallium has only
+  "untested" in the list, where they come last, and its Details step warns that Gallium has only
   run with a simulated one and to try a small amount first, there and back.
   A multisig with a key on one of them gets the same warning, under
   its keys. Nothing is refused. Wallets made already show no warning.

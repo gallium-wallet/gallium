@@ -414,6 +414,73 @@ fn wizard_controls_have_names() {
     }
 }
 
+/// The wizard's three lists of hardware wallets have the same order, the
+/// untested ones last, and each entry is the device the app takes it for.
+#[test]
+fn devices_are_listed_untested_last() {
+    use gallium_core::types::{device_name, untested};
+    i_slint_backend_testing::init_no_event_loop();
+    let devices = crate::app::MS_DEVICES;
+    assert!(devices.is_sorted_by_key(|d| untested(d)));
+    let w = WalletWizard::new().unwrap();
+    open(&w);
+    // One card can stand for several elements (merged by the compiler).
+    let cards = || {
+        let mut shown: Vec<String> = Vec::new();
+        for e in ElementQuery::from_root(&w)
+            .match_descendants()
+            .match_accessible_role(AccessibleRole::RadioButton)
+            .find_all()
+        {
+            let label = e.accessible_label().unwrap_or_default().to_string();
+            if !shown.contains(&label) {
+                shown.push(label);
+            }
+        }
+        shown
+    };
+    // "Foundation Passport" is "Passport" elsewhere.
+    let same = |label: &str, d: &str| {
+        let title = label.split(',').next().unwrap_or_default();
+        title.ends_with(device_name(d))
+    };
+    // New wallet: after the seed and the multisig.
+    let shown = cards();
+    for (i, d) in devices.iter().enumerate() {
+        assert!(same(&shown[i + 2], d), "{d}: {shown:?}");
+        w.set_choice(i as i32 + 2);
+        assert_eq!((w.get_source(), w.get_device()), (2, i as i32 + 1));
+    }
+    // A multisig's key.
+    w.set_choice(1);
+    w.set_position(1);
+    for (i, d) in devices.iter().enumerate() {
+        w.set_ms_rows(vm(vec![MsKey {
+            source: 3,
+            device: i as i32,
+            ..Default::default()
+        }]));
+        let list = ElementQuery::from_root(&w)
+            .match_descendants()
+            .match_accessible_role(AccessibleRole::Combobox)
+            .find_all()
+            .into_iter()
+            .find(|e| e.accessible_label().as_deref() == Some("Device for key 1"))
+            .expect("the list");
+        let value = list.accessible_value().unwrap_or_default();
+        let name = value.split(" (").next().unwrap();
+        assert_eq!(name, device_name(d));
+    }
+    // An existing one's accounts.
+    w.set_importing(true);
+    w.set_choice(2);
+    let shown = cards();
+    assert_eq!(shown.len(), devices.len());
+    for (label, d) in shown.iter().zip(devices) {
+        assert!(same(label, d), "{d}: {shown:?}");
+    }
+}
+
 #[test]
 fn dialog_controls_have_names() {
     i_slint_backend_testing::init_no_event_loop();

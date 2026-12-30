@@ -324,23 +324,24 @@ component DevicePanel inherits VerticalLayout {
     if root.extra != "": Muted { text: root.extra; }
 }
 
-// The signing devices, in the order shown.
+// The signing devices, in the order shown (`MS_DEVICES` in app.rs): those
+// never run with a real one (`core::types::untested`) last.
 global Devices {
     out property <[WizOption]> all: [
         { mark: "GS", title: "Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
         { mark: "BB", title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
         { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 over Bluetooth too.", badge: "USB", enabled: true },
-        { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
         { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
-        { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
         { mark: "TG", title: "Tangem", detail: "Tangem Wallet card or ring, tapped on an NFC reader with its access code. No screen: check on the signer.", badge: "NFC", enabled: true },
+        { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
+        { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
         { mark: "KS", title: "Keycard Shell", detail: "Air-gapped, signs with a Keycard put into it: animated QR codes both ways, read with the camera.", badge: "QR", enabled: true },
         { mark: "KC", title: "Keycard", detail: "Keycard's card, tapped on an NFC reader with its PIN. No screen: check on the signer.", badge: "NFC", enabled: true },
         { mark: "CC", title: "Coldcard", detail: "Coinkite's Mk4, Mk5 and Q. Keys stay on the device; confirm on its screen.", badge: "USB, card", enabled: true },
         { mark: "CQ", title: "Coldcard Q", detail: "Air-gapped: QR codes both ways, read with the camera. With a cable or a memory card: choose Coldcard.", badge: "QR", enabled: true },
     ];
     out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6], all[7], all[8], all[9], all[10]];
-    out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Ledger", "Foundation Passport", "TAPSIGNER", "Tangem", "Keycard Shell", "Keycard", "Coldcard", "Coldcard Q"];
+    out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Foundation Passport", "Tangem", "Ledger", "TAPSIGNER", "Keycard Shell", "Keycard", "Coldcard", "Coldcard Q"];
 }
 
 struct Fact {
@@ -365,28 +366,28 @@ global Facts {
         { key: "First time", value: "Safe 7: a 6-digit code from its screen is typed on the signer; over Bluetooth the computer and the Safe 7 are paired first (the same code on both)." },
     ];
     property <[Fact]> d3: [
-        { key: "Connection", value: "USB cable: Nano S Plus, Nano X, Flex, Stax. Not over Bluetooth." },
-        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and Taproot." },
-        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, show addresses on its screen." },
-        { key: "Needs", value: "Its Bitcoin app, version 2 or later, open while it is used." },
-    ];
-    property <[Fact]> d4: [
         { key: "Connection", value: "None: animated QR codes both ways, read with the camera." },
         { key: "Accounts", value: "The ones in its export (Connect Wallet)." },
         { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, check addresses with its Verify Address." },
         { key: "Needs", value: "A camera, which only Gallium Signer uses." },
     ];
-    property <[Fact]> d5: [
-        { key: "Connection", value: "NFC: hold it on a card reader on USB. SATSCHIP works the same." },
-        { key: "Accounts", value: "Native SegWit, Nested SegWit and Legacy. No Taproot." },
-        { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
-        { key: "Needs", value: "The code on its back (or the one you changed it to), typed on the signer. A card without a key is set up first, in another app." },
-    ];
-    property <[Fact]> d6: [
+    property <[Fact]> d4: [
         { key: "Connection", value: "NFC: hold the card or ring on a card reader on USB." },
         { key: "Accounts", value: "Native SegWit, Nested SegWit and Legacy. No Taproot." },
         { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
         { key: "Needs", value: "Firmware 4.39 or later and a Bitcoin wallet made in Tangem's app; its access code, if you set one." },
+    ];
+    property <[Fact]> d5: [
+        { key: "Connection", value: "USB cable: Nano S Plus, Nano X, Flex, Stax. Not over Bluetooth." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit, Legacy and Taproot." },
+        { key: "It can", value: "Send, sign messages (not with Taproot), be a key of a multisig, show addresses on its screen." },
+        { key: "Needs", value: "Its Bitcoin app, version 2 or later, open while it is used." },
+    ];
+    property <[Fact]> d6: [
+        { key: "Connection", value: "NFC: hold it on a card reader on USB. SATSCHIP works the same." },
+        { key: "Accounts", value: "Native SegWit, Nested SegWit and Legacy. No Taproot." },
+        { key: "It can", value: "Send, sign messages, be a key of a multisig. It has no screen: check everything on the signer." },
+        { key: "Needs", value: "The code on its back (or the one you changed it to), typed on the signer. A card without a key is set up first, in another app." },
     ];
     property <[Fact]> d7: [
         { key: "Connection", value: "None: animated QR codes both ways, read with the camera. Its own USB port is not used." },
@@ -1122,12 +1123,12 @@ export component WalletWizard inherits Dialog {
                                 accessible-label: "Where key " + (i + 1) + " is";
                                 width: 230px;
                                 model: k.not-tangem
-                                    ? ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)", "Key file here"]
-                                    : ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)", "Key file here"];
-                                // `place` 7 is Tangem: left out, the ones after it move up.
-                                current-index: k.not-tangem && k.place > 7 ? k.place - 1 : k.place;
+                                    ? ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Passport (QR)", "Ledger (USB)", "TAPSIGNER (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)", "Key file here"]
+                                    : ["Not here / someone else's", "Import its seed here", "BitBox02 (USB)", "Trezor (USB)", "Passport (QR)", "Tangem (NFC)", "Ledger (USB)", "TAPSIGNER (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)", "Key file here"];
+                                // `place` 5 is Tangem: left out, the ones after it move up.
+                                current-index: k.not-tangem && k.place > 5 ? k.place - 1 : k.place;
                                 enabled: !k.busy;
-                                selected => { root.ms-place(i, k.not-tangem && self.current-index >= 7 ? self.current-index + 1 : self.current-index); }
+                                selected => { root.ms-place(i, k.not-tangem && self.current-index >= 5 ? self.current-index + 1 : self.current-index); }
                             }
                         }
                         if k.pasted && k.source == 2: Text {
@@ -1174,7 +1175,7 @@ export component WalletWizard inherits Dialog {
                             ComboBox {
                                 accessible-label: "Device for key " + (i + 1);
                                 width: 230px;
-                                model: ["BitBox02 (USB)", "Trezor (USB)", "Ledger (USB)", "Passport (QR)", "TAPSIGNER (NFC)", "Tangem (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)"];
+                                model: ["BitBox02 (USB)", "Trezor (USB)", "Passport (QR)", "Tangem (NFC)", "Ledger (USB)", "TAPSIGNER (NFC)", "Keycard Shell (QR)", "Keycard (NFC)", "Coldcard (USB, file)", "Coldcard Q (QR)"];
                                 current-index: k.device;
                                 enabled: !k.busy;
                                 selected => { root.ms-device(i, self.current-index); }
@@ -1708,7 +1709,7 @@ export component WalletWizard inherits Dialog {
                         }
                     }
                 }
-                if root.page == 4 && root.source == 2 && root.device == 3: VerticalLayout {
+                if root.page == 4 && root.source == 2 && root.device == 5: VerticalLayout {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Ledger";
@@ -1726,7 +1727,7 @@ export component WalletWizard inherits Dialog {
                         }
                     }
                 }
-                if root.page == 4 && root.source == 2 && root.device == 4: VerticalLayout {
+                if root.page == 4 && root.source == 2 && root.device == 3: VerticalLayout {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Foundation Passport";
@@ -1745,7 +1746,7 @@ export component WalletWizard inherits Dialog {
                     }
                 }
 
-                if root.page == 4 && root.source == 2 && root.device == 5: VerticalLayout {
+                if root.page == 4 && root.source == 2 && root.device == 6: VerticalLayout {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "TAPSIGNER";
@@ -1764,7 +1765,7 @@ export component WalletWizard inherits Dialog {
                     }
                 }
 
-                if root.page == 4 && root.source == 2 && root.device == 6: VerticalLayout {
+                if root.page == 4 && root.source == 2 && root.device == 4: VerticalLayout {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Tangem";
@@ -2027,7 +2028,7 @@ export component WalletWizard inherits Dialog {
                             : root.source == 1
                                 ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for " + (root.seed-place == 1 ? "a password for the key file and one" : "a password") + " for the wallet file. The wallet then syncs its history."
                                 : root.source == 2
-                                    ? ("The accounts' public keys are read from the " + Devices.names[root.device] + "; it shows the first receive address to compare, and Gallium Signer asks for the file's password.")
+                                    ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file."
                                     : root.source == 3 && !root.seed-ok
                                         ? "Gallium Signer asks for the file's password. Import keys into the wallet later with Wallet → Import private keys…"
                                     : root.source == 3

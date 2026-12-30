@@ -138,5 +138,9 @@ Short hashes name builds from before this repository's first commit.
 ## Not yet run on a real device
 
 - Ledger (anything, multisig included)
+- Coldcard (anything: USB, memory card, multisig)
+- Coldcard Q (anything by QR codes)
+- Keycard Shell (anything)
+- Keycard (anything, the card on a reader)
 - Trezor Safe 7 over USB (the author's has its USB port turned off on purpose)
-- TAPSIGNER, SATSCHIP (anything)
+- TAPSIGNER (anything), SATSCHIP (anything)

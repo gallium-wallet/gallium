@@ -5524,6 +5524,9 @@ impl App {
             Vec::new()
         )));
         d.set_bluetooth(gallium_pipe::radio::HERE);
+        d.set_untested(vm((0..=MS_DEVICES.len() as i32)
+            .map(|i| wizard_device(i).is_some_and(gallium_core::types::untested))
+            .collect()));
         d.on_make_seed(with_app!(self.me, |a| a.wizard_seed(false)));
         d.on_enter_keys(with_app!(self.me, |a| a.wizard_enter_keys()));
         d.on_sweep_rate_changed(with_app!(self.me, |a| a.sweep_quote()));
@@ -7194,6 +7197,15 @@ impl App {
             |r: &&MsRow| r.seed.is_some() && (r.source == 0 || r.source == 1) && !r.own_file;
         let seeds = self.ms.iter().filter(in_file).count();
         d.set_ms_has_seeds(seeds > 0);
+        let untested: Vec<&str> = (0..)
+            .zip(MS_DEVICES)
+            .filter(|(i, id)| {
+                gallium_core::types::untested(id)
+                    && self.ms.iter().any(|r| r.source == 3 && r.device == *i)
+            })
+            .map(|(_, id)| gallium_core::types::device_name(id))
+            .collect();
+        d.set_ms_untested(untested.join(" or ").into());
         let m = d.get_threshold();
         let mut warnings = Vec::new();
         if n >= 2 && m == n {
@@ -8761,7 +8773,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 42] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 44] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -8789,6 +8801,8 @@ impl App {
         ("import-keys-addresses", true, 3, 3),
         ("import-brain-sweep", true, 7, 3),
         ("import-satscard", true, 6, 2),
+        ("new-hw-untested", false, 4, 1),
+        ("import-hw-untested", true, 2, 1),
         ("new-hw-tapsigner", false, 6, 2),
         ("new-hw-tangem", false, 7, 2),
         ("new-hw-keycard-shell", false, 8, 2),
@@ -8861,6 +8875,7 @@ impl App {
                 d.set_custom_path("m/84'/0'/7'".into());
                 self.path_edited();
             }
+            "import-hw-untested" => d.set_hw_device(3),
             "import-2-seed" => d.set_passphrase(true),
             "import-3-enter" | "import-4-accounts" | "import-5-finish" => {
                 d.set_seed_ok(true);

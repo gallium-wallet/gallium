@@ -111,6 +111,8 @@ component TrashButton inherits Rectangle {
 component OptionCard inherits Rectangle {
     in property <WizOption> option;
     in property <bool> selected;
+    // Said beside its badge.
+    in property <bool> untested;
     callback picked();
     min-height: 58px;
     border-radius: 6px;
@@ -119,7 +121,7 @@ component OptionCard inherits Rectangle {
     background: root.selected ? Theme.accent.transparentize(0.9) : Theme.card;
     opacity: root.option.enabled ? 1 : 0.5;
     accessible-role: radio-button;
-    accessible-label: root.option.title + (root.option.badge == "" ? "" : ", " + root.option.badge);
+    accessible-label: root.option.title + (root.option.badge == "" ? "" : ", " + root.option.badge) + (root.untested ? ", untested" : "");
     accessible-description: root.option.detail;
     accessible-enabled: root.option.enabled;
     accessible-checkable: true;
@@ -166,6 +168,13 @@ component OptionCard inherits Rectangle {
                 font-weight: 600;
             }
             Muted { accessible-role: none; text: root.option.detail; }
+        }
+        if root.untested: VerticalLayout {
+            alignment: center;
+            Badge {
+                text: "untested";
+                tint: Theme.warning;
+            }
         }
         if root.option.badge != "": VerticalLayout {
             alignment: center;
@@ -245,6 +254,14 @@ component Note inherits Rectangle {
             wrap: word-wrap;
         }
     }
+}
+
+/// For a hardware wallet Gallium never ran with (`types::untested`).
+component UntestedNote inherits Note {
+    in property <string> device;
+    tint: Theme.warning;
+    title: "Not tested with a real " + root.device + " yet";
+    text: "So far Gallium has only run with a simulated one. Try it with a small amount first: receive it, send it back out, and only then keep more in this wallet.";
 }
 
 /// "Label    value" for the summary page.
@@ -506,6 +523,8 @@ export component WalletWizard inherits Dialog {
     // Hardware: picked on the first page (New) or on Details (Import).
     in-out property <int> hw-device: 1;
     out property <int> device: root.importing ? root.hw-device : Starts.new-devices[root.choice];
+    // By device, as in Devices: never run with a real one.
+    in property <[bool]> untested;
     in-out property <int> network: 0;
     // New seed: type, advanced path, multisig size, length, passphrase.
     in-out property <int> kind: 0;
@@ -549,6 +568,8 @@ export component WalletWizard inherits Dialog {
     // None of the keys is here or on a device.
     in property <bool> ms-watch-only;
     in property <[string]> ms-warnings;
+    // The hardware wallets among the keys that Gallium never ran with.
+    in property <string> ms-untested;
     // Some keys are seeds on the signer (they go in the wallet file).
     in property <bool> ms-has-seeds;
     // A key is being made or read: the list stays as it is meanwhile.
@@ -769,6 +790,7 @@ export component WalletWizard inherits Dialog {
                     for c[i] in (root.sweep-only ? Starts.sweep-cards : root.importing ? Starts.import-cards : Starts.new-cards): OptionCard {
                         option: c;
                         selected: root.choice == i;
+                        untested: !root.sweep-only && !root.importing && Starts.new-sources[i] == 2 && root.untested[Starts.new-devices[i]];
                         picked => {
                             root.choice = i;
                         }
@@ -947,10 +969,12 @@ export component WalletWizard inherits Dialog {
                             OptionCard {
                                 option: d;
                                 selected: root.hw-device == i + 1;
+                                untested: root.untested[i + 1];
                                 picked => {
                                     root.hw-device = i + 1;
                                 }
                             }
+                            if root.hw-device == i + 1 && root.untested[i + 1]: UntestedNote { device: Devices.names[i + 1]; }
                             if root.hw-device == i + 1: FactBox { facts: Facts.device(i + 1); }
                         }
                     }
@@ -959,6 +983,7 @@ export component WalletWizard inherits Dialog {
                         font-size: Theme.font-large;
                         font-weight: 600;
                     }
+                    if !root.importing && root.untested[root.device]: UntestedNote { device: Devices.names[root.device]; }
                     if !root.importing: FactBox { facts: Facts.device(root.device); }
                     Muted { text: "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
                 }
@@ -1196,6 +1221,7 @@ export component WalletWizard inherits Dialog {
                             }
                         }
                     }
+                    if root.ms-untested != "": UntestedNote { device: root.ms-untested; }
                     if root.ms-rows.length == 0: Muted { text: "No keys yet: add the first one below, or paste a whole descriptor."; }
                     HorizontalLayout {
                         spacing: Theme.s2;

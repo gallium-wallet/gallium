@@ -290,6 +290,16 @@ pub fn has_screen(id: &str) -> bool {
     is_hardware(id) && !matches!(id, "tapsigner" | "tangem" | "keycard")
 }
 
+/// Whether Gallium never ran with a real device `id` yet, only with an
+/// emulator or a simulated one: said where it is chosen. The list in
+/// `docs/HARDWARE.md` ("Not yet run on a real device") says the same.
+pub fn untested(id: &str) -> bool {
+    matches!(
+        id,
+        "keycard-shell" | "keycard" | "ledger" | "coldcard" | "coldcard-q" | "tapsigner"
+    )
+}
+
 /// A seed in a key file of its own is recorded like a device:
 /// `"keyfile:<id>"` (see `gallium_store::keyfile`).
 pub const KEY_FILE_PREFIX: &str = "keyfile:";
@@ -315,4 +325,25 @@ pub fn device_name(id: &str) -> &str {
         .find(|(i, _)| *i == id)
         .map(|(_, n)| *n)
         .unwrap_or(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device is called untested exactly while HARDWARE.md lists it as
+    /// not yet run.
+    #[test]
+    fn untested_devices_are_those_hardware_md_lists() {
+        let doc = include_str!("../../../docs/HARDWARE.md");
+        let (_, list) = doc
+            .split_once("## Not yet run on a real device")
+            .expect("the list");
+        for (id, name) in DEVICES {
+            let listed = list
+                .lines()
+                .any(|l| l.starts_with(&format!("- {name} (anything")));
+            assert_eq!(untested(id), listed, "{name}");
+        }
+    }
 }

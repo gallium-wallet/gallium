@@ -178,10 +178,3 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
-
-## Untested hardware wallets, said in Gallium (agreed 2026-12-30)
-
-Coldcard, Keycard Shell and Keycard come with the next release without a
-run on a real device, as Ledger and TAPSIGNER did. Gallium itself warns
-where one of them is chosen, for a wallet or a multisig key, until the
-author's run with the real device is logged in `HARDWARE.md`.

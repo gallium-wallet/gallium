@@ -848,6 +848,12 @@ Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycar
   switches too (see "Signer (trusted side)").
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
+- **Untested ones are said** (`core::types::untested`): the wizard marks
+  Ledger, TAPSIGNER, Keycard Shell, Keycard, Coldcard and Coldcard Q
+  "untested" in the list, and its Details step warns that Gallium has only
+  run with a simulated one and to try a small amount first, there and back.
+  A multisig with a key on one of them gets the same warning, under
+  its keys. Nothing is refused. Wallets made already show no warning.
 - **What each supports**: the wizard's Details step lists it for the device
   picked: how it connects, its account types, what it can do, what the
   first time or its use needs. Seed words, private keys and watch-only have

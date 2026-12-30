@@ -1,5 +1,5 @@
 #!/bin/sh
-# On a Mac: tries the signer's sandbox (SIGNER_PROFILE and SIGNER_WRITES in
+# On a Mac: tries the signer's sandbox (SIGNER_PROFILE, SIGNER_SERVICES and SIGNER_WRITES in
 # crates/harden/src/macos.rs) with a small program, in dist/signer-wall-test.
 # More of it in a virtual machine: copy that folder there and run
 # `sh signer-run.sh change`.
@@ -17,6 +17,7 @@ python3 - >"$work/signer.sb" <<'EOF'
 import re
 rust = open("crates/harden/src/macos.rs").read()
 base = re.search(r'const SIGNER_PROFILE: &str = "\\\n(.*?)";', rust, re.S).group(1).replace('\\"', '"')
+services = re.search(r'const SIGNER_SERVICES: &str = r##"(.*?)"##;', rust, re.S).group(1)
 writes = re.search(r'const SIGNER_WRITES: &str = r##"(.*?)"##;', rust, re.S).group(1)
 own = ["@DIR@/" + d for d in ("wallets", "keys", "signer")]
 for key, value in {
@@ -25,6 +26,6 @@ for key, value in {
     "@ID@": re.search(r'const SIGNER_ID: &str = "(.*?)"', rust).group(1),
 }.items():
     writes = writes.replace(key, value)
-print(base + writes)
+print(base + services + writes)
 EOF
 sh "$work/signer-run.sh"

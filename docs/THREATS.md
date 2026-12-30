@@ -7,7 +7,7 @@
 ## 1. Threat scenarios
 
 ### Threat 1 — Host Compromise & The "Air-Gap" Illusion
-- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S21, S23 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
+- **Underlying Issue**: `SECURITY.md` S1, S2, S3, S4, S21 (`crates/harden/src/lib.rs`, `crates/signer/src/phrase.rs`, `crates/store/src/lib.rs`).
 - **Severity for Average User**: **High** for password-less wallets, **Medium** otherwise
 - **Scenario**: A user expects that because the signer is split into a separate process from the network app, a compromised app or general malware cannot compromise keys or spoof approvals.
 - **Reality**:
@@ -15,7 +15,7 @@
   2. *Security Phrase Spoofing*: The security phrase meant to authenticate the signer screen is stored on disk in plaintext accessible to the app, allowing a compromised app to draw identical approval screens.
   3. *Password-less wallets*: a wallet created without a password keeps its keys in plain JSON, readable by the app and by any program running as the user.
   4. *Rollback*: the app can replace an encrypted wallet with an older copy, restoring an older policy and approval log (which resets the 24-hour spending limit).
-  5. *Incomplete Platform Sandboxes*: on Linux systems with neither Landlock (kernels before 5.19, or newer ones built without it) nor AppArmor or SELinux with Gallium's policy, the signer may write files the system later runs outside its sandbox (S2). On macOS it can have a system service send files over the internet (S23). Windows has no network or process sandbox for the signer, nor for `gallium-bluetooth` (S21; on those Linux systems it can reach the user's files), which runs only while a Bluetooth wallet is used. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets; with a package's AppArmor profile on Ubuntu only the listed ones, among them the accessibility bus; with its SELinux policy on Fedora all of the desktop's programs, but not the user's systemd, S4).
+  5. *Incomplete Platform Sandboxes*: on Linux systems with neither Landlock (kernels before 5.19, or newer ones built without it) nor AppArmor or SELinux with Gallium's policy, the signer may write files the system later runs outside its sandbox (S2). Windows has no network or process sandbox for the signer, nor for `gallium-bluetooth` (S21; on those Linux systems it can reach the user's files), which runs only while a Bluetooth wallet is used. Linux seccomp permits `AF_UNIX` (connecting to user-session D-Bus and abstract sockets; with a package's AppArmor profile on Ubuntu only the listed ones, among them the accessibility bus; with its SELinux policy on Fedora all of the desktop's programs, but not the user's systemd, S4).
 - **Impact**: Process separation provides defense-in-depth against accidental bugs, but does not prevent an adversary who compromises the network app from taking the keys of password-less wallets, copying encrypted wallets and key files for offline guessing, rolling back policies, or reading the security phrase. This holds on Windows and on Linux without Gallium's AppArmor profile or SELinux policy; on macOS it holds for other programs of the user, not for the app.
 - **Compared with a typical wallet**: everything above is what a compromised typical wallet (one program that talks to the network, keeps the files, asks for the password and signs) could do anyway; the issues take away Gallium's extra layer, they do not leave the user worse off than with such a wallet (`SECURITY.md`, "What the issues cost at worst"). Encrypted wallets stay sealed under their passwords until a password is given away.
 
@@ -48,7 +48,7 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 
 | Threat Scenario | Primary Source | Attacker Profile | Practical Impact | Risk Level |
 |---|---|---|---|---|
-| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4, S23 | Remote exploit of app network parsing or dependencies | Windows, and Linux without a policy: takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
+| **Compromised network GUI process** | `SECURITY.md` S1, S2, S3, S4 | Remote exploit of app network parsing or dependencies | Windows, and Linux without a policy: takes password-less wallets' keys; reads the security phrase; copies encrypted wallets and key files; rolls back policies | **High** for password-less wallets, **Medium** otherwise |
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Seed words read off the signer's window** | `SECURITY.md` S19 | Compromised app or malware under the user account (macOS: one allowed to use accessibility) | Seed words or exported keys read while they are shown or typed | **Medium** |
 | **Limits loosened in the signer's Settings** | `SECURITY.md` S20 | As for S19 | The policy no longer refuses a payment; the user's approval is still needed | **Low** |

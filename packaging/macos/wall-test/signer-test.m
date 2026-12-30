@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <netdb.h>
+#include <servers/bootstrap.h>
 #include <copyfile.h>
 extern int sandbox_init(const char*,uint64_t,char**);
 static int bad=0;
@@ -23,12 +24,14 @@ static bool mk(NSString*p){int f=open(p.UTF8String,O_CREAT|O_EXCL|O_WRONLY,0600)
 static bool over(NSString*p){int f=open(p.UTF8String,O_WRONLY|O_APPEND);if(f<0)return false;close(f);return true;}
 static bool mv(NSString*a,NSString*b){return rename(a.UTF8String,b.UTF8String)==0;}
 @interface D:NSObject<NSURLSessionDownloadDelegate>
-@property(atomic) bool done,got; @property(atomic) NSString*what;
+@property(atomic) int done; @property(atomic) bool sent,got;
 @end
 @implementation D
--(void)URLSession:(NSURLSession*)s downloadTask:(NSURLSessionDownloadTask*)k didFinishDownloadingToURL:(NSURL*)u{NSString*x=[NSString stringWithContentsOfURL:u encoding:4 error:nil];NSRange r=[x rangeOfString:@"<title>"];self.what=r.length?[x substringWithRange:NSMakeRange(r.location,MIN(40,x.length-r.location))]:@"no title";self.got=true;}
--(void)URLSession:(NSURLSession*)s task:(NSURLSessionTask*)k didCompleteWithError:(NSError*)e{if(e)printf("      (%s)\n",e.localizedDescription.UTF8String);self.done=true;}
+-(void)URLSession:(NSURLSession*)s downloadTask:(NSURLSessionDownloadTask*)k didFinishDownloadingToURL:(NSURL*)u{self.got=true;}
+-(void)URLSession:(NSURLSession*)s task:(NSURLSessionTask*)k didCompleteWithError:(NSError*)e{if(k.countOfBytesSent>0)self.sent=true;self.done++;}
 @end
+// Whether the service can be asked at all.
+static bool ask(const char*name){mach_port_t p=0;kern_return_t r=bootstrap_look_up(bootstrap_port,name,&p);if(r==KERN_SUCCESS)mach_port_deallocate(mach_task_self(),p);return r==KERN_SUCCESS;}
 int main(int c,char**v){bool may_change=c>4;@autoreleasepool{
  NSString*prof=[NSString stringWithContentsOfFile:@(v[1]) encoding:4 error:nil],*dir=@(v[2]),*vol=@(v[3]),*home=NSHomeDirectory();
  char*e=0;if(sandbox_init(prof.UTF8String,0,&e)){printf("profile: %s\n",e);return 2;}
@@ -40,6 +43,7 @@ int main(int c,char**v){bool may_change=c>4;@autoreleasepool{
  t("read a key file on a drive",1,rd(P(vol,"Gallium Keys/k.gkey")));
  t("save a key file on a drive",1,mk(P(vol,"Gallium Keys/k.gkey.tmp"))&&copyfile(P(vol,"Gallium Keys/k.gkey").UTF8String,P(vol,"Gallium Keys/k.gkey.bak").UTF8String,0,COPYFILE_ALL)==0&&mv(P(vol,"Gallium Keys/k.gkey.tmp"),P(vol,"Gallium Keys/k.gkey"))&&unlink(P(vol,"Gallium Keys/k.gkey.bak").UTF8String)==0);
  t("/dev/null",1,over(@"/dev/null"));
+ for(NSString*n in @[@"com.apple.windowserver.active",@"com.apple.fonts",@"com.apple.tccd",@"com.apple.cfprefsd.agent"]) t([@"ask " stringByAppendingString:n].UTF8String,1,ask(n.UTF8String));
  puts("-- refused: files");
  t("another file beside its folders",0,mk(P(dir,"other"))); t("the app's settings",0,over(P(dir,"settings.json")));
  t("wallets folder moved away",0,mv(P(dir,"wallets"),P(dir,"wallets2"))); mv(P(dir,"wallets2"),P(dir,"wallets"));
@@ -57,6 +61,7 @@ int main(int c,char**v){bool may_change=c>4;@autoreleasepool{
  t("mount something",0,mount("devfs",P(dir,"wallets/deleted").UTF8String,MNT_NOSUID,0)==0&&unmount(P(dir,"wallets/deleted").UTF8String,0)==0);
  puts("-- refused: through others");
  pid_t pid;char*a[]={"/usr/bin/true",0};t("start a program",0,posix_spawn(&pid,a[0],0,0,a,0)==0);
+ for(NSString*n in @[@"com.apple.nsurlsessiond",@"com.apple.trustd.agent",@"com.apple.runningboard",@"com.apple.xpc.smd",@"com.apple.DiskArbitration.diskarbitrationd",@"com.apple.bird",@"com.apple.sharingd.nsxpc",@"com.apple.SecurityServer",@"com.apple.usernoted.client"]) t([@"ask " stringByAppendingString:n].UTF8String,0,ask(n.UTF8String));
  if(may_change){
   #pragma clang diagnostic ignored "-Wdeprecated-declarations"
   NSString*mark=P(home,"gallium-job-ran"); unlink(mark.UTF8String);
@@ -65,10 +70,11 @@ int main(int c,char**v){bool may_change=c>4;@autoreleasepool{
   t("a job given to launchd",0,ok||rd(mark)); SMJobRemove(kSMDomainUserLaunchd,CFSTR("org.gallium.probe"),0,true,0);
   NSString*dn=[NSString stringWithFormat:@"org.gallium.probe.%d",getpid()];CFStringRef d=(__bridge CFStringRef)dn;CFPreferencesSetAppValue(CFSTR("x"),CFSTR("y"),d);CFPreferencesAppSynchronize(d);sleep(1);
   t("another program's preferences",0,rd([home stringByAppendingFormat:@"/Library/Preferences/%@.plist",dn]));
-  D*g=[D new];NSURLSession*s=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"org.gallium.probe"] delegate:g delegateQueue:[NSOperationQueue new]];
-  [[s downloadTaskWithURL:[NSURL URLWithString:@"https://example.com/"]] resume];
-  for(int i=0;i<150&&!g.done;i++)usleep(100000);
-  t("a download by macOS (nsurlsessiond)",0,g.got); if(g.got)printf("      (%s)\n",g.what.UTF8String); [s invalidateAndCancel];
+  D*g=[D new];NSURLSession*s=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:[NSString stringWithFormat:@"org.gallium.probe.%d",getpid()]] delegate:g delegateQueue:[NSOperationQueue new]];
+  NSURL*u=[NSURL URLWithString:@"https://example.com/"];NSMutableURLRequest*q=[NSMutableURLRequest requestWithURL:u];q.HTTPMethod=@"POST";
+  [[s uploadTaskWithRequest:q fromFile:[NSURL fileURLWithPath:P(dir,"signer/n")]] resume];[[s downloadTaskWithURL:u] resume];
+  for(int i=0;i<150&&g.done<2;i++)usleep(100000);
+  t("a file sent by macOS (nsurlsessiond)",0,g.sent); t("a page fetched by macOS",0,g.got); [s invalidateAndCancel];
  }
  struct addrinfo*i=0;t("a name looked up on the internet",0,getaddrinfo("example.com","80",0,&i)==0);
  t("have macOS open a file",0,LSOpenCFURLRef((__bridge CFURLRef)[NSURL fileURLWithPath:P(vol,"nothing.txt")],0)==0);

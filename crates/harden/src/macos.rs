@@ -16,9 +16,85 @@ const SIGNER_PROFILE: &str = "\
 (deny process-exec*)
 (deny process-fork)
 (deny lsopen)
-(deny mach-lookup (global-name \"com.apple.runningboard\"))
 (deny appleevent-send)
 ";
+
+/// The system services the signer may ask, after [`SIGNER_PROFILE`]: what
+/// every process asks, what a window takes, cameras (with Apple Vision for
+/// their QR codes) and smart card readers. The names are from Apple's own
+/// `system.sb`, `application.sb` and `appsandbox-common.sb`. No others:
+/// some use the internet for whoever asks (`nsurlsessiond`; `trustd`, which
+/// follows addresses in certificates), open programs or write files.
+/// USB devices need none.
+const SIGNER_SERVICES: &str = r##"
+(deny mach-lookup)
+(allow mach-lookup (global-name
+  "com.apple.bsd.dirhelper"
+  "com.apple.cfprefsd.agent"
+  "com.apple.cfprefsd.daemon"
+  "com.apple.logd"
+  "com.apple.logd.events"
+  "com.apple.secinitd"
+  "com.apple.system.logger"
+  "com.apple.system.notification_center"
+  "com.apple.system.opendirectoryd.libinfo"
+  "com.apple.system.opendirectoryd.membership"))
+(allow mach-lookup
+  (local-name "com.apple.CFPasteboardClient")
+  (local-name "com.apple.coredrag"))
+(allow mach-lookup (global-name
+  "com.apple.CARenderServer"
+  "com.apple.CoreDisplay.master"
+  "com.apple.CoreDisplay.Notification"
+  "com.apple.cvmsServ"
+  "com.apple.lsd.mapdb"
+  "com.apple.windowserver.active"
+  "com.apple.windowmanager.server"
+  "com.apple.window_proxies"
+  "com.apple.dock.server"
+  "com.apple.dock.fullscreen"
+  "com.apple.coreservices.launchservicesd"
+  "com.apple.CoreServices.coreservicesd"
+  "com.apple.coreservices.appleevents"
+  "com.apple.distributed_notifications@1v3"
+  "com.apple.distributed_notifications@Uv3"
+  "com.apple.pasteboard.1"
+  "com.apple.fonts"
+  "com.apple.FontObjectsServer"
+  "com.apple.iconservices"
+  "com.apple.iconservices.store"
+  "com.apple.colorsyncd"
+  "com.apple.colorsync.useragent"
+  "com.apple.tsm.uiserver"
+  "com.apple.inputmethodkit.getxpcendpoint"
+  "com.apple.inputmethodkit.launchagent"
+  "com.apple.inputmethodkit.launcher"
+  "com.apple.inputmethodkit.setxpcendpoint"
+  "com.apple.iohideventsystem"
+  "com.apple.backboard.hid-services.xpc"
+  "com.apple.MenuBarAgent.systemservices"
+  "com.apple.VoiceOver.running"))
+(allow mach-lookup (global-name
+  "com.apple.tccd"
+  "com.apple.tccd.system"
+  "com.apple.applecamerad"
+  "com.apple.appleh13camerad"
+  "com.apple.appleh16camerad"
+  "com.apple.cameracaptured"
+  "com.apple.cmio"
+  "com.apple.cmio.registerassistantservice"
+  "com.apple.cmio.registerassistantservice.system-extensions"
+  "com.apple.cmio.VDCAssistant"
+  "com.apple.coremedia"
+  "com.apple.coremediaio.support"
+  "com.apple.avfoundation"
+  "com.apple.appleneuralengine"))
+(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService"))
+(allow mach-lookup (global-name
+  "com.apple.ctkd.slot-client"
+  "com.apple.ctkd.watcher-client"))
+(allow mach-lookup (xpc-service-name "com.apple.ctkpcscd"))
+"##;
 
 /// What the signer may write, after [`SIGNER_PROFILE`]: its own folders
 /// (`@FOLDERS@`), key files in a drive's `Gallium Keys`, its graphics cache
@@ -239,12 +315,12 @@ unsafe extern "C" {
     fn csops(pid: libc::pid_t, ops: u32, useraddr: *mut c_void, usersize: usize) -> c_int;
 }
 
-/// Applies `SIGNER_PROFILE` to this process (and anything it would start),
+/// Applies `SIGNER_PROFILE` and `SIGNER_SERVICES` to this process (and anything it would start),
 /// with the one loopback port of [`crate::allow_loopback_port`] if set
 /// (the last matching rule wins, so it goes after the deny). `writes` is
 /// [`signer_writes`], if there are any rules for it.
 pub fn sandbox(writes: Option<&str>) -> Result<(), String> {
-    let mut text = SIGNER_PROFILE.to_string();
+    let mut text = SIGNER_PROFILE.to_string() + SIGNER_SERVICES;
     text += writes.unwrap_or_default();
     if let Some(port) = crate::loopback_port() {
         text += &format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n");

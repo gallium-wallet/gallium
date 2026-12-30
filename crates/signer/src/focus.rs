@@ -1,7 +1,16 @@
-//! The keyboard focus given back to the app that started the signer. On
+//! The keyboard focus given back to the app the signer works for. On
 //! macOS a program whose last window goes away stays the active one: the
 //! keyboard (and a screen reader) would be nowhere until the user switches
 //! programs. Elsewhere the window manager picks the next window itself.
+
+/// The app's process, as the launcher says at the start (macOS).
+static APP: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+pub fn set_app(pid: Option<i32>) {
+    if let Some(pid) = pid {
+        let _ = APP.set(pid);
+    }
+}
 
 /// To call when a window of the signer goes away: once it has, and if the
 /// signer has the focus and no other window for it, the app gets it.
@@ -36,8 +45,9 @@ fn give() {
     if !me.isActive() {
         return;
     }
-    let Some(app) = i32::try_from(std::os::unix::process::parent_id())
-        .ok()
+    let Some(app) = APP
+        .get()
+        .copied()
         .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
     else {
         return;

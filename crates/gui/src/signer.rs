@@ -1,20 +1,19 @@
-//! The main app's link to Gallium Signer: finds the signer next to this
-//! executable, starts it, greets it, sends calls and hands back their
-//! answers. Polled from the controller's timer; never blocks the UI thread
+//! The main app's link to Gallium Signer: has the launcher start it, greets
+//! it, sends calls and hands back their answers. Polled from the controller's timer; never blocks the UI thread
 //! except when waiting for the last saves on exit.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gallium_core::types::ScriptType;
+use gallium_harden::launch::{Link, Program, Started};
 use gallium_pipe::{ErrorCode, Event, Incoming, Reply, Request, Response, SignerProcess, VERSION};
 
 const APP: &str = concat!("Gallium ", env!("CARGO_PKG_VERSION"));
 
-/// Demo mode with the Ledger emulator: its port on this computer, passed
-/// to the signer (set once, before the signer starts).
-pub static LEDGER_EMULATOR: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+/// The launcher, which starts the signer and the program that uses
+/// Bluetooth; none in tests and for screenshots.
+pub static LAUNCHER: std::sync::OnceLock<Link> = std::sync::OnceLock::new();
 
 /// How long the signer may take to answer hello (first start of a large,
 /// freshly signed binary can be slow on macOS).
@@ -171,44 +170,17 @@ pub struct SignerLink {
     disabled: bool,
 }
 
-/// Where one of our other programs (`gallium-signer`, `gallium-bluetooth`)
-/// is: in its `bundle` inside the app bundle on macOS, next to this
-/// executable elsewhere. Debug builds may override it with the variable
-/// `var`.
-fn locate(program: &str, bundle: &str, var: &str) -> Result<PathBuf, String> {
-    if cfg!(debug_assertions)
-        && let Some(p) = std::env::var_os(var)
-    {
-        return Ok(p.into());
-    }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or("no directory for this executable")?;
-    let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
-    let mut candidates = Vec::new();
-    if cfg!(target_os = "macos") {
-        candidates.push(
-            dir.join("../Helpers")
-                .join(bundle)
-                .join("Contents/MacOS")
-                .join(&name),
-        );
-    }
-    candidates.push(dir.join(&name));
-    candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| format!("{name} not found next to {}", exe.display()))
+fn ask(p: Program) -> std::io::Result<Started> {
+    LAUNCHER
+        .get()
+        .ok_or_else(|| std::io::Error::other("not started by gallium-launcher"))?
+        .ask(p)
 }
 
-/// Starts the program that uses Bluetooth.
+/// Has the program that uses Bluetooth started.
 fn start_radio(window: Option<&str>) -> std::io::Result<gallium_pipe::radio::Started> {
-    let exe = locate(
-        "gallium-bluetooth",
-        "Gallium Bluetooth.app",
-        "GALLIUM_BLUETOOTH",
-    )
-    .map_err(std::io::Error::other)?;
-    gallium_pipe::radio::start(&exe, window)
+    let s = ask(Program::Bluetooth)?;
+    gallium_pipe::radio::begin(s.pipes, Box::new(s.lifeline), window)
 }
 
 fn gone(message: &str) -> Response {
@@ -239,26 +211,16 @@ impl SignerLink {
 
     pub fn start(&mut self) {
         self.stop();
-        // Set only by `--ledger-emulator` (demo builds).
-        let port = LEDGER_EMULATOR.get().map(u16::to_string);
-        let extra: Vec<&str> = match &port {
-            Some(p) => vec!["--ledger-emulator", p.as_str()],
-            None => Vec::new(),
-        };
-        let spawned =
-            locate("gallium-signer", "Gallium Signer.app", "GALLIUM_SIGNER").and_then(|exe| {
-                SignerProcess::spawn_with(&exe, APP, &extra, start_radio)
-                    .map_err(|e| format!("{}: {e}", exe.display()))
-            });
-        match spawned {
-            Ok(p) => {
-                // `spawn` sent hello as call 1.
+        match ask(Program::Signer) {
+            Ok(started) => {
+                // `new` sends hello as call 1.
                 self.hello = Some(1);
-                self.process = Some(p);
+                self.process = Some(SignerProcess::new(started, APP, start_radio));
                 self.started = Instant::now();
                 self.state = State::Starting;
             }
             Err(e) => {
+                let e = e.to_string();
                 eprintln!("gallium: signer: {e}");
                 self.state = State::Off(e);
                 self.drop_all("the signer is not running");
@@ -266,7 +228,8 @@ impl SignerLink {
         }
     }
 
-    /// Ends the session: the signer quits (killed if it does not).
+    /// Ends the session: the signer quits (the launcher ends it if it does
+    /// not).
     pub fn stop(&mut self) {
         self.process = None;
         self.hello = None;
@@ -355,9 +318,13 @@ impl SignerLink {
     }
 
     /// Lets the signer take the focus from this app when it next asks:
-    /// macOS 14 and later bring a program forward only when the active one
-    /// yields to it.
+    /// macOS 14 and later, and Windows, bring a program forward only when the
+    /// active one yields to it.
     fn yield_focus(&self) {
+        #[cfg(windows)]
+        if let Some(p) = &self.process {
+            gallium_harden::allow_front(p.pid());
+        }
         #[cfg(target_os = "macos")]
         if let (Some(p), Some(mtm)) = (&self.process, objc2::MainThreadMarker::new())
             && objc2::available!(macos = 14.0)

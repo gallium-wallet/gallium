@@ -2,8 +2,8 @@
 //! `gallium-bluetooth`, the one program that uses the radio, and both ends
 //! of their way through the app.
 //!
-//! The signer has no way to the radio and starts no programs, so the app
-//! starts `gallium-bluetooth` and passes these messages on: the signer's
+//! The signer has no way to the radio and starts no programs, so the app has
+//! `gallium-bluetooth` started and passes these messages on: the signer's
 //! [`ToRadio`] arrive as [`crate::Reply::Radio`], the answers
 //! ([`FromRadio`]) leave as [`crate::Request::Radio`]. The [`Relay`] does
 //! that on the pipes' own threads, never on the app's window thread.
@@ -19,7 +19,6 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,7 +26,7 @@ use std::time::{Duration, Instant};
 use bitcoin::hex::{DisplayHex, FromHex};
 use serde::{Deserialize, Serialize};
 
-use crate::{Caller, Child, Incoming, Outbox, Request, spawn_reader, spawn_writer};
+use crate::{Caller, Incoming, Outbox, Request, spawn_reader, spawn_writer};
 
 /// Largest frame between the app and `gallium-bluetooth`.
 pub const MAX_RADIO_FRAME: usize = 4096;
@@ -275,7 +274,7 @@ where
 
 // ------------------------------------------------------------ app side
 
-/// `gallium-bluetooth` as started: its output, its input, and what ends it
+/// `gallium-bluetooth` as started ([`begin`]): its output, its input, and what ends it
 /// when dropped.
 pub type Started = (
     Box<dyn Read + Send>,
@@ -283,19 +282,48 @@ pub type Started = (
     Box<dyn Send + 'static>,
 );
 
-/// Starts `gallium-bluetooth` at `exe`, as a process of its own standing
-/// (see `gallium_harden::spawn`), with its window in skin `window`, if any.
-pub fn start(exe: &Path, window: Option<&str>) -> io::Result<Started> {
-    let mut args = vec!["--pipe"];
-    if let Some(skin) = window {
-        args.extend(["--window", skin]);
+/// The first byte `gallium-bluetooth` reads, before it locks itself down:
+/// whether it is to show its window, as its sandbox differs. With a window,
+/// a [`ToRadio::Window`] naming the skin follows.
+pub const WITH_WINDOW: u8 = b'W';
+pub const NO_WINDOW: u8 = b'N';
+
+/// Tells a `gallium-bluetooth` just started whether to show its window, in
+/// skin `window`. `guard` ends it when dropped.
+pub fn begin(
+    mut pipes: gallium_harden::spawn::Pipes,
+    guard: Box<dyn Send>,
+    window: Option<&str>,
+) -> io::Result<Started> {
+    match window {
+        None => pipes.stdin.write_all(&[NO_WINDOW])?,
+        Some(skin) => {
+            pipes.stdin.write_all(&[WITH_WINDOW])?;
+            let skin = Some(Text::tame(skin));
+            super::frame::write_frame(&mut pipes.stdin, &ToRadio::Window { skin })?;
+        }
     }
-    let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &args)?;
-    Ok((
-        Box::new(pipes.stdout),
-        Box::new(pipes.stdin),
-        Box::new(Child(child)),
-    ))
+    Ok((Box::new(pipes.stdout), Box::new(pipes.stdin), guard))
+}
+
+/// `gallium-bluetooth`'s end of [`begin`]: whether it is to show a window.
+/// `None` if nobody is there, or it is told anything else.
+pub fn wants_window(r: &mut impl Read) -> Option<bool> {
+    let mut b = [0];
+    r.read_exact(&mut b).ok()?;
+    match b[0] {
+        WITH_WINDOW => Some(true),
+        NO_WINDOW => Some(false),
+        _ => None,
+    }
+}
+
+/// The skin of the window it is to show, after [`WITH_WINDOW`].
+pub fn window_skin(r: &mut impl Read) -> Option<Text> {
+    match super::frame::read_frame_max(r, MAX_RADIO_FRAME) {
+        Ok(Some(ToRadio::Window { skin })) => skin,
+        _ => None,
+    }
 }
 
 struct Running {

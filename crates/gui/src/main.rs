@@ -23,81 +23,39 @@ mod txfiles;
 #[global_allocator]
 static ALLOC: gallium_harden::Wiping = gallium_harden::Wiping::new();
 
-#[cfg(feature = "demo")]
-const USAGE: &str = "\
-Gallium — Bitcoin wallet (milestone 0)
-
-USAGE:
-    gallium [--demo [--ledger-emulator PORT]]
-
-OPTIONS:
-    --demo    demo wallets on a simulated chain: real keys and signatures,
-              nothing broadcast; a new demo wallet gets a few coins
-    --ledger-emulator PORT
-              with --demo: the signer talks to the Speculos Ledger
-              emulator on 127.0.0.1:PORT instead of USB Ledgers
-              (make ledger-emulator); its wallets are demo wallets
-    --help    show this text
-";
-
-#[cfg(not(feature = "demo"))]
-const USAGE: &str = "\
-Gallium — Bitcoin wallet (milestone 0)
-
-USAGE:
-    gallium
-
-OPTIONS:
-    --help    show this text
-";
-
 fn fail(why: &str) {
     gallium_harden::fail("Gallium", why);
 }
 
-/// What the command line asks for.
-#[derive(Default)]
-struct Options {
-    demo: bool,
-    ledger_emulator: Option<u16>,
-}
-
-/// Reads the command line; `None`: nothing more to do (`--help`, or the
-/// screenshots are written). Without demo mode no option lets the program
-/// go on, hence the allowed lints.
-#[cfg_attr(not(feature = "demo"), allow(unused_mut, clippy::never_loop))]
-fn options() -> Option<Options> {
-    let mut o = Options::default();
-    let mut args = std::env::args().skip(1);
-    #[allow(clippy::while_let_on_iterator)] // `--screenshot` takes the next argument
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            #[cfg(feature = "demo")]
-            "--demo" => o.demo = true,
-            #[cfg(feature = "demo")]
-            "--ledger-emulator" => match args.next().and_then(|p| p.parse::<u16>().ok()) {
-                Some(p) => o.ledger_emulator = Some(p),
-                None => {
-                    fail(&format!("--ledger-emulator needs a port\n\n{USAGE}"));
-                    std::process::exit(2);
-                }
-            },
-            #[cfg(feature = "screenshot")]
-            "--screenshot" => {
-                shot::run(&args.next().unwrap_or_else(|| "shots".into()));
-                return None;
-            }
-            "-h" | "--help" => {
-                gallium_harden::say("Gallium", USAGE);
-                return None;
-            }
-            other => {
-                fail(&format!("unknown option {other}\n\n{USAGE}"));
-                std::process::exit(2);
-            }
-        }
+/// Opened by itself, not by the launcher: opens that instead, which knows
+/// the options and starts this program again.
+fn open_launcher() -> ! {
+    let r = std::env::current_exe().and_then(|exe| {
+        // On macOS this program is in a bundle inside the launcher's:
+        // Gallium.app/Contents/Helpers/Gallium.app/Contents/MacOS/gallium.
+        #[cfg(unix)]
+        let exe = exe.canonicalize()?;
+        let name = format!("gallium-launcher{}", std::env::consts::EXE_SUFFIX);
+        let launcher = [exe.parent(), exe.ancestors().nth(5)]
+            .into_iter()
+            .zip(["", "MacOS"])
+            .filter_map(|(dir, sub)| Some(dir?.join(sub).join(&name)))
+            .find(|p| p.is_file())
+            .ok_or_else(|| std::io::Error::other(format!("{name} not found next to it")))?;
+        let mut c = std::process::Command::new(launcher);
+        c.args(std::env::args_os().skip(1));
+        // In place of this one, so that a terminal waits for it. On macOS
+        // this process is known to the system as the app by now.
+        #[cfg(target_os = "linux")]
+        return Err::<(), _>(std::os::unix::process::CommandExt::exec(&mut c));
+        #[cfg(not(target_os = "linux"))]
+        c.spawn().map(drop)
+    });
+    if let Err(e) = r {
+        fail(&format!("Gallium could not start: gallium-launcher: {e}"));
+        std::process::exit(1);
     }
-    Some(o)
+    std::process::exit(0);
 }
 
 fn main() {
@@ -109,20 +67,27 @@ fn main() {
             fail(&format!("Gallium stopped: {p}"));
         }
     }));
-    let Some(o) = options() else {
-        return;
-    };
-    if let Some(p) = o.ledger_emulator {
-        if !o.demo {
-            fail(&format!(
-                "--ledger-emulator works only with --demo\n\n{USAGE}"
-            ));
-            std::process::exit(2);
-        }
-        let _ = signer::LEDGER_EMULATOR.set(p);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "screenshot")]
+    if args.first().is_some_and(|a| a == "--screenshot") {
+        return shot::run(args.get(1).map_or("shots", String::as_str));
     }
+    // As the launcher starts it: `--launched`, in demo builds with `--demo`.
+    if args.first().is_none_or(|a| a != "--launched") {
+        open_launcher();
+    }
+    let demo = cfg!(feature = "demo") && args.iter().any(|a| a == "--demo");
     gallium_harden::lock_down(gallium_harden::Role::App);
-    if let Err(e) = app::run(o.demo) {
+    match gallium_harden::launch::Link::from_stdin(app::opened_again) {
+        Ok(l) => {
+            let _ = signer::LAUNCHER.set(l);
+        }
+        Err(e) => {
+            fail(&format!("Gallium could not start: the launcher: {e}"));
+            std::process::exit(1);
+        }
+    }
+    if let Err(e) = app::run(demo) {
         fail(&format!("Gallium could not start: {e}"));
         std::process::exit(1);
     }

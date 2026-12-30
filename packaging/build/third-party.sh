@@ -11,11 +11,11 @@ tree() {
     --format '{p}|{l}|{r}' "$@" > "$t/$target"
   trees="${trees:-} $system=$t/$target"
 }
-tree macOS aarch64-apple-darwin -p gallium-gui -p gallium-signer -p gallium-bluetooth
-tree Linux x86_64-unknown-linux-gnu -p gallium-gui -p gallium-signer -p gallium-bluetooth
-tree Linux aarch64-unknown-linux-gnu -p gallium-gui -p gallium-signer -p gallium-bluetooth
-tree Windows x86_64-pc-windows-gnu -p gallium-gui -p gallium-signer -p gallium-bluetooth
-tree Windows aarch64-pc-windows-gnullvm -p gallium-gui -p gallium-signer -p gallium-bluetooth
+tree macOS aarch64-apple-darwin -p gallium-launcher -p gallium-gui -p gallium-signer -p gallium-bluetooth
+tree Linux x86_64-unknown-linux-gnu -p gallium-launcher -p gallium-gui -p gallium-signer -p gallium-bluetooth
+tree Linux aarch64-unknown-linux-gnu -p gallium-launcher -p gallium-gui -p gallium-signer -p gallium-bluetooth
+tree Windows x86_64-pc-windows-gnu -p gallium-launcher -p gallium-gui -p gallium-signer -p gallium-bluetooth
+tree Windows aarch64-pc-windows-gnullvm -p gallium-launcher -p gallium-gui -p gallium-signer -p gallium-bluetooth
 cargo metadata --locked --format-version 1 > "$t/metadata"
 python3 packaging/build/third-party.py "$t/metadata" $trees > "$t/out"
 cat "$t/out" > THIRD-PARTY.md

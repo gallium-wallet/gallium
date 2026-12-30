@@ -990,12 +990,19 @@ fn main() {
             // Demo mode with the Ledger emulator: its port is the one
             // network exception (and real Ledger wallets are off). Demo
             // builds only.
-            #[cfg(feature = "demo")]
-            if args.next().as_deref() == Some("--ledger-emulator")
-                && let Some(port) = args.next().and_then(|p| p.parse::<u16>().ok())
-            {
-                gallium_harden::allow_loopback_port(port);
-                hw::use_ledger_emulator(port);
+            // `--app PID` (macOS): the app, which gets the keyboard back.
+            while let (Some(a), Some(v)) = (args.next(), args.next()) {
+                match a.as_str() {
+                    "--app" => focus::set_app(v.parse().ok()),
+                    #[cfg(feature = "demo")]
+                    "--ledger-emulator" => {
+                        if let Ok(port) = v.parse::<u16>() {
+                            gallium_harden::allow_loopback_port(port);
+                            hw::use_ledger_emulator(port);
+                        }
+                    }
+                    _ => {}
+                }
             }
             lock_down();
             pipe::run()

@@ -7,12 +7,13 @@
   <key>CFBundleIdentifier</key><string>@BUNDLE_ID@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
-  <key>CFBundleExecutable</key><string>gallium</string>
+  <key>CFBundleExecutable</key><string>gallium-launcher</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <!-- macOS asks for the camera in the name of this, the outer app; only
+  <!-- The launcher: Gallium itself, in Helpers, is in the Dock. -->
+  <key>LSUIElement</key><true/>
+  <!-- macOS asks for the camera in the name of this, the outermost app; only
        the signer opens it. -->
   <key>NSCameraUsageDescription</key><string>Gallium Signer reads QR codes from air-gapped hardware wallets such as Passport. Gallium itself never opens the camera, and pictures never leave this computer.</string>
   <!-- Bluetooth likewise: only gallium-bluetooth uses it. -->

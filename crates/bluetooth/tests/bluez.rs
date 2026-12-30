@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use gallium_pipe::radio::{Code, Radio, RadioLink, Says, start};
+use gallium_harden::spawn::Process;
+use gallium_pipe::radio::{Code, Radio, RadioLink, Says, begin};
 use gallium_pipe::{Call, Client, Incoming, Outbox, Reply, Request, serve};
 use zbus::blocking::connection::Builder;
 use zbus::message::Header;
@@ -426,7 +427,10 @@ impl World {
         });
         let _ = outbox.set(out);
         let exe = self.dir.join("start");
-        let mut client = Client::with_radio(ar, aw, move |w| start(&exe, w));
+        let mut client = Client::with_radio(ar, aw, move |w| {
+            let (program, pipes) = Process::spawn_own(&exe, &["--pipe"])?;
+            begin(pipes, Box::new(program), w)
+        });
         client.hello("test").unwrap();
         (radio, client)
     }

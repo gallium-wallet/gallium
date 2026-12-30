@@ -30,7 +30,7 @@ None of them leaves Gallium below such a wallet:
   and the means to ask for a password with a screen of its own. The
   policy and approval log it can rewrite or roll back are protections a
   typical wallet does not have.
-- **S2–S5** are gaps in the signer's sandbox (`crates/harden`); a
+- **S2–S4** are gaps in the signer's sandbox (`crates/harden`); a
   typical wallet keeps its keys with no sandbox at all.
 - **S21** (Windows, in part some Linux) leaves the Bluetooth program
   without a full sandbox; a
@@ -72,8 +72,8 @@ not a risk beyond that of a typical wallet.
     **not protected**
   - macOS: **not protected**
   - Windows: **not protected**
-- **Source**: `crates/harden/src/lib.rs` (module doc: "the app itself
-  gets no file or network sandbox"), `lock_down(Role::App)`;
+- **Source**: `crates/harden/src/lib.rs` (module doc: "The app itself
+  gets no file or network sandbox yet"), `lock_down(Role::App)`;
   `crates/store/src/lib.rs` (body "plain JSON or sealed");
   `crates/signer/src/phrase.rs`.
 - **Issue**: app and signer run as the same OS user and the app has no
@@ -217,24 +217,6 @@ not a risk beyond that of a typical wallet.
 - **Impact**: a compromised signer can ask user services to act for it,
   for example `org.freedesktop.systemd1` to start a program outside the
   filter, or receive an open internet socket from another process.
-
-### S5 — Linux, Windows: the signer inherits stray descriptors and handles (medium)
-
-- **In short**: Files and connections the app has open can pass to the
-  signer when it starts. An internet connection among them would get
-  around "no network".
-- **Where**:
-  - macOS: **protected**
-  - Linux: **not protected**
-  - Windows: **not protected**
-- **Source**: `crates/harden/src/spawn.rs` (`Process::spawn_own`: macOS
-  uses `POSIX_SPAWN_CLOEXEC_DEFAULT`; elsewhere `std::process::Command`).
-- **Issue**: Rust opens its own descriptors close-on-exec, but any
-  descriptor or inheritable handle opened by C libraries in the app
-  (graphics, windowing, TLS) without that flag passes to the signer.
-  seccomp blocks creating internet sockets, not using inherited ones.
-- **Impact**: an inherited internet socket would give the signer network
-  access.
 
 ### S19 — Programs with screen reader access can read seed words off the signer (medium)
 

@@ -15,8 +15,9 @@
 //! files at all and reads no home folders or drives, and on macOS its profile is stricter: all is denied but
 //! Bluetooth, the user's files too (and drawing, when it shows its window).
 //!
-//! Sandboxes are inherited by child processes, and the app starts the
-//! signer, so the app itself gets no file or network sandbox here.
+//! The app itself gets no file or network sandbox yet. `gallium-launcher`,
+//! which starts them all (`spawn`, `launch`), cannot have one: sandboxes are
+//! inherited by child processes.
 //!
 //! [`self_check`] then tests what holds (a socket the OS must refuse, a
 //! program it must not start, the process flags) for the signer's
@@ -37,6 +38,7 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
 mod landlock;
+pub mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -49,11 +51,15 @@ pub mod spawn;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_front;
 mod wipe;
 
 pub use say::{fail, say, use_console};
 #[cfg(unix)]
 pub use unix::Unseen;
+#[cfg(windows)]
+pub use windows_front::{allow_front, bring_front, first};
 pub use wipe::Wiping;
 
 /// Which process is being locked down.

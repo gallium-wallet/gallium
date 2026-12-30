@@ -1,4 +1,4 @@
-//! The program itself, as the app starts it, where it has no Bluetooth
+//! The program itself, as the launcher starts it, where it has no Bluetooth
 //! (on macOS it would use the radio; with a made-up BlueZ: `bluez.rs`).
 #![cfg(target_os = "linux")]
 
@@ -7,7 +7,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use gallium_pipe::radio::{Radio, start};
+use gallium_harden::spawn::Process;
+use gallium_pipe::radio::{Radio, begin};
 use gallium_pipe::{Call, Client, Incoming, Outbox, Reply, Request, VERSION, serve};
 
 const EXE: &str = env!("CARGO_BIN_EXE_gallium-bluetooth");
@@ -33,7 +34,10 @@ fn session() -> (Arc<Radio>, Client, Receiver<Incoming<Call>>) {
         m => drop(tx.send(m)),
     });
     let _ = outbox.set(out);
-    let mut client = Client::with_radio(ar, aw, |w| start(Path::new(EXE), w));
+    let mut client = Client::with_radio(ar, aw, |w| {
+        let (program, pipes) = Process::spawn_own(Path::new(EXE), &["--pipe"])?;
+        begin(pipes, Box::new(program), w)
+    });
     client.hello("test").unwrap();
     assert!(matches!(
         rx.recv_timeout(Duration::from_secs(5)),
@@ -90,7 +94,7 @@ fn locked_down() {
     for bad in [
         &[][..],
         &["--pipe", "--window"],
-        &["--pipe", "Paper"],
+        &["--self-check", "Paper"],
         &["--pipe", "--window", "Paper", "more"],
         &["--window", "Paper"],
     ] {

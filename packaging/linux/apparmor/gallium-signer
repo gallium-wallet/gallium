@@ -19,7 +19,7 @@ profile gallium-signer /usr/bin/gallium-signer {
   /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
 
   /usr/bin/gallium-signer mr,
-  signal (receive) peer=gallium,
+  signal (receive) peer=gallium-launcher,
   /etc/passwd r,
   /etc/nsswitch.conf r,
 

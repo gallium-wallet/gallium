@@ -28,6 +28,16 @@ built, it is described here from the code and removed there.
 | Hardware | Passport (QR), Keycard Shell (QR), BitBox02, Trezor (Model One, T, Safe 3, Safe 5, Safe 7), Ledger (Nano S Plus, X, Stax, Flex), Coldcard (Mk4, Mk5, Q; USB or files), Coldcard Q (QR), TAPSIGNER and SATSCHIP (NFC), Tangem cards and rings (NFC), Keycard (NFC) |
 
 
+## Starting Gallium
+
+- What is opened is `gallium-launcher` (on a Mac: `Gallium.app`, on Linux:
+  the menu entry). It has no window; it starts Gallium, and the signer and
+  the Bluetooth program when they are needed, and ends when Gallium is
+  closed (`ARCHITECTURE.md` §1). Started by itself, `gallium` opens it.
+- Opened again while it runs, Gallium comes to the front; no second one
+  starts. (On Linux only where the desktop gives the user a runtime folder,
+  `$XDG_RUNTIME_DIR`.)
+
 ## Wallets
 
 One wizard serves New wallet and Import wallet; they differ only in the
@@ -588,7 +598,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   on Ubuntu `1424`) does. Any other refusal that names `gallium` is
   something Gallium was not allowed to do.
 - **Pipe** (`crates/pipe`, `ARCHITECTURE.md` §4): any rule break ends the
-  session and the app starts a new signer. The status bar shows the
+  session and the app has a new signer started. The status bar shows the
   signer's state (click: show or restart). "pipe N" in this file is the
   protocol version that added a call (`ARCHITECTURE.md` §4).
 
@@ -798,8 +808,8 @@ Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycar
   video device the system lists (built-in, USB, Desk View, Continuity
   Camera). Luma plane only; newest frame wins. QR codes read on a worker
   with Vision (`VNDetectBarcodesRequest`, better on real pictures of a
-  screen), the reader used on Linux and Windows as fallback. Both bundles carry `com.apple.security.device.camera` (macOS
-  judges camera access by the outermost bundle).
+  screen), the reader used on Linux and Windows as fallback. The signer's bundle and the outermost one, the launcher's, carry `com.apple.security.device.camera` (macOS
+  judges camera access by the latter); the app's does not.
 - **Camera on Linux** (`crates/camera`, `linux.rs`): Video4Linux2, the
   kernel's own interface, with nothing to install: USB webcams and the
   built-in cameras that work as such. Not those that need libcamera
@@ -1121,7 +1131,7 @@ which signs with such a card, is above.)
   accounts makes the app warn about "external inputs". Show address and
   message signing (legacy, nested, segwit).
 - **Demo mode with the emulator** (demo builds only, see "Demo mode"):
-  `make ledger-emulator`, then `gallium --demo --ledger-emulator 9999`;
+  `make ledger-emulator`, then `gallium-launcher --demo --ledger-emulator 9999`;
   the signer's sandbox allows TCP to 127.0.0.1:9999 only (macOS); wallets
   from it are demo wallets and get two demo payments per account. The
   emulator's TCP link (`gallium-hw-ledger` feature `emulator`) and the
@@ -1231,7 +1241,7 @@ default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 stapled. The build ends with the signer's `--self-check`. Linux and
 Windows builds write `SHA256SUMS`. Linux loads fontconfig at run time.
 The Linux folders also hold a `.desktop` file and an SVG icon for each of
-the two programs (`packaging/linux/`; how to put them in the desktop's
+the three programs with windows (`packaging/linux/`; how to put them in the desktop's
 menu is in `org.gallium.wallet.desktop`), and the windows and
 notifications carry their names, so a desktop that has them shows the
 right icon. The Windows programs have their icons built in
@@ -1244,7 +1254,7 @@ always to a message box too (`crates/harden/src/say.rs`).
 **Linux packages** (`packaging/build/linux-package.sh`): `make linux-deb`
 (Debian, Ubuntu) and `make linux-rpm` (Fedora, openSUSE) build for Linux,
 then pack both processors' programs into `dist/` as `gallium-wallet`.
-Installed are the three programs (`/usr/bin`), the menu entry and icons, and
+Installed are the four programs (`/usr/bin`), the menu entry and icons, and
 udev rules that let the user at the computer use the USB hardware wallets
 Gallium has drivers for (`packaging/linux/70-gallium.rules`; without a
 package nothing sets these up). The card reader service (pcscd) is
@@ -1252,13 +1262,13 @@ recommended, not required. The license, the developer and the website are
 in the package and in an AppStream file for software centers, which also
 links to screenshots on the website and has the version's date and what is
 new in it (from `site.json`). Both
-also install an AppArmor profile for each of the three programs
+also install an AppArmor profile for each of the four programs
 (`packaging/linux/apparmor/`, to `/etc/apparmor.d/`), loaded on
 installation where AppArmor is on (elsewhere the files are not used) and
 unloaded on removal: what they do
 not list is refused (`ARCHITECTURE.md` §3), and changes of the user's own
-go into `/etc/apparmor.d/local/gallium`, `gallium-signer` and
-`gallium-bluetooth`. Both install
+go into `/etc/apparmor.d/local/gallium`, `gallium-launcher`,
+`gallium-signer` and `gallium-bluetooth`. Both install
 an SELinux policy too (`packaging/linux/selinux/gallium.cil`, to
 `/usr/share/selinux/packages/`), added on installation where the system has
 SELinux and its tools, and removed with the package; each user's Gallium

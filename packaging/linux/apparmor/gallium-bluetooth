@@ -20,7 +20,7 @@ profile gallium-bluetooth /usr/bin/gallium-bluetooth {
   /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
 
   /usr/bin/gallium-bluetooth mr,
-  signal (receive) peer=gallium,
+  signal (receive) peer=gallium-launcher,
   /etc/passwd r,
   /etc/nsswitch.conf r,
 

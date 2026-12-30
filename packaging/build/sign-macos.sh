@@ -1,9 +1,9 @@
 #!/bin/sh
 # On the Mac: signs dist/Gallium.app inside out, all with the hardened
 # runtime and no entitlements but the camera (packaging/macos/*.entitlements;
-# macOS checks the outer app's, and only the signer opens it): other
+# macOS checks the outermost app's, the launcher's, and only the signer opens it): other
 # programs cannot attach to, inject into or read the memory of any of the
-# processes. gallium-bluetooth has none (macOS asks the user, not the
+# processes. The app and gallium-bluetooth have none (macOS asks the user, not the
 # signature, whether it may use Bluetooth).
 #   default             ad hoc: runs on this Mac only
 #   SIGN_IDENTITY=…     a "Developer ID Application: …" identity from the
@@ -23,7 +23,8 @@ set -- -f -o runtime -s "$id"
 codesign "$@" --entitlements packaging/macos/signer.entitlements \
   "dist/Gallium.app/Contents/Helpers/Gallium Signer.app"
 codesign "$@" "dist/Gallium.app/Contents/Helpers/Gallium Bluetooth.app"
-codesign "$@" --entitlements packaging/macos/app.entitlements dist/Gallium.app
+codesign "$@" "dist/Gallium.app/Contents/Helpers/Gallium.app"
+codesign "$@" --entitlements packaging/macos/launcher.entitlements dist/Gallium.app
 codesign --verify --strict --deep dist/Gallium.app
 if [ -n "${NOTARY_PROFILE:-}" ]; then
   [ "$id" != - ] || { echo "NOTARY_PROFILE needs SIGN_IDENTITY" >&2; exit 2; }

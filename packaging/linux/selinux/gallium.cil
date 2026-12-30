@@ -1,9 +1,11 @@
 ; Gallium's SELinux policy, for Fedora's "targeted" policy and those made
 ; from it. The system compiles it when the package is installed.
 ;
+; gallium_launcher_t  what starts when Gallium is opened: starts the app, and
+;                   the two others when the app asks for them; no network, no
+;                   files of the user's.
 ; gallium_t         the app, the program with the network: no wallet files,
-;                   no key files, nothing of the signer's. It starts the
-;                   signer, which has rules of its own.
+;                   no key files, nothing of the signer's.
 ; gallium_signer_t  the signer: keys, wallet files, hardware wallets; no
 ;                   network, starts nothing, writes only its own folders
 ;                   and drives.
@@ -16,9 +18,11 @@
 
 ; ---- Types ----
 
+(type gallium_launcher_t)
 (type gallium_t)
 (type gallium_signer_t)
 (type gallium_bluetooth_t)
+(type gallium_launcher_exec_t)
 (type gallium_exec_t)
 (type gallium_signer_exec_t)
 (type gallium_bluetooth_exec_t)
@@ -28,41 +32,50 @@
 (type gallium_wallet_t)
 ; Memory shared with the desktop: the windows' pictures.
 (type gallium_tmpfs_t)
+; The launcher's socket in /run/user.
+(type gallium_launcher_tmp_t)
 
+(roletype object_r gallium_launcher_exec_t)
 (roletype object_r gallium_exec_t)
 (roletype object_r gallium_signer_exec_t)
 (roletype object_r gallium_bluetooth_exec_t)
 (roletype object_r gallium_config_t)
 (roletype object_r gallium_wallet_t)
 (roletype object_r gallium_tmpfs_t)
+(roletype object_r gallium_launcher_tmp_t)
+(roletype unconfined_r gallium_launcher_t)
 (roletype unconfined_r gallium_t)
 (roletype unconfined_r gallium_signer_t)
 (roletype unconfined_r gallium_bluetooth_t)
 
 (typeattribute gallium_program)
 (typeattributeset gallium_program (gallium_t gallium_signer_t gallium_bluetooth_t))
-(typeattributeset domain (gallium_t gallium_signer_t gallium_bluetooth_t))
+(typeattributeset domain (gallium_launcher_t gallium_t gallium_signer_t gallium_bluetooth_t))
 ; The two that use the desktop's services too.
 (typeattribute gallium_desktop)
 (typeattributeset gallium_desktop (gallium_t gallium_signer_t))
 
 (typeattribute gallium_file)
-(typeattributeset gallium_file (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
-(typeattributeset file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
-(typeattributeset non_security_file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
-(typeattributeset non_auth_file_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t))
-(typeattributeset exec_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
-(typeattributeset entry_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
-(typeattributeset application_exec_type (gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset gallium_file (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t gallium_launcher_tmp_t))
+(typeattributeset file_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t gallium_launcher_tmp_t))
+(typeattributeset non_security_file_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t gallium_launcher_tmp_t))
+(typeattributeset non_auth_file_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t gallium_config_t gallium_wallet_t gallium_tmpfs_t gallium_launcher_tmp_t))
+(typeattributeset exec_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset entry_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
+(typeattributeset application_exec_type (gallium_launcher_exec_t gallium_exec_t gallium_signer_exec_t gallium_bluetooth_exec_t))
 (typeattributeset user_home_type (gallium_config_t gallium_wallet_t))
 
 ; ---- Which file has which type ----
 
+(filecon "/usr/bin/gallium-launcher" file (system_u object_r gallium_launcher_exec_t ((s0) (s0))))
 (filecon "/usr/bin/gallium" file (system_u object_r gallium_exec_t ((s0) (s0))))
 (filecon "/usr/bin/gallium-signer" file (system_u object_r gallium_signer_exec_t ((s0) (s0))))
 (filecon "/usr/bin/gallium-bluetooth" file (system_u object_r gallium_bluetooth_exec_t ((s0) (s0))))
 (filecon "HOME_DIR/\.config/Gallium(/.*)?" any (system_u object_r gallium_config_t ((s0) (s0))))
 (filecon "HOME_DIR/\.config/Gallium/(keys|signer|wallets)(/.*)?" any (system_u object_r gallium_wallet_t ((s0) (s0))))
+
+; The launcher's socket, for when Gallium is opened again.
+(typetransition gallium_launcher_t user_tmp_t sock_file gallium_launcher_tmp_t)
 
 ; Made by either program, or by the user.
 (typeattribute gallium_maker)
@@ -95,31 +108,62 @@
 
 ; ---- Starting ----
 
-; Started by the user. A cleaned environment ("noatsecure" is not allowed)
-; from the app to the two others.
+; The launcher is started by the user, or by the app if that was opened by
+; itself. It starts the others, in a cleaned environment ("noatsecure" is
+; not allowed). Started by hand, for their self-checks, the others have
+; their own types too.
+(allow gallium_launcher_t gallium_launcher_exec_t (file (entrypoint execute getattr open read map ioctl)))
 (allow gallium_t gallium_exec_t (file (entrypoint execute getattr open read map ioctl)))
 (allow gallium_signer_t gallium_signer_exec_t (file (entrypoint execute getattr open read map ioctl)))
 (allow gallium_bluetooth_t gallium_bluetooth_exec_t (file (entrypoint execute getattr open read map ioctl)))
+(typetransition unconfined_t gallium_launcher_exec_t process gallium_launcher_t)
 (typetransition unconfined_t gallium_exec_t process gallium_t)
 (typetransition unconfined_t gallium_signer_exec_t process gallium_signer_t)
 (typetransition unconfined_t gallium_bluetooth_exec_t process gallium_bluetooth_t)
-(typetransition gallium_t gallium_signer_exec_t process gallium_signer_t)
-(typetransition gallium_t gallium_bluetooth_exec_t process gallium_bluetooth_t)
+(typetransition gallium_t gallium_launcher_exec_t process gallium_launcher_t)
+(typetransition gallium_launcher_t gallium_exec_t process gallium_t)
+(typetransition gallium_launcher_t gallium_signer_exec_t process gallium_signer_t)
+(typetransition gallium_launcher_t gallium_bluetooth_exec_t process gallium_bluetooth_t)
+(allow unconfined_t gallium_launcher_t (process (transition)))
 (allow unconfined_t gallium_program (process (transition)))
-(allow gallium_t gallium_signer_exec_t (file (execute getattr open read map)))
-(allow gallium_t gallium_signer_t (process (transition sigchld sigkill signal signull)))
-(dontaudit gallium_t gallium_signer_t (process (noatsecure rlimitinh siginh)))
-(allow gallium_t gallium_bluetooth_exec_t (file (execute getattr open read map)))
-(allow gallium_t gallium_bluetooth_t (process (transition sigchld sigkill signal signull)))
-(dontaudit gallium_t gallium_bluetooth_t (process (noatsecure rlimitinh siginh)))
-; They talk over pipes the app makes; the signer and the Bluetooth program
-; only through the app.
-(allow gallium_signer_t gallium_t (fd (use)))
-(allow gallium_signer_t gallium_t passed_pipe)
-(allow gallium_signer_t gallium_t (process (sigchld)))
-(allow gallium_bluetooth_t gallium_t (fd (use)))
-(allow gallium_bluetooth_t gallium_t passed_pipe)
-(allow gallium_bluetooth_t gallium_t (process (sigchld)))
+(allow gallium_t gallium_launcher_exec_t (file (execute getattr open read map)))
+(allow gallium_t gallium_launcher_t (process (transition)))
+(dontaudit gallium_t gallium_launcher_t (process (noatsecure rlimitinh siginh)))
+(allow gallium_launcher_t gallium_t (fd (use)))
+(allow gallium_launcher_t gallium_exec_t (file (execute getattr open read map)))
+(allow gallium_launcher_t gallium_signer_exec_t (file (execute getattr open read map)))
+(allow gallium_launcher_t gallium_bluetooth_exec_t (file (execute getattr open read map)))
+(allow gallium_launcher_t gallium_program (process (transition sigchld sigkill signal signull)))
+(dontaudit gallium_launcher_t gallium_program (process (noatsecure rlimitinh siginh)))
+; They talk over pipes the launcher makes, of which it keeps no end; the
+; signer and the Bluetooth program only with the app.
+(allow gallium_program gallium_launcher_t (fd (use)))
+(allow gallium_program gallium_launcher_t passed_pipe)
+(allow gallium_program gallium_launcher_t (process (sigchld)))
+; The app's link to the launcher.
+(allow gallium_t gallium_launcher_t (unix_stream_socket (getattr getopt read write)))
+
+; ---- The launcher ----
+
+(allow gallium_launcher_t self (process (fork getsched getrlimit setrlimit getattr signal sigkill signull sigchld)))
+(allow gallium_launcher_t self list_dir)
+(allow gallium_launcher_t self (file (getattr open read write ioctl)))
+(allow gallium_launcher_t self (lnk_file (getattr read)))
+(allow gallium_launcher_t self passed_pipe)
+(allow gallium_launcher_t self (unix_stream_socket (create connect connectto getattr getopt setopt read write ioctl shutdown bind listen accept)))
+; What it was started with, passed on to the app.
+(allow gallium_launcher_t unconfined_t (fd (use)))
+(allow gallium_launcher_t unconfined_t passed_pipe)
+(allow gallium_launcher_t user_devpts_t passed_terminal)
+(allow gallium_launcher_t user_tty_device_t passed_terminal)
+(allow gallium_launcher_t user_home_t passed_file)
+(allow gallium_launcher_t user_tmp_t passed_file)
+; Its socket in /run/user, for when Gallium is opened again.
+(allow gallium_launcher_t user_tmp_t (dir (getattr search write add_name remove_name)))
+(allow gallium_launcher_t gallium_launcher_tmp_t (sock_file (create getattr write unlink setattr)))
+; Whether a policy is on.
+(allow gallium_launcher_t security_t (file (getattr open read write)))
+(allow gallium_launcher_t security_t (security (compute_av)))
 
 ; ---- All programs ----
 

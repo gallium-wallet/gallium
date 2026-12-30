@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The hardened runtime with one exception: the camera. macOS judges
-     camera access by the outermost app bundle, so the signer inside this
-     one can only use it when this app has the entitlement too. Gallium
-     itself has no camera code; only the signer opens it. No debugging, no
+     camera access by the outermost app bundle, the launcher's, so the
+     signer inside it can only use it when that has the entitlement too.
+     Neither the launcher nor Gallium itself has camera code; only the
+     signer opens it. No debugging, no
      JIT, no unsigned libraries, no DYLD_* variables. -->
 <plist version="1.0">
 <dict>

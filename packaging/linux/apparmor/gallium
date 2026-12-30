@@ -1,7 +1,6 @@
 # Gallium, the program with the network: no wallet files, no key files,
-# nothing of the signer's. It starts the signer and the program that uses
-# Bluetooth, which have profiles of their own (gallium-signer,
-# gallium-bluetooth).
+# nothing of the signer's. The launcher starts it (gallium-launcher), and
+# the signer and the program that uses Bluetooth when it asks for them.
 # Changes of your own go into
 # /etc/apparmor.d/local/gallium.
 abi <abi/3.0>,
@@ -22,11 +21,12 @@ profile gallium /usr/bin/gallium {
   /{etc,usr/share}/egl/egl_external_platform.d/{,*.json} r,
 
   /usr/bin/gallium mr,
-  # A cleaned environment, their own profiles.
-  /usr/bin/gallium-signer Px -> gallium-signer,
-  /usr/bin/gallium-bluetooth Px -> gallium-bluetooth,
-  signal (send) peer=gallium-signer,
-  signal (send) peer=gallium-bluetooth,
+  # Opened by itself, it opens the launcher instead.
+  /usr/bin/gallium-launcher Px -> gallium-launcher,
+  signal (receive) peer=gallium-launcher,
+  # Its link to the launcher.
+  unix (send, receive) type=stream peer=(label=gallium-launcher),
+  unix (getattr, getopt) type=stream,
 
   # The title bar on GNOME asks the desktop, with these programs, whether
   # it is dark, on which side the buttons are and which font to use.

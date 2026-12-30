@@ -1,0 +1,31 @@
+# What starts when Gallium is opened: it starts the app, and the signer and
+# the program that uses Bluetooth when the app asks for them, each with a
+# profile of its own. No network, no files of the user's, nothing else
+# started.
+# Changes of your own go into
+# /etc/apparmor.d/local/gallium-launcher.
+abi <abi/3.0>,
+include <tunables/global>
+
+profile gallium-launcher /usr/bin/gallium-launcher {
+  include <abstractions/base>
+  include <abstractions/consoles>
+
+  /usr/bin/gallium-launcher mr,
+  # A cleaned environment, their own profiles.
+  /usr/bin/gallium Px -> gallium,
+  /usr/bin/gallium-signer Px -> gallium-signer,
+  /usr/bin/gallium-bluetooth Px -> gallium-bluetooth,
+  signal (send) peer=gallium,
+  signal (send) peer=gallium-signer,
+  signal (send) peer=gallium-bluetooth,
+  # Its link to the app.
+  unix (send, receive) type=stream peer=(label=gallium),
+
+  # What it was started with is not passed on.
+  owner @{PROC}/@{pid}/fd/ r,
+  # Gallium opened again.
+  owner @{run}/user/*/gallium-launcher{,-demo} rw,
+
+  include if exists <local/gallium-launcher>
+}

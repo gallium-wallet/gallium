@@ -1,10 +1,11 @@
 //! The pipe protocol between Gallium (the main app) and Gallium Signer.
 //!
-//! The main app starts the signer as a child process and talks to it over
-//! the child's stdin (calls) and stdout (replies and events): length-prefixed
-//! JSON frames ([`frame`]), identical on macOS, Linux and Windows. There is
-//! no socket, file or other rendezvous point another process could connect
-//! to; the signer's stderr stays free for diagnostics.
+//! The launcher starts the signer when the main app asks for it and gives
+//! the app the other ends of the signer's stdin (calls) and stdout (replies
+//! and events) (`gallium_harden::launch`): length-prefixed JSON frames
+//! ([`frame`]), identical on macOS, Linux and Windows. There is no socket,
+//! file or other rendezvous point another process could connect to; the
+//! signer's stderr stays free for diagnostics.
 //!
 //! Session rules, enforced on the signer side by [`Gate`] before the signer
 //! sees a call:
@@ -13,7 +14,7 @@
 //! - any violation, malformed frame or oversized frame ends the session (the
 //!   signer answers with an error if it can tell which call it was, then
 //!   stops reading). There is no recovery inside a session: the main app
-//!   starts a new signer.
+//!   asks for a new signer.
 //!
 //! When the main app closes the signer's stdin (on exit, or because it
 //! died), the signer quits; when the user switches the device off, the
@@ -26,11 +27,12 @@ pub mod frame;
 pub mod radio;
 
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use gallium_harden::launch;
 
 pub use gallium_core::persist::WalletData;
 use serde::de::DeserializeOwned;
@@ -1077,69 +1079,44 @@ impl Client {
 
 /// A running signer process and its session.
 pub struct SignerProcess {
+    /// Before the lifeline: its input closes first.
     pub client: Client,
-    child: Child,
-}
-
-/// A process we started. When dropped (its input closed before), it gets
-/// [`QUIT_GRACE`] to quit, then it is killed: it never outlives the app
-/// that started it.
-struct Child(gallium_harden::spawn::Process);
-
-/// How long a [`Child`] may take to quit before it is killed.
-const QUIT_GRACE: Duration = Duration::from_secs(3);
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        let until = Instant::now() + QUIT_GRACE;
-        while Instant::now() < until {
-            if self.0.exited() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        self.0.kill();
-    }
+    pid: u32,
+    _lifeline: launch::Lifeline,
 }
 
 impl SignerProcess {
-    /// Starts the signer at `exe` in pipe mode and sends hello. Its stderr
-    /// goes to ours. On macOS it is responsible for itself: it asks for
-    /// the camera in its own name (see `gallium_harden::spawn`).
-    ///
-    /// `extra`: more arguments after `--pipe` (demo mode's
-    /// `--ledger-emulator PORT`). `radio` starts the program that uses
-    /// Bluetooth ([`radio::start`]), each time the signer needs it.
-    pub fn spawn_with(
-        exe: &Path,
+    /// The session with a signer the launcher started; sends hello. `radio`
+    /// has the program that uses Bluetooth started ([`radio::begin`]), each
+    /// time the signer needs it.
+    pub fn new(
+        started: launch::Started,
         app: &str,
-        extra: &[&str],
         radio: impl FnMut(Option<&str>) -> io::Result<radio::Started> + Send + 'static,
-    ) -> io::Result<SignerProcess> {
-        let mut args = vec!["--pipe"];
-        args.extend_from_slice(extra);
-        let (child, pipes) = gallium_harden::spawn::Process::spawn_own(exe, &args)?;
+    ) -> SignerProcess {
+        let launch::Started {
+            pid,
+            pipes,
+            lifeline,
+        } = started;
         let mut client = Client::with_radio(pipes.stdout, pipes.stdin, radio);
         client.hello(app);
-        Ok(SignerProcess {
+        SignerProcess {
             client,
-            child: Child(child),
-        })
+            pid,
+            _lifeline: lifeline,
+        }
     }
 
     /// The signer's process id.
     pub fn pid(&self) -> u32 {
-        self.child.0.id()
-    }
-
-    /// Whether the process has exited.
-    pub fn exited(&mut self) -> bool {
-        self.child.0.exited()
+        self.pid
     }
 }
 
 impl Drop for SignerProcess {
-    /// Closes the signer's input; dropping the [`Child`] waits for it.
+    /// Closes the signer's input, at which it quits; if it does not, the
+    /// launcher ends it, as it is let go of here too.
     fn drop(&mut self) {
         self.client.close();
     }

@@ -21,7 +21,7 @@ before="packaging/linux/apparmor/unload.sh packaging/linux/selinux/labels.sh pac
 tree() {
   from=dist/linux-$1
   install -d "$2/usr/share/applications" "$2/usr/share/icons/hicolor/scalable/apps"
-  install -Dm755 -t "$2/usr/bin" $from/gallium $from/gallium-signer $from/gallium-bluetooth
+  install -Dm755 -t "$2/usr/bin" $from/gallium-launcher $from/gallium $from/gallium-signer $from/gallium-bluetooth
   for f in $from/*.desktop; do
     # Without the notes on installing by hand.
     sed '/^#/d' "$f" >"$2/usr/share/applications/${f##*/}"
@@ -34,7 +34,7 @@ tree() {
     packaging/linux/org.gallium.wallet.metainfo.xml >"$2/usr/share/metainfo/org.gallium.wallet.metainfo.xml"
   install -Dm644 -t "$2/usr/lib/udev/rules.d" packaging/linux/70-gallium.rules
   # Used where the system runs AppArmor, else just files.
-  install -Dm644 -t "$2/etc/apparmor.d" packaging/linux/apparmor/gallium packaging/linux/apparmor/gallium-signer packaging/linux/apparmor/gallium-bluetooth
+  install -Dm644 -t "$2/etc/apparmor.d" packaging/linux/apparmor/gallium-launcher packaging/linux/apparmor/gallium packaging/linux/apparmor/gallium-signer packaging/linux/apparmor/gallium-bluetooth
   # The same for SELinux.
   install -Dm644 -t "$2/usr/share/selinux/packages" packaging/linux/selinux/gallium.cil
   chmod -R u=rwX,go=rX "$2"
@@ -64,7 +64,7 @@ Suggests: bluez
 Description: $summary
 $(echo "$about" | sed 's/^/ /')
 EOF
-  printf '%s\n' /etc/apparmor.d/gallium /etc/apparmor.d/gallium-bluetooth /etc/apparmor.d/gallium-signer >"$root/DEBIAN/conffiles"
+  printf '%s\n' /etc/apparmor.d/gallium /etc/apparmor.d/gallium-bluetooth /etc/apparmor.d/gallium-launcher /etc/apparmor.d/gallium-signer >"$root/DEBIAN/conffiles"
   { echo '#!/bin/sh'; cat $after; } >"$root/DEBIAN/postinst"
   { echo '#!/bin/sh'; cat $before; } >"$root/DEBIAN/prerm"
   chmod 755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm"
@@ -112,10 +112,12 @@ $(cat $before)
 %dir /etc/apparmor.d
 %config(noreplace) /etc/apparmor.d/gallium
 %config(noreplace) /etc/apparmor.d/gallium-bluetooth
+%config(noreplace) /etc/apparmor.d/gallium-launcher
 %config(noreplace) /etc/apparmor.d/gallium-signer
 %license /usr/share/licenses/gallium-wallet/LICENSE
 /usr/bin/gallium
 /usr/bin/gallium-bluetooth
+/usr/bin/gallium-launcher
 /usr/bin/gallium-signer
 /usr/share/applications/org.gallium.wallet.bluetooth.desktop
 /usr/share/applications/org.gallium.wallet.desktop

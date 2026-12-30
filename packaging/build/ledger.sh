@@ -50,7 +50,7 @@ case ${1:-} in
     speculos gallium-ledger-emulator mainnet-nanosp.elf "-p 127.0.0.1:9999:9999 -p 127.0.0.1:5000:5000"
     echo "Ledger emulator (Bitcoin app $LEDGER_APP_TAG, Nano S Plus, test seed) running:"
     echo "  APDU port 127.0.0.1:9999; screen and buttons: http://127.0.0.1:5000"
-    echo "  dist/Gallium.app/Contents/MacOS/gallium --demo --ledger-emulator 9999"
+    echo "  dist/Gallium.app/Contents/MacOS/gallium-launcher --demo --ledger-emulator 9999"
     echo "  make ledger-emulator-stop   when done"
     ;;
   stop)

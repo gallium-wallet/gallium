@@ -24,7 +24,7 @@
 #   make demo             make macos DEMO=1, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
 #   make check            rustfmt check, clippy (deny warnings) and tests
-#   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium
+#   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium-launcher
 #   make linux-deb        the same, packed for Debian and Ubuntu: dist/*.deb
 #   make linux-rpm        the same, packed for Fedora and openSUSE: dist/*.rpm
 #                         These two, macos-dmg and windows print each file and
@@ -35,7 +35,7 @@
 #                         for one processor, PKG=2 makes the package <version>-2
 #   make linux-snap, make linux-flatpak
 #                         not made yet: they do nothing
-#   make windows          Windows x86_64 + arm64: dist/windows-*/gallium.exe
+#   make windows          Windows x86_64 + arm64: dist/windows-*/gallium-launcher.exe
 #   make shots            render every window headlessly to dist/shots/*.png
 #                         (and the signer's screens to dist/signer-shots/)
 #   make sim              the BitBox02 driver against BitBox's firmware
@@ -56,7 +56,7 @@
 #   make ledger-emulator  starts Speculos with the Bitcoin app for demo mode
 #                         (APDU port 9999, screen at http://127.0.0.1:5000);
 #                         then, in a DEMO=1 build,
-#                         dist/Gallium.app/Contents/MacOS/gallium --demo
+#                         dist/Gallium.app/Contents/MacOS/gallium-launcher --demo
 #                         --ledger-emulator 9999
 #   make ledger-emulator-stop
 #   make fuzz [FUZZ=target] [FUZZ_SECONDS=60]
@@ -130,7 +130,7 @@ version:
 
 demo:
 	@$(MAKE) --no-print-directory macos DEMO=1
-	"$(APP)/Contents/MacOS/gallium" --demo
+	"$(APP)/Contents/MacOS/gallium-launcher" --demo
 
 signer: macos
 	"$(SIGNER)" --preview

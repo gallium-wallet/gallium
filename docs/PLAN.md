@@ -139,32 +139,19 @@ each on the real one (a Shell with two cards is ordered).
 
 ## A launcher, and walls around the app (agreed 2026-12-30)
 
-A separate small program, `gallium-launcher`, starts first on every
-system. It starts the app, the signer and `gallium-bluetooth`, each in a
-sandbox of its own, and connects them with pipes. The user sees only the
-others. It is about S1, S2 (Windows), S3, S4, S5 and S21
-of `SECURITY.md`. Built on the
-branch `launcher`, merged when the author has tested it.
+A separate small program, `gallium-launcher`, starts first on every system
+and starts the app, the signer and `gallium-bluetooth`. That is step 1,
+built on the branch `launcher` (`ARCHITECTURE.md` §1); left: the author's
+test with their devices, then the merge. With it each program can have a
+sandbox of its own. It is about S1, S2 (Windows), S3, S4 and S21 of
+`SECURITY.md`.
 
-- The launcher starts the app. The signer and `gallium-bluetooth` it
-  starts when the app asks, with one letter, `S` or `B`; anything else is
-  ignored: no names, paths or options. It gives the app its ends of the
-  new pipes and keeps none. A program that ended stays off until asked for
-  again (not too often), so switching the signer off, and Bluetooth only
-  when needed, work as before. When the app ends, it ends them all. It has
-  no network code.
-- It cannot lock itself in before it starts them, as sandboxes are
-  inherited (but with a Linux package's policy). On macOS and Linux each
-  program locks itself in first; on Windows the launcher makes its
-  AppContainer.
-- Opening Gallium again brings the app to the front; opening the inner
-  app by itself opens the launcher.
+It cannot lock itself in before it starts them, as sandboxes are inherited
+(but with a Linux package's policy). On macOS and Linux each program locks
+itself in first; on Windows the launcher makes its AppContainer.
 
 Steps, each working by itself:
 
-1. The launcher, with no new walls, on all systems: everything as before.
-   The bundles, signing, Windows folders, Linux menu entries and
-   AppArmor / SELinux rules go with it.
 2. The app's wall on macOS: no wallet files, key files or signer's
    folder, no programs started; its settings, drives, clipboard and
    notifications still work.

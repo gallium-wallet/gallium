@@ -996,10 +996,37 @@ mod front {
     }
 }
 
+thread_local! {
+    /// The main window, while the app runs.
+    static MAIN: RefCell<slint::Weak<MainWindow>> = RefCell::default();
+}
+
+/// Gallium was opened again: the main window comes to the front, on Linux
+/// with the desktop's token. From any thread. (On macOS and Windows the
+/// launcher brings it there itself.)
+pub fn opened_again(token: Option<String>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = MAIN.with_borrow(|w| w.upgrade()) else {
+            return;
+        };
+        ui.window().set_minimized(false);
+        #[cfg(target_os = "linux")]
+        if let Some(t) = token.filter(|t| gallium_pipe::token_ok(t)) {
+            front::token::set(Some(t));
+            front::token::use_left(ui.window());
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = token;
+        #[cfg(not(target_os = "macos"))]
+        front::raise(ui.window());
+    });
+}
+
 pub fn run(demo: bool) -> Result<(), slint::PlatformError> {
     #[cfg(target_os = "linux")]
     front::token::set_up()?;
     let (app, ui, _timer) = start(demo, false)?;
+    MAIN.set(ui.as_weak());
     let weak = Rc::downgrade(&app);
     ui.window().on_close_requested(move || {
         if let Some(a) = weak.upgrade() {

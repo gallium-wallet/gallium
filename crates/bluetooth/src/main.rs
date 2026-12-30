@@ -1,6 +1,6 @@
 //! `gallium-bluetooth`: the only Gallium program that uses Bluetooth. The
-//! app starts it when the signer needs a wireless hardware wallet and
-//! passes messages between the two (`gallium_pipe::radio`): packets come
+//! app has the launcher start it when the signer needs a wireless hardware
+//! wallet, and passes messages between the two (`gallium_pipe::radio`): packets come
 //! and go here as they are, encrypted between the signer and the device.
 //!
 //! It connects only to the types of device in its table (`table.rs`), and
@@ -35,29 +35,34 @@ const USAGE: &str = "\
 Gallium Bluetooth: started by Gallium when a wireless hardware wallet is used
 
 USAGE:
-    gallium-bluetooth --self-check    show what the OS enforces
+    gallium-bluetooth --self-check [--window]    show what the OS enforces
 ";
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let arg = args.next();
-    // `--window SKIN` after either.
-    let (window, ok) = match (args.next().as_deref(), args.next(), args.next()) {
-        (None, ..) => (None, true),
-        (Some("--window"), skin @ Some(_), None) => (skin, true),
-        _ => (None, false),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (check, window) = match args[..] {
+        ["--self-check"] => (true, false),
+        ["--self-check", "--window"] => (true, true),
+        // Its sandbox depends on it, so one byte is read before that is on;
+        // without it (Gallium is gone) there is nothing to do.
+        ["--pipe"] => match gallium_pipe::radio::wants_window(&mut std::io::stdin()) {
+            Some(w) => (false, w),
+            None => return,
+        },
+        _ => {
+            gallium_harden::use_console();
+            eprint!("{USAGE}");
+            std::process::exit(2);
+        }
     };
-    let role = match window {
-        Some(_) => Role::BluetoothWindow,
-        None => Role::Bluetooth,
+    let role = if window {
+        Role::BluetoothWindow
+    } else {
+        Role::Bluetooth
     };
-    if !ok || !matches!(arg.as_deref(), Some("--pipe" | "--self-check")) {
-        gallium_harden::use_console();
-        eprint!("{USAGE}");
-        std::process::exit(2);
-    }
     gallium_harden::lock_down(role);
-    if arg.as_deref() == Some("--self-check") {
+    if check {
         gallium_harden::use_console();
         let checks = gallium_harden::self_check(role);
         print!("{}", gallium_harden::report_text(&checks));
@@ -69,7 +74,11 @@ fn main() {
         eprintln!("gallium-bluetooth: no sandbox: not running");
         std::process::exit(1);
     }
-    run(window);
+    run(window.then(|| {
+        gallium_pipe::radio::window_skin(&mut std::io::stdin())
+            .map(|skin| skin.as_str().to_string())
+            .unwrap_or_default()
+    }));
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

@@ -142,48 +142,23 @@ each on the real one (a Shell with two cards is ordered).
 A separate small program, `gallium-launcher`, starts first on every system
 and starts the app, the signer and `gallium-bluetooth`. That was step 1,
 built (`ARCHITECTURE.md` §1). With it each program can have a sandbox of
-its own. It is about S1, S2 (Windows), S3, S4 and S21 of
-`SECURITY.md`.
+its own. It is about S1, S4 and S21 of `SECURITY.md`.
 
 It cannot lock itself in before it starts them, as sandboxes are inherited
 (but with a Linux package's policy). On macOS and Linux each program locks
-itself in first; on Windows the launcher makes its AppContainer.
+itself in first; on Windows none has a sandbox.
 
 Steps, each working by itself:
 
 2. The app's wall on macOS is built (`ARCHITECTURE.md` §3).
-3. The app's wall on Windows (design agreed 2026-12-30, each part tried on
-   the author's PC but the ✓ on the signer):
-   - The app in an AppContainer with the capabilities `internetClient` and
-     `privateNetworkClientServer` (without the second a server in the same
-     network is blocked when Windows has it as private). It keeps its
-     settings, which the launcher opens to it, and nothing else of the
-     user's.
-   - A new small program, the helper, on Windows only, listens to the app
-     for what an AppContainer cannot do, so that the launcher need not. Its
-     wall is a restricted token at low integrity: the wallets, the home
-     folder, starting programs and other programs' memory are closed to it.
-     It takes four requests, fuzzed:
-     - list the files Gallium knows (`.psbt`, `.txn`, `.tx`, `.txt`,
-       `.json`) at the top of drives other than `C:`;
-     - open one of them for reading, by its number in the list;
-     - save a new file, its name checked, never over one that is there;
-     - connect to an address on this computer. 127.0.0.1:9050 and :9150
-       (Tor) without asking; any other only after ✓ on the signer, once:
-       asked when a server or proxy there is added, or first used if it was
-       set before. The answers are kept in the signer's folder, out of the
-       app's reach; the launcher tells them to the helper.
-   - The helper hands the app the open file or connection itself, so what is
-     in them does not pass through it.
-   - Notifications: Windows takes them from neither of the two, so the
-     launcher shows them. It still takes only single letters, one for each
-     kind of news, and has the texts itself; it tells the app of a click, and
-     limits how often they come. On Windows they have no amounts and no
-     counts.
-   - Settings and the self-check say what holds.
-4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
-   with the author's devices (USB, Bluetooth, camera, card reader). If one
-   cannot work there, step 3 stands without it.
+3. The app's wall on Windows: dropped (2026-12-30), to keep Gallium simpler.
+   It was built on the branch `windows-app-wall`, not merged: an
+   AppContainer needs a second helper program for drives and for this
+   computer's addresses. In the author's try of it the app reached their
+   own server, but not the public ones they tried, nor any over Tor (cause
+   not found).
+4. The signer and `gallium-bluetooth` in AppContainers on Windows: dropped
+   with it.
 5. Namespaces on Linux (needs only step 1): the launcher starts each
    program in a user, mount, process and IPC namespace of its own, without
    root, and all but the app in a network namespace too. A program sees

@@ -234,6 +234,7 @@ impl<C: Cards> Tangem<C> {
         ui.prompt(Prompt::Tap);
         let mut found = None;
         let mut pick = |link: Box<dyn Link>| {
+            let held = link.contactless();
             let wrong = match Session::select(link, ui, None) {
                 Ok(Some(mut s)) => {
                     ui.prompt(Prompt::Working);
@@ -258,7 +259,9 @@ impl<C: Cards> Tangem<C> {
                 }
                 Err(_) => "a card that does not answer as Tangem's do",
             };
-            ui.prompt(Prompt::WrongCard(wrong.into()));
+            if held {
+                ui.prompt(Prompt::WrongCard(wrong.into()));
+            }
             Ok(false)
         };
         self.cards

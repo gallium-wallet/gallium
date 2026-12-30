@@ -348,7 +348,21 @@ impl Link for Stranger {
     }
 }
 
-/// A reader with a stranger's card on it first, if told so, then the mock.
+/// A security key on USB, a card that never leaves: as [`Stranger`].
+struct SecurityKey(Stranger);
+
+impl Link for SecurityKey {
+    fn transmit(&mut self, apdu: &[u8]) -> Result<Reply, Error> {
+        self.0.transmit(apdu)
+    }
+
+    fn contactless(&self) -> bool {
+        false
+    }
+}
+
+/// A security key and a reader with a stranger's card on it first, if told
+/// so, then the mock.
 pub struct Rack {
     pub card: Shared,
     pub stranger: bool,
@@ -356,7 +370,9 @@ pub struct Rack {
 
 impl Cards for Rack {
     fn find(&self, ui: &dyn Ui, pick: Pick) -> Result<(), Error> {
-        if self.stranger && pick(Box::new(Stranger(0x6A82)))? {
+        if self.stranger
+            && (pick(Box::new(SecurityKey(Stranger(0x6A82))))? || pick(Box::new(Stranger(0x6A82)))?)
+        {
             return Ok(());
         }
         loop {

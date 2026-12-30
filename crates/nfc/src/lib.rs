@@ -57,11 +57,22 @@ impl Reply {
 /// reader ([`Card`]), or an emulator in tests.
 pub trait Link: Send {
     fn transmit(&mut self, apdu: &[u8]) -> Result<Reply, Error>;
+
+    /// Is it a card held on a contactless reader? A security key on USB
+    /// (a YubiKey) is to the system a reader with a card always in it:
+    /// nothing the user could take off, so nothing to tell them about.
+    fn contactless(&self) -> bool {
+        true
+    }
 }
 
 impl<T: Link + ?Sized> Link for Box<T> {
     fn transmit(&mut self, apdu: &[u8]) -> Result<Reply, Error> {
         (**self).transmit(apdu)
+    }
+
+    fn contactless(&self) -> bool {
+        (**self).contactless()
     }
 }
 
@@ -450,6 +461,16 @@ impl Link for Card {
         }
         Ok(Reply { data, sw: r.sw })
     }
+
+    fn contactless(&self) -> bool {
+        contactless(&self.atr)
+    }
+}
+
+/// Is this the ATR a contactless reader makes up for a card (PC/SC part 3,
+/// 3.1.3.2.3)? `3B 8n 80 01`, then n bytes of the card's own.
+fn contactless(atr: &[u8]) -> bool {
+    matches!(atr, [0x3B, n, 0x80, 0x01, ..] if n >> 4 == 8)
 }
 
 impl Drop for Card {
@@ -512,7 +533,7 @@ const POLL: Duration = Duration::from_millis(200);
 /// is connected and handed to `pick`, which returns what it makes of it,
 /// or `None` if it is not its kind (that card is then left alone until it
 /// leaves the reader). `waiting` hears what the search waits for, each
-/// time that changes. Gives up when `cancelled` says so.
+/// time that changes and after a card passed over has left. Gives up when `cancelled` says so.
 pub fn find<T>(
     cancelled: &dyn Fn() -> bool,
     waiting: &mut dyn FnMut(Waiting),
@@ -549,17 +570,23 @@ pub fn find<T>(
             }
             Err(e) => return Err(e),
         };
-        if states.is_empty() {
-            tell(Waiting::NoReader, &mut last);
-        } else {
-            tell(Waiting::NoCard, &mut last);
-        }
-        // A card that left its reader is looked at again when it comes back.
+        // A card that left its reader is looked at again when it comes back,
+        // and what the search waits for is said again: the user was told
+        // about that card.
+        let before = passed.len();
         passed.retain(|(r, a)| {
             states
                 .iter()
                 .any(|s| s.card && &s.reader == r && &s.atr == a)
         });
+        if passed.len() < before {
+            last = None;
+        }
+        if states.is_empty() {
+            tell(Waiting::NoReader, &mut last);
+        } else {
+            tell(Waiting::NoCard, &mut last);
+        }
         for s in states.iter().filter(|s| s.card) {
             if passed.iter().any(|(r, a)| *r == s.reader && *a == s.atr) {
                 continue;
@@ -613,6 +640,17 @@ mod tests {
         assert!(split_multi(b"\0\0").is_empty());
         assert!(split_multi(b"").is_empty());
         assert_eq!(shown(c"a\x1b[31mb"), "a[31mb");
+    }
+
+    #[test]
+    fn security_keys_are_not_contactless() {
+        // A YubiKey 5 on USB; a card on a contactless reader.
+        let key = b"\x3b\xfd\x13\x00\x00\x81\x31\xfe\x15\x80\x73\xc0\x21\xc0\x57YubiKey\x40";
+        assert!(!contactless(key));
+        assert!(contactless(&[0x3B, 0x80, 0x80, 0x01, 0x01]));
+        assert!(contactless(&[0x3B, 0x85, 0x80, 0x01, 1, 2, 3, 4, 5, 0]));
+        assert!(!contactless(&[0x3B, 0x80]));
+        assert!(!contactless(&[]));
     }
 
     #[test]

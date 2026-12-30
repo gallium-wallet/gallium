@@ -86,6 +86,7 @@ impl Cards {
                 };
                 let mut pick = |c: gallium_nfc::Card| -> Result<Option<Card>, gallium_nfc::Error> {
                     let link: Box<dyn Link> = Box::new(c);
+                    let held = link.contactless();
                     let found = match Session::open(link) {
                         Ok(Some(s)) if want(s.status()) => return Ok(Some(s)),
                         Ok(Some(s)) => format!("a {}", s.status().product.name()),
@@ -101,7 +102,9 @@ impl Cards {
                         }
                         Err(e) => format!("a card that could not be read ({e})"),
                     };
-                    ui.prompt(Prompt::WrongCard(found));
+                    if held {
+                        ui.prompt(Prompt::WrongCard(found));
+                    }
                     Ok(None)
                 };
                 gallium_nfc::find(&cancelled, &mut waiting, &mut pick)

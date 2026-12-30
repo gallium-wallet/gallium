@@ -1017,8 +1017,12 @@ carrying a CBOR map each way), over `crates/nfc`.
   Linux, "Hold
   … on the reader"), polling the readers every 200 ms: each new card is
   connected in a PC/SC transaction and passed over if it is not the
-  kind asked for (another card or a YubiKey on another reader is left
-  alone until it leaves); the signer names it ("The card on the reader
+  kind asked for (it is left alone until it leaves, and then the signer
+  asks for the right card again). Security keys on USB, such as a
+  YubiKey, are to the system readers with a card always in them: they
+  are passed over without a word (told by the ATR, which is not a
+  contactless reader's). Of a card on the reader the signer says what it
+  is ("The card on the reader
   is a SATSCARD" / "not a Coinkite card" / "a card that does not answer
   as Coinkite's do") and asks for the right one. While it looks for the
   card and while it reads it (also right after a code is typed, and

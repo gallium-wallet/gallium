@@ -266,6 +266,7 @@ impl<C: Cards> Keycard<C> {
         ui.prompt(Prompt::Tap);
         let mut found = None;
         let mut pick = |mut link: Box<dyn Link>| {
+            let held = link.contactless();
             let wrong = match card::select(&mut *link) {
                 Ok(Some(reply)) => match Selected::parse(&reply) {
                     Ok(selected) => {
@@ -291,7 +292,9 @@ impl<C: Cards> Keycard<C> {
                 }
                 Err(_) => "a card that does not answer as Keycards do",
             };
-            ui.prompt(Prompt::WrongCard(wrong.into()));
+            if held {
+                ui.prompt(Prompt::WrongCard(wrong.into()));
+            }
             Ok(false)
         };
         self.cards.find(ui, &mut pick).map_err(card::Error::from)?;

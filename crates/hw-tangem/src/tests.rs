@@ -205,6 +205,9 @@ fn other_cards_passed_over() {
     let ui = User::default();
     t.accounts(NET, &SINGLE, &ui).unwrap();
     assert!(matches!(&ui.prompts()[1], Prompt::WrongCard(w) if w == "not a Tangem card"));
+    // Of the two only the card is named, not the security key.
+    let named = |p: &&Prompt| matches!(p, Prompt::WrongCard(_));
+    assert_eq!(ui.prompts().iter().filter(named).count(), 1);
     assert!(!t.present());
     assert!(rack(mock()).0.present());
 }

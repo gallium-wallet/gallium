@@ -16,6 +16,9 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-30 | Trezor Safe 7, Bluetooth (macOS) | Gallium 5424c0a, the app in its sandbox, on the author's Mac (what was done: not said) | works |
+| 2026-12-30 | Trezor, USB | Gallium 5424c0a, the app in its sandbox, on the author's Mac (which model and what was done: not said) | works |
+| 2026-12-30 | Camera (macOS) | Gallium 5424c0a, the app in its sandbox, on the author's Mac (what it read: not said) | works |
 | 2026-12-30 | Card reader (NFC) | Gallium 0360271, started by its launcher, on Windows, Fedora and Ubuntu (which card and what was done: not said) | works |
 | 2026-12-30 | Trezor Model T, USB | Gallium 0360271, started by its launcher, the package 1.1.2-4 on Fedora and on Ubuntu (what was done: not said) | works |
 | 2026-12-30 | Trezor Safe 7, Bluetooth (Linux) | Gallium 0360271, started by its launcher, the package 1.1.2-4 on Fedora and on Ubuntu (what was done: not said) | works |

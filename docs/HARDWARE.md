@@ -16,6 +16,7 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-30 | Card reader (NFC) | Gallium 46589b4, the app in its sandbox, on the author's Mac (which card and what was done: not said) | works |
 | 2026-12-30 | Trezor Safe 7, Bluetooth (macOS) | Gallium 5424c0a, the app in its sandbox, on the author's Mac (what was done: not said) | works |
 | 2026-12-30 | Trezor, USB | Gallium 5424c0a, the app in its sandbox, on the author's Mac (which model and what was done: not said) | works |
 | 2026-12-30 | Camera (macOS) | Gallium 5424c0a, the app in its sandbox, on the author's Mac (what it read: not said) | works |

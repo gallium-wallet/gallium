@@ -42,8 +42,8 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 ### C28 — The signer relies on an undocumented macOS setting not to flood the system
 - **Source**: `crates/harden/src/macos.rs` (`no_autofill`, `SIGNER_SERVICES`).
 - **Found by**: Claude, after a test build without the setting froze the author's Mac (2026-12-30).
-- **Finding**: For a password field AppKit opens its AutoFill helper (`com.apple.SafariPlatformSupport.Helper`). The signer's sandbox refuses it, and AppKit then tries again without end (measured: thousands of times a second), moving the keyboard focus each time, until the Mac stops responding. `NSAutoFillHeuristicsEnabled`, set for the signer's process only, keeps AppKit from asking (tried on macOS 27.3.1). Apple does not document it: a macOS version that ignores it would bring the flood back, and another refused service could be asked for the same way.
-- **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on the signer's password page with each new macOS version, before a release.
+- **Finding**: While a text field has the focus (seen on the password page and on the seed word page, which is not a password field) AppKit opens its AutoFill helper (`com.apple.SafariPlatformSupport.Helper`). The signer's sandbox refuses it, and AppKit then tries again without end (measured: thousands of times a second), moving the keyboard focus each time, until the Mac stops responding. `NSAutoFillHeuristicsEnabled`, set for the signer's process only, keeps AppKit from asking (tried on macOS 27.3.1). Apple does not document it: a macOS version that ignores it would bring the flood back, and another refused service could be asked for the same way.
+- **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on a page of the signer with a text field with each new macOS version, before a release.
 
 ## Building Transactions
 

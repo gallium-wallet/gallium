@@ -20,7 +20,7 @@ const SIGNER_PROFILE: &str = "\
 ";
 
 /// No password AutoFill in this process, to call before its first window.
-/// For a password field AppKit opens its AutoFill helper, which
+/// For any text field, not only passwords, AppKit opens its AutoFill helper, which
 /// `SIGNER_SERVICES` refuses; it then tries again at once and without end,
 /// moving the keyboard focus each time, until the whole Mac stops
 /// responding. Nothing is written to the user's settings.

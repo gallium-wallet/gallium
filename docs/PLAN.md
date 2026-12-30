@@ -168,10 +168,8 @@ Steps, each working by itself:
    - The author's try of Gallium itself in it: `TESTS.md` §6.
 4. The signer and `gallium-bluetooth` in AppContainers on Windows: dropped
    with it, not tried.
-5. Linux, the signer kept from D-Bus where no screen reader is used
-   (agreed 2026-12-30, in place of namespaces, which cost much more for
-   little more): built (`FEATURES.md`, "Screen readers on Linux"). Left:
-   the author's devices with it, card readers above all.
+5. Linux, the signer kept from D-Bus where no screen reader is used: done
+   (2026-12-30; `FEATURES.md`, "Screen readers on Linux").
 
 ## A warning on X11 (agreed 2026-12-30)
 

@@ -16,6 +16,9 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-30 | Trezor Safe 7, Bluetooth (Windows) | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: a wallet's accounts read; a new, empty passphrase wallet made and its signing test confirmed on the Trezor; the test of another wallet refused by name when another Trezor (on the cable) or another passphrase answered. No coins received or sent | works |
+| 2026-12-30 | Trezor Model One (firmware 1.12.1), USB | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: found, its accounts read, a wallet made and its signing test confirmed on the Trezor. No coins received or sent | works |
+| 2026-12-30 | Camera (Windows) | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: its picture shown on the signer; no code read | works |
 | 2026-12-30 | Tangem card | Gallium b89c215, the package 1.1.2-5 on Fedora and on Ubuntu, screen readers off on the signer (what was done: not said) | works |
 | 2026-12-30 | Trezor Model One, USB | Gallium b89c215, the package 1.1.2-5 on Fedora and on Ubuntu, screen readers off on the signer (what was done: not said) | works |
 | 2026-12-30 | Trezor Model T, USB | Gallium b89c215, the package 1.1.2-5 on Fedora and on Ubuntu, screen readers off on the signer (what was done: not said) | works |

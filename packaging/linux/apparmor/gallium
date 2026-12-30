@@ -95,5 +95,10 @@ profile gallium /usr/bin/gallium {
   # Whether this policy is on, for the settings.
   @{PROC}/@{pid}/attr/{,apparmor/}current r,
 
+  # Whether the computer started with Secure Boot, for the settings.
+  @{sys}/firmware/efi/ r,
+  @{sys}/firmware/efi/efivars/ r,
+  @{sys}/firmware/efi/efivars/{SecureBoot,MokSBStateRT}-* r,
+
   include if exists <local/gallium>
 }

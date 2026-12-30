@@ -19,6 +19,15 @@ export struct ServerRow {
     cert: string,
 }
 
+/// A protection of the computer itself, and how it stands.
+export struct ProtectionRow {
+    name: string,
+    detail: string,
+    word: string,
+    /// 0: on, 1: partly, 2: off, 3: none or not known.
+    state: int,
+}
+
 /// A device or feature of the signer that can be turned off.
 export struct SwitchRow {
     name: string,
@@ -89,6 +98,8 @@ export component SettingsDialog inherits Dialog {
     // such lock on this system).
     in property <string> lock;
     in property <string> lock-state;
+    // Secure Boot, and on a Mac System Integrity Protection.
+    in property <[ProtectionRow]> protections;
     // The programs that may get what is typed, one per line ("": the
     // system does not tell).
     in property <string> listeners;
@@ -518,6 +529,23 @@ export component SettingsDialog inherits Dialog {
                             if root.lock != "": SettingRow {
                                 title: root.lock;
                                 description: root.lock-state + " With this on, the system keeps this app away from your wallet files and key files. What holds for the signer is in its own Settings.";
+                            }
+                        }
+                        if root.protections.length > 0: Rectangle { height: Theme.s3; }
+                        if root.protections.length > 0: CardTitle { text: "This computer"; }
+                        if root.protections.length > 0: Muted {
+                            text: "What the system says of itself, asked when Gallium started. One that was already taken over could give a false answer.";
+                        }
+                        if root.protections.length > 0: Card {
+                            for p[i] in root.protections: SettingRow {
+                                first: i == 0;
+                                title: p.name;
+                                description: p.detail;
+                                Text {
+                                    text: p.word;
+                                    color: p.state == 0 ? Theme.positive : p.state == 1 ? Theme.warning : p.state == 2 ? Theme.negative : Theme.muted;
+                                    font-weight: 600;
+                                }
                             }
                         }
                         if root.listeners != "": Rectangle { height: Theme.s3; }

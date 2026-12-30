@@ -31,9 +31,10 @@ use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
-    MessageDialog, MsKey, NewWalletDialog, RecvRow, ReviewDialog, ServerRow, SettingsDialog,
-    ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog, TxFileDialog,
-    WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
+    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog,
+    TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
+    lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -7800,6 +7801,21 @@ impl App {
             d.set_lock(c.name.into());
             d.set_lock_state(c.detail.into());
         }
+        let protections: Vec<ProtectionRow> = gallium_harden::computer()
+            .into_iter()
+            .map(|p| ProtectionRow {
+                name: p.name.into(),
+                detail: p.detail.into(),
+                word: p.word.into(),
+                state: match p.state {
+                    gallium_harden::State::On => 0,
+                    gallium_harden::State::Partial => 1,
+                    gallium_harden::State::Off => 2,
+                    gallium_harden::State::Unused => 3,
+                },
+            })
+            .collect();
+        d.set_protections(vm(protections));
         let listeners = gallium_harden::listeners();
         d.set_listeners(listeners.map(|l| l.text()).unwrap_or_default().into());
         d.set_servers_at_once(st.servers_at_once.max(1) as i32);
@@ -8719,6 +8735,23 @@ impl App {
     pub fn shot_settings_page(&mut self, page: i32) {
         if let Some(d) = &self.settings_dialog {
             d.set_page(page);
+            // A Mac's (nothing was asked of the computer here).
+            let on = |name: &str, detail: &str| ProtectionRow {
+                name: name.into(),
+                detail: detail.into(),
+                word: "On".into(),
+                state: 0,
+            };
+            d.set_protections(vm(vec![
+                on(
+                    "Secure Boot",
+                    "Full Security: this Mac starts only macOS as Apple signed it.",
+                ),
+                on(
+                    "System Integrity Protection",
+                    "Other programs cannot change macOS itself, not even with an administrator's rights.",
+                ),
+            ]));
         }
     }
 

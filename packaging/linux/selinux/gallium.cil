@@ -287,6 +287,11 @@
 (allow gallium_t self (netlink_route_socket (create bind getattr getopt setopt read write nlmsg_read)))
 (allow gallium_t port_type (tcp_socket (name_connect)))
 
+; Whether the computer started with Secure Boot, for the settings.
+(optional gallium_secure_boot
+    (allow gallium_t efivarfs_t list_dir)
+    (allow gallium_t efivarfs_t read_file))
+
 ; The title bar on GNOME asks the desktop, with dbus-send, gsettings and
 ; fc-match, whether it is dark and which font to use. Programs in /usr/bin
 ; run as the app, with these same rules; shells, sudo and the like do not

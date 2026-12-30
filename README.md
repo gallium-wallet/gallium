@@ -17,11 +17,11 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Coin control**: Compartments · Coin control by default · Change split and dust freezing
 - **Sending**: Fee bumps · PSBT everywhere · Sign with a memory card · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
-- **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check · The signer can't change your other files (Linux) · The signer can't change your other files (macOS) · The signer can't have macOS go online for it · Typing on the signer is kept from listening programs (macOS) · The signer starts with nothing of the app's · The app is kept from your wallet files (macOS) · SELinux on Fedora · AppArmor on Ubuntu and Debian
+- **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check · The signer can't change your other files (Linux) · The signer can't change your other files (macOS) · The signer can't have macOS go online for it · Typing on the signer is kept from listening programs (macOS) · See whether your computer protects itself · The signer starts with nothing of the app's · The app is kept from your wallet files (macOS) · SELinux on Fedora · AppArmor on Ubuntu and Debian
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Setup file from a USB stick or microSD · Existing wallets as keys
 - **Builds**: Reproducible builds · Packages checked while you make them · Known checksums of each release · One command for every platform · Packages for Linux
-- **Everyday**: Message signing · Settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Notifications
+- **Everyday**: Message signing · Settings, redesigned · The signer's settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Notifications
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
 

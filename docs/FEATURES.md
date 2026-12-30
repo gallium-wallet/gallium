@@ -599,6 +599,16 @@ Gallium runs as two processes, and a third that only does Bluetooth
   many have no name macOS gives. Both say that the list is not complete:
   macOS does not tell which programs see the screen or use its
   accessibility features. Read when the Settings open.
+- **This computer** (`crates/harden/src/computer.rs`): the app's Settings
+  (Privacy and security) say whether the computer started with Secure Boot
+  (on, partly or reduced, off, none, not known), and on a Mac also whether
+  System Integrity Protection is on, partly on or off, with what that means
+  and where it is turned on. Only shown: nothing is refused. Asked once, when
+  the app starts; it is what the system says of itself. Read from: on macOS
+  the startup policy in the device tree (Full, Reduced or Permissive
+  Security) and `csr_get_active_config`; on Linux the firmware's `SecureBoot`
+  variable, and `MokSBStateRT`, with which `shim` says that it does not check
+  Linux; on Windows the registry (`UEFISecureBootEnabled`).
 - **Emergency stop** (macOS, `on_flood`): after three seconds in a row with
   more than 10 000 messages to the system a second the signer ends itself,
   and Gallium says "it stopped itself: macOS kept it busy without end".

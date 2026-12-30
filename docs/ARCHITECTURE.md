@@ -126,7 +126,7 @@ fuzz/           # cargo-fuzz targets (`TESTS.md` §3)
 
 ## 3. Hardening (`crates/harden`)
 
-`lock_down(role)` runs in each `main` after the command line is parsed, before the app or signer starts (in demo builds the signer calls `allow_loopback_port` before it for `--ledger-emulator`; release builds have neither, see below).
+`lock_down(role)` runs in each `main` after the command line is parsed, before the app or signer starts (in demo builds the signer calls `allow_loopback_port` before it for `--ledger-emulator`; release builds have neither, see below). For the app it first asks the system about Secure Boot and, on macOS, System Integrity Protection (`computer.rs`), so that the sandbox needs no opening for that; the AppArmor profile and the SELinux policy let the app read the firmware variables for it on Linux.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|

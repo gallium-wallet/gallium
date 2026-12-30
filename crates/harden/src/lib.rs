@@ -28,6 +28,9 @@
 //! folder from the OS account, not from environment variables the parent
 //! process could set.
 //!
+//! [`computer`] says whether the computer itself started with Secure Boot,
+//! and whether a Mac's System Integrity Protection is on.
+//!
 //! [`Wiping`], the allocator of both processes, zeroes memory when it is
 //! freed.
 //!
@@ -38,6 +41,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+mod computer;
 #[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "linux")]
@@ -61,6 +65,7 @@ mod windows;
 mod windows_front;
 mod wipe;
 
+pub use computer::{Protection, computer};
 pub use say::{fail, say, use_console};
 #[cfg(unix)]
 pub use unix::Unseen;
@@ -183,6 +188,9 @@ pub fn loopback_port() -> Option<u16> {
 }
 
 pub fn lock_down(role: Role) {
+    if role == Role::App {
+        computer::ask();
+    }
     #[cfg(unix)]
     applied("no-core-dumps", unix::no_core_dumps());
     #[cfg(target_os = "macos")]

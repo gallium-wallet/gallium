@@ -7,7 +7,9 @@ use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
 };
@@ -17,6 +19,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath};
 
+use crate::computer::Uefi;
 use crate::{Check, State, was_applied};
 
 // PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY: DisableExtensionPoints.
@@ -85,6 +88,36 @@ pub fn debug_check(name: &'static str) -> Check {
             State::Off,
             "Other programs of this user may inject code or read its memory.",
         )
+    }
+}
+
+/// Whether Windows started with Secure Boot, as it wrote it into its
+/// registry at start. Without UEFI the key is not there.
+pub fn secure_boot() -> Uefi {
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide(r"SYSTEM\CurrentControlSet\Control\SecureBoot\State");
+    let name = wide("UEFISecureBootEnabled");
+    let mut value = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: NUL-terminated strings that outlive the call; `value` has the
+    // `size` bytes said, and only a DWORD is taken.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    match (r, value) {
+        (ERROR_SUCCESS, 0) => Uefi::Off,
+        (ERROR_SUCCESS, 1) => Uefi::On,
+        (ERROR_SUCCESS, _) => Uefi::Unknown("an answer Gallium does not know".into()),
+        (ERROR_FILE_NOT_FOUND, _) => Uefi::None,
+        (e, _) => Uefi::Unknown(std::io::Error::from_raw_os_error(e as i32).to_string()),
     }
 }
 

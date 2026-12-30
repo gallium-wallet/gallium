@@ -186,3 +186,4 @@ Tests the author ran by hand, as reported by the author. Runs on hardware wallet
 | 2026-12-27 | acf56f8 | Ubuntu in UTM (aarch64), the `.deb`: the signer's buttons after a click elsewhere on it; the signer coming to the front when the app needs it | both work (in 1.0.9 the buttons stopped working and the signer stayed behind the main window) |
 | 2026-12-27 | 5fd3775, package 1.0.12-3 | A multisig setup file (2 of 2) imported; the same file imported again with the number of signatures changed to 1 | works; the two vaults have different addresses |
 | 2026-12-27 | a458d40, package 1.0.12-5 | A multisig of Trezor and Tangem imported from its setup file, each key's device chosen | works; Tangem not offered for the first key |
+| 2026-12-30 | 1fb8e3f | macOS: the signer's Settings with their new sections | all good |

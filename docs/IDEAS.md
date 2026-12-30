@@ -193,6 +193,17 @@ internet any more.
 - Perhaps later: its TLS and parsing in a tiny virtual machine (Apple's
   Hypervisor framework, a guest in Rust without an operating system).
 
+## To look into: protection from the system (the author, 2026-12-30)
+
+- **Wayland**: are there extensions that make it more secure, against
+  passwords being shared and the screen being captured?
+- **The computer itself**: check whether Secure Boot is on, and on a Mac
+  whether its disk integrity protection is.
+- **TPM**: look at it again, on all systems (see "Key storage backends"
+  and "Other signer options").
+- **Others**: what do established programs, such as Signal or password
+  managers, do to prevent leaks?
+
 ## An X server for the app on X11 (agreed 2026-12-30)
 
 On X11 the app can work the signer's window (`SECURITY.md` S22). Where

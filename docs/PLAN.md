@@ -184,12 +184,6 @@ Steps, each working by itself:
      once its namespaces have worked, so that a program taken over cannot
      crash its way out.
 
-## Typing on the signer, on macOS (agreed 2026-12-30)
-
-Secure keyboard entry, the emergency stop and the list of programs that may
-be listening, in both Settings, are built (`FEATURES.md`). Left: tried by the
-author on their Mac.
-
 ## A warning on X11 (agreed 2026-12-30)
 
 On Linux with X11 the signer says clearly that other programs can see and

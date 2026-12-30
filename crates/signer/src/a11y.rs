@@ -156,7 +156,6 @@ fn every_page_is_said_and_its_controls_named() {
     assert!(!said(&w).contains("secret"));
 }
 
-/// Whatever another program presses, no request is answered.
 /// The first run's question: ✓ and ✕ are said as the answers they are.
 #[test]
 fn a_question_is_answered_yes_or_no() {
@@ -171,6 +170,7 @@ fn a_question_is_answered_yes_or_no() {
     assert_eq!(answers.get(), (1, 1));
 }
 
+/// Whatever another program presses, no request is answered.
 #[test]
 fn the_accessibility_interface_answers_nothing() {
     i_slint_backend_testing::init_no_event_loop();

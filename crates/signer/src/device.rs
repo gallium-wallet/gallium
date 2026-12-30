@@ -5719,7 +5719,7 @@ private keys.",
         let p = s.page();
         let pages = self.ui.get_pages();
         if pages.row_count() == 1 {
-            pages.set_row_data(0, p);
+            pages.set_row_data(0, crate::spoken::page(p));
         }
         self.flow = Some(Flow {
             call,
@@ -5737,11 +5737,12 @@ private keys.",
         codes: Vec<slint::Image>,
         then: impl FnOnce(&mut Device, u64) + 'static,
     ) {
-        let first = Page {
+        // With its words: the pictures after the first are set from it.
+        let first = crate::spoken::page(Page {
             qr: codes.first().cloned().unwrap_or_default(),
             body: body.into(),
             ..page(BIG_QR, title)
-        };
+        });
         self.pages(call, vec![first.clone()], then);
         if codes.len() > 1 {
             let ui = self.ui.as_weak();

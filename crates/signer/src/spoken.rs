@@ -11,14 +11,16 @@ use crate::seed_entry::ENTRY as SEED_ENTRY;
 /// The pages for the screen, each with its words for a screen reader.
 pub fn pages(pages: Vec<Page>) -> ModelRc<Page> {
     ModelRc::new(VecModel::from(
-        pages
-            .into_iter()
-            .map(|p| Page {
-                spoken: spoken(&p),
-                ..p
-            })
-            .collect::<Vec<_>>(),
+        pages.into_iter().map(page).collect::<Vec<_>>(),
     ))
+}
+
+/// One page with its words, for a page replaced while it is shown.
+pub fn page(p: Page) -> Page {
+    Page {
+        spoken: spoken(&p),
+        ..p
+    }
 }
 
 fn spoken(p: &Page) -> SharedString {
@@ -48,7 +50,10 @@ fn spoken(p: &Page) -> SharedString {
         parts.push(p.body.to_string());
     }
     if p.kind == CHOICE {
-        parts.push(format!("{} choices", p.choices.row_count()));
+        parts.push(match p.choices.row_count() {
+            1 => "1 choice".into(),
+            n => format!("{n} choices"),
+        });
     }
     // "0.10 000 000" and "BTC" belong together.
     let amount = p.kind == AMOUNT;
@@ -130,6 +135,20 @@ mod tests {
         };
         assert_eq!(say(result("✓")), "Done. Rejected");
         assert_eq!(say(result("✕")), "Not done. Rejected");
+    }
+
+    /// A page replaced while it is shown (the camera's) keeps its words.
+    #[test]
+    fn a_page_replaced_is_said_too() {
+        let p = page(Page {
+            kind: CAMERA,
+            title: "SCAN".into(),
+            big: "1 of 5".into(),
+            body: "Hold it.".into(),
+            ..Default::default()
+        });
+        assert_eq!(p.spoken, "SCAN. Hold it.");
+        assert_eq!(pages(vec![p.clone()]).row_data(0).unwrap().spoken, p.spoken);
     }
 
     /// Pages sent again on every key, move or camera picture say the same,

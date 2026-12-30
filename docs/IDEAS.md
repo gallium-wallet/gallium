@@ -199,8 +199,8 @@ internet any more.
   passwords being shared and the screen being captured?
 - **The computer itself**: check whether Secure Boot is on, and on a Mac
   whether its disk integrity protection is.
-- **TPM**: look at it again, on all systems (see "Key storage backends"
-  and "Other signer options").
+- **TPM**: look at it again, on all systems (what came of it so far: "Key
+  storage backends", "A key on this computer's TPM").
 - **Others**: what do established programs, such as Signal or password
   managers, do to prevent leaks?
 
@@ -233,6 +233,12 @@ Enclave, TPM, card) is never used as a seed.
   Rules combine them: AND (password + YubiKey), OR (YubiKey A or B).
 - **Stored on a device** instead of a file: FIDO2 largeBlob, PIV or
   OpenPGP data objects, TPM NV, Keychain; checked per model.
+- **A key on this computer's TPM** (agreed 2026-12-30): a third place for a
+  key, beside the wallet file and a key file. Maybe in both forms, the user
+  chooses: kept inside the TPM (its own small memory: nothing to copy,
+  little space), or in a file that only this TPM can open (no such limit,
+  useless on another computer). Always with a PIN or password, and never
+  the only copy. The signer still signs itself, with the key in memory.
 - **What is stored**: BIP39 entropy; the BIP39 passphrase only if chosen
   ("ask every time" keeps it in no backend); SLIP-39 shares as typed or
   made; imported xprv/WIF as is.

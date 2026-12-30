@@ -129,6 +129,17 @@ pub fn allow_writes(own: Vec<PathBuf>) {
     let _ = OWN_FOLDERS.set(own);
 }
 
+static SCREEN_READERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Whether the signer may be reached by screen readers, set before
+/// [`lock_down`] (without it: yes). Linux only: they come over D-Bus, so
+/// without them the signer offers its text to no program, and where the
+/// kernel can hold it to that it connects to no local service but its
+/// window and card readers.
+pub fn screen_readers(on: bool) {
+    let _ = SCREEN_READERS.set(on);
+}
+
 /// Whether this process's sandbox lets it write at `path`. A place for
 /// drives that did not exist at [`lock_down`] stays closed to it.
 pub fn may_write(path: &std::path::Path) -> bool {
@@ -223,13 +234,24 @@ pub fn lock_down(role: Role) {
         }
         match role {
             Role::App | Role::Launcher => {}
-            Role::Signer => applied(
-                "files",
-                match OWN_FOLDERS.get() {
-                    Some(own) if !own.is_empty() => landlock::restrict_writes(own, &DRIVES),
-                    _ => Err("no folder of its own to write to".into()),
-                },
-            ),
+            Role::Signer => {
+                let sockets = match SCREEN_READERS.get() {
+                    Some(false) => {
+                        linux::no_bus();
+                        Some(linux::needed_sockets())
+                    }
+                    _ => None,
+                };
+                applied(
+                    "files",
+                    match OWN_FOLDERS.get() {
+                        Some(own) if !own.is_empty() => {
+                            landlock::restrict_writes(own, &DRIVES, sockets.as_ref())
+                        }
+                        _ => Err("no folder of its own to write to".into()),
+                    },
+                )
+            }
             Role::Bluetooth | Role::BluetoothWindow => {
                 // X11's key, without which there is no window there.
                 let cookie = std::env::var_os("XAUTHORITY")
@@ -283,6 +305,10 @@ pub fn self_check(role: Role) -> Vec<Check> {
     #[cfg(target_os = "linux")]
     if role != Role::App {
         out.push(files_check(role));
+    }
+    #[cfg(target_os = "linux")]
+    if role == Role::Signer {
+        out.push(services_check());
     }
     #[cfg(target_os = "macos")]
     if role == Role::Signer {
@@ -498,6 +524,32 @@ fn files_check(role: Role) -> Check {
             format!("It can {can} wherever you can: {e}."),
         ),
         _ => Check::new(NAME, State::Off, format!("It can {can} wherever you can.")),
+    }
+}
+
+/// The signer: whether it is kept from D-Bus, tried.
+#[cfg(target_os = "linux")]
+fn services_check() -> Check {
+    const NAME: &str = "Desktop services";
+    if SCREEN_READERS.get() != Some(&false) {
+        return Check::new(
+            NAME,
+            State::Unused,
+            "Not blocked: screen readers need them to read this signer aloud.",
+        );
+    }
+    match linux::bus_refused() {
+        Some(true) => Check::new(
+            NAME,
+            State::On,
+            "Blocked by the OS: D-Bus, over which programs ask each other for things, was refused.",
+        ),
+        Some(false) => Check::new(
+            NAME,
+            State::Partial,
+            "The signer uses none, but this Linux kernel cannot block them (Landlock version 9 needed).",
+        ),
+        None => Check::new(NAME, State::Unused, "This system has no D-Bus."),
     }
 }
 

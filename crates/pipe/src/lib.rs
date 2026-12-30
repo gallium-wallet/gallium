@@ -39,7 +39,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -583,6 +583,9 @@ pub fn switch_about(id: &str) -> &'static str {
         "nfc" => "Card readers: TAPSIGNER, SATSCARD, Tangem, Keycard",
         "bluetooth" => "Hardware wallets without a cable",
         "bluetooth-window" => "What is connected over Bluetooth, and an X to end it",
+        "screen-reader" => {
+            "Lets one read the signer aloud. Off: other programs cannot use the same way to read or press anything in it. Counts from the signer's next start"
+        }
         _ => "",
     }
 }
@@ -766,6 +769,9 @@ pub enum Event {
     /// macOS: the signer ends, as a part of the system kept it busy without
     /// end.
     StoppedItself,
+    /// Linux, on its first run: the signer ends to start again without what
+    /// screen readers need.
+    Restarting,
     /// A device or feature was turned on or off in the signer's own
     /// Settings: ask [`Request::Switches`] again.
     SwitchesChanged,

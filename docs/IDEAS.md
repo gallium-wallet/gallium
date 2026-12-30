@@ -96,7 +96,9 @@ and removed here; a dropped one is deleted.
 
 ## Accessibility on the signer as a choice (2026-12-26)
 
-For `SECURITY.md` S19; left as it is for now.
+For `SECURITY.md` S19. Built for Linux (`FEATURES.md`, "Screen readers on
+Linux": the text is left out, not scrambled); on macOS and Windows left as
+it is for now.
 
 - On the first run, ask whether the user wants accessibility features,
   and say that they may lower security. On: screen readers work as today.

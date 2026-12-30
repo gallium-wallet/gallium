@@ -76,8 +76,18 @@ impl Drop for Unseen {
 }
 
 /// The home folder of the account this process runs as (`getpwuid_r`),
-/// not `$HOME`.
+/// not `$HOME`. Asked once, before the lock-down: some systems ask a local
+/// service for it, which the signer may not reach afterwards.
 pub fn account_home() -> Option<PathBuf> {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    if let Some(home) = HOME.get() {
+        return Some(home.clone());
+    }
+    let home = ask_home()?;
+    Some(HOME.get_or_init(|| home).clone())
+}
+
+fn ask_home() -> Option<PathBuf> {
     let mut buf = vec![0u8; 4096];
     loop {
         // SAFETY: zeroed passwd is a valid out-parameter (null pointers).

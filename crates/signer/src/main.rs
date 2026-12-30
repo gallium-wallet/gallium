@@ -121,6 +121,7 @@ fn page(kind: i32, title: &str) -> Page {
         tone: 0,
         qr: slint::Image::default(),
         choices: ModelRc::default(),
+        question: false,
         spoken: SharedString::new(),
     }
 }
@@ -479,6 +480,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
                 ..page(11, "RANDOMNESS")
             }],
         ),
+        // Asked once, on Linux.
+        ("Screen reader", 1, vec![device::reader_page()]),
         // Filled in live by `Preview` (a quiz on the sample words).
         ("Check backup", 1, vec![page(8, "CHECK BACKUP")]),
         // Filled in live: an old Electrum seed's hex digits.
@@ -975,6 +978,7 @@ fn lock_down() {
         let keys = wallets::keys_dir(&wallets);
         gallium_harden::allow_writes(vec![wallets, keys, dir.join("signer")]);
     }
+    gallium_harden::screen_readers(!hw::is_off(hw::SCREEN_READER));
     gallium_harden::lock_down(gallium_harden::Role::Signer);
 }
 

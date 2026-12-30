@@ -21,6 +21,11 @@ fn quit() {
     let _ = slint::quit_event_loop();
 }
 
+/// [`quit`], once what runs now is done with the device.
+pub fn quit_soon() {
+    let _ = slint::invoke_from_event_loop(quit);
+}
+
 /// Other programs do not get what is typed on a page that takes keys, as
 /// long as the signer's window has the keyboard.
 #[cfg(target_os = "macos")]

@@ -38,6 +38,8 @@ export struct Page {
     tone: int, // 0 normal, 1 good, 2 bad
     qr: image,
     choices: [Choice],
+    // A question: ✓ is yes and ✕ is no, not a refusal.
+    question: bool,
     // What a screen reader says for the page (`spoken.rs`).
     spoken: string,
 }
@@ -111,8 +113,9 @@ component Screen inherits Rectangle {
                     : root.page.kind == 14 ? ". Up and down to go through them, Enter to choose."
                     : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? ". Enter when it is typed."
                     : root.page.kind == 6 ? ". Enter to close."
+                    : root.page.question ? ". Enter for yes."
                     : root.last ? ". Enter confirms." : ". Enter for the next page.")
-                + (root.idle || root.page.kind == 6 ? "" : root.index > 0 ? " Escape goes back." : " Escape cancels.");
+                + (root.idle || root.page.kind == 6 ? "" : root.index > 0 ? " Escape goes back." : root.page.question ? " Escape for no." : " Escape cancels.");
     }
 
     VerticalLayout {
@@ -869,14 +872,14 @@ component Screen inherits Rectangle {
         HorizontalLayout {
             height: 14px;
             Text {
-                text: root.idle || root.page.kind == 6 ? "" : (root.index > 0 ? "✕ back" : root.page.kind == 14 ? "✕ stop" : "✕ reject");
+                text: root.idle || root.page.kind == 6 ? "" : (root.index > 0 ? "✕ back" : root.page.kind == 14 ? "✕ stop" : root.page.question ? "✕ no" : "✕ reject");
                 color: root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;
                 horizontal-stretch: 1;
             }
             Text {
-                text: root.idle || root.page.kind == 14 ? "" : root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.last ? "✓ ok" : "✓ next";
+                text: root.idle || root.page.kind == 14 ? "" : root.page.kind == 4 ? "hold ✓ to sign" : root.page.kind == 5 || root.page.kind == 8 || root.page.kind == 9 ? "✓ enter" : root.page.kind == 6 ? "✓ done" : root.page.question ? "✓ yes" : root.last ? "✓ ok" : "✓ next";
                 color: root.page.kind == 4 ? root.skin.accent : root.skin.dim;
                 font-family: Mono.family;
                 font-size: 11px;

@@ -98,6 +98,18 @@ fn text(title: &str, big: &str, body: &str) -> Page {
     }
 }
 
+/// Asked on the first run, on Linux.
+pub fn reader_page() -> Page {
+    Page {
+        question: true,
+        ..text(
+            "SCREEN READER",
+            "Do you use one?",
+            "A program that reads\nwindows aloud. If not,\nits way in is closed:\nother programs could\nuse it too.\nLater: Settings, Devices.",
+        )
+    }
+}
+
 fn warn(p: Page) -> Page {
     Page { tone: 2, ..p }
 }
@@ -791,6 +803,8 @@ pub struct Device {
     flow: Option<Flow>,
     /// The first-run page about the security phrase is still up.
     phrase_intro: bool,
+    /// After it, on Linux: whether a screen reader is used is being asked.
+    reader_question: bool,
     /// A call's last page (done, failed, rejected) is up: ✓ or ✕ on it
     /// puts the signer away again.
     result_up: std::cell::Cell<bool>,
@@ -819,6 +833,7 @@ impl Device {
             app: String::new(),
             flow: None,
             phrase_intro: new_phrase,
+            reader_question: false,
             result_up: Default::default(),
             held: Vec::new(),
             next_seed: 1,
@@ -911,8 +926,14 @@ impl Device {
                     self.chosen(0);
                 }
             }
+            None if self.phrase_intro && !self.reader_question && cfg!(target_os = "linux") => {
+                self.reader_question = true;
+                self.show(LED_WAITING, vec![reader_page()]);
+            }
+            // Also "yes": it stays on, as it is without an answer.
             None => {
                 self.phrase_intro = false;
+                self.reader_question = false;
                 self.dismissed();
             }
         }
@@ -976,6 +997,7 @@ impl Device {
                 );
                 self.result_up.set(true);
             }
+            None if self.reader_question => self.no_screen_reader(),
             None if self.phrase_intro => {}
             None => self.dismissed(),
         }
@@ -1025,6 +1047,22 @@ impl Device {
 
     /// Back to idle, and out of the way (behind Gallium) if a call's last
     /// page was being acknowledged: the next request brings it up again.
+    /// "No" on the first run. This process was locked down with a way for
+    /// screen readers: another one takes its place.
+    fn no_screen_reader(&mut self) {
+        self.phrase_intro = false;
+        self.reader_question = false;
+        if let Err(e) = crate::hw::set_on(crate::hw::SCREEN_READER, false) {
+            return self.show(LED_ALERT, vec![result(false, &format!("Not saved:\n{e}"))]);
+        }
+        self.dismissed();
+        // Never with a wallet open: it would close.
+        if self.wallets.names().is_empty() {
+            self.notify(gallium_pipe::Event::Restarting);
+            crate::pipe::quit_soon();
+        }
+    }
+
     fn dismissed(&mut self) {
         let away = self.result_up.get();
         self.idle();
@@ -1173,6 +1211,7 @@ impl Device {
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
             self.phrase_intro = false;
+            self.reader_question = false;
             // Whatever the request, it is answered on the device: bring it
             // up (it waits in the background otherwise).
             self.bring_to_front();
@@ -3948,9 +3987,15 @@ private keys.",
             self.reply(call, res);
             return Ok(());
         }
+        let reader = id == crate::hw::SCREEN_READER;
         let page = Page {
             big: name.into(),
-            body: "Turn on?\nAsked by the app.\nIts code then runs\nwhen it is used.".into(),
+            body: if reader {
+                "Turn on?\nAsked by the app.\nOther programs can then\nread this signer too.\nFrom its next start."
+            } else {
+                "Turn on?\nAsked by the app.\nIts code then runs\nwhen it is used."
+            }
+            .into(),
             ..page(TEXT, "TURN ON?")
         };
         self.pages(call, vec![page], move |d, call| {
@@ -3960,7 +4005,14 @@ private keys.",
                     d.finish(
                         call,
                         switches(),
-                        Some(result(true, &format!("{name}\nis on."))),
+                        Some(result(
+                            true,
+                            &if reader {
+                                format!("{name}:\non from the signer's\nnext start.")
+                            } else {
+                                format!("{name}\nis on.")
+                            },
+                        )),
                     )
                 }
                 Err(e) => d.finish(call, failed(e), None),

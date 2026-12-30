@@ -609,6 +609,18 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Security) and `csr_get_active_config`; on Linux the firmware's `SecureBoot`
   variable, and `MokSBStateRT`, with which `shim` says that it does not check
   Linux; on Windows the registry (`UEFISecureBootEnabled`).
+- **Screen readers on Linux** (`hw::SCREEN_READER`, `lock_down`): on its
+  first run, after the security phrase, the signer asks "Do you use one?".
+  No: it notes that, ends, and the app starts it again. From then on it
+  offers its text and controls to no program (its D-Bus address leads
+  nowhere), and where the kernel has Landlock version 9 (Linux 7.1) it
+  connects to no local service but its window and the card reader service;
+  the self-check tries D-Bus ("Desktop services"). Yes, or no answer: as
+  before. Those who have a security phrase already are not asked. The
+  switch "Screen reader" in Settings → Devices, the app's and the signer's,
+  changes it, from the signer's next start; the app turning it on takes ✓ on
+  the signer. If the card reader service is installed, or its folder made
+  anew, while the signer runs, the signer has to start again to reach it.
 - **Emergency stop** (macOS, `on_flood`): after three seconds in a row with
   more than 10 000 messages to the system a second the signer ends itself,
   and Gallium says "it stopped itself: macOS kept it busy without end".
@@ -832,7 +844,8 @@ Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycar
   Bluetooth has a switch too: off, `gallium-bluetooth` is ended and
   never started, and only a Trezor on its cable is looked for. "Bluetooth
   window", beside it, shows or hides that program's window; the app turns it
-  on without asking on the signer.
+  on without asking on the signer. On Linux "Screen reader" is one of the
+  switches too (see "Signer (trusted side)").
   Kept in `<config>/Gallium/signer/devices-off`, one id per line (unknown
   ids ignored, files over 4 KiB not read).
 - **What each supports**: the wizard's Details step lists it for the device

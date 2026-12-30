@@ -363,6 +363,7 @@ impl SignerLink {
     /// Handles what the signer sent since the last call. Returns whether
     /// the state changed, and the answered calls.
     pub fn poll(&mut self) -> (bool, Vec<(Purpose, Response)>) {
+        let mut restart = false;
         let before = self.state.clone();
         let mut done = std::mem::take(&mut self.lost);
         while let Some(m) = self.process.as_ref().and_then(|p| p.client.try_recv()) {
@@ -390,6 +391,12 @@ impl SignerLink {
                 Incoming::Msg(Reply::Event {
                     event: Event::StoppedItself,
                 }) => self.end("it stopped itself: macOS kept it busy without end".into()),
+                Incoming::Msg(Reply::Event {
+                    event: Event::Restarting,
+                }) => {
+                    self.end("it starts again, as set on it".into());
+                    restart = true;
+                }
                 // Turned on or off in the signer's Settings: show it in ours.
                 Incoming::Msg(Reply::Event {
                     event: Event::SwitchesChanged,
@@ -403,6 +410,9 @@ impl SignerLink {
                     self.end(why.unwrap_or_else(|| "the signer exited".into()));
                 }
             }
+        }
+        if restart {
+            self.start();
         }
         if self.state == State::Starting && self.started.elapsed() > HELLO_TIMEOUT {
             self.end("the signer did not answer".into());

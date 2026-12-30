@@ -1,5 +1,8 @@
 //! Linux: not dumpable, and a seccomp filter for the signer.
 
+use std::path::PathBuf;
+
+use crate::landlock::Sockets;
 use crate::{Check, State, was_applied};
 
 /// Other processes of the same user can no longer ptrace this one or
@@ -123,6 +126,49 @@ pub fn no_shader_cache() {
         // SAFETY: `lock_down` comes first in `main`, before any other
         // thread that could read the environment meanwhile.
         unsafe { std::env::set_var(name, "true") };
+    }
+}
+
+/// The local services the signer needs, and whether it may also reach those
+/// without a file: its window and the card reader service. On X11 it must:
+/// the X library asks for the X server that way first, and gives up when
+/// that is refused.
+pub fn needed_sockets() -> Sockets {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let cards = PathBuf::from("/run/pcscd");
+    // As the window library chooses.
+    if set("WAYLAND_DISPLAY").is_none() && set("WAYLAND_SOCKET").is_none() {
+        return Sockets {
+            files: vec![cards, "/tmp/.X11-unix".into()],
+            nameless: true,
+        };
+    }
+    // A name in XDG_RUNTIME_DIR, or a whole path.
+    let window = set("WAYLAND_DISPLAY")
+        .map(|name| PathBuf::from(set("XDG_RUNTIME_DIR").unwrap_or_default()).join(name));
+    Sockets {
+        files: [cards].into_iter().chain(window).collect(),
+        nameless: false,
+    }
+}
+
+/// No D-Bus: what would offer the window's text to screen readers finds
+/// nobody to offer it to.
+pub fn no_bus() {
+    for name in ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"] {
+        // SAFETY: as in `no_shader_cache`.
+        unsafe { std::env::set_var(name, "unix:path=/dev/null") };
+    }
+}
+
+/// Whether the desktop's D-Bus refuses this process; `None`: there is none.
+pub fn bus_refused() -> Option<bool> {
+    // SAFETY: takes nothing and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    match std::os::unix::net::UnixStream::connect(format!("/run/user/{user}/bus")) {
+        Ok(_) => Some(false),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(true),
+        Err(_) => None,
     }
 }
 

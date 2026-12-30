@@ -33,12 +33,18 @@ fn off_path() -> Option<std::path::PathBuf> {
 ///
 /// And whether `gallium-bluetooth` shows its window, which is no code
 /// that could be kept from running, only something to see.
-pub const FEATURES: [(&str, &str); 4] = [
+///
+/// And on Linux whether a screen reader reaches the signer: settled by the
+/// lock-down, so a change counts from the signer's next start.
+pub const FEATURES: [(&str, &str); 5] = [
     ("camera", "Camera"),
     ("nfc", "NFC"),
     ("bluetooth", "Bluetooth"),
     (BLUETOOTH_WINDOW, "Bluetooth window"),
+    (SCREEN_READER, "Screen reader"),
 ];
+
+pub const SCREEN_READER: &str = "screen-reader";
 
 pub const BLUETOOTH_WINDOW: &str = "bluetooth-window";
 
@@ -182,13 +188,14 @@ impl radio::RadioLink for AirLink {
 /// What can be turned off: the devices this build supports (the QR
 /// ones and each driver compiled in), then the camera and NFC, and Bluetooth where
 /// `gallium-bluetooth` can use it (macOS, Linux,
-/// Windows).
+/// Windows), and on Linux screen readers.
 pub fn switches() -> Vec<(&'static str, &'static str)> {
     gallium_core::types::DEVICES
         .into_iter()
         .filter(|(id, _)| gallium_hw_qr::profile(id).is_some() || built_in(id))
         .chain(FEATURES)
         .filter(|(id, _)| !id.starts_with("bluetooth") || gallium_pipe::radio::HERE)
+        .filter(|(id, _)| *id != SCREEN_READER || cfg!(target_os = "linux"))
         .collect()
 }
 
@@ -536,7 +543,7 @@ mod tests {
     fn devices_off_file() {
         assert_eq!(
             read_off(
-                "trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc\nbluetooth\nbluetooth-window"
+                "trezor\n ledger \nnot-a-device\n\n../x\ncamera\nnfc\nbluetooth\nbluetooth-window\nscreen-reader"
             ),
             vec![
                 "trezor",
@@ -544,7 +551,8 @@ mod tests {
                 "camera",
                 "nfc",
                 "bluetooth",
-                "bluetooth-window"
+                "bluetooth-window",
+                "screen-reader"
             ]
         );
         assert_eq!(name("camera"), "Camera");

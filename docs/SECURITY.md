@@ -186,22 +186,28 @@ not a risk beyond that of a typical wallet.
   someone took it over, it could use the same way to ask other programs
   to act for it, for example to start a program with internet access.
 - **Where**:
-  - Ubuntu, with a Gallium package (AppArmor): **partly** (it cannot
+  - Linux 7.1 or newer with Wayland, screen readers off on the signer:
+    **protected**
+  - Linux 7.1 or newer with X11, screen readers off on the signer:
+    **partly** (it reaches the X server, and services that listen without a
+    file)
+  - Otherwise on Ubuntu, with a Gallium package (AppArmor): **partly** (it cannot
     start programs through the system's services, but can press buttons in
     programs that are open)
-  - Debian 13, with a Gallium package (AppArmor): **not protected**
+  - Otherwise on Debian 13, with a Gallium package (AppArmor): **not protected**
     (its kernel cannot filter these messages)
-  - Fedora, with a Gallium package (SELinux): **partly** (the user's
+  - Otherwise on Fedora, with a Gallium package (SELinux): **partly** (the user's
     systemd starts nothing for it, but it can ask the desktop's other
     programs)
-  - Linux with neither AppArmor nor SELinux, or without a Gallium package:
+  - Otherwise on Linux with neither AppArmor nor SELinux, or without a Gallium package:
     **not protected**
 - **Source**: `crates/harden/src/linux.rs` (`program`: `socket` allowed
   for `AF_UNIX`, "X11, Wayland and D-Bus need it"; no rule on `connect`,
   `bind`, `sendmsg`).
-- **Issue**: the signer can connect to any Unix socket, including the
+- **Issue**: unless the user has turned screen readers off and the kernel
+  has Landlock version 9 (`landlock.rs`, `SOCKETS_ABI`), the signer can connect to any Unix socket, including the
   session D-Bus and abstract-namespace sockets, and receive descriptors
-  over them (`SCM_RIGHTS`). So can `gallium-bluetooth`, which has the same
+  over them (`SCM_RIGHTS`). So can `gallium-bluetooth`, whatever the user chose, which has the same
   filter; it has no keys and reads no home folders or drives, and with
   either policy it reaches neither the session D-Bus nor the accessibility
   bus. The packages' AppArmor profile
@@ -230,7 +236,10 @@ not a risk beyond that of a typical wallet.
 - **Where**:
   - macOS: **partly** (only programs you allowed under Privacy &
     Security, Accessibility)
-  - Linux: **not protected** (any program you run can ask)
+  - Linux, screen readers off on the signer (it asks on its first run):
+    **protected**
+  - Linux, screen readers on, as they are until you choose:
+    **not protected** (any program you run can ask)
   - Windows: **not protected** (any program you run can ask)
 - **Source**: `Cargo.toml` (`slint` with the feature `accessibility`, the
   signer included); `crates/signer/ui/signer.slint` (page kind 3, a seed
@@ -246,8 +255,11 @@ not a risk beyond that of a typical wallet.
   the user has a screen reader, and the signer neither asks nor says so.
   macOS lets only programs the user has allowed; on Linux (AT-SPI, over
   D-Bus) and Windows (UI Automation) any program of the same user can ask.
-  Passwords are masked (`InputType.password`). Read from the source, not
-  tried on a running signer.
+  Passwords are masked (`InputType.password`). On Linux the user can turn it
+  off (`hw::SCREEN_READER`): the signer then offers nothing; until the first
+  run's question is answered, and for those who used Gallium before it was
+  asked, it is on. Read from the source; on Linux also seen: the signer is on the
+  accessibility bus with it on, and not with it off.
 - **Impact**: a compromised app or other program of the user can read the
   words of a seed as they are shown or typed, and exported private keys,
   without keystrokes or a picture of the screen; also the security phrase,
@@ -256,9 +268,8 @@ not a risk beyond that of a typical wallet.
 - **Note**: left as it is for now on purpose (the author, 2026-12-25):
   people with impaired vision need their screen reader to read them the
   seed words.
-  Being considered (2026-12-26), not agreed work: accessibility on the
-  signer as the user's choice, the secrets withheld or scrambled while it
-  is off (`IDEAS.md`, "Accessibility on the signer as a choice").
+  Being considered (2026-12-26), not agreed work, for macOS and Windows:
+  accessibility on the signer as the user's choice, as on Linux (`IDEAS.md`, "Accessibility on the signer as a choice").
 
 ### S20 — Programs with screen reader access can change the signer's limits (medium)
 
@@ -270,7 +281,9 @@ not a risk beyond that of a typical wallet.
 - **Where**:
   - macOS: **partly** (only programs you allowed under Privacy &
     Security, Accessibility)
-  - Linux: **not protected** (any program you run can do it)
+  - Linux, screen readers off on the signer: **protected** (but see S22)
+  - Linux, screen readers on, as they are until you choose:
+    **not protected** (any program you run can do it)
   - Windows: **not protected** (any program you run can do it)
 - **Source**: `crates/signer/ui/signer.slint` (`SignerSettings`: Slint's
   own `Button` "Save policy", `Switch` and `LineEdit`, which offer

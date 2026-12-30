@@ -1,7 +1,8 @@
 //! Linux: Landlock, the kernel's file rules a process puts on itself. The
 //! signer may read what the user can, and write only to its own folders,
 //! to drives and to devices; `gallium-bluetooth` only to devices, and it
-//! reads only the system's own folders.
+//! reads only the system's own folders. Where the user wants no screen
+//! readers, the signer also connects to no local service but those it needs.
 
 use std::fs::File;
 use std::io;
@@ -30,6 +31,15 @@ const REFER: u64 = 1 << 13;
 /// Emptying a file that is there (ABI 3; before it, never refused).
 const TRUNCATE: u64 = 1 << 14;
 
+/// Connecting to a local service by its socket file (ABI 9; before it,
+/// never refused).
+const RESOLVE_UNIX: u64 = 1 << 16;
+/// LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET: no connecting to sockets without a
+/// file, but this process's own (ABI 6).
+const SCOPE_ABSTRACT: u64 = 1;
+/// The first version that can keep a process from local services.
+pub const SOCKETS_ABI: i64 = 9;
+
 const HANDLED: u64 = WRITE_FILE
     | REMOVE_DIR
     | REMOVE_FILE
@@ -49,11 +59,13 @@ const FILES: u64 = WRITE_FILE | REMOVE_DIR | REMOVE_FILE | MAKE_DIR | MAKE_REG |
 const CREATE_RULESET_VERSION: libc::c_ulong = 1;
 const RULE_PATH_BENEATH: libc::c_ulong = 1;
 
-/// `struct landlock_ruleset_attr` as of ABI 1: later fields left out, as
-/// its size says.
+/// `struct landlock_ruleset_attr` as of ABI 6. Older kernels take it as long
+/// as the fields they do not know are zero.
 #[repr(C)]
 struct RulesetAttr {
     handled_access_fs: u64,
+    handled_access_net: u64,
+    scoped: u64,
 }
 
 /// `struct landlock_path_beneath_attr`.
@@ -61,6 +73,15 @@ struct RulesetAttr {
 struct PathBeneathAttr {
     allowed_access: u64,
     parent_fd: i32,
+}
+
+/// The local services a process may connect to.
+#[derive(Debug)]
+pub struct Sockets {
+    /// Socket files, or folders with some.
+    pub files: Vec<PathBuf>,
+    /// Also any socket without a file.
+    pub nameless: bool,
 }
 
 /// The folders the rules let this process write to, once they are on.
@@ -91,9 +112,14 @@ pub fn abi() -> Result<i64, String> {
 
 /// From here on this thread, and every thread it starts, writes only
 /// beneath `own` (made if missing), `drives` (those that exist) and /dev.
+/// With `sockets` it also connects only to these (those that exist), where the kernel can hold it to that ([`SOCKETS_ABI`]).
 /// It cannot be undone. Call it before any other thread exists.
-pub fn restrict_writes(own: &[PathBuf], drives: &[&str]) -> Result<(), String> {
-    restrict(own, drives, None)
+pub fn restrict_writes(
+    own: &[PathBuf],
+    drives: &[&str],
+    sockets: Option<&Sockets>,
+) -> Result<(), String> {
+    restrict(own, drives, None, sockets)
 }
 
 /// From here on this thread, and every thread it starts, writes only to
@@ -101,13 +127,14 @@ pub fn restrict_writes(own: &[PathBuf], drives: &[&str]) -> Result<(), String> {
 /// and the file `cookie`. It cannot be undone. Call it before any other
 /// thread exists.
 pub fn restrict_all(folders: &[&str], cookie: Option<&Path>) -> Result<(), String> {
-    restrict(&[], &[], Some((folders, cookie)))
+    restrict(&[], &[], Some((folders, cookie)), None)
 }
 
 fn restrict(
     own: &[PathBuf],
     drives: &[&str],
     reads: Option<(&[&str], Option<&Path>)>,
+    sockets: Option<&Sockets>,
 ) -> Result<(), String> {
     let abi = abi()?;
     if abi < 2 {
@@ -119,8 +146,15 @@ fn restrict(
     } else {
         HANDLED
     } | if reads.is_some() { READ } else { 0 };
+    let sockets = sockets.filter(|_| abi >= SOCKETS_ABI);
+    let handled = handled | if sockets.is_some() { RESOLVE_UNIX } else { 0 };
     let attr = RulesetAttr {
         handled_access_fs: handled,
+        handled_access_net: 0,
+        scoped: match sockets {
+            Some(s) if !s.nameless => SCOPE_ABSTRACT,
+            _ => 0,
+        },
     };
     // SAFETY: `attr` is a valid attribute of the size given.
     let fd = unsafe {
@@ -165,6 +199,11 @@ fn restrict(
         if let Some(file) = cookie.filter(|c| c.is_file()) {
             allow(&rules, file, READ_FILE).map_err(|e| format!("Landlock rule: {e}"))?;
         }
+    }
+
+    for at in sockets.iter().flat_map(|s| &s.files).filter(|s| s.exists()) {
+        allow(&rules, at, RESOLVE_UNIX)
+            .map_err(|e| format!("Landlock rule for {}: {e}", at.display()))?;
     }
 
     crate::linux::no_new_privs()?;
@@ -279,6 +318,73 @@ mod tests {
         );
     }
 
+    /// In a child process: only the sockets named are connected to, by file
+    /// or by folder, and none without a file. Skipped where the kernel
+    /// cannot do it.
+    #[test]
+    fn connects_only_to_the_sockets_named() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+        if let Some(base) = std::env::var_os("GALLIUM_LANDLOCK_SOCKETS") {
+            let base = PathBuf::from(base);
+            let abstract_ = |name: &str| SocketAddr::from_abstract_name(name).unwrap();
+            let outside = abstract_(&format!("{}", base.display()));
+            UnixStream::connect(base.join("bus")).unwrap();
+            UnixStream::connect_addr(&outside).unwrap();
+            let named = Sockets {
+                files: vec![
+                    base.join("window"),
+                    base.join("cards"),
+                    base.join("not-there"),
+                ],
+                nameless: false,
+            };
+            restrict_writes(&[base.join("own")], &[], Some(&named)).expect("rules");
+            std::thread::spawn(move || {
+                UnixStream::connect(base.join("window")).unwrap();
+                UnixStream::connect(base.join("cards/socket")).unwrap();
+                let e = UnixStream::connect(base.join("bus")).unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+                assert!(UnixStream::connect_addr(&outside).is_err());
+                // Its own folder is for files.
+                assert!(UnixStream::connect(base.join("own/socket")).is_err());
+                UnixStream::pair().unwrap();
+            })
+            .join()
+            .unwrap();
+            return;
+        }
+        if !matches!(abi(), Ok(v) if v >= SOCKETS_ABI) {
+            eprintln!("skipped: Landlock here: {:?}", abi());
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("gallium-sockets-{}", std::process::id()));
+        fs::create_dir_all(base.join("cards")).unwrap();
+        fs::create_dir_all(base.join("own")).unwrap();
+        let _files: Vec<_> = ["window", "bus", "cards/socket", "own/socket"]
+            .iter()
+            .map(|n| UnixListener::bind(base.join(n)).unwrap())
+            .collect();
+        let name = SocketAddr::from_abstract_name(format!("{}", base.display())).unwrap();
+        let _nameless = UnixListener::bind_addr(&name).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "landlock::tests::connects_only_to_the_sockets_named",
+                "--nocapture",
+            ])
+            .env("GALLIUM_LANDLOCK_SOCKETS", &base)
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(&base);
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     /// In a child process (the rules cannot be removed): writing, moving
     /// and deleting work in its own folder only, reading everywhere, in a
     /// thread started later too. Skipped where the kernel has no Landlock
@@ -289,7 +395,7 @@ mod tests {
             let base = PathBuf::from(base);
             let (own, other) = (base.join("own"), base.join("other"));
             assert!(may_write(&other) && !refused_in(&other));
-            restrict_writes(std::slice::from_ref(&own), &[]).expect("rules");
+            restrict_writes(std::slice::from_ref(&own), &[], None).expect("rules");
             std::thread::spawn(move || {
                 let f = own.join("wallet");
                 fs::write(&f, "1").unwrap();

@@ -157,6 +157,20 @@ fn every_page_is_said_and_its_controls_named() {
 }
 
 /// Whatever another program presses, no request is answered.
+/// The first run's question: ✓ and ✕ are said as the answers they are.
+#[test]
+fn a_question_is_answered_yes_or_no() {
+    i_slint_backend_testing::init_no_event_loop();
+    let (w, answers) = signer(vec![crate::device::reader_page()]);
+    let say = said(&w);
+    assert!(say.starts_with("SCREEN READER. Do you use one?"), "{say}");
+    assert!(say.ends_with("Enter for yes. Escape for no."), "{say}");
+    press(&w, Key::Escape);
+    assert_eq!(answers.get(), (0, 1));
+    press(&w, Key::Return);
+    assert_eq!(answers.get(), (1, 1));
+}
+
 #[test]
 fn the_accessibility_interface_answers_nothing() {
     i_slint_backend_testing::init_no_event_loop();

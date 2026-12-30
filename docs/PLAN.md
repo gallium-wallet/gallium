@@ -189,6 +189,13 @@ Steps, each working by itself:
 Built (`ARCHITECTURE.md` §3). Left: tried with the author's devices, on their
 Mac.
 
+## The signer asks only the macOS services it needs (agreed 2026-12-30)
+
+The signer's Seatbelt profile lists the Mach services it may ask, as the
+app's does, and refuses all others, `nsurlsessiond` among them
+(`SECURITY.md` S23). Tried with the author's devices (USB, Bluetooth, camera,
+card reader), together with the rules for writing files above.
+
 ## A warning on X11 (agreed 2026-12-30)
 
 On Linux with X11 the signer says clearly that other programs can see and

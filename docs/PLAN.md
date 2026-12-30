@@ -168,31 +168,21 @@ Steps, each working by itself:
    - The author's try of Gallium itself in it: `TESTS.md` §6.
 4. The signer and `gallium-bluetooth` in AppContainers on Windows: dropped
    with it, not tried.
-5. Namespaces on Linux (needs only step 1): the launcher starts each
-   program in a user, mount, process and IPC namespace of its own, without
-   root, and all but the app in a network namespace too. A program sees
-   only the files, sockets and devices it needs: the signer no D-Bus
-   (but see screen readers below) and, on Wayland, no X11; `gallium-bluetooth` only the system's D-Bus. Then
-   each locks itself in as today, and no program may make more namespaces.
-   The AppArmor and SELinux rules allow the launcher this (Ubuntu refuses
-   it without them). Tried first with the author's devices.
+5. Linux: the signer closes the desktop's other doors itself, with
+   Landlock (agreed 2026-12-30, in place of namespaces, which cost much more
+   for little more). It is about S4, S19 and S20 of `SECURITY.md`.
+   - From version 9 of Landlock on, the signer may connect only to its window
+     (Wayland or X11) and the card reader service, not to D-Bus or other
+     local services. Nothing changes in the launcher. On older kernels it
+     stays as today, and the self-check says so.
    - Screen readers reach the signer over D-Bus, so the user chooses, on
      the signer, on its first run. Until then, and for those who already
-     use Gallium, they work as today. Off: no D-Bus at all, which also
-     closes S19 and S20 on Linux. On: the session's D-Bus as today, so S4
-     stays as it is. Turning them on later needs ✓ on the signer.
+     use Gallium, they work as today. Off: no D-Bus. On: as today, so S4,
+     S19 and S20 stay as they are. Turning them on later needs ✓ on the
+     signer.
    - The choice is kept in the signer's folder, out of the app's reach where
-     a policy or namespaces hold it back; the launcher only reads it when
-     it starts the signer.
-   - Two policies for the signer in both AppArmor and SELinux, one without
-     D-Bus and one with it. Without a choice made by the launcher the
-     system takes the strict one; the launcher may ask for the other as it
-     starts the signer (`/proc/self/attr`, without root), and for no third.
-   - Where namespaces cannot be made, or a program's window does not open
-     in them (two tries), it starts without them, and the self-check says
-     so. Decided before the program is connected to anything, and never
-     once its namespaces have worked, so that a program taken over cannot
-     crash its way out.
+     a policy holds it back.
+   - Tried first in the test machines, then with the author's devices.
 
 ## A warning on X11 (agreed 2026-12-30)
 

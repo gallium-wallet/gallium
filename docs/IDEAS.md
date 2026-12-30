@@ -193,6 +193,19 @@ internet any more.
 - Perhaps later: its TLS and parsing in a tiny virtual machine (Apple's
   Hypervisor framework, a guest in Rust without an operating system).
 
+## An X server for the app on X11 (agreed 2026-12-30)
+
+On X11 the app can work the signer's window (`SECURITY.md` S22). Where
+Xephyr is installed, the app and `gallium-bluetooth` could each get a small X
+server of their own, shown as a window, with only the signer on the real
+one. For now only a warning is planned (`PLAN.md`).
+
+- Pros: the app no longer finds the signer's window (tried with two test
+  programs).
+- Cons: the app's window cannot change its size, copying to and from other
+  programs is not expected to work; other programs the user runs still
+  reach the signer's window.
+
 ## Key storage backends (agreed 2026-12-19)
 
 Step 1 (slots and key files) is built, see `FEATURES.md`. The rest:

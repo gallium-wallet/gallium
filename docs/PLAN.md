@@ -142,7 +142,7 @@ each on the real one (a Shell with two cards is ordered).
 A separate small program, `gallium-launcher`, starts first on every
 system. It starts the app, the signer and `gallium-bluetooth`, each in a
 sandbox of its own, and connects them with pipes. The user sees only the
-others. It is about S1, S3, S5 and S21 of `SECURITY.md`. Built on the
+others. It is about S1, S3, S4, S5 and S21 of `SECURITY.md`. Built on the
 branch `launcher`, merged when the author has tested it.
 
 - The launcher starts the app. The signer and `gallium-bluetooth` it
@@ -173,3 +173,22 @@ Steps, each working by itself:
 4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
    with the author's devices (USB, Bluetooth, camera, card reader). If one
    cannot work there, step 3 stands without it.
+5. Namespaces on Linux (needs only step 1): the launcher starts each
+   program in a user, mount, process and IPC namespace of its own, without
+   root, and all but the app in a network namespace too. A program sees
+   only the files, sockets and devices it needs: the signer no D-Bus and,
+   on Wayland, no X11; `gallium-bluetooth` only the system's D-Bus. Then
+   each locks itself in as today, and no program may make more namespaces.
+   The AppArmor and SELinux rules allow the launcher this (Ubuntu refuses
+   it without them). Tried first with the author's devices.
+   - Where namespaces cannot be made, or a program's window does not open
+     in them (two tries), it starts without them, and the self-check says
+     so. Decided before the program is connected to anything, and never
+     once its namespaces have worked, so that a program taken over cannot
+     crash its way out.
+
+## A warning on X11 (agreed 2026-12-30)
+
+On Linux with X11 the signer says clearly that other programs can see and
+work its window (`SECURITY.md` S22), and recommends Wayland. A warning
+only: nothing is refused.

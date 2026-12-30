@@ -16,6 +16,10 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-30 | Trezor Model One, USB | Gallium aa249a0, the signer writing only its own files and asking only the system services listed for it, on the author's Mac: something signed | works |
+| 2026-12-30 | Trezor Safe 7, Bluetooth (macOS) | Gallium aa249a0, the signer writing only its own files and asking only the system services listed for it, on the author's Mac (what was done: not said) | works |
+| 2026-12-30 | Camera (macOS) | Gallium aa249a0, the signer writing only its own files and asking only the system services listed for it, on the author's Mac (what it read: not said) | works |
+| 2026-12-30 | Tangem card | Gallium aa249a0, the signer writing only its own files and asking only the system services listed for it, on the author's Mac (what was done: not said). With no card on the reader the signer said "Another card … not a Tangem card": it meant the YubiKey plugged in; changed since | works |
 | 2026-12-30 | Card reader (NFC) | Gallium 46589b4, the app in its sandbox, on the author's Mac (which card and what was done: not said) | works |
 | 2026-12-30 | Trezor Safe 7, Bluetooth (macOS) | Gallium 5424c0a, the app in its sandbox, on the author's Mac (what was done: not said) | works |
 | 2026-12-30 | Trezor, USB | Gallium 5424c0a, the app in its sandbox, on the author's Mac (which model and what was done: not said) | works |

@@ -184,12 +184,6 @@ Steps, each working by itself:
      once its namespaces have worked, so that a program taken over cannot
      crash its way out.
 
-## The signer's sandbox on macOS (agreed 2026-12-30)
-
-It writes only its own files, and asks only the system services it needs.
-Built (`ARCHITECTURE.md` §3). Left: tried with the author's devices on their
-Mac (USB, Bluetooth, camera, card reader).
-
 ## A warning on X11 (agreed 2026-12-30)
 
 On Linux with X11 the signer says clearly that other programs can see and

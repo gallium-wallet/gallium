@@ -243,6 +243,57 @@ fn buttons_work_after_a_press_on_the_body() {
     }
 }
 
+/// Letters of the signer's own keyboard and of the real one, in turn: each
+/// goes to the end, and so does the cursor.
+#[test]
+fn both_keyboards_type_in_one_order() {
+    i_slint_backend_testing::init_no_event_loop();
+    for kind in [5, 8] {
+        let (w, _) = signer(vec![page_of(kind)]);
+        w.set_layout(vm(vec![vm(vec!["x".into()]), vm(vec!["q".into()])]));
+        let text = move |w: &SignerWindow| match kind {
+            5 => w.get_password(),
+            _ => w.get_word(),
+        };
+        // As the signer does it (`pipe.rs`, `Device::seed_key`).
+        w.on_key({
+            let weak = w.as_weak();
+            move |k| {
+                let w = weak.unwrap();
+                let t = text(&w) + &k;
+                match kind {
+                    5 => w.set_password(t),
+                    _ => w.set_word(t),
+                }
+            }
+        });
+        tick(40);
+        let reject = controls(&w)
+            .into_iter()
+            .find(|e| {
+                e.accessible_label()
+                    .is_some_and(|l| l == "Cancel: press Escape")
+            })
+            .unwrap()
+            .absolute_position();
+        // The first key of the second row, from the places in `Device`.
+        let position = LogicalPosition::new(reject.x - 58.0 + 30.0, reject.y - 384.0 + 526.0);
+        let button = PointerEventButton::Left;
+        for want in ["q", "qé", "qéq", "qéqb"] {
+            if want.ends_with('q') {
+                let send = |e| w.window().dispatch_event(e);
+                send(WindowEvent::PointerMoved { position });
+                send(WindowEvent::PointerPressed { position, button });
+                send(WindowEvent::PointerReleased { position, button });
+            } else {
+                press(&w, want.chars().last().unwrap());
+            }
+            tick(1);
+            assert_eq!(text(&w), want, "page kind {kind}");
+        }
+    }
+}
+
 #[test]
 fn choices_by_keyboard() {
     i_slint_backend_testing::init_no_event_loop();

@@ -66,6 +66,10 @@ component Screen inherits Rectangle {
     // The wallet this request is about ("" when idle).
     in property <string> wallet;
     in-out property <string> word;
+    // Counts the keys clicked on the signer's own keyboard. They change the
+    // text at its end: the field's cursor goes there too, or the next letter
+    // of the real keyboard would land before them.
+    in property <int> own-keys;
     callback submit-password(string);
     callback word-edited(string);
     callback word-entered(string);
@@ -376,6 +380,9 @@ component Screen inherits Rectangle {
                         font-family: Mono.family;
                         font-size: 15px;
                         selection-background-color: root.skin.accent.transparentize(0.6);
+                        property <int> own-keys: root.own-keys;
+                        // Past the end is the end.
+                        changed own-keys => { self.set-selection-offsets(1000000, 1000000); }
                         accepted => { root.submit-password(self.text); }
                         init => { self.focus(); }
                     }
@@ -424,6 +431,9 @@ component Screen inherits Rectangle {
                         font-family: Mono.family;
                         font-size: 15px;
                         selection-background-color: root.skin.accent.transparentize(0.6);
+                        property <int> own-keys: root.own-keys;
+                        // Past the end is the end.
+                        changed own-keys => { self.set-selection-offsets(1000000, 1000000); }
                         edited => { root.word-edited(self.text); }
                         accepted => { root.word-entered(self.text); }
                         init => { self.focus(); }
@@ -1080,6 +1090,7 @@ component Device inherits Rectangle {
     in-out property <string> password;
     in property <string> phrase;
     in property <string> wallet;
+    property <int> own-keys;
     // Slide out the keyboard on password pages.
     in property <bool> keyboard: true;
     in-out property <string> word;
@@ -1482,6 +1493,7 @@ component Device inherits Rectangle {
             phrase: root.phrase;
             wallet: root.wallet;
             word <=> root.word;
+            own-keys: root.own-keys;
             submit-password(p) => { root.submit-password(p); }
             word-edited(w) => { root.word-edited(w); }
             word-entered(w) => { root.word-entered(w); }
@@ -1506,7 +1518,10 @@ component Device inherits Rectangle {
         opacity: root.drawer ? 1 : 0;
         visible: self.opacity > 0.01;
         animate opacity { duration: 200ms; }
-        key(k) => { root.key(k); }
+        key(k) => {
+            root.key(k);
+            root.own-keys += 1;
+        }
     }
 
     // Buttons.

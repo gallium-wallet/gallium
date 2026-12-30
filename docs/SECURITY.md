@@ -124,15 +124,13 @@ not a risk beyond that of a typical wallet.
     empty other files)
   - Linux older than 5.19, or a newer kernel without Landlock, and no
     AppArmor profile or SELinux policy: **not protected**
-  - macOS: **not protected**
+  - macOS: **protected**
   - Windows: **not protected** (the signer has no sandbox there, see S3)
-- **Source**: `crates/harden/src/macos.rs` (`SIGNER_PROFILE`: `(allow
-  default)`, denying only network and process exec/fork);
-  `crates/harden/src/landlock.rs` (`restrict_writes`, which gives up on
+- **Source**: `crates/harden/src/landlock.rs` (`restrict_writes`, which gives up on
   kernels before 5.19 and where Landlock is off).
-- **Issue**: on macOS, and on Linux without Landlock, the signer may write
+- **Issue**: on Linux without Landlock, the signer may write
   anywhere the user can, including files the system later runs outside the
-  sandbox (macOS `~/Library/LaunchAgents`, Linux `~/.config/autostart`,
+  sandbox (`~/.config/autostart`,
   systemd user units, shell start-up files). With Landlock it writes only
   to its own folders, drives and devices (kernels before 6.2 still let it
   empty other files), and with the packages' AppArmor profile or SELinux policy only what
@@ -236,14 +234,14 @@ not a risk beyond that of a typical wallet.
   default)`, so every Mach service but RunningBoard can be asked;
   `deny network*` is about the signer's own sockets).
 - **Issue**: with this profile on, a test program was refused a connection
-  and a name lookup, but got a web page through a background `NSURLSession`,
+  and a name lookup, but got a web page, and sent a file, through a background `NSURLSession`,
   which `nsurlsessiond` fetches outside the sandbox (macOS 27.3.1,
-  2026-12-30). It could change the preferences of other programs too,
-  through `cfprefsd`. Which other services act for the signer has not been
+  2026-12-30). With the rules for writing files (`SIGNER_WRITES`) the page
+  cannot be saved, but the file is still sent. Which other services act for the signer has not been
   looked at. The app and `gallium-bluetooth` may only ask the services
   their profiles list; this one is not among them.
-- **Impact**: code running in the signer has the internet in both
-  directions, defeating "no network": the keys of open wallets and typed
+- **Impact**: code running in the signer has a way out to
+  the internet, defeating "no network": the keys of open wallets and typed
   passwords can leave the computer. Gallium's own code never uses the
   service.
 

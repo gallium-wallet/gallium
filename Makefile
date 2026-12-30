@@ -23,8 +23,8 @@
 #                         them (make macos DEMO=1), never for macos-dmg
 #   make demo             make macos DEMO=1, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
-#   make macos-wall       on a Mac: tries what the app's sandbox allows and
-#                         refuses (crates/harden/src/macos.rs)
+#   make macos-wall       on a Mac: tries what the app's and the signer's
+#                         sandboxes allow and refuse (crates/harden/src/macos.rs)
 #   make check            rustfmt check, clippy (deny warnings) and tests
 #   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium-launcher
 #   make linux-deb        the same, packed for Debian and Ubuntu: dist/*.deb
@@ -121,6 +121,7 @@ macos:
 
 macos-wall:
 	@sh $(B)/macos-wall.sh
+	@sh $(B)/macos-signer-wall.sh
 
 macos-dmg:
 	@test -z "$(DEMO)" || { echo "make macos-dmg is a release: no DEMO"; exit 1; }

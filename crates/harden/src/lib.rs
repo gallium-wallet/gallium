@@ -7,7 +7,7 @@
 //! |---|---|---|---|
 //! | Signer: no network | Seatbelt profile (`deny network*`) | seccomp: only `AF_UNIX` sockets (the display needs them), no `io_uring` | not enforced (no network code; said so) |
 //! | Signer: no programs | Seatbelt `deny process-exec* process-fork` | seccomp: no `execve`/`execveat` | – |
-//! | Signer: writes only to its folders ([`allow_writes`]) and drives | – | Landlock, where the kernel has it (5.19) | – |
+//! | Signer: writes only to its folders ([`allow_writes`]) and drives | Seatbelt `deny file-write*`; on drives only in `Gallium Keys` | Landlock, where the kernel has it (5.19) | – |
 //! | Not debuggable by the same user | hardened runtime (code signature) + `PT_DENY_ATTACH` | not dumpable (closes `/proc/<pid>/mem`, ptrace) | no extension points, no remote or low-label DLLs (same-user reads stay possible) |
 //! | No core dumps | `RLIMIT_CORE` 0 | `RLIMIT_CORE` 0 | – |
 //!
@@ -114,8 +114,8 @@ impl Check {
 static OWN_FOLDERS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
 
 /// The folders the signer keeps its files in, set before [`lock_down`]:
-/// besides drives, the only ones it can then write to (Linux, where the
-/// kernel has Landlock; elsewhere nothing changes).
+/// besides drives, the only ones it can then write to (macOS, and Linux
+/// where the kernel has Landlock; on Windows nothing changes).
 pub fn allow_writes(own: Vec<PathBuf>) {
     let _ = OWN_FOLDERS.set(own);
 }
@@ -187,7 +187,14 @@ pub fn lock_down(role: Role) {
             applied("deny-attach", macos::deny_attach());
         }
         match role {
-            Role::Signer => applied("sandbox", macos::sandbox()),
+            Role::Signer => {
+                // Without rules for files the rest still holds.
+                let own = OWN_FOLDERS.get().map_or(&[][..], |v| v);
+                let writes = macos::signer_writes(own);
+                let done = macos::sandbox(writes.as_deref().ok());
+                applied("files", writes.and(done.clone()));
+                applied("sandbox", done);
+            }
             Role::Bluetooth => applied("sandbox", macos::bluetooth_sandbox(false)),
             Role::BluetoothWindow => applied("sandbox", macos::bluetooth_sandbox(true)),
             Role::App => applied("sandbox", macos::app_sandbox()),
@@ -263,6 +270,10 @@ pub fn self_check(role: Role) -> Vec<Check> {
     #[cfg(target_os = "linux")]
     if role != Role::App {
         out.push(files_check(role));
+    }
+    #[cfg(target_os = "macos")]
+    if role == Role::Signer {
+        out.push(signer_files_check());
     }
     #[cfg(target_os = "macos")]
     if matches!(role, Role::Bluetooth | Role::BluetoothWindow) {
@@ -399,6 +410,31 @@ fn app_files_check() -> Check {
         _ => "Not kept from your files by macOS.".into(),
     };
     Check::new(NAME, State::Off, why)
+}
+
+/// Whether the signer is kept from writing where macOS would start it
+/// something, or anywhere else in the home folder.
+#[cfg(target_os = "macos")]
+fn signer_files_check() -> Check {
+    const NAME: &str = "Files";
+    let refused = unix::account_home().is_some_and(|h| {
+        ["gallium-test", "Library/LaunchAgents/gallium-test"]
+            .iter()
+            .all(|f| macos::writing_denied(&h.join(f)))
+    });
+    match was_applied("files") {
+        Some(Ok(())) if refused => Check::new(
+            NAME,
+            State::On,
+            "Writes only to its own folders and to key files on drives: macOS refuses it your home folder.",
+        ),
+        Some(Err(e)) => Check::new(
+            NAME,
+            State::Off,
+            format!("It can write wherever you can: {e}."),
+        ),
+        _ => Check::new(NAME, State::Off, "It can write wherever you can."),
+    }
 }
 
 /// `gallium-bluetooth`: the folder of everyone's home folders must be

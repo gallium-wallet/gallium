@@ -186,9 +186,8 @@ Steps, each working by itself:
 
 ## The signer writes only its own files on macOS (agreed 2026-12-30)
 
-The signer's Seatbelt profile refuses all writing but to its own folders and
-drives, and what the system needs for its window, as Landlock does on Linux
-(`SECURITY.md` S2). Tried with the author's devices.
+Built (`ARCHITECTURE.md` §3). Left: tried with the author's devices, on their
+Mac.
 
 ## A warning on X11 (agreed 2026-12-30)
 

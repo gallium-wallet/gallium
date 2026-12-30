@@ -564,9 +564,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
   `Gallium.app/Contents/Helpers/Gallium Signer.app` (own icon). Beside it
   `Gallium Bluetooth.app` (own icon; not in the Dock, with its window or without).
 - **Lock-down** (`crates/harden`, `ARCHITECTURE.md` §3): the signer is
-  sandboxed on macOS (Seatbelt) and Linux (seccomp; where the kernel has
-  Landlock, 5.19 or newer, it also writes only to its own folders and to
-  drives), with no debugging and no core dumps. Changing the password of
+  sandboxed on macOS (Seatbelt) and Linux (seccomp), with no debugging and no core dumps. It writes only to its own folders and,
+  on macOS, to key files in a drive's `Gallium Keys` folder, on Linux (where
+  the kernel has Landlock, 5.19 or newer) to drives. On Linux changing the password of
   a key file on a drive is refused, with a message to start Gallium again,
   if the system had no folder for drives when the signer started; `gallium-signer --self-check` prints what the OS
   enforces (exit 1 if something is off); the signer's Settings show the
@@ -584,6 +584,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   `self_check`), on macOS and Linux: it opens a socket on 127.0.0.1 (nothing is
   sent), starts `true`, a program that does nothing, and on Linux opens a
   new file without a name in the home folder, so nothing is left behind.
+  On macOS it asks the system whether the signer could make a file in the
+  home folder or in `LaunchAgents`, and makes none.
   Each must be refused; which lock refused it is not told. They test what
   the signer always has: Seatbelt on macOS, seccomp (socket, program) and
   Landlock (file) on Linux. AppArmor and SELinux are not tested: the
@@ -1247,7 +1249,7 @@ and signed on the Mac, inside out, with the hardened runtime: ad hoc by
 default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 (secure timestamp); with `NOTARY_PROFILE=<profile>` also notarized and
 stapled. The build ends with the `--self-check` of the app, the signer and
-`gallium-bluetooth`; `make macos-wall` tries out the app's sandbox. Linux and
+`gallium-bluetooth`; `make macos-wall` tries out the sandboxes of the app and the signer. Linux and
 Windows builds write `SHA256SUMS`. Linux loads fontconfig at run time.
 The Linux folders also hold a `.desktop` file and an SVG icon for each of
 the three programs with windows (`packaging/linux/`; how to put them in the desktop's

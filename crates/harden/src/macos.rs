@@ -20,6 +20,33 @@ const SIGNER_PROFILE: &str = "\
 (deny appleevent-send)
 ";
 
+/// What the signer may write, after [`SIGNER_PROFILE`]: its own folders
+/// (`@FOLDERS@`), key files in a drive's `Gallium Keys`, its graphics cache
+/// and its own preferences. The last matching rule wins. Neither symbolic
+/// links nor devices are made, and its folders cannot be moved or removed:
+/// a link in the place of one would be followed at the next start. A hard
+/// link to another file would let it write that one.
+const SIGNER_WRITES: &str = r##"
+(deny file-write* file-link file-mount file-mount-update file-unmount)
+(deny user-preference-write)
+(allow user-preference-write (preference-domain "@ID@"))
+(allow file-write*
+  @FOLDERS@
+  (regex #"^/Volumes/[^/]+/Gallium Keys/[^/]+$")
+  (subpath "@CACHE@/@ID@"))
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (literal "/dev/dtracehelper"))
+(deny file-write-create (require-not (require-any
+  (vnode-type REGULAR-FILE)
+  (vnode-type DIRECTORY))))
+(deny file-write-unlink @OWN@)
+"##;
+
+/// The signer's bundle identifier (`packaging/macos/Signer-Info.plist`).
+const SIGNER_ID: &str = "org.gallium.wallet.signer";
+
 /// The ways to have a program opened outside the sandbox, by operation and
 /// Mach service: LaunchServices, which itself checks `lsopen` in the
 /// process that asks, so that RunningBoard, which does the launching, must
@@ -214,13 +241,54 @@ unsafe extern "C" {
 
 /// Applies `SIGNER_PROFILE` to this process (and anything it would start),
 /// with the one loopback port of [`crate::allow_loopback_port`] if set
-/// (the last matching rule wins, so it goes after the deny).
-pub fn sandbox() -> Result<(), String> {
+/// (the last matching rule wins, so it goes after the deny). `writes` is
+/// [`signer_writes`], if there are any rules for it.
+pub fn sandbox(writes: Option<&str>) -> Result<(), String> {
     let mut text = SIGNER_PROFILE.to_string();
+    text += writes.unwrap_or_default();
     if let Some(port) = crate::loopback_port() {
         text += &format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n");
     }
     apply(text)
+}
+
+/// [`SIGNER_WRITES`] for the folders `own`, made if missing.
+pub fn signer_writes(own: &[std::path::PathBuf]) -> Result<String, String> {
+    if own.is_empty() {
+        return Err("no folder of its own to write to".into());
+    }
+    let (mut folders, mut literals) = (String::new(), String::new());
+    for dir in own {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = real(dir)?;
+        folders += &format!("(subpath \"{dir}\")");
+        literals += &format!("(literal \"{dir}\")");
+    }
+    Ok(SIGNER_WRITES
+        .replace("@FOLDERS@", &folders)
+        .replace("@OWN@", &literals)
+        .replace("@CACHE@", &real(&cache_folder()?)?)
+        .replace("@ID@", SIGNER_ID))
+}
+
+/// Whether this process's sandbox denies making a file at `path`, as macOS
+/// answers it (nothing is made to find out).
+pub fn writing_denied(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: NUL-terminated strings that outlive the call; the path filter
+    // takes one string.
+    let denied = unsafe {
+        sandbox_check(
+            libc::getpid(),
+            c"file-write-create".as_ptr(),
+            SANDBOX_FILTER_PATH | SANDBOX_CHECK_NO_REPORT,
+            path.as_ptr(),
+        )
+    };
+    denied != 0
 }
 
 /// Applies [`BLUETOOTH_PROFILE`] to this process, for one with a `window`
@@ -237,17 +305,12 @@ pub fn bluetooth_sandbox(window: bool) -> Result<(), String> {
 
 /// Applies [`APP_PROFILE`] to this process.
 pub fn app_sandbox() -> Result<(), String> {
-    // As they really are: rules are for paths without symbolic links.
-    let real = |p: std::path::PathBuf| {
-        let p = p.canonicalize().unwrap_or(p);
-        quoted(p.to_str().ok_or("a folder's path is not text")?)
-    };
     let home = crate::unix::account_home().ok_or("no home folder")?;
-    let cache = real(cache_folder()?)?;
+    let cache = real(&cache_folder()?)?;
     let dir = crate::config_base()
         .ok_or("no settings folder")?
         .join("Gallium");
-    let dir = real(dir)?;
+    let dir = real(&dir)?;
     // The folders on the way to those it uses: that they are there.
     let mut above = String::new();
     for path in [&dir, &cache] {
@@ -260,11 +323,18 @@ pub fn app_sandbox() -> Result<(), String> {
         APP_PROFILE
             .replace("@ABOVE@", &above)
             .replace("@DIR@", &dir)
-            .replace("@HOME@", &real(home)?)
+            .replace("@HOME@", &real(&home)?)
             .replace("@CACHE@", &cache)
             .replace("@OWN@", &own_files()?)
             .replace("@ID@", APP_ID),
     )
+}
+
+/// `path` as it really is, as text for a profile: rules are for paths
+/// without symbolic links.
+fn real(path: &std::path::Path) -> Result<String, String> {
+    let p = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    quoted(p.to_str().ok_or("a folder's path is not text")?)
 }
 
 /// Where macOS has programs of this user keep what they can make again.
@@ -308,6 +378,7 @@ fn quoted(path: &str) -> Result<String, String> {
 }
 
 const SANDBOX_FILTER_NONE: c_int = 0;
+const SANDBOX_FILTER_PATH: c_int = 1;
 const SANDBOX_FILTER_GLOBAL_NAME: c_int = 2;
 /// Asking is not to be logged as an attempt.
 const SANDBOX_CHECK_NO_REPORT: c_int = 0x4000_0000;

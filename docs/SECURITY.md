@@ -23,8 +23,8 @@ typical wallet you know, one program that talks to the network, keeps
 the wallet files, asks for the password and signs, with no sandbox.
 None of them leaves Gallium below such a wallet:
 
-- **S1** gives a compromised app, except on Linux where AppArmor keeps it
-  out, what such a wallet's own process has
+- **S1** gives a compromised app, except on macOS and on Linux where
+  AppArmor or SELinux keeps it out, what such a wallet's own process has
   anyway: the wallet files (encrypted ones still sealed under their
   password, `crates/store`), the keys of wallets kept without a password,
   and the means to ask for a password with a screen of its own. The
@@ -57,8 +57,8 @@ not a risk beyond that of a typical wallet.
   user as the signer. If someone took it over, it could open your wallet
   files. Wallets with a password stay encrypted; those without one could
   be emptied. Any other program you run can open these files too, as with
-  most wallets on a computer: AppArmor and SELinux hold back only Gallium's
-  own app.
+  most wallets on a computer: macOS's sandbox, AppArmor and SELinux hold
+  back only Gallium's own app.
   Against all of them, use a wallet password or a hardware wallet.
 - **Where**:
   - Ubuntu, with a Gallium package (AppArmor): **partly** (the app
@@ -70,14 +70,17 @@ not a risk beyond that of a typical wallet.
     can ask another program to)
   - Linux with neither AppArmor nor SELinux, or without a Gallium package:
     **not protected**
-  - macOS: **not protected**
+  - macOS: **protected** (the app can only find out whether a file whose
+    name it guesses exists; other programs are not held back)
   - Windows: **not protected**
-- **Source**: `crates/harden/src/lib.rs` (module doc: "The app itself
-  gets no file or network sandbox yet"), `lock_down(Role::App)`;
+- **Source**: `crates/harden/src/lib.rs` (module doc: "Elsewhere it gets
+  no file or network sandbox yet"), `lock_down(Role::App)`;
   `crates/store/src/lib.rs` (body "plain JSON or sealed");
   `crates/signer/src/phrase.rs`.
 - **Issue**: app and signer run as the same OS user and the app has no
-  file sandbox, so the network-facing app can open the wallets folder,
+  file sandbox but on macOS (`crates/harden/src/macos.rs`, `APP_PROFILE`;
+  should macOS not take the profile, the app runs without it and its
+  Settings say so), so the network-facing app can open the wallets folder,
   key files and `<config>/Gallium/signer/`. Wallet files with a password
   and every key file are sealed (Argon2id, XChaCha20-Poly1305,
   `crates/store`): the app sees only their clear headers. In the clear
@@ -250,8 +253,8 @@ not a risk beyond that of a typical wallet.
 - **Impact**: a compromised app or other program of the user can read the
   words of a seed as they are shown or typed, and exported private keys,
   without keystrokes or a picture of the screen; also the security phrase,
-  with which it can imitate the signer's password page (S1 gives the app
-  the phrase from its file).
+  with which it can imitate the signer's password page (where S1 is
+  open, the app has the phrase from its file).
 - **Note**: left as it is for now on purpose (the author, 2026-12-25):
   people with impaired vision need their screen reader to read them the
   seed words.

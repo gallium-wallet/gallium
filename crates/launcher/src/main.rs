@@ -178,7 +178,7 @@ fn main() {
     };
     // Before anything is opened, and before any thread.
     gallium_harden::spawn::close_inherited();
-    gallium_harden::lock_down(gallium_harden::Role::App);
+    gallium_harden::lock_down(gallium_harden::Role::Launcher);
 
     #[cfg(target_os = "macos")]
     macos::serve(move |started| run(&o, started));

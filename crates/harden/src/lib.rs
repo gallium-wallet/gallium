@@ -15,7 +15,9 @@
 //! files at all and reads no home folders or drives, and on macOS its profile is stricter: all is denied but
 //! Bluetooth, the user's files too (and drawing, when it shows its window).
 //!
-//! The app itself gets no file or network sandbox yet. `gallium-launcher`,
+//! The app has a sandbox on macOS (`APP_PROFILE`): TCP, its settings file,
+//! files it knows at the top of drives, its window; no other files, no
+//! programs. Elsewhere it gets no file or network sandbox yet. `gallium-launcher`,
 //! which starts them all (`spawn`, `launch`), cannot have one: sandboxes are
 //! inherited by child processes.
 //!
@@ -69,6 +71,8 @@ pub enum Role {
     Signer,
     /// The main app: network, no keys.
     App,
+    /// `gallium-launcher`: no sandbox, as what it starts would inherit it.
+    Launcher,
     /// `gallium-bluetooth`: the radio; no keys, no network, no programs,
     /// and on macOS no files of the user's.
     Bluetooth,
@@ -179,25 +183,26 @@ pub fn lock_down(role: Role) {
     applied("no-core-dumps", unix::no_core_dumps());
     #[cfg(target_os = "macos")]
     {
-        if role != Role::App {
+        if !matches!(role, Role::App | Role::Launcher) {
             applied("deny-attach", macos::deny_attach());
         }
         match role {
             Role::Signer => applied("sandbox", macos::sandbox()),
             Role::Bluetooth => applied("sandbox", macos::bluetooth_sandbox(false)),
             Role::BluetoothWindow => applied("sandbox", macos::bluetooth_sandbox(true)),
-            Role::App => {}
+            Role::App => applied("sandbox", macos::app_sandbox()),
+            Role::Launcher => {}
         }
     }
     #[cfg(target_os = "linux")]
     {
         applied("not-dumpable", linux::not_dumpable());
         policy::ask_first();
-        if role != Role::App {
+        if !matches!(role, Role::App | Role::Launcher) {
             linux::no_shader_cache();
         }
         match role {
-            Role::App => {}
+            Role::App | Role::Launcher => {}
             Role::Signer => applied(
                 "files",
                 match OWN_FOLDERS.get() {
@@ -216,7 +221,7 @@ pub fn lock_down(role: Role) {
                 );
             }
         }
-        if role != Role::App {
+        if !matches!(role, Role::App | Role::Launcher) {
             applied("sandbox", linux::seccomp());
         }
     }
@@ -232,12 +237,14 @@ pub fn sandboxed() -> bool {
     matches!(was_applied("sandbox"), Some(Ok(())))
 }
 
-/// Whether AppArmor or SELinux holds this process to a policy, for the
-/// app's Settings. None on systems with neither kind (macOS, Windows).
+/// What keeps the app away from the signer's files, for its Settings:
+/// AppArmor or SELinux on Linux, its sandbox on macOS. None on Windows.
 pub fn app_policy() -> Option<Check> {
+    #[cfg(target_os = "macos")]
+    return Some(app_files_check());
     #[cfg(target_os = "linux")]
     return Some(policy::check());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     None
 }
 
@@ -246,6 +253,11 @@ pub fn self_check(role: Role) -> Vec<Check> {
     let mut out = Vec::new();
     if role != Role::App {
         out.push(network_check());
+        out.push(programs_check());
+    }
+    #[cfg(target_os = "macos")]
+    if role == Role::App {
+        out.push(app_files_check());
         out.push(programs_check());
     }
     #[cfg(target_os = "linux")]
@@ -261,7 +273,7 @@ pub fn self_check(role: Role) -> Vec<Check> {
     out.push(unix::core_dump_check());
     // Below what was tested: the system's locks behind it, by name.
     #[cfg(target_os = "macos")]
-    if role != Role::App {
+    {
         out.push(match was_applied("sandbox") {
             Some(Ok(())) => Check::new("Seatbelt", State::On, "macOS's sandbox is on."),
             Some(Err(e)) => Check::new("Seatbelt", State::Off, format!("Could not turn on: {e}.")),
@@ -358,6 +370,35 @@ fn programs_check() -> Check {
         ),
         Ok(_) => Check::new(NAME, State::Off, "Not blocked: a test program started."),
     }
+}
+
+/// The app: the user's home folder and the wallets' must be closed to it.
+#[cfg(target_os = "macos")]
+fn app_files_check() -> Check {
+    const NAME: &str = "Files";
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    let error = |dir: Option<PathBuf>| std::fs::read_dir(dir?).err().map(|e| e.kind());
+    let wallets = config_base().map(|b| b.join("Gallium/wallets"));
+    let folders = match (error(unix::account_home()), error(wallets)) {
+        (Some(PermissionDenied), Some(PermissionDenied)) => {
+            Some("your home folder and the wallets folder were refused")
+        }
+        // Not made yet: Gallium has not kept a wallet here.
+        (Some(PermissionDenied), Some(NotFound)) => Some("your home folder was refused"),
+        _ => None,
+    };
+    if let Some(f) = folders {
+        return Check::new(
+            NAME,
+            State::On,
+            format!("Kept from your files by macOS: {f}."),
+        );
+    }
+    let why = match was_applied("sandbox") {
+        Some(Err(e)) => format!("Not kept from your files: {e}."),
+        _ => "Not kept from your files by macOS.".into(),
+    };
+    Check::new(NAME, State::Off, why)
 }
 
 /// `gallium-bluetooth`: the folder of everyone's home folders must be

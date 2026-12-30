@@ -23,6 +23,8 @@
 #                         them (make macos DEMO=1), never for macos-dmg
 #   make demo             make macos DEMO=1, then starts it with --demo
 #   make signer           the same, then opens the signer device preview
+#   make macos-wall       on a Mac: tries what the app's sandbox allows and
+#                         refuses (crates/harden/src/macos.rs)
 #   make check            rustfmt check, clippy (deny warnings) and tests
 #   make linux            Linux x86_64 + aarch64 (glibc 2.17+): dist/linux-*/gallium-launcher
 #   make linux-deb        the same, packed for Debian and Ubuntu: dist/*.deb
@@ -108,7 +110,7 @@ APP := dist/Gallium.app
 SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer
 
 .DEFAULT_GOAL := build
-.PHONY: build macos macos-dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
+.PHONY: build macos macos-wall macos-dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
         cktap-sim shell-sim keycard-sim coldcard-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums tag repro-check icons all shell
 
 build: macos linux windows
@@ -116,6 +118,9 @@ build: macos linux windows
 macos:
 	@RUN_ENV="$(if $(DEMO),-e DEMO=1)" $(IN_DOCKER) macos.sh
 	@sh $(B)/sign-macos.sh
+
+macos-wall:
+	@sh $(B)/macos-wall.sh
 
 macos-dmg:
 	@test -z "$(DEMO)" || { echo "make macos-dmg is a release: no DEMO"; exit 1; }

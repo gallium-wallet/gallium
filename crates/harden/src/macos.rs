@@ -1,6 +1,5 @@
-//! macOS: Seatbelt profiles for the signer and for `gallium-bluetooth`,
-//! `PT_DENY_ATTACH`, and the
-//! code signature's flags (hardened runtime) for the self-check.
+//! macOS: Seatbelt profiles for the signer, the app and
+//! `gallium-bluetooth`, `PT_DENY_ATTACH`, and the code signature's flags (hardened runtime) for the self-check.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
@@ -66,6 +65,139 @@ const WINDOW_RULES: &str = r#"
   "com.apple.coreservices.launchservicesd"))
 "#;
 
+/// The app's bundle identifier (`packaging/macos/App-Info.plist`).
+const APP_ID: &str = "org.gallium.wallet.app";
+
+/// The app: everything is denied but what every process does
+/// (`system.sb`), TCP to the internet, and what a window with text,
+/// clipboard, input methods, screen readers and notifications takes. The
+/// services are among those Apple's own profile for sandboxed applications
+/// allows (`application.sb`), without the ones that start, open or register
+/// programs, open files for the caller (`pboxd`) or keep secrets. Local
+/// sockets are denied but the one names are looked up over: some would do
+/// anything for whoever connects (Docker's).
+///
+/// On drives it reads and writes at the top of each only, by the endings of
+/// the files it knows (as `packaging/linux/apparmor/gallium`). A rule for a
+/// path is for what a symbolic link leads to, and the app makes none.
+const APP_PROFILE: &str = r##"
+(version 1)
+(deny default)
+(import "system.sb")
+(system-graphics)
+
+(allow network-outbound (remote tcp))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow mach-lookup (global-name
+  "com.apple.SystemConfiguration.configd"
+  "com.apple.SystemConfiguration.DNSConfiguration"
+  "com.apple.dnssd.service"))
+(allow file-read*
+  (literal "/private/etc/hosts")
+  (literal "/private/etc/resolv.conf")
+  (literal "/private/var/run/resolv.conf"))
+
+(allow mach-lookup
+  (local-name "com.apple.CFPasteboardClient")
+  (local-name "com.apple.coredrag"))
+(allow mach-lookup (global-name
+  "com.apple.windowserver.active"
+  "com.apple.windowmanager.server"
+  "com.apple.window_proxies"
+  "com.apple.dock.server"
+  "com.apple.dock.fullscreen"
+  "com.apple.coreservices.launchservicesd"
+  "com.apple.CoreServices.coreservicesd"
+  "com.apple.coreservices.appleevents"
+  "com.apple.distributed_notifications@1v3"
+  "com.apple.distributed_notifications@Uv3"
+  "com.apple.pasteboard.1"
+  "com.apple.fonts"
+  "com.apple.FontObjectsServer"
+  "com.apple.iconservices"
+  "com.apple.iconservices.store"
+  "com.apple.colorsyncd"
+  "com.apple.colorsync.useragent"
+  "com.apple.tsm.uiserver"
+  "com.apple.inputmethodkit.getxpcendpoint"
+  "com.apple.inputmethodkit.launchagent"
+  "com.apple.inputmethodkit.launcher"
+  "com.apple.inputmethodkit.setxpcendpoint"
+  "com.apple.iohideventsystem"
+  "com.apple.backboard.hid-services.xpc"
+  "com.apple.MenuBarAgent.systemservices"
+  "com.apple.VoiceOver.running"
+  "com.apple.usernoted.client"
+  "com.apple.usernoted.daemon_client"
+  "com.apple.usernotifications.listener"
+  "com.apple.usernotifications.usernotificationservice"
+  "com.apple.tccd"
+  "com.apple.tccd.system"))
+(allow iokit-open (iokit-user-client-class "IOHIDParamUserClient"))
+(allow ipc-posix-shm-read* ipc-posix-shm-write-data
+  (ipc-posix-name-prefix "CFPBS:"))
+(allow ipc-posix-shm-read* (ipc-posix-name-prefix "ls."))
+(allow user-preference-read (preference-domain
+  "kCFPreferencesAnyApplication"
+  "com.apple.Accessibility"
+  "com.apple.AppleMultitouchTrackpad"
+  "com.apple.CoreGraphics"
+  "com.apple.HIToolbox"
+  "com.apple.LaunchServices"
+  "com.apple.MultitouchSupport"
+  "com.apple.coreanimation"
+  "com.apple.driver.AppleBluetoothMultitouch.mouse"
+  "com.apple.driver.AppleBluetoothMultitouch.trackpad"
+  "com.apple.driver.AppleHIDMouse"
+  "com.apple.inputmethodkit"
+  "com.apple.inputsources"
+  "com.apple.universalaccess"))
+(allow user-preference-read user-preference-write
+  (preference-domain "@ID@"))
+(allow file-read*
+  (subpath "/Library/ColorSync/Profiles")
+  (subpath "/Library/Fonts")
+  (subpath "/Library/Keyboard Layouts")
+  (literal "/Library/Preferences/.GlobalPreferences.plist")
+  (literal "/Library/Preferences/com.apple.HIToolbox.plist")
+  (literal "@HOME@/.CFUserTextEncoding")
+  (subpath "@HOME@/Library/ColorSync")
+  (subpath "@HOME@/Library/Fonts")
+  (subpath "@HOME@/Library/KeyBindings")
+  (subpath "@HOME@/Library/Keyboard Layouts")
+  (subpath "@OWN@"))
+(allow file-read* file-write* (subpath "@CACHE@/@ID@"))
+
+(allow file-read-metadata @ABOVE@)
+(allow file-write-create (require-all
+  (literal "@DIR@") (vnode-type DIRECTORY)))
+(allow file-read* file-write-data file-write-unlink
+  (literal "@DIR@/settings.json")
+  (literal "@DIR@/settings.json.tmp"))
+(allow file-write-create (require-all (vnode-type REGULAR-FILE)
+  (require-any
+    (literal "@DIR@/settings.json")
+    (literal "@DIR@/settings.json.tmp"))))
+
+(allow file-read*
+  (literal "/Volumes")
+  (regex #"^/Volumes/[^/]+$")
+  (regex #"^/Volumes/[^/]+/[^/]+\.([tT][xX][tT]|[pP][sS][bB][tT]|[tT][xX][nN]?|[jJ][sS][oO][nN])$"))
+(allow file-write-data file-write-unlink
+  (regex #"^/Volumes/[^/]+/[^/]+\.txt$")
+  (regex #"^/Volumes/[^/]+/gallium-[^/]+\.(psbt|txn)$"))
+(allow file-write-create (require-all (vnode-type REGULAR-FILE)
+  (require-any
+    (regex #"^/Volumes/[^/]+/[^/]+\.txt$")
+    (regex #"^/Volumes/[^/]+/gallium-[^/]+\.(psbt|txn)$"))))
+
+(deny process-exec*)
+(deny process-fork)
+(deny lsopen)
+(deny mach-lookup (global-name "com.apple.runningboard"))
+(deny appleevent-send)
+"##;
+
 unsafe extern "C" {
     // libsystem_sandbox (part of libSystem). Deprecated as API, still what
     // browsers use to sandbox their own processes.
@@ -101,6 +233,56 @@ pub fn bluetooth_sandbox(window: bool) -> Result<(), String> {
     ))
 }
 
+/// Applies [`APP_PROFILE`] to this process.
+pub fn app_sandbox() -> Result<(), String> {
+    // As they really are: rules are for paths without symbolic links.
+    let real = |p: std::path::PathBuf| {
+        let p = p.canonicalize().unwrap_or(p);
+        quoted(p.to_str().ok_or("a folder's path is not text")?)
+    };
+    let home = crate::unix::account_home().ok_or("no home folder")?;
+    let cache = real(cache_folder()?)?;
+    let dir = crate::config_base()
+        .ok_or("no settings folder")?
+        .join("Gallium");
+    let dir = real(dir)?;
+    // The folders on the way to those it uses: that they are there.
+    let mut above = String::new();
+    for path in [&dir, &cache] {
+        for (i, _) in path.match_indices('/').skip(1) {
+            above += &format!("(literal \"{}\")", &path[..i]);
+        }
+        above += &format!("(literal \"{path}\")");
+    }
+    apply(
+        APP_PROFILE
+            .replace("@ABOVE@", &above)
+            .replace("@DIR@", &dir)
+            .replace("@HOME@", &real(home)?)
+            .replace("@CACHE@", &cache)
+            .replace("@OWN@", &own_files()?)
+            .replace("@ID@", APP_ID),
+    )
+}
+
+/// Where macOS has programs of this user keep what they can make again.
+fn cache_folder() -> Result<std::path::PathBuf, String> {
+    let mut buf = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: `buf` is writable for its whole length, which is passed.
+    let n = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_CACHE_DIR,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if n == 0 || n > buf.len() {
+        return Err("no cache folder".into());
+    }
+    let path = std::str::from_utf8(&buf[..n - 1]).map_err(|e| e.to_string())?;
+    Ok(path.into())
+}
+
 /// The app bundle this program is in, else the program itself, as text for
 /// a profile: AppKit reads its own.
 fn own_files() -> Result<String, String> {
@@ -118,7 +300,7 @@ fn own_files() -> Result<String, String> {
 /// `path` for between quotes in a profile, where it could not end them.
 fn quoted(path: &str) -> Result<String, String> {
     if path.chars().any(char::is_control) {
-        return Err("the program's path has control characters".into());
+        return Err("a path has control characters".into());
     }
     Ok(path.replace('\\', "\\\\").replace('"', "\\\""))
 }

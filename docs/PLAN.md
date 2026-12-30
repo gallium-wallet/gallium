@@ -151,9 +151,9 @@ itself in first; on Windows the launcher makes its AppContainer.
 
 Steps, each working by itself:
 
-2. The app's wall on macOS: no wallet files, key files or signer's
-   folder, no programs started; its settings, drives, clipboard and
-   notifications still work.
+2. The app's wall on macOS is built, on the branch `macos-app-wall`
+   (`ARCHITECTURE.md` §3). Left: the author's test on their Mac, then the
+   merge.
 3. The app's wall on Windows, an AppContainer: settings, files on drives,
    and a proxy on this computer (Tor), which an AppContainer cannot reach
    by itself.

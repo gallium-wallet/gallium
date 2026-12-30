@@ -164,7 +164,7 @@
         "kind": "app",
         "has": ["Internet", "Your addresses and history"],
         "not": ["Your keys", "Your passwords"],
-        "attacked": "The signer still shows where the coins really go, and signs only after you approve. But the app could read the wallet files on your disk: with a password they stay encrypted, without one the keys in them are exposed.",
+        "attacked": "The signer still shows where the coins really go, and signs only after you approve. On macOS, and on Ubuntu and Fedora with a Gallium package, the system keeps the app from your wallet files. Elsewhere it could read them: with a password they stay encrypted, without one the keys in them are exposed.",
         "source": "SECURITY.md#S1 — The main app can open the signer's files; encrypted ones stay sealed (high)"
       },
       {
@@ -265,6 +265,7 @@
 
     { "area": "Signer", "title": "The signer can't change your other files (Linux)", "text": "Linux now lets the signer save only in its own folders and on drives such as USB sticks. Even a hijacked signer could not change your documents or slip in a program that starts with your computer. Needs Linux 6.2 or newer; 5.19 to 6.1 do most of it, and on older ones the signer runs as before and its self-check says so.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.0.9" },
     { "area": "Signer", "title": "The signer starts with nothing of the app's", "text": "A small launcher now starts Gallium's programs and connects them. Nothing the app has open, such as an internet connection, can pass to the signer when it starts, on Linux and Windows too.", "source": "ARCHITECTURE.md#1. Processes", "since": "next" },
+    { "area": "Signer", "title": "The app is kept from your wallet files (macOS)", "text": "macOS now holds the app, the part with the internet, to what it needs: its settings, its servers, and payment and wallet setup files on drives such as USB sticks. Even a hijacked app could not open your wallet or key files, look around your documents or start other programs.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "next" },
     { "area": "Signer", "title": "SELinux on Fedora", "text": "Where SELinux is on, the packages tell the system what each of the two programs may do: the app cannot open your wallet files, and the signer gets a second lock around it. Either can still ask other programs of the desktop to act for it.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.0.10" },
     { "area": "Signer", "title": "AppArmor on Ubuntu and Debian", "text": "Where AppArmor is on, the packages made with `make linux-deb` and `make linux-rpm` tell the system what each of the two programs may do. On Ubuntu the app is kept from your wallet files and the signer from everything it does not need. On Debian 13 it holds less, as that system cannot filter messages between programs.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.0.9" },
     { "area": "Builds", "title": "Reproducible builds", "text": "Two builds of one commit are the same, byte for byte, on computers with the same kind of processor (Intel/AMD or ARM). `make verify` checks an app, a .dmg or a build folder against your own build; `make repro-check` builds a commit twice from nothing and compares every file.", "source": "FEATURES.md#Build and release", "since": "1.0.2" },
@@ -346,7 +347,7 @@
       "Linux": {"state": "yes", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"},
       "Windows": {"state": "no", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"} },
     { "title": "The app is kept away from your wallet files", "text": "Should someone take over the app through the internet, the system would keep it from the files. Wallets with a password are encrypted in any case.",
-      "macOS": {"state": "no", "source": "SECURITY.md#S1 — The main app can open the signer's files; encrypted ones stay sealed (high)"},
+      "macOS": {"state": "yes", "since": "next", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"},
       "Linux": {"state": "yes", "note": "with a Gallium package, on Ubuntu with AppArmor on; since 1.0.10 on Fedora with SELinux on", "since": "1.0.9", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)"},
       "Windows": {"state": "no", "source": "SECURITY.md#S1 — The main app can open the signer's files; encrypted ones stay sealed (high)"} }
   ],

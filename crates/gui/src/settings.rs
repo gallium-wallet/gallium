@@ -173,7 +173,8 @@ pub fn path() -> Option<PathBuf> {
             .map(PathBuf::from)
     };
     let base = if cfg!(target_os = "macos") {
-        env("HOME").map(|h| h.join("Library/Application Support"))
+        // The account's, whatever HOME says: the only one its sandbox opens.
+        gallium_harden::config_base()
     } else if cfg!(windows) {
         env("APPDATA")
     } else {

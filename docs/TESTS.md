@@ -42,6 +42,8 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 **Website demo** (`site/demo/test.js`, Node's own test runner, run by `make site` where there is a `node`, else skipped with a note; not part of `make check`): 10 tests of the demo's model (`model.js`). No address with a valid checksum (the check itself against BIP 173 and BIP 350 examples), amounts written and read, history adding up to the coins, payments keeping every sat and changing back to their compartment, max, refused amounts, frozen and unconfirmed coins, mixing and the limits refused as `core::policy::check` does, the shape of QR codes. The page itself (`demo.js`) has no automated test.
 
+**The app's sandbox on macOS** (`make macos-wall`: `packaging/build/macos-wall.sh`, `packaging/macos/wall-test/`; on a Mac, not part of `make check`): a small program puts the profile from `crates/harden/src/macos.rs` on itself and tries 12 things the app needs (settings saved, drives listed, files on them read and written, a server reached by name, clipboard, fonts) and what must be refused (Gallium's own folders, wallets by path, by link and by renaming, `Gallium Keys` and other files on a drive, the home folder, start-up files, temporary folders, starting, forking and opening programs, Docker's and the ssh agent's sockets, listening). The same is tried before with everything allowed, to see that it can work at all, but for what would change the Mac it runs on (start-up files, opening programs, moving the settings folder). The program fills in the profile's folders itself, not with `app_sandbox()`. Not tried: notifications, input methods, screen readers, macOS versions but the one it runs on.
+
 ---
 
 ## 2. Hardware simulators and emulators

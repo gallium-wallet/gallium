@@ -504,7 +504,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
 | | Main app | Gallium Signer |
 |---|---|---|
 | Network | yes | **never** (no networking crates; on macOS and Linux the OS sandbox denies internet sockets) |
-| Wallet files | not read or written (though it could: `SECURITY.md` S1) | reads and writes them |
+| Wallet files | not read or written (macOS's sandbox refuses them; elsewhere see `SECURITY.md` S1) | reads and writes them |
 | Passwords, keys | never | only here |
 | Hardware wallets (USB, camera) | never | yes |
 | Shows | history, balances, Send form | every password prompt, transaction review, receive address, seed words, private key |
@@ -575,7 +575,11 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Linux (enforced, only logging, without Gallium's policy, or neither on
   this system). On
   Linux the app's Settings ("Keys and signing") say the same of the policy
-  on the app.
+  on the app. On macOS the app has a sandbox too, which leaves it its
+  settings, the internet and the files it knows on drives; the same page
+  says whether your home folder and wallets folder were refused to it, and
+  `gallium --self-check` (inside `Gallium.app/Contents/Helpers/Gallium.app`)
+  prints it.
 - **What the self-check tries** (`crates/harden/src/lib.rs`,
   `self_check`), on macOS and Linux: it opens a socket on 127.0.0.1 (nothing is
   sent), starts `true`, a program that does nothing, and on Linux opens a
@@ -1241,7 +1245,8 @@ Everything builds in Docker (`make`, see the Makefile header; steps in
 and signed on the Mac, inside out, with the hardened runtime: ad hoc by
 default; with `SIGN_IDENTITY="Developer ID Application: …"` for any Mac
 (secure timestamp); with `NOTARY_PROFILE=<profile>` also notarized and
-stapled. The build ends with the signer's `--self-check`. Linux and
+stapled. The build ends with the `--self-check` of the app, the signer and
+`gallium-bluetooth`; `make macos-wall` tries out the app's sandbox. Linux and
 Windows builds write `SHA256SUMS`. Linux loads fontconfig at run time.
 The Linux folders also hold a `.desktop` file and an SVG icon for each of
 the three programs with windows (`packaging/linux/`; how to put them in the desktop's

@@ -34,6 +34,7 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun stapler staple dist/Gallium.app
   rm dist/Gallium.zip
 fi
-# Both check the result themselves: network, programs, debugging.
+# They check the result themselves: files, network, programs, debugging.
+"dist/Gallium.app/Contents/Helpers/Gallium.app/Contents/MacOS/gallium" --self-check
 "dist/Gallium.app/Contents/Helpers/Gallium Bluetooth.app/Contents/MacOS/gallium-bluetooth" --self-check
 "dist/Gallium.app/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-signer" --self-check

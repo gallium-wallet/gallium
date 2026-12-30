@@ -72,6 +72,14 @@ fn main() {
     if args.first().is_some_and(|a| a == "--screenshot") {
         return shot::run(args.get(1).map_or("shots", String::as_str));
     }
+    // Prints what macOS holds the app to (packaging/build/sign-macos.sh).
+    #[cfg(target_os = "macos")]
+    if args == ["--self-check"] {
+        gallium_harden::lock_down(gallium_harden::Role::App);
+        let checks = gallium_harden::self_check(gallium_harden::Role::App);
+        print!("{}", gallium_harden::report_text(&checks));
+        return;
+    }
     // As the launcher starts it: `--launched`, in demo builds with `--demo`.
     if args.first().is_none_or(|a| a != "--launched") {
         open_launcher();

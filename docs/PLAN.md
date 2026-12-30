@@ -153,8 +153,14 @@ Steps, each working by itself:
 
 2. The app's wall on macOS is built (`ARCHITECTURE.md` §3).
 3. The app's wall on Windows, an AppContainer: settings, files on drives,
-   and a proxy on this computer (Tor), which an AppContainer cannot reach
-   by itself.
+   and what runs on this computer (Tor, the user's own server), which an
+   AppContainer cannot reach by itself: the launcher connects to it and
+   hands the app the open connection (tried on Windows, with Tor Browser).
+   - 127.0.0.1:9050 and :9150 (Tor) without asking. Any other address on
+     this computer only after ✓ on the signer, once: asked when a server or
+     proxy there is added, or first used if it was set before. The answer is
+     kept in the signer's folder, out of the app's reach.
+   - To try first: a server in the home network.
 4. The signer and `gallium-bluetooth` in AppContainers on Windows, tried
    with the author's devices (USB, Bluetooth, camera, card reader). If one
    cannot work there, step 3 stands without it.

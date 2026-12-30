@@ -44,6 +44,9 @@ None of them leaves Gallium below such a wallet:
   supports it and that does not hold them back.
 - **S20** lets such programs work the signer's Settings; the policy they
   can loosen is a protection a typical wallet does not have.
+- **S22** lets other programs see and work the signer's window where the
+  system lets them do so with any window; a typical wallet's window is no
+  different there.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -281,8 +284,8 @@ not a risk beyond that of a typical wallet.
 - **In short**: The same help for people who cannot use a mouse lets
   programs press buttons and fill in fields. A bad program could use it in
   the signer's Settings: raise the spending limits you set, or turn on a
-  device or the camera you turned off. It cannot approve a payment: that
-  takes you, on the signer or the hardware wallet.
+  device or the camera you turned off. It cannot approve a payment this
+  way (but see S22): that takes you, on the signer or the hardware wallet.
 - **Where**:
   - macOS: **partly** (only programs you allowed under Privacy &
     Security, Accessibility)
@@ -302,6 +305,41 @@ not a risk beyond that of a typical wallet.
   tried on a running signer.
 - **Impact**: a compromised app can take away the limits the policy sets
   it. Each payment still needs ✓ held on the signer, or the device.
+
+### S22 — Linux with X11, Windows: other programs can see and work the signer's window (high)
+
+- **In short**: On Linux desktops that use X11 and on Windows, any program
+  you run can see what is on the screen, read what you type and press keys
+  for you, in the signer's window too. A bad program could read your
+  password as you type it, or approve a payment by itself. A payment from
+  a hardware wallet still needs you to approve it there, if it has a
+  button for that.
+- **Where**:
+  - macOS: **partly** (only programs you allowed under Privacy &
+    Security)
+  - Linux with Wayland: **protected**
+  - Linux with X11: **not protected**
+  - Windows: **not protected**
+- **Source**: `crates/signer/ui/signer.slint` (`holding`, `key-hold`: a
+  payment is signed once ✓ or Enter has been held; `keys`, a `FocusScope`,
+  and the password fields take keys as the system gives them);
+  `Cargo.toml` (`slint` with `backend-winit`, which uses X11 where there is
+  no Wayland); `packaging/linux/apparmor/gallium` (`abstractions/X`) and
+  `packaging/linux/selinux/gallium.cil` (`xserver_t`): both policies let the
+  app reach the X server, as it needs to for its own window.
+- **Issue**: an X server gives every program connected to it the picture of
+  the screen, the keys pressed, and the means to press keys and buttons
+  (the XTEST extension) in any window. On Windows, programs of the same
+  user at the same level can do the same (`SendInput`, `GetAsyncKeyState`).
+  Nothing in the signer tells such presses from the user's. Tried on XFCE
+  with X11 with two test programs using the same window library (2026-12-30):
+  one's rights were enough to find the other's window and type into it. Not
+  tried on Gallium itself, nor on Windows.
+- **Impact**: a compromised app can read a wallet's password, seed words
+  and the security phrase off the signer, and approve on it what it asked
+  for itself: a payment from any wallet that is open or has no password. The
+  signer's sandbox does not matter for this. Limits set in the signer hold
+  until they are changed the same way (S20).
 
 ## Storage
 

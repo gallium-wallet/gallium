@@ -33,6 +33,13 @@
 - **Reality**: nothing is signed by this: every payment is still reviewed and approved on the signer. The window has to be open, and shows the changed limits.
 - **Impact**: a payment the limits would have refused can be approved by a user who does not look closely.
 
+### Threat 4 — Another program reads the password or approves a payment on the signer
+- **Underlying Issue**: `SECURITY.md` S22 (`crates/signer/ui/signer.slint`).
+- **Severity for Average User**: **High** on Linux with X11 and on Windows; none on Linux with Wayland
+- **Scenario**: A compromised app asks for a payment and then holds Enter in the signer's window itself, or waits for the user to type the password.
+- **Reality**: X11 and Windows let any program of the user see the screen, read keys and press them in other windows. macOS allows it only to programs the user has let. The payment shows on the signer's window meanwhile. A hardware wallet with a button still asks there.
+- **Impact**: coins of wallets with keys on this computer, once open or without a password, can be sent without the user.
+
 ---
 
 ## 2. Threat summary matrix
@@ -45,3 +52,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **Malware on host OS (same user)** | `SECURITY.md` S1, S3 | Local malware or script running under user account | Reads password-less wallets' keys; copies encrypted wallets and key files; on Windows the signer's sandbox is not enforced | **High** for password-less wallets, **Medium** otherwise |
 | **Seed words read off the signer's window** | `SECURITY.md` S19 | Compromised app or malware under the user account (macOS: one allowed to use accessibility) | Seed words or exported keys read while they are shown or typed | **Medium** |
 | **Limits loosened in the signer's Settings** | `SECURITY.md` S20 | As for S19 | The policy no longer refuses a payment; the user's approval is still needed | **Low** |
+| **The signer's window worked by another program** | `SECURITY.md` S22 | Compromised app or malware under the user account, on Linux with X11 or on Windows | Password and seed words read, payments approved without the user | **High** |

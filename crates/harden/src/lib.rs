@@ -397,17 +397,17 @@ fn app_files_check() -> Check {
     let wallets = config_base().map(|b| b.join("Gallium/wallets"));
     let folders = match (error(unix::account_home()), error(wallets)) {
         (Some(PermissionDenied), Some(PermissionDenied)) => {
-            Some("your home folder and the wallets folder were refused")
+            Some("your home folder or the wallets folder")
         }
         // Not made yet: Gallium has not kept a wallet here.
-        (Some(PermissionDenied), Some(NotFound)) => Some("your home folder was refused"),
+        (Some(PermissionDenied), Some(NotFound)) => Some("your home folder"),
         _ => None,
     };
     if let Some(f) = folders {
         return Check::new(
             NAME,
             State::On,
-            format!("Kept from your files by macOS: {f}."),
+            format!("Protected: macOS does not let this app into {f} (it just tried)."),
         );
     }
     let why = match was_applied("sandbox") {

@@ -19,6 +19,22 @@ const SIGNER_PROFILE: &str = "\
 (deny appleevent-send)
 ";
 
+/// No password AutoFill in this process, to call before its first window.
+/// For a password field AppKit opens its AutoFill helper, which
+/// `SIGNER_SERVICES` refuses; it then tries again at once and without end,
+/// moving the keyboard focus each time, until the whole Mac stops
+/// responding. Nothing is written to the user's settings.
+pub fn no_autofill() {
+    use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults};
+    let key = NSString::from_str("NSAutoFillHeuristicsEnabled");
+    let no = NSNumber::new_bool(false);
+    let values =
+        NSDictionary::<NSString, objc2::runtime::AnyObject>::from_slices(&[&*key], &[no.as_ref()]);
+    // SAFETY: the dictionary holds only a string and a number, which are
+    // property list values.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&values) };
+}
+
 /// The system services the signer may ask, after [`SIGNER_PROFILE`]: what
 /// every process asks, what a window takes, cameras (with Apple Vision for
 /// their QR codes) and smart card readers. The names are from Apple's own

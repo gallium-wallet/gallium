@@ -46,6 +46,8 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 **The signer's sandbox on macOS** (`make macos-wall` too: `packaging/build/macos-signer-wall.sh`, `packaging/macos/wall-test/signer-test.m` and `signer-run.sh`): the same way, with `SIGNER_PROFILE`, `SIGNER_SERVICES` and `SIGNER_WRITES`: 11 things the signer needs (4 system services asked, saving in its three folders, moving a wallet to `deleted`, a key file on a drive read and saved, `/dev/null`) and what must be refused (other files beside its folders, on a drive, in the home, start-up and temporary folders; its folders moved away or replaced by a link; hard and symbolic links to other files; changing another file's mode, times and attributes; mounting; starting and opening programs; looking up a name; asking 9 system services it has no use for). In a virtual machine, `signer-run.sh change` also gives launchd a job, sets another program's preferences and has `nsurlsessiond` send a file and fetch a page, and does it all with everything allowed first (the job is refused there too, so that one shows nothing). Not tried: hardware wallets, the camera, card readers.
 
+**Refused services on macOS** (`packaging/macos/wall-test/calm.sh`, by hand in a virtual machine, with Gallium open on the page to look at): counts for some seconds how often Gallium's processes ask macOS for a service their sandbox refuses, and shows their CPU time and WindowServer's. More than one a second is wrong. No other test opens the signer's window with its sandbox on.
+
 ---
 
 ## 2. Hardware simulators and emulators

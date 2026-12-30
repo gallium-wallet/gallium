@@ -39,6 +39,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: The hold is meant to take 1.2 seconds, but time is not measured: each tick of a 16 ms timer adds 0.016 / 1.2. Where ticks come later than that, the hold takes as much longer. In the virtual machine, which has no OpenGL graphics card (`Apple Software Renderer`), a processor core was fully busy drawing and the hold took about ten seconds. It never gets shorter than meant.
 - **Defensive Improvement**: Add the time passed since the last tick (`animation-tick()`), with an upper limit per tick, so that a single long stall cannot finish a hold whose release is still waiting to be handled.
 
+### C28 — The signer relies on an undocumented macOS setting not to flood the system
+- **Source**: `crates/harden/src/macos.rs` (`no_autofill`, `SIGNER_SERVICES`).
+- **Found by**: Claude, after a test build without the setting froze the author's Mac (2026-12-30).
+- **Finding**: For a password field AppKit opens its AutoFill helper (`com.apple.SafariPlatformSupport.Helper`). The signer's sandbox refuses it, and AppKit then tries again without end (measured: thousands of times a second), moving the keyboard focus each time, until the Mac stops responding. `NSAutoFillHeuristicsEnabled`, set for the signer's process only, keeps AppKit from asking (tried on macOS 27.3.1). Apple does not document it: a macOS version that ignores it would bring the flood back, and another refused service could be asked for the same way.
+- **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on the signer's password page with each new macOS version, before a release.
+
 ## Building Transactions
 
 ## Secrets in Memory

@@ -188,6 +188,7 @@ pub fn lock_down(role: Role) {
         }
         match role {
             Role::Signer => {
+                macos::no_autofill();
                 // Without rules for files the rest still holds.
                 let own = OWN_FOLDERS.get().map_or(&[][..], |v| v);
                 let writes = macos::signer_writes(own);

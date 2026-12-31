@@ -69,11 +69,12 @@ Read in the code, not a statement about any device:
   scripts. Uncompressed keys are refused for segwit.
 - **Signatures**: `ALL` (taproot: `DEFAULT` or `ALL`) only; a PSBT asking
   for another sighash type is refused, as BIP174 has it
-  (`core::device::check_sighash`), and so is such a signature from a
-  device (`core::device::check_signatures`). Signatures from elsewhere are
-  verified before they are combined or finalized, and left out if they do
-  not verify (`core::device::merge`). Multisig signatures in script order
-  with the empty first element.
+  (`core::device::check_sighash`), and so is such a partial or taproot
+  key-path signature from a device (`core::device::check_signatures`).
+  Signatures from elsewhere are verified before they are combined or
+  finalized, and left out if they do not verify (`core::device::merge`).
+  The sighash type of an already final script is not looked at (`CODE.md`
+  C29). Multisig signatures in script order with the empty first element.
 - **Amounts**: outside taproot every input needs its whole parent
   transaction, whose id is checked (`core::device::prevout`), so a false
   amount cannot hide a fee. Dust limits are Bitcoin Core's

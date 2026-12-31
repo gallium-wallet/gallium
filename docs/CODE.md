@@ -48,6 +48,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Building Transactions
 
+### C29 — Final scripts in a signed answer are not held to `SIGHASH_ALL`
+- **Source**: `crates/core/src/device.rs` (`check_signatures`, `take_signatures`, `final_ok`, `drop_bad`); `crates/core/src/verify.rs` (`verify_input`, `signs_all`); `crates/signer/src/device.rs` (`device_signed`); `crates/hw-qr/src/lib.rs` (`signed`).
+- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
+- **Finding**: `check_signatures` looks at `partial_sigs` and `tap_key_sig` only. `take_signatures` also copies `final_script_sig`, `final_script_witness` and `tap_script_sigs` from a device's answer, unchecked. Where an answer goes through `merge` (a Coldcard Q's finished transaction, a file from a drive), `final_ok` drops a final script that does not verify, but `verify_input` accepts any sighash type, and `signs_all` is not asked. So a signature that leaves outputs open to change can be taken and handed to the app. Making one needs the key, so it takes a device that misbehaves, which could as well sign another transaction.
+- **Defensive Improvement**: In `final_ok`, for the kinds it verifies, require `signs_all` too; have `device_signed` run the same test on final scripts and refuse `tap_script_sigs`, which Gallium's wallets never need.
+
 ## Secrets in Memory
 
 ## Tooling & Compiler Settings

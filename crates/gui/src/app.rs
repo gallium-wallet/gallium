@@ -168,6 +168,13 @@ impl MsRow {
             .is_some_and(|k| !device_signs_below("tangem", &k.path))
     }
 
+    /// No export file to read the key from again: what an earlier read gave
+    /// is not kept, as when a read on the signer fails.
+    fn no_export(&mut self, e: String) {
+        self.key = None;
+        self.failed(e);
+    }
+
     /// Reading the key failed or was cancelled. An imported key's device
     /// need not be read: it is as before.
     fn failed(&mut self, e: String) {
@@ -6889,7 +6896,7 @@ impl App {
         match setupfiles::coldcard_exports(&setupfiles::drives()) {
             Ok(files) => self.ms_read_device(row, Self::wizard_chain(&d), files),
             Err(e) => {
-                r.status = e;
+                r.no_export(e);
                 self.ms_refresh();
             }
         }
@@ -9661,6 +9668,24 @@ mod load_tests {
         (r.key, r.unread) = (None, false);
         r.failed("rejected".into());
         assert!(r.key.is_none());
+    }
+
+    #[test]
+    fn no_export_file_drops_the_key_read_before() {
+        let key = "[73c5da0a/48h/0h/0h/2h]xpub6DkFAXWQ2dHxq2vatrt9qyA3bXYU4ToWQwCHbf5XB2mSTexcHZCeKS1VZYcPoBd5X8yVcbXFHJR9R8UCVpt82VX1VhR28mCyxUFL4r6KFrf";
+        // A key of a new wallet, read once.
+        let mut r = MsRow {
+            source: 3,
+            key: Some(key.into()),
+            ..Default::default()
+        };
+        r.no_export("no file".into());
+        assert!(r.key.is_none() && r.status == "no file");
+        // An imported one, never read: taken as said, as before.
+        let mut r = MsRow::on_device(key, 8);
+        r.expected = Some(key.into());
+        r.no_export("no file".into());
+        assert_eq!(r.key.as_deref(), Some(key));
     }
 
     #[test]

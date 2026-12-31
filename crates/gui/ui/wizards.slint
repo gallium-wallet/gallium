@@ -1133,11 +1133,13 @@ export component WalletWizard inherits Dialog {
                                 selected => { root.ms-place(i, k.not-tangem && self.current-index >= 5 ? self.current-index + 1 : self.current-index); }
                             }
                         }
+                        // Or why the device picked was not taken.
                         if k.pasted && k.source == 2: Text {
-                            text: "signs elsewhere, by Copy PSBT";
-                            color: Theme.muted;
+                            text: k.status != "" ? k.status : "signs elsewhere, by Copy PSBT";
+                            color: k.status != "" ? Theme.warning : Theme.muted;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
+                            wrap: word-wrap;
                         }
                         if k.wallet != "": Text {
                             width: k.source == 1 ? 150px : 230px;

@@ -345,6 +345,28 @@ fn next_waits_for_each_device() {
     }
 }
 
+/// An imported key's row that signs elsewhere shows why a device was not
+/// taken for it, if one was refused.
+#[test]
+fn a_refused_device_says_why() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.set_choice(1);
+    w.set_position(1);
+    let elsewhere = "signs elsewhere, by Copy PSBT";
+    for (status, shown) in [("", elsewhere), ("cannot sign it", "cannot sign it")] {
+        w.set_ms_rows(vm(vec![MsKey {
+            source: 2,
+            place: 0,
+            pasted: true,
+            status: status.into(),
+            ..Default::default()
+        }]));
+        let labels: Vec<_> = ElementHandle::find_by_accessible_label(&w, shown).collect();
+        assert_eq!(labels.len(), 1, "{shown}");
+    }
+}
+
 /// The empty space beside a checkbox of the Send panel is not the
 /// checkbox: a click there must not tick it.
 #[test]

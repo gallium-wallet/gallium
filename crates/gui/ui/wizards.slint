@@ -284,20 +284,83 @@ component SummaryRow inherits HorizontalLayout {
 }
 
 /// Step: "connect the device" panel with a (pretend) status line.
+struct Fact {
+    key: string,
+    value: string,
+}
+
+// A heading that opens and closes what is under it.
+component Fold inherits Press {
+    in property <string> title;
+    in-out property <bool> open;
+    height: label.preferred-height + Theme.s2;
+    pressed => { root.open = !root.open; }
+    accessible-role: button;
+    accessible-label: root.title + (root.open ? ", open" : ", closed");
+    accessible-action-default => { root.pressed(); }
+    label := Text {
+        x: 2px;
+        width: self.preferred-width;
+        vertical-alignment: center;
+        accessible-role: none;
+        text: (root.open ? "▾ " : "▸ ") + root.title;
+        color: Theme.accent;
+    }
+    TouchArea {
+        width: label.width;
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+    }
+}
+
 component DevicePanel inherits VerticalLayout {
     in property <string> device;
+    // What to do, in a paragraph or in numbered steps.
     in property <string> howto;
+    in property <[string]> steps;
     in property <string> status;
+    in property <bool> ok;
     in property <string> extra;
+    // Shown under the buttons (the children): about passphrases, and what
+    // few need, folded.
+    in property <string> passphrase;
+    in property <string> help-title;
+    in property <[Fact]> help;
+    private property <bool> help-open;
     spacing: Theme.s3;
     Text {
         text: "Connect your " + root.device;
         font-size: Theme.font-large;
         font-weight: 600;
     }
-    Text {
+    if root.howto != "": Text {
         text: root.howto;
         wrap: word-wrap;
+    }
+    if root.steps.length > 0: VerticalLayout {
+        spacing: Theme.s2;
+        for step[i] in root.steps: HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.accent.transparentize(0.82);
+                Text {
+                    accessible-role: none;
+                    text: i + 1;
+                    color: Theme.accent;
+                    font-weight: 700;
+                }
+            }
+            Text {
+                accessible-label: (i + 1) + ". " + step;
+                text: step;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
     }
     Rectangle {
         height: 44px;
@@ -311,7 +374,7 @@ component DevicePanel inherits VerticalLayout {
                 height: 10px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 5px;
-                background: Theme.warning;
+                background: root.ok ? Theme.positive : Theme.warning;
             }
             Text {
                 accessible-live-region: polite;
@@ -322,6 +385,32 @@ component DevicePanel inherits VerticalLayout {
         }
     }
     if root.extra != "": Muted { text: root.extra; }
+    @children
+    if root.passphrase != "": Muted { text: root.passphrase; }
+    if root.help.length > 0: Fold {
+        title: root.help-title;
+        open <=> root.help-open;
+    }
+    if root.help-open: VerticalLayout {
+        spacing: Theme.s2;
+        for h in root.help: HorizontalLayout {
+            spacing: Theme.s3;
+            Text {
+                width: 100px;
+                text: h.key;
+                font-weight: 700;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
+            Text {
+                accessible-label: h.key + ": " + h.value;
+                text: h.value;
+                color: Theme.muted;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
 }
 
 // The signing devices, in the order shown (`MS_DEVICES` in app.rs): those
@@ -342,11 +431,6 @@ global Devices {
     ];
     out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6], all[7], all[8], all[9], all[10]];
     out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Foundation Passport", "Tangem", "Ledger", "TAPSIGNER", "Keycard Shell", "Keycard", "Coldcard", "Coldcard Q"];
-}
-
-struct Fact {
-    key: string,
-    value: string,
 }
 
 // What each kind of wallet connects with and can do, for the Details step
@@ -1679,17 +1763,29 @@ export component WalletWizard inherits Dialog {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "BitBox02";
-                        howto: "Plug it in with its USB cable. Gallium Signer then asks you to enter its password on the device. A new BitBox02 sets up its own seed first (on its screen, with the BitBoxApp).";
+                        steps: [
+                            "Plug it in with its USB cable.",
+                            "Tap a side of it, as it asks, to turn its screen the right way up. It then says to go to the computer.",
+                            "Press Read via USB, then follow Gallium Signer.",
+                            "Enter your password on the BitBox02 when it asks.",
+                        ];
                         status: root.seed-busy ? "Continue on the signer and the BitBox02." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the BitBox02's accounts.";
-                        extra: "The first time, both screens show a pairing code: check that they match and confirm on the BitBox02. The signer reads only public keys; the BitBox02 keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
+                        ok: root.seed-ok && !root.seed-busy;
+                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. You type it on the BitBox02.";
+                        help-title: "First time and BitBox02 help";
+                        help: [
+                            { key: "First time", value: "Both screens show a pairing code: check that they match and confirm on the BitBox02." },
+                            { key: "New device", value: "A new BitBox02 sets up its own seed first, on its screen, with the BitBoxApp." },
+                            { key: "Safety", value: "Keys stay on the BitBox02, which shows every transaction and signs; Gallium reads only public keys. Receive → Show address compares an address on its screen." },
+                        ];
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: root.seed-ok ? "Read again via USB" : "Read via USB";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy;
+                                clicked => { root.scan-device(); }
+                            }
                         }
                     }
                 }
@@ -1697,32 +1793,43 @@ export component WalletWizard inherits Dialog {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Trezor";
-                        howto: (root.bluetooth ? "Any model connects with its USB cable, a Safe 7 over Bluetooth too: choose below, then pick yours on the signer. Close Trezor Suite, which would hold it." : "Connect it with the USB cable (close Trezor Suite, which would hold it).") + " Model T, Safe 3, 5 and 7 take the PIN on the device. Model One shows scrambled digits: Gallium Signer then shows a blank 3×3 grid where you click the same places, so this computer never learns the PIN.";
+                        steps: [
+                            "Plug it in with its USB cable, and unlock it.",
+                            "Close Trezor Suite if it is open: it keeps hold of the Trezor.",
+                            root.bluetooth ? "Press Read, then follow Gallium Signer." : "Press Read via USB, then follow Gallium Signer.",
+                        ];
                         status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
-                        extra: "Safe 7, the first time: it shows a 6-digit code to type on the signer, and later asks on its screen whether this computer may connect. A passphrase (hidden wallet) is typed on the device (Model One: on the signer) and opens a different wallet. The signer reads only public keys; the Trezor keeps the keys, shows every transaction and signs. Receive → Show address compares an address on its screen.";
-                    }
-                    if root.seed-ok && root.device-passphrase == 1: Note {
-                        title: "This is the Trezor's standard wallet";
-                        text: "Its passphrase is turned off. For a hidden wallet, turn Passphrase on in Trezor Suite, close Suite and read the Trezor again below: it then asks for the passphrase.";
-                    }
-                    if root.seed-ok && root.device-passphrase == 2: Note {
-                        title: "This is the wallet of the passphrase you entered";
-                        text: "Without one it is the standard wallet. For another wallet, read the Trezor again below and enter another passphrase. Every passphrase opens a wallet, a mistyped one too: compare the fingerprint above with the one you know, and keep a new passphrase safe, as its coins are lost without it.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: Theme.s2;
-                        Button {
-                            text: root.seed-ok ? "Read again via USB" : "Read via USB";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-trezor(false); }
+                        ok: root.seed-ok && !root.seed-busy;
+                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. You type it on the Trezor (Model One: on the signer).";
+                        help-title: root.bluetooth ? "PIN, Model One and Safe 7 help" : "PIN and Model One help";
+                        help: [
+                            { key: "PIN", value: "Model T and Safe 3, 5 and 7: typed on the Trezor." },
+                            { key: "Model One", value: "The Trezor shows scrambled digits. You click the same places on a blank grid on Gallium Signer, so this computer never learns the PIN." },
+                            { key: "Safe 7", value: "The first time, it shows a 6-digit code to type on the signer. It later asks on its screen whether this computer may connect." },
+                            { key: "Safety", value: "Keys stay on the Trezor, which shows every transaction and signs; Gallium reads only public keys. Receive → Show address compares an address on its screen." },
+                        ];
+                        if root.seed-ok && root.device-passphrase == 1: Note {
+                            title: "This is the Trezor's standard wallet";
+                            text: "Its passphrase is turned off. For a hidden wallet, turn Passphrase on in Trezor Suite, close Suite and read the Trezor again below: it then asks for the passphrase.";
                         }
-                        if root.bluetooth: Button {
-                            text: root.seed-ok ? "Read again via Bluetooth" : "Read via Bluetooth";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-trezor(true); }
+                        if root.seed-ok && root.device-passphrase == 2: Note {
+                            title: "This is the wallet of the passphrase you entered";
+                            text: "Without one it is the standard wallet. For another wallet, read the Trezor again below and enter another passphrase. Every passphrase opens a wallet, a mistyped one too: compare the fingerprint above with the one you know, and keep a new passphrase safe, as its coins are lost without it.";
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: root.seed-ok ? "Read again via USB" : "Read via USB";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy;
+                                clicked => { root.scan-trezor(false); }
+                            }
+                            if root.bluetooth: Button {
+                                text: root.seed-ok ? "Read again via Bluetooth" : "Read via Bluetooth (Safe 7)";
+                                enabled: !root.seed-busy;
+                                clicked => { root.scan-trezor(true); }
+                            }
                         }
                     }
                 }
@@ -1748,21 +1855,31 @@ export component WalletWizard inherits Dialog {
                     spacing: Theme.s3;
                     DevicePanel {
                         device: "Foundation Passport";
-                        howto: "Unlock it with its PIN, then: Manage Account → Connect Wallet → Sparrow (works for Gallium) → " + "Single-sig" + " → QR code. Passport then shows an animated QR code.";
+                        steps: [
+                            "Turn Passport on and unlock it with its PIN.",
+                            "On Passport choose Manage Account → Connect Wallet → Envoy (or Sparrow → Single-sig → QR Code). It shows an animated QR code.",
+                            "Press Open camera on the signer, and hold Passport's screen in front of the camera.",
+                        ];
                         status: root.seed-busy ? "Continue on the signer: hold Passport's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Passport's export.";
-                        extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too). The first time, your computer asks to allow camera access." : ").") + " The signer keeps the accounts (public keys only); Passport keeps the keys and signs.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Open camera on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
+                        ok: root.seed-ok && !root.seed-busy;
+                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. Enter it on Passport before step 2.";
+                        help-title: "Camera help";
+                        help: [
+                            { key: "Which one", value: "≡ → Settings… on the signer picks the camera" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too." : ".") },
+                            { key: "Permission", value: "The first time, your computer asks to allow camera access." },
+                            { key: "Safety", value: "Passport keeps the keys and signs; the signer reads only public keys." },
+                        ];
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: root.seed-ok ? "Read it again" : "Open camera on the signer";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy;
+                                clicked => { root.scan-device(); }
+                            }
                         }
                     }
                 }
-
                 if root.page == 4 && root.source == 2 && root.device == 6: VerticalLayout {
                     spacing: Theme.s3;
                     DevicePanel {

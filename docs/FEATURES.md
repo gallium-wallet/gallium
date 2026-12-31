@@ -342,6 +342,10 @@ without it).
   warning about a path other wallets will not look at stays shown. A
   multisig's passphrase box is beside the buttons that add its seeds, not
   folded.
+- **Connecting a Trezor, BitBox02 or Passport**: numbered steps, a status
+  line, a note on passphrases, and help folded away (PIN and models, first
+  time, camera). For a Trezor, USB is the main button and Bluetooth a second
+  one where there is Bluetooth.
 - **To restore this wallet you need** (`core::restore`): the wizard's last
   page and the Information window list what brings the wallet back where this
   computer is lost, naming things to keep and never a secret: the seed words
@@ -964,7 +968,8 @@ its USB port.
 
 ### BitBox02 (pipe 8)
 
-- Wizard: plug in, unlock, on first use compare the pairing code on both
+- Wizard: plug in, turn its screen upright by a tap on its side, press
+  Read, enter its password; on first use compare the pairing code on both
   screens. Reads segwit, nested and taproot accounts 0–4 (no P2PKH
   single-sig on the BitBox02).
 - Signing: the PSBT needs previous transactions of non-taproot inputs

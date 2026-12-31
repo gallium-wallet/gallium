@@ -181,9 +181,7 @@ only: nothing is refused.
 
 In this order:
 
-1. Connecting a Trezor: short numbered steps, one main button (Bluetooth a
-   plain one), the passphrase note always shown, the model notes folded. The
-   same for the BitBox02.
+1. Done: connecting a Trezor, BitBox02 or Passport in steps (`FEATURES.md`).
 2. Send: the fee's cost and a rough waiting time beside Slow, Normal and Fast,
    the chosen one marked; RBF and change splitting in a folded "Advanced".
 3. Review: PSBT, file and raw hex under one "Sign elsewhere…"; they stay in

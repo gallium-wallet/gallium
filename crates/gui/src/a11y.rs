@@ -390,6 +390,62 @@ fn what_restores_the_wallet_is_shown() {
 /// A folded "Advanced" that holds a changed value says the path in use,
 /// the warning about a custom path stays, and a vault's passphrase box is
 /// not folded away.
+/// Connecting a Trezor, a BitBox02 or a Passport: the steps and the passphrase are in
+/// view, the rest is folded until asked for.
+#[test]
+fn connecting_a_device_in_steps() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.show().unwrap();
+    w.window().set_size(PhysicalSize::new(1240, 2400));
+    let count = |label: &str| ElementHandle::find_by_accessible_label(&w, label).count();
+    for (device, step, button, help, key) in [
+        (
+            1,
+            "4. Enter your password on the BitBox02 when it asks.",
+            "Read via USB",
+            "First time and BitBox02 help",
+            "First time: ",
+        ),
+        (
+            2,
+            "2. Close Trezor Suite if it is open: it keeps hold of the Trezor.",
+            "Read via USB",
+            "PIN and Model One help",
+            "Model One: ",
+        ),
+        (
+            3,
+            "1. Turn Passport on and unlock it with its PIN.",
+            "Open camera on the signer",
+            "Camera help",
+            "Permission: ",
+        ),
+    ] {
+        // New wallet: its own seed and a multisig come first.
+        w.set_choice(device + 1);
+        assert!((0..8).any(|p| {
+            w.set_position(p);
+            w.get_page() == 4
+        }));
+        assert_eq!(count(step), 1, "{step}");
+        control(&w, AccessibleRole::Button, button);
+        let told = || {
+            ElementQuery::from_root(&w)
+                .match_predicate(move |e| e.accessible_label().is_some_and(|l| l.starts_with(key)))
+                .find_all()
+                .len()
+        };
+        assert_eq!(told(), 0, "folded");
+        control(&w, AccessibleRole::Button, &format!("{help}, closed"))
+            .invoke_accessible_default_action();
+        assert_eq!(told(), 1);
+        control(&w, AccessibleRole::Button, &format!("{help}, open"))
+            .invoke_accessible_default_action();
+        assert_eq!(told(), 0);
+    }
+}
+
 #[test]
 fn folded_advanced_says_what_is_in_force() {
     i_slint_backend_testing::init_no_event_loop();

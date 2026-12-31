@@ -195,14 +195,23 @@ one decision at a time; every key shown the same way; controls close to what
 they affect; consequences in ordinary language; creating apart from
 restoring; recovery given the prominence it deserves. By area:
 
-1. Wallet creation: the same step-by-step navigation for every kind.
-2. Hardware wallets: a card for each device, its connection and check clear.
+1. Done: the same step-by-step navigation for every kind of wallet
+   (`FEATURES.md`).
+2. Done: a card for each device, its connection and check clear.
 3. Sending: a calm payment form, advanced settings on demand (with item 2 of
    the section above).
 4. Transaction review: recipient, amount, fee and total in a clear order
    (with item 3 of the section above).
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
+
+### The multisig vault, after the author's first run
+
+- Hardware wallets picked from a list of cards as on the wizard's first page,
+  narrower, not from a dropdown; a Trezor there not called "USB" where it can
+  be Bluetooth.
+- The Backup step saves the descriptor to a file.
+- The signing test covers the vault's key files too, not only its devices.
 
 ## Recovery and whole journeys (agreed 2026-12-31)
 

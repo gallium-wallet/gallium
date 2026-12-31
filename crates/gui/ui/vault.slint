@@ -1,6 +1,7 @@
-// The pieces of the multisig vault's steps (wizards.slint): the side rail,
-// a key's card, a choice in a list and the dialog over them. The design and
-// the icons follow docs/reviews/2026-12-31/multisig-proposal.html.
+// The pieces of the wizard's steps (wizards.slint): the side rail, numbered
+// steps, the card of a key or device, a choice in a list and the dialog over
+// them. The design and the icons follow
+// docs/reviews/2026-12-31/multisig-proposal.html.
 import { Theme } from "theme.slint";
 import { Muted, Press } from "widgets.slint";
 
@@ -36,11 +37,14 @@ component Tile inherits Rectangle {
     }
 }
 
-/// "Multisig vault": the steps down the side, the network below.
-export component VaultRail inherits Rectangle {
+/// What is being set up, its steps down the side, the network below.
+export component Rail inherits Rectangle {
     in property <[string]> steps;
     // The current one, from 0.
     in property <int> current;
+    in property <string> icon;
+    in property <string> title;
+    // ("": none to show.)
     in property <string> network;
     width: 190px;
     background: Theme.header;
@@ -51,18 +55,19 @@ export component VaultRail inherits Rectangle {
         VerticalLayout {
             spacing: Theme.s1;
             HorizontalLayout {
-                alignment: start;
                 spacing: Theme.s2;
                 padding-bottom: Theme.s4;
                 VerticalLayout {
                     alignment: center;
                     Icon {
-                        commands: VaultIcons.vault;
+                        commands: root.icon;
                         tint: Theme.text;
                     }
                 }
                 Text {
-                    text: "Multisig vault";
+                    text: root.title;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
                     font-size: Theme.font-large;
                     font-weight: 700;
                     vertical-alignment: center;
@@ -102,7 +107,7 @@ export component VaultRail inherits Rectangle {
                 }
             }
         }
-        VerticalLayout {
+        if root.network != "": VerticalLayout {
             spacing: 2px;
             Rectangle {
                 height: 1px;
@@ -119,7 +124,39 @@ export component VaultRail inherits Rectangle {
     }
 }
 
-/// One key of the vault, or the place for one; its buttons are the children.
+/// What to do, in numbered steps.
+export component Steps inherits VerticalLayout {
+    in property <[string]> steps;
+    spacing: Theme.s2;
+    for step[i] in root.steps: HorizontalLayout {
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.accent.transparentize(0.82);
+                Text {
+                    accessible-role: none;
+                    text: i + 1;
+                    color: Theme.accent;
+                    font-weight: 700;
+                }
+            }
+        }
+        Text {
+            accessible-label: (i + 1) + ". " + step;
+            text: step;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+/// A key, a seed or a device and how it stands, or the place for one; its
+/// buttons are the children.
 export component KeyCard inherits Rectangle {
     in property <string> icon;
     in property <string> title;

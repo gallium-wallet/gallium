@@ -450,6 +450,8 @@ fn connecting_a_device_in_steps() {
         w.window()
             .dispatch_event(WindowEvent::PointerReleased { position, button });
         assert_eq!(told(), 1, "{help}: clicked at {at:?}, {size:?}");
+        control(&w, AccessibleRole::Button, &format!("{help}, open"))
+            .invoke_accessible_default_action();
     }
 }
 
@@ -499,6 +501,54 @@ fn folded_advanced_says_what_is_in_force() {
             AccessibleRole::Checkbox,
             "Use a passphrase (\"25th word\")",
         );
+    }
+}
+
+/// Every kind of wallet, new, imported or swept, has its steps down the
+/// side once chosen, the last one last; every device its steps to connect.
+#[test]
+fn every_wizard_has_its_steps() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    open(&w);
+    let steps = |w: &WalletWizard| -> Vec<String> {
+        ElementQuery::from_root(w)
+            .match_predicate(|e| {
+                e.accessible_label()
+                    .is_some_and(|l| l.starts_with("Step ") && l.contains(", "))
+            })
+            .find_all()
+            .iter()
+            .map(|e| e.accessible_label().unwrap().to_string())
+            .collect()
+    };
+    for (importing, choices) in [(false, 14), (true, 8)] {
+        w.set_importing(importing);
+        for choice in 0..choices {
+            w.set_choice(choice);
+            w.set_position(0);
+            assert!(steps(&w).is_empty(), "{importing} {choice}");
+            w.set_position(1);
+            let first = steps(&w);
+            assert!(first[0].ends_with(", current step"), "{first:?}");
+            let last = first.len() as i32;
+            w.set_position(last);
+            assert_eq!(w.get_page(), 6, "{importing} {choice}: {first:?}");
+            assert!(steps(&w).last().unwrap().ends_with(", current step"));
+        }
+    }
+    w.set_importing(false);
+    for (device, d) in (1..).zip(crate::app::MS_DEVICES) {
+        w.set_choice(device + 1);
+        w.set_position(2);
+        assert_eq!((w.get_device(), w.get_page()), (device, 4));
+        for step in ["1. ", "2. ", "3. "] {
+            let n = ElementQuery::from_root(&w)
+                .match_predicate(move |e| e.accessible_label().is_some_and(|l| l.starts_with(step)))
+                .find_all()
+                .len();
+            assert_eq!(n, 1, "{d}: step {step}");
+        }
     }
 }
 
@@ -573,6 +623,7 @@ fn wizard_controls_have_names() {
         let w = WalletWizard::new().unwrap();
         w.set_importing(importing);
         w.set_advanced(true);
+        w.set_format_open(true);
         w.set_key_files(names(&["a key file"]));
         w.set_ms_wallets(names(&["Savings"]));
         w.set_ms_from_file(true);

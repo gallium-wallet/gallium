@@ -4,12 +4,14 @@
 //
 // Everything works with Gallium Signer: new seeds, seed words, Shamir
 // shares, private keys, multisig (keys from seeds on the signer or
-// extended public keys), watch-only and brain wallet sweeps. Hardware
-// wallets are still mock-ups. The step logic lives in this file.
+// extended public keys), watch-only and brain wallet sweeps. How
+// each hardware wallet is connected is in connect.slint, the shared pieces
+// in vault.slint, the step logic in this file.
 import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Badge, Cell, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
-import { Icon, KeyCard, Sheet, SourceRow, VaultIcons, VaultRail } from "vault.slint";
+import { Connect, Fact } from "connect.slint";
+import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons } from "vault.slint";
 
 export struct WizOption {
     mark: string,
@@ -147,50 +149,6 @@ component OptionCard inherits Rectangle {
     }
 }
 
-/// "1 Device › 2 Type › 3 Seed › 4 Finish", the current step in bold.
-component StepBar inherits Rectangle {
-    in property <[string]> steps;
-    in property <int> current;
-    height: 40px;
-    background: Theme.header;
-    HorizontalLayout {
-        padding-left: Theme.s4;
-        padding-right: Theme.s4;
-        spacing: Theme.s2;
-        for s[i] in root.steps: HorizontalLayout {
-            spacing: Theme.s2;
-            if i > 0: Text {
-                accessible-role: none;
-                text: "›";
-                color: Theme.faint;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                width: 20px;
-                height: 20px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 10px;
-                background: i == root.current ? Theme.accent : (i < root.current ? Theme.positive : Theme.line);
-                Text {
-                    accessible-role: none;
-                    text: i < root.current ? "✓" : "" + (i + 1);
-                    color: i <= root.current ? white : Theme.muted;
-                    font-size: Theme.font-small;
-                    font-weight: 700;
-                }
-            }
-            Text {
-                accessible-label: "Step " + (i + 1) + ", " + s + (i == root.current ? ", current step" : i < root.current ? ", done" : "");
-                text: s;
-                vertical-alignment: center;
-                font-weight: i == root.current ? 700 : 400;
-                color: i == root.current ? Theme.text : Theme.muted;
-            }
-        }
-        Rectangle { }
-    }
-}
-
 /// A boxed note: information, or a warning in its colour.
 component Note inherits Rectangle {
     in property <string> text;
@@ -243,12 +201,6 @@ component SummaryRow inherits HorizontalLayout {
     }
 }
 
-/// Step: "connect the device" panel with a (pretend) status line.
-struct Fact {
-    key: string,
-    value: string,
-}
-
 // A heading that opens and closes what is under it.
 component Fold inherits Press {
     in property <string> title;
@@ -275,87 +227,19 @@ component Fold inherits Press {
     }
 }
 
-component DevicePanel inherits VerticalLayout {
-    in property <string> device;
-    // What to do, in a paragraph or in numbered steps.
-    in property <string> howto;
-    in property <[string]> steps;
-    in property <string> status;
-    in property <bool> ok;
-    in property <string> extra;
-    // Shown under the buttons (the children): about passphrases, and what
-    // few need, folded.
-    in property <string> passphrase;
-    in property <string> help-title;
-    in property <[Fact]> help;
-    private property <bool> help-open;
-    spacing: Theme.s3;
-    Text {
-        text: "Connect your " + root.device;
-        font-size: Theme.font-large;
-        font-weight: 600;
+// What few need, folded.
+component Help inherits VerticalLayout {
+    in property <string> title;
+    in property <[Fact]> facts;
+    private property <bool> open;
+    spacing: Theme.s2;
+    Fold {
+        title: root.title;
+        open <=> root.open;
     }
-    if root.howto != "": Text {
-        text: root.howto;
-        wrap: word-wrap;
-    }
-    if root.steps.length > 0: VerticalLayout {
+    if root.open: VerticalLayout {
         spacing: Theme.s2;
-        for step[i] in root.steps: HorizontalLayout {
-            spacing: Theme.s2;
-            Rectangle {
-                width: 22px;
-                height: 22px;
-                border-radius: 11px;
-                background: Theme.accent.transparentize(0.82);
-                Text {
-                    accessible-role: none;
-                    text: i + 1;
-                    color: Theme.accent;
-                    font-weight: 700;
-                }
-            }
-            Text {
-                accessible-label: (i + 1) + ". " + step;
-                text: step;
-                wrap: word-wrap;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-        }
-    }
-    Rectangle {
-        height: 44px;
-        border-radius: 6px;
-        background: Theme.header;
-        HorizontalLayout {
-            padding-left: Theme.s3;
-            spacing: Theme.s2;
-            Rectangle {
-                width: 10px;
-                height: 10px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 5px;
-                background: root.ok ? Theme.positive : Theme.warning;
-            }
-            Text {
-                accessible-live-region: polite;
-                text: root.status;
-                vertical-alignment: center;
-                color: Theme.muted;
-            }
-        }
-    }
-    if root.extra != "": Muted { text: root.extra; }
-    @children
-    if root.passphrase != "": Muted { text: root.passphrase; }
-    if root.help.length > 0: Fold {
-        title: root.help-title;
-        open <=> root.help-open;
-    }
-    if root.help-open: VerticalLayout {
-        spacing: Theme.s2;
-        for h in root.help: HorizontalLayout {
+        for h in root.facts: HorizontalLayout {
             spacing: Theme.s3;
             Text {
                 width: 100px;
@@ -533,6 +417,9 @@ global Starts {
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
     ];
+    // The heading over a card ("": it belongs to the ones above).
+    out property <[string]> new-groups: ["On this computer", "Several keys together", "On a hardware wallet", "", "", "", "", "", "", "", "", "", "From keys you already have", ""];
+    out property <[string]> import-groups: ["Restore a wallet", "", "", "Single keys, or only watching", "", "Move coins off old keys", "", ""];
     out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 3];
     out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0];
     out property <[WizOption]> import-cards: [
@@ -605,6 +492,8 @@ export component WalletWizard inherits Dialog {
     // A new seed's format: 0 BIP39, 1 Electrum (only Native SegWit or
     // Legacy at the standard place: Electrum's segwit and standard seeds).
     in-out property <int> new-format: 0;
+    // Its choice is shown.
+    in-out property <bool> format-open;
     out property <bool> electrum-kind-ok: (root.kind == 0 || root.kind == 3) && root.account == 0 && root.custom-path == "";
     in-out property <bool> passphrase;
     // Seed words: format (0 BIP39, 1 SLIP-39 shares, 2 a key file, 3 an
@@ -812,15 +701,16 @@ export component WalletWizard inherits Dialog {
         : root.source == 3 ? (root.seed-ok ? [0, 2, 4, 5, 6] : [0, 2, 4, 6])
         : root.sweeping ? [0, 2, 4, 6]
         : [0, 2, 6];
-    property <[string]> steps: root.source == 0 ? ["Start", "Type", "Seed", "Finish"]
-        : root.source == 1 ? ["Start", "Details", "Enter", "Accounts", "Finish"]
-        : root.source == 2 ? ["Start", "Details", "Connect", "Accounts", "Finish"]
-        : root.source == 6 ? ["Start", "Spending rule", "Add keys", "Review", "Backup"]
-        : root.source == 3 ? (root.seed-ok ? ["Start", "Details", "Enter", "Addresses", "Finish"] : ["Start", "Details", "Enter", "Finish"])
-        : root.source == 5 ? ["Start", "Details", "Phrase", "Sweep"]
-        : root.source == 7 ? ["Start", "Destination", "Keys", "Sweep"]
-        : root.source == 8 ? ["Start", "Destination", "Card", "Sweep"]
-        : ["Start", "Details", "Finish"];
+    // Down the side, after the first page.
+    property <[string]> steps: root.source == 0 ? ["Address type", "Seed words", "Backup"]
+        : root.source == 1 ? ["Your seed", "Enter it", "Accounts", "Backup"]
+        : root.source == 2 ? ["Details", "Connect", "Accounts", "Backup"]
+        : root.source == 6 ? ["Spending rule", "Add keys", "Review", "Backup"]
+        : root.source == 3 ? (root.seed-ok ? ["Details", "Enter keys", "Addresses", "Backup"] : ["Details", "Enter keys", "Backup"])
+        : root.source == 5 ? ["Details", "Phrase", "Sweep"]
+        : root.source == 7 ? ["Destination", "Keys", "Sweep"]
+        : root.source == 8 ? ["Destination", "Card", "Sweep"]
+        : ["What to watch", "Backup"];
     out property <int> page: root.sequence[root.position];
     // What brings this wallet back, for the last page (`core::restore`).
     in property <string> restore;
@@ -845,9 +735,6 @@ export component WalletWizard inherits Dialog {
         : root.page == 6 ? (root.sweeping ? root.sweep-ready : root.name != "")
         : true;
 
-    // The vault's steps are down the side.
-    property <bool> rail: root.multisig && root.position > 0;
-
     function ask(dialog: int) {
         root.ms-dialog = dialog;
         root.take-keys();
@@ -867,826 +754,832 @@ export component WalletWizard inherits Dialog {
     }
 
     HorizontalLayout {
-    if root.rail: VaultRail {
-        steps: ["Spending rule", "Add keys", "Review", "Backup"];
-        current: root.position - 1;
-        network: Kinds.networks[root.network];
-    }
-    VerticalLayout {
-        horizontal-stretch: 1;
-        if !root.rail: StepBar {
+        if root.position > 0: Rail {
+            icon: root.multisig ? VaultIcons.vault : root.source == 2 || root.source == 8 ? VaultIcons.device : root.source == 0 ? VaultIcons.plus : root.source == 4 ? VaultIcons.wallet : VaultIcons.key;
+            title: root.source == 2 ? Devices.names[root.device] : Starts.source-names[root.source];
             steps: root.steps;
-            current: root.position;
+            current: root.position - 1;
+            // A sweep is on the network of the wallet it goes to.
+            network: root.sweeping ? "" : Kinds.networks[root.network];
         }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                padding: Theme.s4;
-                spacing: Theme.s3;
-                alignment: start;
-
-                // ---- start
-                if root.page == 0: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: root.sweep-only ? "What do you sweep?" : root.importing ? "What do you have?" : "Where will the keys be?"; }
-                    if !root.importing: Muted { text: "Gallium itself never holds keys: they are on Gallium Signer or on a hardware device, and every transaction is confirmed there."; }
-                    if root.sweep-only: Muted { text: "Every coin moves in one transaction to a new receive address of one of your open wallets. Nothing of what is swept is kept."; }
-                    for c[i] in (root.sweep-only ? Starts.sweep-cards : root.importing ? Starts.import-cards : Starts.new-cards): OptionCard {
-                        option: c;
-                        selected: root.choice == i;
-                        untested: !root.sweep-only && !root.importing && Starts.new-sources[i] == 2 && root.untested[Starts.new-devices[i]];
-                        picked => {
-                            root.choice = i;
-                        }
-                    }
-                    if !root.importing: Muted { text: "A hardware wallet's existing accounts are found either way; File → Import wallet… leads to the same steps."; }
-                }
-
-                // ---- network (every page that sets up keys or addresses)
-                if root.page == 1 || (root.page == 2 && !root.sweeping): HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: Theme.s4;
                     spacing: Theme.s3;
-                    FieldLabel { text: "Network"; width: 120px; }
-                    ComboBox {
-                        accessible-label: "Network";
-                        width: 220px;
-                        model: Kinds.networks;
-                        current-index <=> root.network;
-                    }
-                    Muted {
-                        text: root.network == 0 ? "Real bitcoin." : "Test coins without value.";
-                        vertical-alignment: center;
-                    }
-                }
+                    alignment: start;
 
-                // ---- type (new seed)
-                if root.page == 1: VerticalLayout {
-                    spacing: Theme.s2;
-                    for k[i] in (root.network == 0 ? Kinds.mainnet : Kinds.testnet): OptionCard {
-                        option: k;
-                        selected: root.kind == i;
-                        picked => {
-                            root.kind = i;
-                            root.custom-path = "";
-                        }
-                    }
-                    CheckBox {
-                        // Folded, what was changed still applies: said.
-                        text: "Advanced: account number and derivation path" + (!root.advanced && (root.account != 0 || root.custom-path != "") ? " (in use: " + root.path + ")" : "");
-                        checked <=> root.advanced;
-                    }
-                    if root.advanced: VerticalLayout {
+                    // ---- start
+                    if root.page == 0: VerticalLayout {
                         spacing: Theme.s2;
-                        HorizontalLayout {
-                            spacing: Theme.s3;
-                            FieldLabel { text: "Account"; width: 120px; }
-                            SpinBox {
-                                accessible-label: "Account";
-                                width: 120px;
-                                minimum: 0;
-                                maximum: 999;
-                                value <=> root.account;
-                            }
-                            Muted {
-                                text: "Separate accounts from one seed: 0 is the first.";
-                                vertical-alignment: center;
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.s3;
-                            FieldLabel { text: "Derivation path"; width: 120px; }
-                            LineEdit {
-                                accessible-label: "Derivation path";
-                                placeholder-text: root.standard-path;
-                                text <=> root.custom-path;
-                                font-family: Theme.mono;
-                            }
-                        }
-                    }
-                    if root.path-ok && root.custom-path != "" && root.custom-path != root.standard-path: Note {
-                        tint: Theme.warning;
-                        title: "Non-standard path";
-                        text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
-                    }
-                    if !root.path-ok: Note {
-                        tint: Theme.negative;
-                        title: "Not a path for a new wallet";
-                        text: root.path-note;
-                    }
-                }
-
-                // ---- details: seed words
-                if root.page == 2 && root.source == 1: VerticalLayout {
-                    spacing: Theme.s3;
-                    if root.seed-format == 0 || root.seed-format == 1: FactBox { facts: Facts.seed; }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Kind"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Kind";
-                            width: 360px;
-                            model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file", "Electrum seed (Electrum's own format)"];
-                            current-index <=> root.seed-format;
-                        }
-                        Rectangle { }
-                    }
-                    if root.seed-format == 0: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Words"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Words";
-                            width: 220px;
-                            model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
-                            current-index <=> root.words;
-                        }
-                        Rectangle { }
-                    }
-                    if root.seed-format == 3: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Length"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Length";
-                            width: 220px;
-                            model: ["12 words", "13 words", "24 words", "25 words", "32 hex digits (1.x)", "64 hex digits (1.x)"];
-                            current-index <=> root.electrum-words;
-                        }
-                        Rectangle { }
-                    }
-                    if root.electrum-hex: Note {
-                        title: "Old Electrum seed (1.x) in hex";
-                        text: "The digits 0 to 9 and a to f that Electrum 1.x also showed its seeds as. They have no checksum: the signer shows them again to compare with your paper. It keeps the seed as Electrum's old words for the same digits. Legacy: uncompressed keys, not BIP32, and no extension.";
-                    }
-                    if root.seed-format == 3 && !root.electrum-hex: Note {
-                        title: "Electrum seeds";
-                        text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard, segwit, or an old 1.x seed: legacy, uncompressed keys, not BIP32; 2FA seeds are not supported), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
-                    }
-                    if root.seed-format == 1: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Each share"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Each share";
-                            width: 220px;
-                            model: ["20 words", "33 words"];
-                            current-index <=> root.share-words;
-                        }
-                        Rectangle { }
-                    }
-                    if root.seed-format == 1: Note {
-                        title: "Shamir backup (SLIP-39)";
-                        text: "Shares use their own word list, not BIP39's. Any X of your Y shares rebuild the seed; the signer reads X from the first share and asks for more until it has enough (with groups: enough shares of enough groups). Recent Trezors make a single 20-word share by default.";
-                    }
-                    if root.seed-format == 2: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Key file"; width: 120px; }
-                        if root.key-files.length > 0: ComboBox {
-                            accessible-label: "Key file";
-                            width: 360px;
-                            model: root.key-files;
-                            current-index <=> root.key-file;
-                        }
-                        if root.key-files.length == 0: Muted {
-                            text: "None found on this network.";
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: "Look again";
-                            clicked => { root.refresh-key-files(); }
-                        }
-                        Rectangle { }
-                    }
-                    if root.seed-format == 2: Note {
-                        title: "Key files";
-                        text: "A key file holds one seed under its own password, apart from any wallet file. Gallium Signer looks in its own keys folder and in a folder named “Gallium Keys” at the top of each connected drive. The new wallet signs with this key file wherever it is then; the seed is not copied into the wallet file.";
-                    }
-                    if root.seed-format != 2 && !root.electrum-hex: CheckBox {
-                        text: root.seed-format == 3 ? "The seed has an extension (Electrum's passphrase)" : "The wallet uses a passphrase (\"25th word\")";
-                        checked <=> root.passphrase;
-                    }
-                }
-
-                // ---- details: hardware wallet
-                if root.page == 2 && root.source == 2: VerticalLayout {
-                    spacing: Theme.s2;
-                    if root.importing: Muted { text: "Which device?"; }
-                    if root.importing: VerticalLayout {
-                        spacing: Theme.s2;
-                        for d[i] in Devices.hardware: VerticalLayout {
+                        SectionTitle { text: root.sweep-only ? "What do you sweep?" : root.importing ? "What do you have?" : "Where will the keys be?"; }
+                        if !root.importing: Muted { text: "Gallium itself never holds keys: they are on Gallium Signer or on a hardware device, and every transaction is confirmed there."; }
+                        if root.sweep-only: Muted { text: "Every coin moves in one transaction to a new receive address of one of your open wallets. Nothing of what is swept is kept."; }
+                        for c[i] in (root.sweep-only ? Starts.sweep-cards : root.importing ? Starts.import-cards : Starts.new-cards): VerticalLayout {
+                            property <string> group: root.sweep-only ? "" : root.importing ? Starts.import-groups[i] : Starts.new-groups[i];
                             spacing: Theme.s2;
+                            if group != "": Text {
+                                text: group;
+                                font-weight: 700;
+                            }
                             OptionCard {
-                                option: d;
-                                selected: root.hw-device == i + 1;
-                                untested: root.untested[i + 1];
+                                option: c;
+                                selected: root.choice == i;
+                                untested: !root.sweep-only && !root.importing && Starts.new-sources[i] == 2 && root.untested[Starts.new-devices[i]];
                                 picked => {
-                                    root.hw-device = i + 1;
+                                    root.choice = i;
                                 }
                             }
-                            if root.hw-device == i + 1 && root.untested[i + 1]: UntestedNote { device: Devices.names[i + 1]; }
-                            if root.hw-device == i + 1: FactBox { facts: Facts.device(i + 1); }
                         }
+                        if !root.importing: Muted { text: "Restoring a wallet from its seed words? That is File → Import wallet…. A hardware wallet's existing accounts are found either way."; }
                     }
-                    if !root.importing: Text {
-                        text: Devices.names[root.device];
-                        font-size: Theme.font-large;
-                        font-weight: 600;
-                    }
-                    if !root.importing && root.untested[root.device]: UntestedNote { device: Devices.names[root.device]; }
-                    if !root.importing: FactBox { facts: Facts.device(root.device); }
-                    Muted { text: "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
-                }
 
-                // ---- details: private keys
-                if root.page == 2 && root.source == 3: VerticalLayout {
-                    spacing: Theme.s3;
-                    FactBox { facts: Facts.keys; }
-                    Note {
-                        title: "Keys are pasted on Gallium Signer";
-                        text: "One at a time, in WIF (starting with 5, K or L; c or 9 on test networks). Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
-                    }
-                }
-
-                // ---- details: watch-only
-                if root.page == 2 && root.source == 4: VerticalLayout {
-                    spacing: Theme.s2;
-                    FactBox { facts: Facts.watch; }
-                    Muted { text: "One per line: zpub → bc1q…, ypub → 3…, xpub → choose below; descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*); or addresses."; }
-                    TextEdit {
-                        accessible-label: "Keys or addresses, one per line";
-                        height: 160px;
-                        text <=> root.items;
-                        font-family: Theme.mono;
-                    }
-                    HorizontalLayout {
+                    // ---- network (every page that sets up keys or addresses)
+                    if root.page == 1 || (root.page == 2 && !root.sweeping): HorizontalLayout {
                         spacing: Theme.s3;
-                        FieldLabel { text: "Plain xpubs derive"; width: 140px; }
-                        ComboBox {
-                            accessible-label: "Plain xpubs derive";
-                            width: 280px;
-                            model: root.xpub-types;
-                            current-index <=> root.xpub-type;
-                        }
-                        Rectangle { }
-                    }
-                    Note {
-                        tint: Theme.warning;
-                        text: "Never paste private keys or seed words here. Gallium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
-                    }
-                }
-
-                // ---- details: sweep private keys or a SATSCARD
-                if root.page == 2 && (root.source == 7 || root.source == 8): VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: "Where should the coins go?"; }
-                    Text {
-                        wrap: word-wrap;
-                        text: root.source == 8
-                            ? "Every coin of the card's slot moves in one transaction to a new receive address of the wallet you choose. An unsealed slot's key is out of the card: anyone who had the card may have it, so its coins are swept right away."
-                            : "Every coin of the keys moves in one transaction to a new receive address of the wallet you choose. Use this for keys that others may have seen (a paper wallet, a key you were sent): once swept, the keys are worthless.";
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Sweep to"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Sweep to";
-                            width: 300px;
-                            model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
-                            current-index <=> root.destination;
-                            enabled: root.wallets.length > 0;
-                        }
-                        Rectangle { }
-                    }
-                    Muted { text: root.source == 8 ? "The card is read and unsealed by Gallium Signer, its code typed there, never here." : "The keys are pasted on Gallium Signer, never here. They look for coins on the destination wallet's network."; }
-                }
-
-                // ---- details: brain wallet
-                if root.page == 2 && root.source == 5: VerticalLayout {
-                    spacing: Theme.s3;
-                    Note {
-                        tint: Theme.negative;
-                        title: "Brain wallets get emptied by bots";
-                        text: "Attackers try billions of phrases (song lines, quotes, passwords) and take coins within seconds of their arrival. Even a phrase you made up is usually much weaker than it seems. Gallium will only sweep: move everything to one of your wallets right away, and never use the phrase again.";
-                    }
-                    CheckBox {
-                        text: "I understand; sweep the coins to another wallet";
-                        checked <=> root.brain-understood;
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Sweep to"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Sweep to";
-                            width: 300px;
-                            model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
-                            current-index <=> root.destination;
-                            enabled: root.wallets.length > 0;
-                        }
-                        Rectangle { }
-                    }
-                    Muted { text: "The phrase is typed on Gallium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
-                }
-
-                // ---- multisig: the spending rule
-                if root.page == 7: VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: "How many keys should approve a payment?"; }
-                    Muted { text: "Choose how many keys the vault holds and how many must sign together. A key can be a seed on Gallium Signer, a hardware wallet, or someone else's public key."; }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Keys in this vault"; width: 150px; vertical-alignment: center; }
-                        SpinBox {
-                            accessible-label: "Keys in this vault";
-                            width: 90px;
-                            minimum: 2;
-                            maximum: 15;
-                            value <=> root.ms-total;
-                            enabled: root.ms-rows.length == 0 && root.still;
-                            edited(v) => {
-                                root.ms-total = v;
-                                root.ms-total-set();
-                            }
-                        }
-                        Rectangle { }
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Signatures needed"; width: 150px; vertical-alignment: center; }
-                        SpinBox {
-                            accessible-label: "Signatures needed";
-                            width: 90px;
-                            minimum: 1;
-                            maximum: root.ms-total;
-                            value <=> root.threshold;
-                            enabled: root.still;
-                            edited(v) => { root.ms-threshold-set(); }
-                        }
-                        Text {
-                            text: "of " + root.ms-total;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { }
-                    }
-                    Text {
-                        text: "Any " + root.threshold + " of the " + root.ms-total + " keys can spend. "
-                            + (root.threshold == root.ms-total ? "Losing access to one key stops spending."
-                            : "You can lose access to " + (root.ms-total - root.threshold) + (root.ms-total - root.threshold == 1 ? " key" : " keys") + " and still spend, if the others can sign and you have the vault's descriptor.");
-                        color: root.threshold == root.ms-total || root.threshold == 1 ? Theme.warning : Theme.text;
-                        wrap: word-wrap;
-                    }
-                    if root.threshold == 1: Text {
-                        text: "Any one key can spend alone: a shared wallet, not a vault.";
-                        color: Theme.warning;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Network"; width: 150px; vertical-alignment: center; }
+                        FieldLabel { text: "Network"; width: 120px; }
                         ComboBox {
                             accessible-label: "Network";
                             width: 220px;
                             model: Kinds.networks;
                             current-index <=> root.network;
-                            enabled: root.ms-rows.length == 0 && root.still;
                         }
                         Muted {
                             text: root.network == 0 ? "Real bitcoin." : "Test coins without value.";
                             vertical-alignment: center;
                         }
                     }
-                    if root.ms-rows.length > 0: Muted { text: "Remove the added keys to change the network or the number of keys."; }
-                    CheckBox {
-                        text: "Advanced options" + (!root.advanced && (root.account != 0 || root.ms-script != 0) ? " (in use: " + root.ms-key-path + ")" : "");
-                        checked <=> root.advanced;
-                        enabled: root.still;
-                    }
-                    if root.advanced: VerticalLayout {
+
+                    // ---- type (new seed)
+                    if root.page == 1: VerticalLayout {
                         spacing: Theme.s2;
-                        Muted { text: "Leave these as they are unless the vault must match an existing one. They decide which key each seed and device gives: new keys are taken at " + root.ms-key-path + " (Tangem's at m/87'/" + root.coin + "/" + root.account + "', imported keys at their own). Changing them after keys were added reads those keys again."; }
+                        for k[i] in (root.network == 0 ? Kinds.mainnet : Kinds.testnet): OptionCard {
+                            option: k;
+                            selected: root.kind == i;
+                            picked => {
+                                root.kind = i;
+                                root.custom-path = "";
+                            }
+                        }
+                        CheckBox {
+                            // Folded, what was changed still applies: said.
+                            text: "Advanced: account number and derivation path" + (!root.advanced && (root.account != 0 || root.custom-path != "") ? " (in use: " + root.path + ")" : "");
+                            checked <=> root.advanced;
+                        }
+                        if root.advanced: VerticalLayout {
+                            spacing: Theme.s2;
+                            HorizontalLayout {
+                                spacing: Theme.s3;
+                                FieldLabel { text: "Account"; width: 120px; }
+                                SpinBox {
+                                    accessible-label: "Account";
+                                    width: 120px;
+                                    minimum: 0;
+                                    maximum: 999;
+                                    value <=> root.account;
+                                }
+                                Muted {
+                                    text: "Separate accounts from one seed: 0 is the first.";
+                                    vertical-alignment: center;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.s3;
+                                FieldLabel { text: "Derivation path"; width: 120px; }
+                                LineEdit {
+                                    accessible-label: "Derivation path";
+                                    placeholder-text: root.standard-path;
+                                    text <=> root.custom-path;
+                                    font-family: Theme.mono;
+                                }
+                            }
+                        }
+                        if root.path-ok && root.custom-path != "" && root.custom-path != root.standard-path: Note {
+                            tint: Theme.warning;
+                            title: "Non-standard path";
+                            text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
+                        }
+                        if !root.path-ok: Note {
+                            tint: Theme.negative;
+                            title: "Not a path for a new wallet";
+                            text: root.path-note;
+                        }
+                    }
+
+                    // ---- details: seed words
+                    if root.page == 2 && root.source == 1: VerticalLayout {
+                        spacing: Theme.s3;
+                        if root.seed-format == 0 || root.seed-format == 1: FactBox { facts: Facts.seed; }
                         HorizontalLayout {
                             spacing: Theme.s3;
-                            FieldLabel { text: "Address type"; width: 150px; vertical-alignment: center; }
+                            FieldLabel { text: "Kind"; width: 120px; }
                             ComboBox {
-                                accessible-label: "Address type";
-                                width: 260px;
-                                model: ["Native SegWit (bc1q…)", "Nested SegWit (3…)"];
-                                current-index <=> root.ms-script;
-                                enabled: root.still;
+                                accessible-label: "Kind";
+                                width: 360px;
+                                model: ["BIP39 seed (12–24 words)", "Shamir backup shares (SLIP-39, Trezor)", "A Gallium key file", "Electrum seed (Electrum's own format)"];
+                                current-index <=> root.seed-format;
                             }
                             Rectangle { }
                         }
-                        Muted { text: "Native is cheaper. Nested only for senders that cannot pay to bc1 addresses."; }
+                        if root.seed-format == 0: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Words"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Words";
+                                width: 220px;
+                                model: ["12 words", "15 words", "18 words", "21 words", "24 words"];
+                                current-index <=> root.words;
+                            }
+                            Rectangle { }
+                        }
+                        if root.seed-format == 3: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Length"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Length";
+                                width: 220px;
+                                model: ["12 words", "13 words", "24 words", "25 words", "32 hex digits (1.x)", "64 hex digits (1.x)"];
+                                current-index <=> root.electrum-words;
+                            }
+                            Rectangle { }
+                        }
+                        if root.electrum-hex: Note {
+                            title: "Old Electrum seed (1.x) in hex";
+                            text: "The digits 0 to 9 and a to f that Electrum 1.x also showed its seeds as. They have no checksum: the signer shows them again to compare with your paper. It keeps the seed as Electrum's old words for the same digits. Legacy: uncompressed keys, not BIP32, and no extension.";
+                        }
+                        if root.seed-format == 3 && !root.electrum-hex: Note {
+                            title: "Electrum seeds";
+                            text: "Electrum's seeds are not BIP39: the same words give other keys. The signer tells the kind from the words (standard, segwit, or an old 1.x seed: legacy, uncompressed keys, not BIP32; 2FA seeds are not supported), and asks if they are valid BIP39 too. The wallet gets the one account Electrum gives the seed.";
+                        }
+                        if root.seed-format == 1: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Each share"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Each share";
+                                width: 220px;
+                                model: ["20 words", "33 words"];
+                                current-index <=> root.share-words;
+                            }
+                            Rectangle { }
+                        }
+                        if root.seed-format == 1: Note {
+                            title: "Shamir backup (SLIP-39)";
+                            text: "Shares use their own word list, not BIP39's. Any X of your Y shares rebuild the seed; the signer reads X from the first share and asks for more until it has enough (with groups: enough shares of enough groups). Recent Trezors make a single 20-word share by default.";
+                        }
+                        if root.seed-format == 2: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Key file"; width: 120px; }
+                            if root.key-files.length > 0: ComboBox {
+                                accessible-label: "Key file";
+                                width: 360px;
+                                model: root.key-files;
+                                current-index <=> root.key-file;
+                            }
+                            if root.key-files.length == 0: Muted {
+                                text: "None found on this network.";
+                                vertical-alignment: center;
+                            }
+                            Button {
+                                text: "Look again";
+                                clicked => { root.refresh-key-files(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.seed-format == 2: Note {
+                            title: "Key files";
+                            text: "A key file holds one seed under its own password, apart from any wallet file. Gallium Signer looks in its own keys folder and in a folder named “Gallium Keys” at the top of each connected drive. The new wallet signs with this key file wherever it is then; the seed is not copied into the wallet file.";
+                        }
+                        if root.seed-format != 2 && !root.electrum-hex: CheckBox {
+                            text: root.seed-format == 3 ? "The seed has an extension (Electrum's passphrase)" : "The wallet uses a passphrase (\"25th word\")";
+                            checked <=> root.passphrase;
+                        }
+                    }
+
+                    // ---- details: hardware wallet
+                    if root.page == 2 && root.source == 2: VerticalLayout {
+                        spacing: Theme.s2;
+                        if root.importing: Muted { text: "Which device?"; }
+                        if root.importing: VerticalLayout {
+                            spacing: Theme.s2;
+                            for d[i] in Devices.hardware: VerticalLayout {
+                                spacing: Theme.s2;
+                                OptionCard {
+                                    option: d;
+                                    selected: root.hw-device == i + 1;
+                                    untested: root.untested[i + 1];
+                                    picked => {
+                                        root.hw-device = i + 1;
+                                    }
+                                }
+                                if root.hw-device == i + 1 && root.untested[i + 1]: UntestedNote { device: Devices.names[i + 1]; }
+                                if root.hw-device == i + 1: FactBox { facts: Facts.device(i + 1); }
+                            }
+                        }
+                        if !root.importing: Text {
+                            text: Devices.names[root.device];
+                            font-size: Theme.font-large;
+                            font-weight: 600;
+                        }
+                        if !root.importing && root.untested[root.device]: UntestedNote { device: Devices.names[root.device]; }
+                        if !root.importing: FactBox { facts: Facts.device(root.device); }
+                        Muted { text: "Its accounts are found on the next steps: the device holds the keys, so it decides which types exist. A new device starts with Native SegWit."; }
+                    }
+
+                    // ---- details: private keys
+                    if root.page == 2 && root.source == 3: VerticalLayout {
+                        spacing: Theme.s3;
+                        FactBox { facts: Facts.keys; }
+                        Note {
+                            title: "Keys are pasted on Gallium Signer";
+                            text: "One at a time, in WIF (starting with 5, K or L; c or 9 on test networks). Consider sweeping instead: moving the coins to a fresh wallet is safer if the keys were ever exposed.";
+                        }
+                    }
+
+                    // ---- details: watch-only
+                    if root.page == 2 && root.source == 4: VerticalLayout {
+                        spacing: Theme.s2;
+                        FactBox { facts: Facts.watch; }
+                        Muted { text: "One per line: zpub → bc1q…, ypub → 3…, xpub → choose below; descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*); or addresses."; }
+                        TextEdit {
+                            accessible-label: "Keys or addresses, one per line";
+                            height: 160px;
+                            text <=> root.items;
+                            font-family: Theme.mono;
+                        }
                         HorizontalLayout {
                             spacing: Theme.s3;
-                            FieldLabel { text: "Vault number"; width: 150px; vertical-alignment: center; }
-                            SpinBox {
-                                accessible-label: "Vault number";
-                                width: 100px;
-                                minimum: 0;
-                                maximum: 999;
-                                value <=> root.account;
-                                enabled: root.still;
+                            FieldLabel { text: "Plain xpubs derive"; width: 140px; }
+                            ComboBox {
+                                accessible-label: "Plain xpubs derive";
+                                width: 280px;
+                                model: root.xpub-types;
+                                current-index <=> root.xpub-type;
                             }
                             Rectangle { }
                         }
-                        Muted { text: "Lets the same seed or device be a key of several separate vaults: give each vault its own number (0 for the first)."; }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: "Import an existing vault";
-                            enabled: root.still && !root.ms-busy;
-                            clicked => { root.ask(4); }
+                        Note {
+                            tint: Theme.warning;
+                            text: "Never paste private keys or seed words here. Gallium Signer shows each account's first address before anything is added: compare it with the wallet it comes from.";
                         }
                     }
-                }
-                // ---- multisig: a card for each key
-                if root.page == 3: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: "Add the " + root.ms-total + " keys to your vault"; }
-                    Muted { text: "Any " + root.threshold + " of these " + root.ms-total + " keys can approve a payment. Add all " + root.ms-total + " to finish setup."; }
-                    HorizontalLayout {
+
+                    // ---- details: sweep private keys or a SATSCARD
+                    if root.page == 2 && (root.source == 7 || root.source == 8): VerticalLayout {
                         spacing: Theme.s3;
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Rectangle {
-                                height: 5px;
-                                border-radius: 2px;
-                                background: Theme.line;
-                                Rectangle {
-                                    x: 0;
-                                    width: parent.width * min(root.ms-added, root.ms-total) / max(root.ms-total, 1);
-                                    border-radius: 2px;
-                                    background: Theme.positive;
-                                }
-                            }
-                        }
-                        Text { text: root.ms-added + " of " + root.ms-total + " added"; }
-                    }
-                    if root.ms-rows.length > 0 && root.ms-rows[0].pasted: Text {
-                        accessible-live-region: polite;
-                        text: "Which device holds each key? The import does not say. Edit each key you hold and choose it, or Gallium cannot sign with that key. You do not need to connect the devices for this.";
-                        wrap: word-wrap;
-                    }
-                    for k[i] in root.ms-rows: KeyCard {
-                        icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
-                        title: k.wallet != "" ? "Wallet " + k.wallet
-                            : k.pasted ? "[" + k.fp + "]"
-                            : k.source == 3 ? root.ms-device-names[k.device]
-                            : k.source == 4 ? "Key file"
-                            : k.source == 2 ? "Cosigner's public key"
-                            : k.source == 1 ? "Imported seed" : "New seed";
-                        detail: "Key " + (i + 1) + " · " + (k.pasted ? root.ms-places[k.place]
-                            : k.source == 3 ? "Hardware wallet"
-                            : k.source == 4 ? "Key file"
-                            : k.source == 2 ? "Someone else signs with it"
-                            : k.own-file ? "Seed in its own key file" : "Seed in the wallet file");
-                        note: k.busy ? (k.source == 3 ? "Continue on the signer and the device…" : "Continue on the signer…")
-                            : k.pasted && k.source == 2 ? (k.status != "" ? k.status : "signs elsewhere, by Copy PSBT")
-                            : k.status;
-                        note-color: k.busy || (k.pasted && k.source == 2 && k.status != "") ? Theme.warning : k.ok && !k.unread && k.source != 2 ? Theme.positive : Theme.muted;
-                        pill: k.busy || !k.ok ? "" : k.unread ? "Not checked" : "✓ Added";
-                        pill-color: k.unread ? Theme.warning : Theme.positive;
-                        next: !k.ok && !k.busy && k.source != 2;
-                        if !k.busy && k.source != 2 && (!k.ok || k.unread): Button {
-                            text: k.source == 3 ? (k.unread ? "Check now" : "Read key") : k.wallet != "" ? "Use" : k.source == 4 ? "Unlock" : k.source == 0 ? "Make" : "Import";
-                            primary: true;
-                            enabled: root.still;
-                            clicked => { root.ms-seed(i); }
-                        }
-                        Button {
-                            text: "Edit";
-                            accessible-label: "Edit key " + (i + 1);
-                            enabled: root.still && !k.busy;
-                            clicked => {
-                                root.ms-edit = i;
-                                root.ask(3);
-                            }
-                        }
-                    }
-                    for n[j] in max(root.ms-total - root.ms-rows.length, 0): KeyCard {
-                        icon: VaultIcons.key;
-                        title: "Key " + (root.ms-rows.length + j + 1);
-                        detail: j == 0 ? "Choose where this key comes from." : "Waiting for a key";
-                        next: j == 0 && !root.ms-busy;
-                        empty: true;
-                        Button {
-                            text: "+ Add key";
-                            accessible-label: "Add key " + (root.ms-rows.length + j + 1);
-                            primary: j == 0;
-                            enabled: root.still && !root.ms-busy;
-                            clicked => { root.ask(1); }
-                        }
-                    }
-                    if root.ms-untested != "": UntestedNote { device: root.ms-untested; }
-                    Text {
-                        accessible-live-region: polite;
-                        text: root.ms-status;
-                        color: root.ms-ready ? Theme.positive : Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    for w in root.ms-warnings: Text {
-                        accessible-live-region: polite;
-                        text: "⚠ " + w;
-                        color: Theme.warning;
-                        wrap: word-wrap;
-                    }
-                    Muted { text: "Keep a copy of the vault's descriptor: the last step shows it. Seed words alone cannot restore a multisig."; }
-                }
-                // ---- multisig: review
-                if root.page == 8: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: "Review your vault"; }
-                    Muted { text: Kinds.networks[root.network] + " · " + (root.ms-script == 0 ? "Native SegWit" : "Nested SegWit") + " · vault number " + root.account; }
-                    Text {
-                        text: "Any " + root.threshold + " of " + root.ms-total + " keys can spend";
-                        font-weight: 700;
-                    }
-                    for k[i] in root.ms-rows: KeyCard {
-                        icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
-                        title: k.wallet != "" ? "Wallet " + k.wallet
-                            : k.source == 3 ? root.ms-device-names[k.device]
-                            : k.source == 4 ? "Key file"
-                            : k.source == 2 ? (k.pasted ? "Held elsewhere" : "Cosigner's public key")
-                            : k.source == 1 ? "Imported seed" : "New seed";
-                        detail: "Key " + (i + 1) + " · fingerprint " + k.fp;
-                        pill: k.unread ? "Not checked" : "";
-                        pill-color: Theme.warning;
-                    }
-                    for w in root.ms-warnings: Text {
-                        text: "⚠ " + w;
-                        color: Theme.warning;
-                        wrap: word-wrap;
-                    }
-                    Muted { text: "Compare each key with its owner or device. Check that you can get enough independent signatures."; }
-                }
-                // ---- new seed
-                if root.page == 4 && root.source == 0: VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: "Your seed words"; }
-                    if !root.multisig: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Format"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Format";
-                            width: 320px;
-                            model: ["BIP39 (most wallets)", "Electrum seed (Electrum's own format)"];
-                            current-index <=> root.new-format;
-                        }
-                        Rectangle { }
-                    }
-                    if root.new-format == 1 && !root.multisig && !root.electrum-kind-ok: Note {
-                        tint: Theme.warning;
-                        title: "Not an Electrum kind";
-                        text: "Electrum seeds are Native SegWit or Legacy, each with the one account Electrum gives it: go back and pick one of those, without another account or path.";
-                    }
-                    if root.new-format == 1 && !root.multisig: Note {
-                        title: "Electrum seed";
-                        text: "12 or 13 words, made the way Electrum makes them, so Electrum restores this wallet from the words alone. Other wallets mostly take only BIP39: as BIP39 the same words give other keys, so write \"Electrum seed\" next to them.";
-                    }
-                    if root.new-format == 0 || root.multisig: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Length"; width: 120px; }
-                        ComboBox {
-                            accessible-label: "Length";
-                            width: 200px;
-                            model: ["12 words", "24 words"];
-                            current-index <=> root.new-words;
-                        }
-                        Muted {
-                            text: "Both are equally secure in practice; 12 are quicker to write down.";
-                            vertical-alignment: center;
-                        }
-                    }
-                    CheckBox {
-                        text: root.new-format == 1 && !root.multisig ? "Add an extension (Electrum's passphrase)" : "Add a passphrase (\"25th word\")";
-                        checked <=> root.passphrase;
-                    }
-                    if root.passphrase: Note {
-                        tint: Theme.warning;
-                        text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Gallium Signer.";
-                    }
-                    Note {
-                        title: "On Gallium Signer";
-                        text: "First you add randomness: move the mouse over its pad and type random keys. It is mixed with the computer's own, so the seed is never weaker than either. Then the signer shows the words one at a time: write them on paper (no photos). It asks for three of them back" + (root.passphrase ? ", then for the passphrase twice." : ".");
-                    }
-                    if !root.multisig: HorizontalLayout {
-                        alignment: start;
-                        spacing: Theme.s3;
-                        Button {
-                            text: root.seed-ok ? "Make another seed" : "Make the seed on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy && (root.new-format == 0 || root.electrum-kind-ok);
-                            clicked => { root.make-seed(); }
-                        }
+                        SectionTitle { text: "Where should the coins go?"; }
                         Text {
-                            text: root.seed-busy ? "Continue on the signer…" : root.seed-status;
-                            color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
-                            vertical-alignment: center;
                             wrap: word-wrap;
-                            horizontal-stretch: 1;
+                            text: root.source == 8
+                                ? "Every coin of the card's slot moves in one transaction to a new receive address of the wallet you choose. An unsealed slot's key is out of the card: anyone who had the card may have it, so its coins are swept right away."
+                                : "Every coin of the keys moves in one transaction to a new receive address of the wallet you choose. Use this for keys that others may have seen (a paper wallet, a key you were sent): once swept, the keys are worthless.";
                         }
-                    }
-
-                }
-
-                // ---- enter the seed on the signer
-                if root.page == 4 && root.source == 1: VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: root.from-key-file ? "Unlock the key file on Gallium Signer" : "Type the words on Gallium Signer"; }
-                    Text {
-                        wrap: word-wrap;
-                        text: root.from-key-file
-                            ? "Gallium Signer asks for the key file's password, checks that it holds the seed its name says, and keeps the seed only until the wallet is created."
-                            : "Never here, and never in a program connected to the internet. Against keyloggers, the signer asks for the words in a random order and mixes in decoy words that it shows you; its own keyboard makes no keystrokes at all, and can be shuffled. Each word completes from the word list, and the checksum catches a wrong word.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: Theme.s3;
-                        Button {
-                            text: root.from-key-file ? (root.seed-ok ? "Unlock again" : "Unlock on the signer") : root.seed-ok ? "Type them again" : "Start on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.check-seed(); }
-                        }
-                        Text {
-                            text: root.seed-busy ? "Continue on the signer…" : root.seed-status;
-                            color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
-                        }
-                    }
-                    Muted { text: "The signer keeps the seed until the wallet is created (or this window is closed) and gives Gallium only public keys, to look up which accounts have been used."; }
-                }
-
-                // ---- a SATSCARD on the reader
-                if root.page == 4 && root.source == 8: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "SATSCARD";
-                        howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card on it. Gallium Signer reads its slots without the code, checks that the card is a genuine Coinkite card and that the active slot's key matches its address, and Gallium looks up their coins.";
-                        status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.satscard-read ? "Read: its slots are below." : "Ready to read the card.";
-                        extra: "Unsealing reveals the slot's key and cannot be undone: the card no longer protects those coins, so they are swept at once. The code is the CVC on the back of the card, typed on the signer.";
-                    }
-                    if root.satscard-status != "": Text {
-                        accessible-live-region: polite;
-                        text: root.satscard-status;
-                        wrap: word-wrap;
-                    }
-                    if root.satscard-slots.length > 0: VerticalLayout {
-                        for s in root.satscard-slots: HorizontalLayout {
-                            height: 30px;
+                        HorizontalLayout {
                             spacing: Theme.s3;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                accessible-role: text;
-                                accessible-label: s.name + ", " + s.state + (s.address != "" ? ", " + s.address : "") + (s.amount != "" ? ", " + s.amount : "");
-                                HorizontalLayout {
-                                    spacing: Theme.s3;
-                                    Cell { width: 50px; text: s.name; }
-                                    Cell {
-                                        width: 90px;
-                                        text: s.state;
-                                        color: s.unsealed ? Theme.warning : Theme.text;
-                                    }
-                                    Cell {
-                                        horizontal-stretch: 1;
-                                        text: s.address;
-                                        font-family: Theme.mono;
-                                        dim: !s.whole;
-                                    }
-                                    Cell { width: 150px; text: s.amount; numeric: true; }
-                                }
+                            FieldLabel { text: "Sweep to"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Sweep to";
+                                width: 300px;
+                                model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
+                                current-index <=> root.destination;
+                                enabled: root.wallets.length > 0;
                             }
-                            VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: "Copy";
-                                    accessible-label: "Copy the address of " + s.name;
-                                    enabled: s.whole;
-                                    clicked => { root.satscard-copy(s.address); }
-                                }
-                            }
+                            Rectangle { }
                         }
+                        Muted { text: root.source == 8 ? "The card is read and unsealed by Gallium Signer, its code typed there, never here." : "The keys are pasted on Gallium Signer, never here. They look for coins on the destination wallet's network."; }
                     }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: Theme.s3;
-                        Button {
-                            text: root.satscard-read ? "Read it again" : "Read it on the signer";
-                            primary: !root.satscard-read;
-                            enabled: !root.seed-busy;
-                            clicked => { root.read-satscard(); }
-                        }
-                        if root.satscard-can-unseal: Button {
-                            text: "Unseal and sweep…";
-                            primary: true;
-                            enabled: !root.seed-busy && !root.seed-ok;
-                            clicked => { root.satscard-keys(true); }
-                        }
-                        if root.satscard-unsealed: Button {
-                            text: "Sweep unsealed slots";
-                            enabled: !root.seed-busy && !root.seed-ok;
-                            clicked => { root.satscard-keys(false); }
-                        }
-                    }
-                    if root.seed-ok || root.sweep-status != "": Text {
-                        text: root.sweep-status != "" ? root.sweep-status : root.seed-status;
-                        color: root.sweep-ready ? Theme.positive : Theme.muted;
-                        wrap: word-wrap;
-                    }
-                }
 
-                // ---- private keys / brain wallet phrase on the signer
-                if root.page == 4 && (root.source == 3 || (root.sweeping && root.source != 8)): VerticalLayout {
-                    spacing: Theme.s3;
-                    SectionTitle { text: root.source != 5 ? "Paste the keys on Gallium Signer" : "Type the phrase on Gallium Signer"; }
-                    Text {
-                        wrap: word-wrap;
-                        text: root.source != 5
-                            ? "One key at a time, in its password field (paste works; the key is never shown). An empty field ends the list. Each key is then looked up in every address type it can have."
-                            : "Exactly as it was used: spaces, capitals and punctuation count. The signer makes the key from it (SHA-256), compressed and uncompressed, and Gallium looks up their coins.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
+                    // ---- details: brain wallet
+                    if root.page == 2 && root.source == 5: VerticalLayout {
                         spacing: Theme.s3;
-                        Button {
-                            text: root.seed-ok ? (root.source != 5 ? "Enter other keys" : "Type it again") : "Start on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.enter-keys(); }
+                        Note {
+                            tint: Theme.negative;
+                            title: "Brain wallets get emptied by bots";
+                            text: "Attackers try billions of phrases (song lines, quotes, passwords) and take coins within seconds of their arrival. Even a phrase you made up is usually much weaker than it seems. Gallium will only sweep: move everything to one of your wallets right away, and never use the phrase again.";
+                        }
+                        CheckBox {
+                            text: "I understand; sweep the coins to another wallet";
+                            checked <=> root.brain-understood;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Sweep to"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Sweep to";
+                                width: 300px;
+                                model: root.wallets.length > 0 ? root.wallets : ["(open a wallet first)"];
+                                current-index <=> root.destination;
+                                enabled: root.wallets.length > 0;
+                            }
+                            Rectangle { }
+                        }
+                        Muted { text: "The phrase is typed on Gallium Signer. Both the old (SHA-256, uncompressed) and the compressed key are checked."; }
+                    }
+
+                    // ---- multisig: the spending rule
+                    if root.page == 7: VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: "How many keys should approve a payment?"; }
+                        Muted { text: "Choose how many keys the vault holds and how many must sign together. A key can be a seed on Gallium Signer, a hardware wallet, or someone else's public key."; }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Keys in this vault"; width: 150px; vertical-alignment: center; }
+                            SpinBox {
+                                accessible-label: "Keys in this vault";
+                                width: 90px;
+                                minimum: 2;
+                                maximum: 15;
+                                value <=> root.ms-total;
+                                enabled: root.ms-rows.length == 0 && root.still;
+                                edited(v) => {
+                                    root.ms-total = v;
+                                    root.ms-total-set();
+                                }
+                            }
+                            Rectangle { }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Signatures needed"; width: 150px; vertical-alignment: center; }
+                            SpinBox {
+                                accessible-label: "Signatures needed";
+                                width: 90px;
+                                minimum: 1;
+                                maximum: root.ms-total;
+                                value <=> root.threshold;
+                                enabled: root.still;
+                                edited(v) => { root.ms-threshold-set(); }
+                            }
+                            Text {
+                                text: "of " + root.ms-total;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { }
                         }
                         Text {
-                            text: root.seed-busy ? "Continue on the signer…" : root.seed-status;
-                            color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
-                            vertical-alignment: center;
+                            text: "Any " + root.threshold + " of the " + root.ms-total + " keys can spend. "
+                                + (root.threshold == root.ms-total ? "Losing access to one key stops spending."
+                                : "You can lose access to " + (root.ms-total - root.threshold) + (root.ms-total - root.threshold == 1 ? " key" : " keys") + " and still spend, if the others can sign and you have the vault's descriptor.");
+                            color: root.threshold == root.ms-total || root.threshold == 1 ? Theme.warning : Theme.text;
                             wrap: word-wrap;
-                            horizontal-stretch: 1;
                         }
-                    }
-                    if root.sweeping && root.sweep-status != "": Text {
-                        accessible-live-region: polite;
-                        text: root.sweep-status;
-                        color: root.sweep-ready ? Theme.positive : Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    if root.source == 3 && !root.seed-ok: Muted { text: "No keys at hand? Next makes an empty wallet; import keys into it later with Wallet → Import private keys…"; }
-                    Muted { text: "The signer keeps the keys until " + (root.source == 3 ? "the wallet is created" : "the sweep is sent") + " or this window is closed, and gives Gallium only public keys."; }
-                }
-
-                // ---- connect a hardware device
-                if root.page == 4 && root.source == 2 && root.device == 1: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "BitBox02";
-                        steps: [
-                            "Plug it in with its USB cable.",
-                            "Tap a side of it, as it asks, to turn its screen the right way up. It then says to go to the computer.",
-                            "Press Read via USB, then follow Gallium Signer.",
-                            "Enter your password on the BitBox02 when it asks.",
-                        ];
-                        status: root.seed-busy ? "Continue on the signer and the BitBox02." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the BitBox02's accounts.";
-                        ok: root.seed-ok && !root.seed-busy;
-                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. You type it on the BitBox02.";
-                        help-title: "First time and BitBox02 help";
-                        help: [
-                            { key: "First time", value: "Both screens show a pairing code: check that they match and confirm on the BitBox02." },
-                            { key: "New device", value: "A new BitBox02 sets up its own seed first, on its screen, with the BitBoxApp." },
-                            { key: "Safety", value: "Keys stay on the BitBox02, which shows every transaction and signs; Gallium reads only public keys. Receive → Show address compares an address on its screen." },
-                        ];
+                        if root.threshold == 1: Text {
+                            text: "Any one key can spend alone: a shared wallet, not a vault.";
+                            color: Theme.warning;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Network"; width: 150px; vertical-alignment: center; }
+                            ComboBox {
+                                accessible-label: "Network";
+                                width: 220px;
+                                model: Kinds.networks;
+                                current-index <=> root.network;
+                                enabled: root.ms-rows.length == 0 && root.still;
+                            }
+                            Muted {
+                                text: root.network == 0 ? "Real bitcoin." : "Test coins without value.";
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.ms-rows.length > 0: Muted { text: "Remove the added keys to change the network or the number of keys."; }
+                        CheckBox {
+                            text: "Advanced options" + (!root.advanced && (root.account != 0 || root.ms-script != 0) ? " (in use: " + root.ms-key-path + ")" : "");
+                            checked <=> root.advanced;
+                            enabled: root.still;
+                        }
+                        if root.advanced: VerticalLayout {
+                            spacing: Theme.s2;
+                            Muted { text: "Leave these as they are unless the vault must match an existing one. They decide which key each seed and device gives: new keys are taken at " + root.ms-key-path + " (Tangem's at m/87'/" + root.coin + "/" + root.account + "', imported keys at their own). Changing them after keys were added reads those keys again."; }
+                            HorizontalLayout {
+                                spacing: Theme.s3;
+                                FieldLabel { text: "Address type"; width: 150px; vertical-alignment: center; }
+                                ComboBox {
+                                    accessible-label: "Address type";
+                                    width: 260px;
+                                    model: ["Native SegWit (bc1q…)", "Nested SegWit (3…)"];
+                                    current-index <=> root.ms-script;
+                                    enabled: root.still;
+                                }
+                                Rectangle { }
+                            }
+                            Muted { text: "Native is cheaper. Nested only for senders that cannot pay to bc1 addresses."; }
+                            HorizontalLayout {
+                                spacing: Theme.s3;
+                                FieldLabel { text: "Vault number"; width: 150px; vertical-alignment: center; }
+                                SpinBox {
+                                    accessible-label: "Vault number";
+                                    width: 100px;
+                                    minimum: 0;
+                                    maximum: 999;
+                                    value <=> root.account;
+                                    enabled: root.still;
+                                }
+                                Rectangle { }
+                            }
+                            Muted { text: "Lets the same seed or device be a key of several separate vaults: give each vault its own number (0 for the first)."; }
+                        }
                         HorizontalLayout {
                             alignment: start;
                             Button {
-                                text: root.seed-ok ? "Read again via USB" : "Read via USB";
-                                primary: !root.seed-ok;
-                                enabled: !root.seed-busy;
-                                clicked => { root.scan-device(); }
+                                text: "Import an existing vault";
+                                enabled: root.still && !root.ms-busy;
+                                clicked => { root.ask(4); }
                             }
                         }
                     }
-                }
-                if root.page == 4 && root.source == 2 && root.device == 2: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Trezor";
-                        steps: [
-                            "Plug it in with its USB cable, and unlock it.",
-                            "Close Trezor Suite if it is open: it keeps hold of the Trezor.",
-                            root.bluetooth ? "Press Read, then follow Gallium Signer." : "Press Read via USB, then follow Gallium Signer.",
-                        ];
-                        status: root.seed-busy ? "Continue on the signer and the Trezor." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Trezor's accounts.";
-                        ok: root.seed-ok && !root.seed-busy;
-                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. You type it on the Trezor (Model One: on the signer).";
-                        help-title: root.bluetooth ? "PIN, Model One and Safe 7 help" : "PIN and Model One help";
-                        help: [
-                            { key: "PIN", value: "Model T and Safe 3, 5 and 7: typed on the Trezor." },
-                            { key: "Model One", value: "The Trezor shows scrambled digits. You click the same places on a blank grid on Gallium Signer, so this computer never learns the PIN." },
-                            { key: "Safe 7", value: "The first time, it shows a 6-digit code to type on the signer. It later asks on its screen whether this computer may connect." },
-                            { key: "Safety", value: "Keys stay on the Trezor, which shows every transaction and signs; Gallium reads only public keys. Receive → Show address compares an address on its screen." },
-                        ];
-                        if root.seed-ok && root.device-passphrase == 1: Note {
+                    // ---- multisig: a card for each key
+                    if root.page == 3: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Add the " + root.ms-total + " keys to your vault"; }
+                        Muted { text: "Any " + root.threshold + " of these " + root.ms-total + " keys can approve a payment. Add all " + root.ms-total + " to finish setup."; }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Rectangle {
+                                    height: 5px;
+                                    border-radius: 2px;
+                                    background: Theme.line;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * min(root.ms-added, root.ms-total) / max(root.ms-total, 1);
+                                        border-radius: 2px;
+                                        background: Theme.positive;
+                                    }
+                                }
+                            }
+                            Text { text: root.ms-added + " of " + root.ms-total + " added"; }
+                        }
+                        if root.ms-rows.length > 0 && root.ms-rows[0].pasted: Text {
+                            accessible-live-region: polite;
+                            text: "Which device holds each key? The import does not say. Edit each key you hold and choose it, or Gallium cannot sign with that key. You do not need to connect the devices for this.";
+                            wrap: word-wrap;
+                        }
+                        for k[i] in root.ms-rows: KeyCard {
+                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
+                            title: k.wallet != "" ? "Wallet " + k.wallet
+                                : k.pasted ? "[" + k.fp + "]"
+                                : k.source == 3 ? root.ms-device-names[k.device]
+                                : k.source == 4 ? "Key file"
+                                : k.source == 2 ? "Cosigner's public key"
+                                : k.source == 1 ? "Imported seed" : "New seed";
+                            detail: "Key " + (i + 1) + " · " + (k.pasted ? root.ms-places[k.place]
+                                : k.source == 3 ? "Hardware wallet"
+                                : k.source == 4 ? "Key file"
+                                : k.source == 2 ? "Someone else signs with it"
+                                : k.own-file ? "Seed in its own key file" : "Seed in the wallet file");
+                            note: k.busy ? (k.source == 3 ? "Continue on the signer and the device…" : "Continue on the signer…")
+                                : k.pasted && k.source == 2 ? (k.status != "" ? k.status : "signs elsewhere, by Copy PSBT")
+                                : k.status;
+                            note-color: k.busy || (k.pasted && k.source == 2 && k.status != "") ? Theme.warning : k.ok && !k.unread && k.source != 2 ? Theme.positive : Theme.muted;
+                            pill: k.busy || !k.ok ? "" : k.unread ? "Not checked" : "✓ Added";
+                            pill-color: k.unread ? Theme.warning : Theme.positive;
+                            next: !k.ok && !k.busy && k.source != 2;
+                            if !k.busy && k.source != 2 && (!k.ok || k.unread): Button {
+                                text: k.source == 3 ? (k.unread ? "Check now" : "Read key") : k.wallet != "" ? "Use" : k.source == 4 ? "Unlock" : k.source == 0 ? "Make" : "Import";
+                                primary: true;
+                                enabled: root.still;
+                                clicked => { root.ms-seed(i); }
+                            }
+                            Button {
+                                text: "Edit";
+                                accessible-label: "Edit key " + (i + 1);
+                                enabled: root.still && !k.busy;
+                                clicked => {
+                                    root.ms-edit = i;
+                                    root.ask(3);
+                                }
+                            }
+                        }
+                        for n[j] in max(root.ms-total - root.ms-rows.length, 0): KeyCard {
+                            icon: VaultIcons.key;
+                            title: "Key " + (root.ms-rows.length + j + 1);
+                            detail: j == 0 ? "Choose where this key comes from." : "Waiting for a key";
+                            next: j == 0 && !root.ms-busy;
+                            empty: true;
+                            Button {
+                                text: "+ Add key";
+                                accessible-label: "Add key " + (root.ms-rows.length + j + 1);
+                                primary: j == 0;
+                                enabled: root.still && !root.ms-busy;
+                                clicked => { root.ask(1); }
+                            }
+                        }
+                        if root.ms-untested != "": UntestedNote { device: root.ms-untested; }
+                        Text {
+                            accessible-live-region: polite;
+                            text: root.ms-status;
+                            color: root.ms-ready ? Theme.positive : Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        for w in root.ms-warnings: Text {
+                            accessible-live-region: polite;
+                            text: "⚠ " + w;
+                            color: Theme.warning;
+                            wrap: word-wrap;
+                        }
+                        Muted { text: "Keep a copy of the vault's descriptor: the last step shows it. Seed words alone cannot restore a multisig."; }
+                    }
+                    // ---- multisig: review
+                    if root.page == 8: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Review your vault"; }
+                        Muted { text: Kinds.networks[root.network] + " · " + (root.ms-script == 0 ? "Native SegWit" : "Nested SegWit") + " · vault number " + root.account; }
+                        Text {
+                            text: "Any " + root.threshold + " of " + root.ms-total + " keys can spend";
+                            font-weight: 700;
+                        }
+                        for k[i] in root.ms-rows: KeyCard {
+                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
+                            title: k.wallet != "" ? "Wallet " + k.wallet
+                                : k.source == 3 ? root.ms-device-names[k.device]
+                                : k.source == 4 ? "Key file"
+                                : k.source == 2 ? (k.pasted ? "Held elsewhere" : "Cosigner's public key")
+                                : k.source == 1 ? "Imported seed" : "New seed";
+                            detail: "Key " + (i + 1) + " · fingerprint " + k.fp;
+                            pill: k.unread ? "Not checked" : "";
+                            pill-color: Theme.warning;
+                        }
+                        for w in root.ms-warnings: Text {
+                            text: "⚠ " + w;
+                            color: Theme.warning;
+                            wrap: word-wrap;
+                        }
+                        Muted { text: "Compare each key with its owner or device. Check that you can get enough independent signatures."; }
+                    }
+                    // ---- new seed
+                    if root.page == 4 && root.source == 0: VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: "Make your seed words"; }
+                        if root.new-format == 0: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Length"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Length";
+                                width: 200px;
+                                model: ["12 words", "24 words"];
+                                current-index <=> root.new-words;
+                            }
+                            Muted {
+                                text: "Both are equally secure in practice; 12 are quicker to write down.";
+                                vertical-alignment: center;
+                            }
+                        }
+                        CheckBox {
+                            text: root.new-format == 1 ? "Add an extension (Electrum's passphrase)" : "Add a passphrase (\"25th word\")";
+                            checked <=> root.passphrase;
+                        }
+                        if root.passphrase: Note {
+                            tint: Theme.warning;
+                            text: "The passphrase makes a different wallet from the same words. Forget it and the coins are gone: store it apart from the words. It is typed on Gallium Signer.";
+                        }
+                        KeyCard {
+                            icon: VaultIcons.plus;
+                            title: "New seed";
+                            detail: (root.new-format == 1 ? "Electrum seed" : root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? (root.new-format == 1 ? " and an extension" : " and a passphrase") : "") + " · made on Gallium Signer";
+                            note: root.seed-busy ? "Continue on the signer…" : root.seed-status;
+                            note-color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
+                            pill: root.seed-ok && !root.seed-busy ? "✓ Made" : "";
+                            next: !root.seed-ok;
+                            Button {
+                                text: root.seed-ok ? "Make another seed" : "Make the seed on the signer";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy && (root.new-format == 0 || root.electrum-kind-ok);
+                                clicked => { root.make-seed(); }
+                            }
+                        }
+                        Text {
+                            text: "On Gallium Signer";
+                            font-weight: 700;
+                        }
+                        Steps {
+                            steps: [
+                                "Add randomness: move the mouse over its pad and type random keys.",
+                                "Write the words it shows on paper, one at a time. No photos.",
+                                root.passphrase ? "Type three of them back, then the passphrase twice." : "Type three of them back.",
+                            ];
+                        }
+                        Muted { text: "Your randomness is mixed with the computer's own, so the seed is never weaker than either."; }
+                        CheckBox {
+                            text: "Advanced: seed format" + (!root.format-open && root.new-format == 1 ? " (in use: Electrum seed)" : "");
+                            checked <=> root.format-open;
+                        }
+                        if root.format-open: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Format"; width: 120px; }
+                            ComboBox {
+                                accessible-label: "Format";
+                                width: 320px;
+                                model: ["BIP39 (most wallets)", "Electrum seed (Electrum's own format)"];
+                                current-index <=> root.new-format;
+                            }
+                            Rectangle { }
+                        }
+                        if root.new-format == 1 && !root.electrum-kind-ok: Note {
+                            tint: Theme.warning;
+                            title: "Not an Electrum kind";
+                            text: "Electrum seeds are Native SegWit or Legacy, each with the one account Electrum gives it: go back and pick one of those, without another account or path.";
+                        }
+                        if root.new-format == 1: Note {
+                            title: "Electrum seed";
+                            text: "12 or 13 words, made the way Electrum makes them, so Electrum restores this wallet from the words alone. Other wallets mostly take only BIP39: as BIP39 the same words give other keys, so write \"Electrum seed\" next to them.";
+                        }
+                    }
+
+                    // ---- enter the seed on the signer
+                    if root.page == 4 && root.source == 1: VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: root.from-key-file ? "Unlock the key file on Gallium Signer" : "Type the words on Gallium Signer"; }
+                        Text {
+                            wrap: word-wrap;
+                            text: root.from-key-file
+                                ? "Gallium Signer asks for the key file's password, checks that it holds the seed its name says, and keeps the seed only until the wallet is created."
+                                : "Never here, and never in a program connected to the internet.";
+                        }
+                        KeyCard {
+                            icon: root.from-key-file ? VaultIcons.file : VaultIcons.key;
+                            title: root.from-key-file ? "Key file" : "Your seed";
+                            detail: root.from-key-file ? "Unlocked with its own password" : "Typed on Gallium Signer";
+                            note: root.seed-busy ? "Continue on the signer…" : root.seed-status;
+                            note-color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
+                            pill: root.seed-ok && !root.seed-busy ? (root.from-key-file ? "✓ Unlocked" : "✓ Entered") : "";
+                            next: !root.seed-ok;
+                            Button {
+                                text: root.from-key-file ? (root.seed-ok ? "Unlock again" : "Unlock on the signer") : root.seed-ok ? "Type them again" : "Start on the signer";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy;
+                                clicked => { root.check-seed(); }
+                            }
+                        }
+                        Muted { text: "The signer keeps the seed until the wallet is created (or this window is closed) and gives Gallium only public keys, to look up which accounts have been used."; }
+                        if !root.from-key-file: Help {
+                            title: "How the words are protected while you type";
+                            facts: [
+                                { key: "Order", value: "The signer asks for the words in a random order and mixes in decoy words that it shows you, against keyloggers." },
+                                { key: "Keyboard", value: "Its own keyboard makes no keystrokes at all, and can be shuffled." },
+                                { key: "Mistakes", value: "Each word completes from the word list, and the checksum catches a wrong word." },
+                            ];
+                        }
+                    }
+
+                    // ---- a SATSCARD on the reader
+                    if root.page == 4 && root.source == 8: VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: "Read your SATSCARD"; }
+                        Steps {
+                            steps: [
+                                "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card on it.",
+                                "Press Read it on the signer. This needs no code.",
+                                "Choose what to sweep. To unseal a slot, type the CVC on the back of the card on Gallium Signer.",
+                            ];
+                        }
+                        KeyCard {
+                            icon: VaultIcons.device;
+                            title: "SATSCARD";
+                            detail: "Card on an NFC reader";
+                            note: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.satscard-read ? "Its slots are below." : "Not read yet.";
+                            note-color: root.seed-busy ? Theme.warning : Theme.muted;
+                            pill: root.satscard-read && !root.seed-busy ? "✓ Read" : "";
+                            next: !root.satscard-read;
+                            Button {
+                                text: root.satscard-read ? "Read it again" : "Read it on the signer";
+                                primary: !root.satscard-read;
+                                enabled: !root.seed-busy;
+                                clicked => { root.read-satscard(); }
+                            }
+                        }
+                        Muted { text: "Unsealing reveals the slot's key and cannot be undone: the card no longer protects those coins, so they are swept at once."; }
+                        Help {
+                            title: "What is checked";
+                            facts: [
+                                { key: "Card", value: "Gallium Signer checks that it is a genuine Coinkite card and that the active slot's key matches its address." },
+                                { key: "Coins", value: "Gallium looks up the coins of its slots." },
+                            ];
+                        }
+                        if root.satscard-status != "": Text {
+                            accessible-live-region: polite;
+                            text: root.satscard-status;
+                            wrap: word-wrap;
+                        }
+                        if root.satscard-slots.length > 0: VerticalLayout {
+                            for s in root.satscard-slots: HorizontalLayout {
+                                height: 30px;
+                                spacing: Theme.s3;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    accessible-role: text;
+                                    accessible-label: s.name + ", " + s.state + (s.address != "" ? ", " + s.address : "") + (s.amount != "" ? ", " + s.amount : "");
+                                    HorizontalLayout {
+                                        spacing: Theme.s3;
+                                        Cell { width: 50px; text: s.name; }
+                                        Cell {
+                                            width: 90px;
+                                            text: s.state;
+                                            color: s.unsealed ? Theme.warning : Theme.text;
+                                        }
+                                        Cell {
+                                            horizontal-stretch: 1;
+                                            text: s.address;
+                                            font-family: Theme.mono;
+                                            dim: !s.whole;
+                                        }
+                                        Cell { width: 150px; text: s.amount; numeric: true; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: "Copy";
+                                        accessible-label: "Copy the address of " + s.name;
+                                        enabled: s.whole;
+                                        clicked => { root.satscard-copy(s.address); }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s3;
+                            if root.satscard-can-unseal: Button {
+                                text: "Unseal and sweep…";
+                                primary: true;
+                                enabled: !root.seed-busy && !root.seed-ok;
+                                clicked => { root.satscard-keys(true); }
+                            }
+                            if root.satscard-unsealed: Button {
+                                text: "Sweep unsealed slots";
+                                enabled: !root.seed-busy && !root.seed-ok;
+                                clicked => { root.satscard-keys(false); }
+                            }
+                        }
+                        if root.seed-ok || root.sweep-status != "": Text {
+                            text: root.sweep-status != "" ? root.sweep-status : root.seed-status;
+                            color: root.sweep-ready ? Theme.positive : Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // ---- private keys / brain wallet phrase on the signer
+                    if root.page == 4 && (root.source == 3 || (root.sweeping && root.source != 8)): VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: root.source != 5 ? "Paste the keys on Gallium Signer" : "Type the phrase on Gallium Signer"; }
+                        Text {
+                            wrap: word-wrap;
+                            text: root.source != 5
+                                ? "One key at a time, in its password field (paste works; the key is never shown). An empty field ends the list. Each key is then looked up in every address type it can have."
+                                : "Exactly as it was used: spaces, capitals and punctuation count. The signer makes the key from it (SHA-256), compressed and uncompressed, and Gallium looks up their coins.";
+                        }
+                        KeyCard {
+                            icon: VaultIcons.key;
+                            title: root.source != 5 ? "Private keys" : "The phrase";
+                            detail: root.source != 5 ? "Pasted on Gallium Signer" : "Typed on Gallium Signer";
+                            note: root.seed-busy ? "Continue on the signer…" : root.seed-status;
+                            note-color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : Theme.negative;
+                            pill: root.seed-ok && !root.seed-busy ? "✓ Entered" : "";
+                            next: !root.seed-ok;
+                            Button {
+                                text: root.seed-ok ? (root.source != 5 ? "Enter other keys" : "Type it again") : "Start on the signer";
+                                primary: !root.seed-ok;
+                                enabled: !root.seed-busy;
+                                clicked => { root.enter-keys(); }
+                            }
+                        }
+                        if root.sweeping && root.sweep-status != "": Text {
+                            accessible-live-region: polite;
+                            text: root.sweep-status;
+                            color: root.sweep-ready ? Theme.positive : Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        if root.source == 3 && !root.seed-ok: Muted { text: "No keys at hand? Next makes an empty wallet; import keys into it later with Wallet → Import private keys…"; }
+                        Muted { text: "The signer keeps the keys until " + (root.source == 3 ? "the wallet is created" : "the sweep is sent") + " or this window is closed, and gives Gallium only public keys."; }
+                    }
+
+                    // ---- connect a hardware device
+                    if root.page == 4 && root.source == 2: VerticalLayout {
+                        spacing: Theme.s3;
+                        SectionTitle { text: "Connect your " + Devices.names[root.device]; }
+                        Steps {
+                            steps: Connect.steps(root.device, Connect.by-camera(root.device) ? "Open camera on the signer" : Connect.by-reader(root.device) ? "Read it on the signer" : root.device == 2 && root.bluetooth ? "Read" : "Read via USB", root.network != 0, false);
+                        }
+                        KeyCard {
+                            icon: VaultIcons.device;
+                            title: Devices.names[root.device];
+                            detail: Connect.link(root.device);
+                            note: root.seed-busy ? Connect.busy(root.device, Devices.names[root.device]) : root.seed-status != "" ? root.seed-status : "Its accounts are not read yet.";
+                            note-color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : root.seed-status != "" ? Theme.negative : Theme.muted;
+                            pill: root.seed-busy ? "Reading…" : root.seed-ok ? "✓ Read" : root.seed-status != "" ? "Not read" : "";
+                            pill-color: root.seed-ok && !root.seed-busy ? Theme.positive : Theme.warning;
+                            next: !root.seed-ok;
+                        }
+                        if root.device == 2 && root.seed-ok && root.device-passphrase == 1: Note {
                             title: "This is the Trezor's standard wallet";
                             text: "Its passphrase is turned off. For a hidden wallet, turn Passphrase on in Trezor Suite, close Suite and read the Trezor again below: it then asks for the passphrase.";
                         }
-                        if root.seed-ok && root.device-passphrase == 2: Note {
+                        if root.device == 2 && root.seed-ok && root.device-passphrase == 2: Note {
                             title: "This is the wallet of the passphrase you entered";
                             text: "Without one it is the standard wallet. For another wallet, read the Trezor again below and enter another passphrase. Every passphrase opens a wallet, a mistyped one too: compare the fingerprint above with the one you know, and keep a new passphrase safe, as its coins are lost without it.";
                         }
@@ -1694,497 +1587,351 @@ export component WalletWizard inherits Dialog {
                             alignment: start;
                             spacing: Theme.s2;
                             Button {
-                                text: root.seed-ok ? "Read again via USB" : "Read via USB";
+                                text: Connect.by-camera(root.device) ? (root.seed-ok ? "Read it again" : "Open camera on the signer")
+                                    : Connect.by-reader(root.device) ? (root.seed-ok ? "Read it again" : "Read it on the signer")
+                                    : root.seed-ok ? "Read again via USB" : "Read via USB";
                                 primary: !root.seed-ok;
                                 enabled: !root.seed-busy;
-                                clicked => { root.scan-trezor(false); }
+                                clicked => {
+                                    if root.device == 2 {
+                                        root.scan-trezor(false);
+                                    } else {
+                                        root.scan-device();
+                                    }
+                                }
                             }
-                            if root.bluetooth: Button {
+                            if root.device == 2 && root.bluetooth: Button {
                                 text: root.seed-ok ? "Read again via Bluetooth" : "Read via Bluetooth (Safe 7)";
                                 enabled: !root.seed-busy;
                                 clicked => { root.scan-trezor(true); }
                             }
-                        }
-                    }
-                }
-                if root.page == 4 && root.source == 2 && root.device == 5: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Ledger";
-                        howto: "Connect it with its USB cable (close Ledger Live, which would hold it), enter its PIN on the device and open the " + (root.network == 0 ? "Bitcoin" : "Bitcoin Test") + " app. Gallium Signer tells you if the app is not open yet.";
-                        status: root.seed-busy ? "Continue on the signer and the Ledger." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Ledger's accounts.";
-                        extra: "The signer reads only public keys; the Ledger keeps the keys, shows every transaction and signs (one confirmation per account a transaction spends from). Receive → Show address compares an address on its screen. In demo mode started with --ledger-emulator, the Speculos emulator stands in for the device and the wallet is a demo wallet.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                    }
-                }
-                if root.page == 4 && root.source == 2 && root.device == 3: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Foundation Passport";
-                        steps: [
-                            "Turn Passport on and unlock it with its PIN.",
-                            "On Passport choose Manage Account → Connect Wallet → Envoy (or Sparrow → Single-sig → QR Code). It shows an animated QR code.",
-                            "Press Open camera on the signer, and hold Passport's screen in front of the camera.",
-                        ];
-                        status: root.seed-busy ? "Continue on the signer: hold Passport's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Passport's export.";
-                        ok: root.seed-ok && !root.seed-busy;
-                        passphrase: "Using a passphrase (hidden wallet)? It opens a different wallet. Enter it on Passport before step 2.";
-                        help-title: "Camera help";
-                        help: [
-                            { key: "Which one", value: "≡ → Settings… on the signer picks the camera" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too." : ".") },
-                            { key: "Permission", value: "The first time, your computer asks to allow camera access." },
-                            { key: "Safety", value: "Passport keeps the keys and signs; the signer reads only public keys." },
-                        ];
-                        HorizontalLayout {
-                            alignment: start;
-                            Button {
-                                text: root.seed-ok ? "Read it again" : "Open camera on the signer";
-                                primary: !root.seed-ok;
+                            if root.device == 9: Button {
+                                text: "Read its file from a memory card";
                                 enabled: !root.seed-busy;
-                                clicked => { root.scan-device(); }
+                                clicked => { root.scan-file(); }
                             }
                         }
-                    }
-                }
-                if root.page == 4 && root.source == 2 && root.device == 6: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "TAPSIGNER";
-                        howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card on it, then type its code (the CVC on its back, or the one you set) on Gallium Signer. A SATSCHIP works the same way. A new card is set up first in another app (it makes its key and backup there).";
-                        status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the TAPSIGNER's accounts.";
-                        extra: "The signer checks that the card is a genuine Coinkite card and reads only public keys (native and nested segwit; it cannot do taproot). The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
+                        if Connect.passphrase(root.device) != "": Muted { text: Connect.passphrase(root.device); }
+                        Help {
+                            title: Connect.help-title(root.device, root.bluetooth);
+                            facts: Connect.help(root.device);
                         }
                     }
-                }
 
-                if root.page == 4 && root.source == 2 && root.device == 4: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Tangem";
-                        howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card or ring on it, then type its access code (the one set in Tangem's app) on Gallium Signer. Any card of a backup set will do. A new card is set up first in Tangem's app (it makes its wallet there).";
-                        status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Tangem card's accounts.";
-                        extra: "The access code goes to the card only in an encrypted session. The signer reads only public keys of the card's Bitcoin wallet (native and nested segwit; not taproot), derived on the card. The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
-                    }
-                    SectionTitle { text: "Accounts"; }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                    }
-                }
-
-                if root.page == 4 && root.source == 2 && root.device == 7: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Keycard Shell";
-                        howto: "Put your Keycard in, unlock it with its PIN, then: Connect software wallet → Bitcoin (on a test network: Others → Bitcoin Testnet). Keycard Shell then shows an animated QR code.";
-                        status: root.seed-busy ? "Continue on the signer: hold Keycard Shell's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read Keycard Shell's export.";
-                        extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too). The first time, your computer asks to allow camera access." : ").") + " The signer keeps the accounts (public keys only); the Keycard keeps the keys. Do not use the Taproot account with a Keycard older than version 4: it cannot spend from it.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Open camera on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                    }
-                }
-
-                if root.page == 4 && root.source == 2 && root.device == 8: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Keycard";
-                        howto: "Plug in an NFC reader (e.g. ACS ACR1252U) and lay the card on it, then type its PIN on Gallium Signer. A new card is set up first, on a Keycard Shell or in another wallet (it gets its PIN and its key there).";
-                        status: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Keycard's accounts.";
-                        extra: "The signer checks that the card is a genuine Keycard; the PIN goes to it only encrypted. Too many wrong PINs block the card. A second PIN, if you set one, opens another wallet. The card has no screen: it signs what it is given, so Gallium Signer's review of each transaction is the only check, and addresses are compared on the signer.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                    }
-                }
-
-                if root.page == 4 && root.source == 2 && root.device == 9: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Coldcard";
-                        howto: "Turn its USB on, once: Settings → Hardware On/Off → USB Port (it is off on a new one). Then connect it with its USB cable and enter its PIN." + (root.network == 0 ? "" : " For a test network it has to be set to Testnet: Advanced/Tools → Danger Zone → Testnet Mode.") + "\n\nWithout USB: on the Coldcard, Advanced/Tools → Export Wallet → Generic JSON saves a file on its memory card. Plug the card in here and read that file.";
-                        status: root.seed-busy ? "Continue on the signer and the Coldcard." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Coldcard's accounts.";
-                        extra: "Only public keys are read; the Coldcard keeps the keys, shows every transaction and signs. For a wallet with a passphrase, enter that on the Coldcard first, every time. Made for the Mk4, the Mk5 and the Q.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
+                    // ---- accounts found
+                    if root.page == 5: VerticalLayout {
                         spacing: Theme.s2;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Read it on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                        Button {
-                            text: "Read its file from a memory card";
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-file(); }
-                        }
-                    }
-                }
-
-                if root.page == 4 && root.source == 2 && root.device == 10: VerticalLayout {
-                    spacing: Theme.s3;
-                    DevicePanel {
-                        device: "Coldcard Q";
-                        howto: "Enter its PIN, then: Advanced/Tools → Export Wallet → Generic JSON, and press its QR key. It then shows its accounts as QR codes." + (root.network == 0 ? "" : " For a test network it has to be set to Testnet: Advanced/Tools → Danger Zone → Testnet Mode.");
-                        status: root.seed-busy ? "Continue on the signer: hold the Coldcard Q's screen in front of the camera." : root.seed-ok ? root.seed-status : root.seed-status != "" ? root.seed-status : "Ready to read the Coldcard Q's export.";
-                        extra: "Gallium Signer opens the camera (≡ → Settings… on the signer picks which one" + (Platform.os == OperatingSystemType.macos ? "; an iPhone near this Mac works too). The first time, your computer asks to allow camera access." : ").") + " The signer keeps the accounts (public keys only); the Coldcard keeps the keys. For a wallet with a passphrase, enter that on the Coldcard first, every time.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.seed-ok ? "Read it again" : "Open camera on the signer";
-                            primary: !root.seed-ok;
-                            enabled: !root.seed-busy;
-                            clicked => { root.scan-device(); }
-                        }
-                    }
-                }
-
-                // ---- accounts found
-                if root.page == 5: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: root.source == 3 ? "Addresses" : "Accounts"; }
-                    if root.electrum-seed: Muted { text: "An Electrum seed's wallet has the one account Electrum gives it; it was looked up on the server."; }
-                    if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
-                    Text {
-                        accessible-live-region: polite;
-                        text: root.scan-status;
-                        color: root.scanning ? Theme.warning : Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    if root.more-accounts: HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: root.source == 2 ? "Read 5 more accounts of each type" : "Look for 5 more accounts of each type";
-                            enabled: !root.scanning;
-                            clicked => { root.read-more-accounts(); }
-                        }
-                    }
-                    for a[i] in root.found: HorizontalLayout {
-                        spacing: Theme.s2;
-                        CheckBox {
-                            checked: a.checked;
-                            toggled => { root.toggle-account(i); }
-                        }
-                        OptionCard {
-                            option: { mark: a.mark, title: a.title, detail: a.detail, badge: a.badge, enabled: true };
-                            selected: a.checked;
-                            picked => { root.toggle-account(i); }
-                        }
-                    }
-                    if root.source != 3 && root.source != 2 && !root.electrum-seed: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Other path"; width: 120px; }
-                        LineEdit {
-                            accessible-label: "Other path";
-                            placeholder-text: "e.g. m/84'/" + root.coin + "/7' (optional)";
-                            text <=> root.custom-path;
-                            font-family: Theme.mono;
-                        }
-                        ComboBox {
-                            accessible-label: "Address type of the other path";
-                            width: 280px;
-                            model: ["Choose the address type", "Native SegWit", "Taproot", "Nested SegWit", "Legacy"];
-                            current-index <=> root.other-type;
-                            enabled: root.custom-path != "";
-                        }
-                    }
-                    if root.source != 3 && root.source != 2 && !root.electrum-seed && root.path-note != "": Text {
-                        accessible-live-region: polite;
-                        text: "⚠ " + root.path-note;
-                        color: root.path-ok ? Theme.warning : Theme.negative;
-                        wrap: word-wrap;
-                    }
-                    if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Each type's next account is looked up while the one before has history. Another path is added as typed, not looked up first. Its first number names the address type (44' legacy, 49' nested, 84' native segwit, 86' taproot); for any other, choose the type the old wallet used."; }
-                }
-
-                // ---- finish
-                if root.page == 6 && !root.sweeping: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: root.multisig ? "Name it and keep what restores it" : "Name and check"; }
-                    HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Wallet name"; width: 150px; }
-                        LineEdit { accessible-label: "Wallet name"; text <=> root.name; }
-                    }
-                    Rectangle { height: Theme.s2; }
-                    SummaryRow {
-                        key: "From";
-                        value: root.source == 2 ? Devices.names[root.device] : Starts.source-names[root.source];
-                    }
-                    SummaryRow {
-                        key: "Network";
-                        value: Kinds.networks[root.network];
-                    }
-                    if root.source == 0 && !root.multisig: SummaryRow {
-                        key: "Type";
-                        value: root.new-format == 1 ? Kinds.names[root.kind] + " · Electrum " + (root.kind == 3 ? "m/" : "m/0'") : Kinds.names[root.kind] + (root.multisig ? " · " + root.threshold + " of " + root.keys : "") + " · " + root.path;
-                    }
-                    if root.source == 0 && !root.multisig: SummaryRow {
-                        key: "Seed";
-                        value: (root.new-format == 1 ? "Electrum seed" : root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? (root.new-format == 1 ? " + extension" : " + passphrase") : "") + (root.seed-ok ? " · " + root.seed-status : "");
-                    }
-                    if root.source == 1 && !root.multisig: SummaryRow {
-                        key: "Seed";
-                        value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : root.seed-format == 3 ? ["12 words", "13 words", "24 words", "25 words", "32 hex digits", "64 hex digits"][root.electrum-words] + ", Electrum" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase && !root.electrum-hex ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
-                    }
-                    if (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel { text: "Keep the seed in"; width: 150px; vertical-alignment: center; }
-                        ComboBox {
-                            accessible-label: "Keep the seed in";
-                            width: 320px;
-                            model: ["the wallet file", "a key file of its own (own password)"];
-                            current-index <=> root.seed-place;
-                        }
-                        Rectangle { }
-                    }
-                    if root.seed-place == 1 && (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: Muted {
-                        text: "The key file goes in Gallium Signer's keys folder; you can move it to a folder named “Gallium Keys” on a USB stick. Back it up apart from the wallet file: the wallet signs only with it (or the seed words).";
-                    }
-                    if root.multisig: SummaryRow {
-                        key: "Multisig";
-                        value: root.threshold + " of " + root.keys + " · " + (root.ms-script == 0 ? "P2WSH" : "P2SH-P2WSH") + " · " + root.ms-status;
-                    }
-                    if root.multisig && root.ms-watch-only: Note {
-                        tint: Theme.warning;
-                        title: "This vault can only watch";
-                        text: "No key is set to a device or a seed here: it shows the balance and receives, but to spend, every signature must come from elsewhere (Copy PSBT). To sign here, go back and choose which device holds each key.";
-                    }
-                    if root.page == 6 && ((root.source == 1 && !root.multisig) || root.source == 3 || (root.source == 2 && !root.multisig)): SummaryRow {
-                        key: root.source == 3 ? "Addresses" : "Accounts";
-                        value: root.source == 3 && !root.seed-ok ? "none yet: an empty wallet" : root.accounts-summary;
-                    }
-                    if root.multisig: HorizontalLayout {
-                        spacing: Theme.s3;
-                        FieldLabel {
-                            text: "Descriptor";
-                            width: 150px;
-                            vertical-alignment: top;
-                        }
-                        TextEdit {
-                            accessible-label: "Descriptor";
-                            height: 90px;
-                            text: root.ms-descriptor;
-                            read-only: true;
-                            wrap: char-wrap;
-                            font-family: Theme.mono;
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            Button {
-                                text: "Copy";
-                                clicked => { root.copy-descriptor(); }
-                            }
-                        }
-                    }
-                    if root.source == 4: SummaryRow {
-                        key: "Watching";
-                        value: root.items;
-                        mono: true;
-                    }
-                    SummaryRow {
-                        key: "Wallet file";
-                        value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) || (!root.multisig && (root.from-key-file || ((root.source == 0 || root.source == 1) && root.seed-place == 1))) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
-                    }
-                    if root.restore != "": Note {
-                        title: "To restore this wallet you need";
-                        text: root.restore;
-                    }
-                    Rectangle { height: Theme.s2; }
-                    Note {
-                        title: root.importing ? "When you click Import" : "When you click Create";
-                        text: root.multisig
-                            ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then. A Passport is shown the setup as QR codes to import (Import from QR), then the first address to verify."
-                            : root.source == 0 && root.seed-place == 1
-                            ? "Gallium Signer shows the account's first address, then asks for a password for the key file and one for the wallet file. It forgets its copy of the seed afterwards: the key file and your paper are the only copies."
-                            : root.source == 0
-                            ? "Gallium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
-                            : root.source == 1 && root.from-key-file
-                                ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file. The wallet signs with the key file, asking for its password when it is needed."
-                            : root.source == 1
-                                ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for " + (root.seed-place == 1 ? "a password for the key file and one" : "a password") + " for the wallet file. The wallet then syncs its history."
-                                : root.source == 2
-                                    ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file."
-                                    : root.source == 3 && !root.seed-ok
-                                        ? "Gallium Signer asks for the file's password. Import keys into the wallet later with Wallet → Import private keys…"
-                                    : root.source == 3
-                                        ? "Gallium Signer shows each key's addresses, then asks for the file's password."
-                                        : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
-                    }
-                }
-                if root.page == 6 && root.sweeping: VerticalLayout {
-                    spacing: Theme.s2;
-                    SectionTitle { text: "Sweep"; }
-                    SummaryRow {
-                        key: "From";
-                        value: root.sweep-status;
-                    }
-                    SummaryRow {
-                        key: "To";
-                        value: root.wallets.length > 0 ? root.wallets[root.destination] + " (a new receive address)" : "";
-                    }
-                    SummaryRow {
-                        key: "Network";
-                        value: Kinds.networks[root.network];
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.s2;
-                        FieldLabel {
-                            text: "Fee rate";
-                            width: 150px;
-                            vertical-alignment: center;
-                        }
-                        Slider {
-                            accessible-label: "Fee rate";
-                            width: 240px;
-                            minimum: 1;
-                            maximum: root.sweep-max-rate;
-                            value <=> root.sweep-rate;
-                            enabled: !root.busy;
-                            changed => { root.sweep-rate-changed(); }
-                        }
+                        SectionTitle { text: root.source == 3 ? "Addresses" : "Accounts"; }
+                        if root.electrum-seed: Muted { text: "An Electrum seed's wallet has the one account Electrum gives it; it was looked up on the server."; }
+                        if !root.electrum-seed: Muted { text: root.source == 3 ? "Each key was looked up as every address type it can have (an uncompressed key: only legacy); those with history are ticked, else Native SegWit." : "" + (root.source == 2 ? "The accounts the device exported were looked up on the server; those with history are ticked." : "Every standard type was looked up on the server; those with history are ticked.") + " One wallet holds all ticked accounts: one balance, coins from any of them. A seed without history gets Native SegWit."; }
                         Text {
-                            width: 100px;
-                            text: round(root.sweep-rate * 10) / 10 + " sat/vB";
-                            font-family: Theme.mono;
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: "Slow";
-                            enabled: !root.busy;
-                            clicked => { root.sweep-preset(0); }
-                        }
-                        Button {
-                            text: "Normal";
-                            enabled: !root.busy;
-                            clicked => { root.sweep-preset(1); }
-                        }
-                        Button {
-                            text: "Fast";
-                            enabled: !root.busy;
-                            clicked => { root.sweep-preset(2); }
-                        }
-                        Rectangle { }
-                    }
-                    SummaryRow {
-                        key: "Fee";
-                        value: root.sweep-fee;
-                    }
-                    SummaryRow {
-                        key: "Arrives";
-                        value: root.sweep-arrives;
-                    }
-                    for w in root.sweep-warnings: Text {
-                        accessible-live-region: polite;
-                        text: "⚠ " + w;
-                        color: Theme.warning;
-                        wrap: word-wrap;
-                    }
-                    Rectangle { height: Theme.s2; }
-                    Note {
-                        title: "When you click Sweep";
-                        text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. " + (root.source == 5 ? "The phrase is" : "The keys are") + " not saved anywhere.";
-                    }
-                    if root.sweep-failed != "": VerticalLayout {
-                        spacing: Theme.s2;
-                        Text {
-                            text: root.sweep-failed;
-                            color: Theme.negative;
+                            accessible-live-region: polite;
+                            text: root.scan-status;
+                            color: root.scanning ? Theme.warning : Theme.muted;
                             wrap: word-wrap;
                         }
-                        HorizontalLayout {
+                        if root.more-accounts: HorizontalLayout {
                             alignment: start;
+                            Button {
+                                text: root.source == 2 ? "Read 5 more accounts of each type" : "Look for 5 more accounts of each type";
+                                enabled: !root.scanning;
+                                clicked => { root.read-more-accounts(); }
+                            }
+                        }
+                        for a[i] in root.found: HorizontalLayout {
                             spacing: Theme.s2;
-                            Button {
-                                text: "Try again";
-                                primary: true;
-                                enabled: !root.busy;
-                                clicked => { root.sweep-send(false); }
+                            CheckBox {
+                                checked: a.checked;
+                                toggled => { root.toggle-account(i); }
                             }
-                            if root.other-server != "": Button {
-                                text: "Try " + root.other-server;
+                            OptionCard {
+                                option: { mark: a.mark, title: a.title, detail: a.detail, badge: a.badge, enabled: true };
+                                selected: a.checked;
+                                picked => { root.toggle-account(i); }
+                            }
+                        }
+                        if root.source != 3 && root.source != 2 && !root.electrum-seed: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Other path"; width: 120px; }
+                            LineEdit {
+                                accessible-label: "Other path";
+                                placeholder-text: "e.g. m/84'/" + root.coin + "/7' (optional)";
+                                text <=> root.custom-path;
+                                font-family: Theme.mono;
+                            }
+                            ComboBox {
+                                accessible-label: "Address type of the other path";
+                                width: 280px;
+                                model: ["Choose the address type", "Native SegWit", "Taproot", "Nested SegWit", "Legacy"];
+                                current-index <=> root.other-type;
+                                enabled: root.custom-path != "";
+                            }
+                        }
+                        if root.source != 3 && root.source != 2 && !root.electrum-seed && root.path-note != "": Text {
+                            accessible-live-region: polite;
+                            text: "⚠ " + root.path-note;
+                            color: root.path-ok ? Theme.warning : Theme.negative;
+                            wrap: word-wrap;
+                        }
+                        if root.source != 3 && root.source != 2 && !root.electrum-seed: Muted { text: "Each type's next account is looked up while the one before has history. Another path is added as typed, not looked up first. Its first number names the address type (44' legacy, 49' nested, 84' native segwit, 86' taproot); for any other, choose the type the old wallet used."; }
+                    }
+
+                    // ---- finish
+                    if root.page == 6 && !root.sweeping: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Name it and keep what restores it"; }
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Wallet name"; width: 150px; }
+                            LineEdit { accessible-label: "Wallet name"; text <=> root.name; }
+                        }
+                        if (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel { text: "Keep the seed in"; width: 150px; vertical-alignment: center; }
+                            ComboBox {
+                                accessible-label: "Keep the seed in";
+                                width: 320px;
+                                model: ["the wallet file", "a key file of its own (own password)"];
+                                current-index <=> root.seed-place;
+                            }
+                            Rectangle { }
+                        }
+                        if root.seed-place == 1 && (root.source == 0 || (root.source == 1 && !root.from-key-file)) && !root.multisig: Muted {
+                            text: "The key file goes in Gallium Signer's keys folder; you can move it to a folder named “Gallium Keys” on a USB stick. Back it up apart from the wallet file: the wallet signs only with it (or the seed words).";
+                        }
+                        if root.multisig: HorizontalLayout {
+                            spacing: Theme.s3;
+                            FieldLabel {
+                                text: "Descriptor";
+                                width: 150px;
+                                vertical-alignment: top;
+                            }
+                            TextEdit {
+                                accessible-label: "Descriptor";
+                                height: 90px;
+                                text: root.ms-descriptor;
+                                read-only: true;
+                                wrap: char-wrap;
+                                font-family: Theme.mono;
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Copy";
+                                    clicked => { root.copy-descriptor(); }
+                                }
+                            }
+                        }
+                        if root.restore != "": Note {
+                            title: "To restore this wallet you need";
+                            text: root.restore;
+                        }
+                        if root.multisig && root.ms-watch-only: Note {
+                            tint: Theme.warning;
+                            title: "This vault can only watch";
+                            text: "No key is set to a device or a seed here: it shows the balance and receives, but to spend, every signature must come from elsewhere (Copy PSBT). To sign here, go back and choose which device holds each key.";
+                        }
+                        Rectangle { height: Theme.s2; }
+                        Text {
+                            text: "Check the details";
+                            font-weight: 700;
+                        }
+                        SummaryRow {
+                            key: "From";
+                            value: root.source == 2 ? Devices.names[root.device] : Starts.source-names[root.source];
+                        }
+                        SummaryRow {
+                            key: "Network";
+                            value: Kinds.networks[root.network];
+                        }
+                        if root.source == 0 && !root.multisig: SummaryRow {
+                            key: "Type";
+                            value: root.new-format == 1 ? Kinds.names[root.kind] + " · Electrum " + (root.kind == 3 ? "m/" : "m/0'") : Kinds.names[root.kind] + (root.multisig ? " · " + root.threshold + " of " + root.keys : "") + " · " + root.path;
+                        }
+                        if root.source == 0 && !root.multisig: SummaryRow {
+                            key: "Seed";
+                            value: (root.new-format == 1 ? "Electrum seed" : root.new-words == 0 ? "12 words" : "24 words") + (root.passphrase ? (root.new-format == 1 ? " + extension" : " + passphrase") : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        }
+                        if root.source == 1 && !root.multisig: SummaryRow {
+                            key: "Seed";
+                            value: root.from-key-file ? "in its key file" + (root.seed-ok ? " · " + root.seed-status : "") : (root.seed-format == 1 ? "Shamir shares" : root.seed-format == 3 ? ["12 words", "13 words", "24 words", "25 words", "32 hex digits", "64 hex digits"][root.electrum-words] + ", Electrum" : ["12", "15", "18", "21", "24"][root.words] + " words") + (root.passphrase && !root.electrum-hex ? " + passphrase" : "") + (root.seed-ok ? " · " + root.seed-status : "");
+                        }
+                        if root.multisig: SummaryRow {
+                            key: "Multisig";
+                            value: root.threshold + " of " + root.keys + " · " + (root.ms-script == 0 ? "P2WSH" : "P2SH-P2WSH") + " · " + root.ms-status;
+                        }
+                        if root.page == 6 && ((root.source == 1 && !root.multisig) || root.source == 3 || (root.source == 2 && !root.multisig)): SummaryRow {
+                            key: root.source == 3 ? "Addresses" : "Accounts";
+                            value: root.source == 3 && !root.seed-ok ? "none yet: an empty wallet" : root.accounts-summary;
+                        }
+                        if root.source == 4: SummaryRow {
+                            key: "Watching";
+                            value: root.items;
+                            mono: true;
+                        }
+                        SummaryRow {
+                            key: "Wallet file";
+                            value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) || (!root.multisig && (root.from-key-file || ((root.source == 0 || root.source == 1) && root.seed-place == 1))) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
+                        }
+                        Rectangle { height: Theme.s2; }
+                        Note {
+                            title: root.importing ? "When you click Import" : "When you click Create";
+                            text: root.multisig
+                                ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. Keep the descriptor above with the seed words: Copy it now. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then. A Passport is shown the setup as QR codes to import (Import from QR), then the first address to verify."
+                                : root.source == 0 && root.seed-place == 1
+                                ? "Gallium Signer shows the account's first address, then asks for a password for the key file and one for the wallet file. It forgets its copy of the seed afterwards: the key file and your paper are the only copies."
+                                : root.source == 0
+                                ? "Gallium Signer shows the account's first address, then asks for a password for the wallet file. It forgets its copy of the seed afterwards: the wallet file and your paper are the only copies."
+                                : root.source == 1 && root.from-key-file
+                                    ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file. The wallet signs with the key file, asking for its password when it is needed."
+                                : root.source == 1
+                                    ? "Gallium Signer shows each account's first address to compare with your old wallet, then asks for " + (root.seed-place == 1 ? "a password for the key file and one" : "a password") + " for the wallet file. The wallet then syncs its history."
+                                    : root.source == 2
+                                        ? "Gallium Signer shows each account's first address, then asks for a password for the wallet file."
+                                        : root.source == 3 && !root.seed-ok
+                                            ? "Gallium Signer asks for the file's password. Import keys into the wallet later with Wallet → Import private keys…"
+                                        : root.source == 3
+                                            ? "Gallium Signer shows each key's addresses, then asks for the file's password."
+                                            : "Gallium Signer shows each account's first address and each address for you to compare, then asks for the file's password.";
+                        }
+                    }
+                    if root.page == 6 && root.sweeping: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Sweep"; }
+                        SummaryRow {
+                            key: "From";
+                            value: root.sweep-status;
+                        }
+                        SummaryRow {
+                            key: "To";
+                            value: root.wallets.length > 0 ? root.wallets[root.destination] + " (a new receive address)" : "";
+                        }
+                        SummaryRow {
+                            key: "Network";
+                            value: Kinds.networks[root.network];
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel {
+                                text: "Fee rate";
+                                width: 150px;
+                                vertical-alignment: center;
+                            }
+                            Slider {
+                                accessible-label: "Fee rate";
+                                width: 240px;
+                                minimum: 1;
+                                maximum: root.sweep-max-rate;
+                                value <=> root.sweep-rate;
                                 enabled: !root.busy;
-                                clicked => { root.sweep-send(true); }
+                                changed => { root.sweep-rate-changed(); }
+                            }
+                            Text {
+                                width: 100px;
+                                text: round(root.sweep-rate * 10) / 10 + " sat/vB";
+                                font-family: Theme.mono;
+                                vertical-alignment: center;
                             }
                             Button {
-                                text: "Copy raw signed transaction";
-                                clicked => { root.sweep-copy(); }
+                                text: "Slow";
+                                enabled: !root.busy;
+                                clicked => { root.sweep-preset(0); }
+                            }
+                            Button {
+                                text: "Normal";
+                                enabled: !root.busy;
+                                clicked => { root.sweep-preset(1); }
+                            }
+                            Button {
+                                text: "Fast";
+                                enabled: !root.busy;
+                                clicked => { root.sweep-preset(2); }
+                            }
+                            Rectangle { }
+                        }
+                        SummaryRow {
+                            key: "Fee";
+                            value: root.sweep-fee;
+                        }
+                        SummaryRow {
+                            key: "Arrives";
+                            value: root.sweep-arrives;
+                        }
+                        for w in root.sweep-warnings: Text {
+                            accessible-live-region: polite;
+                            text: "⚠ " + w;
+                            color: Theme.warning;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: Theme.s2; }
+                        Note {
+                            title: "When you click Sweep";
+                            text: "Gallium Signer shows the transaction (everything to your wallet, minus the fee) for you to confirm with hold ✓, and Gallium sends it right away. " + (root.source == 5 ? "The phrase is" : "The keys are") + " not saved anywhere.";
+                        }
+                        if root.sweep-failed != "": VerticalLayout {
+                            spacing: Theme.s2;
+                            Text {
+                                text: root.sweep-failed;
+                                color: Theme.negative;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.s2;
+                                Button {
+                                    text: "Try again";
+                                    primary: true;
+                                    enabled: !root.busy;
+                                    clicked => { root.sweep-send(false); }
+                                }
+                                if root.other-server != "": Button {
+                                    text: "Try " + root.other-server;
+                                    enabled: !root.busy;
+                                    clicked => { root.sweep-send(true); }
+                                }
+                                Button {
+                                    text: "Copy raw signed transaction";
+                                    clicked => { root.sweep-copy(); }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        HorizontalLayout {
-            padding: Theme.s3;
-            spacing: Theme.s2;
-            Text {
-                text: root.busy ? "Continue on the signer…" : root.message;
-                color: root.busy ? Theme.warning : root.ok ? Theme.warning : Theme.negative;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-            }
-            Button {
-                text: "Cancel";
-                enabled: root.still;
-                clicked => { root.dismiss(); }
-            }
-            Button {
-                text: "Back";
-                enabled: root.position > 0 && !root.busy && root.still;
-                clicked => { root.position -= 1; }
-            }
-            Button {
-                text: !root.last ? (root.page == 7 ? "Continue" : root.page == 3 ? "Review vault" : root.page == 8 ? "Backup" : "Next") : root.sweeping ? "Sweep" : root.importing ? "Import" : "Create";
-                primary: true;
-                enabled: root.can-next && !root.busy && !root.seed-busy && root.still;
-                clicked => {
-                    if root.last {
-                        root.finish();
-                    } else {
-                        root.next();
+            HorizontalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s2;
+                Text {
+                    text: root.busy ? "Continue on the signer…" : root.message;
+                    color: root.busy ? Theme.warning : root.ok ? Theme.warning : Theme.negative;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+                Button {
+                    text: "Cancel";
+                    enabled: root.still;
+                    clicked => { root.dismiss(); }
+                }
+                Button {
+                    text: "Back";
+                    enabled: root.position > 0 && !root.busy && root.still;
+                    clicked => { root.position -= 1; }
+                }
+                Button {
+                    text: !root.last ? (root.page == 7 ? "Continue" : root.page == 3 ? "Review vault" : root.page == 8 ? "Backup" : "Next") : root.sweeping ? "Sweep" : root.importing ? "Import" : "Create";
+                    primary: true;
+                    enabled: root.can-next && !root.busy && !root.seed-busy && root.still;
+                    clicked => {
+                        if root.last {
+                            root.finish();
+                        } else {
+                            root.next();
+                        }
                     }
                 }
             }
         }
-    }
     }
     if root.ms-dialog == 1: Sheet {
         title: "Where is key " + (root.ms-rows.length + 1) + "?";
@@ -2239,6 +1986,7 @@ export component WalletWizard inherits Dialog {
         }
     }
     if root.ms-dialog == 2: Sheet {
+        card-width: root.ms-pick == 3 ? 560px : 420px;
         title: root.ms-pick == 0 ? "New seed" : root.ms-pick == 1 ? "Import seed" : root.ms-pick == 2 ? "Cosigner's public key" : root.ms-pick == 3 ? "Hardware wallet" : root.ms-pick == 4 ? "Key file" : "Existing wallet";
         if root.ms-pick == 3: VerticalLayout {
             spacing: Theme.s2;
@@ -2247,7 +1995,11 @@ export component WalletWizard inherits Dialog {
                 model: root.ms-device-names;
                 current-index <=> root.ms-pick-device;
             }
-            Muted { text: "Connect and unlock it, then read the key. The signer and the device ask you to confirm."; }
+            Steps { steps: Connect.steps(root.ms-pick-device + 1, "Read key", root.network != 0, true); }
+            Help {
+                title: Connect.help-title(root.ms-pick-device + 1, root.bluetooth);
+                facts: Connect.help(root.ms-pick-device + 1);
+            }
         }
         if root.ms-pick == 5: VerticalLayout {
             spacing: Theme.s2;

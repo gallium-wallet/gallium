@@ -44,7 +44,11 @@ built, it is described here from the code and removed there.
 ## Wallets
 
 One wizard serves New wallet and Import wallet; they differ only in the
-first page. Back buttons only; the step bar is not clickable. One wallet
+first page, its choices grouped under headings. From then on the steps are
+down the side, with what is being set up above and the network below; Back
+buttons only, the steps are not clickable. A seed, typed keys or a device
+has a card that says how it stands, with its button. The last page leads with
+what restores the wallet. One wallet
 holds several accounts (for example native and nested segwit from one
 seed). A hardware wallet's accounts are found, not chosen: all standard
 types are looked up, those with history ticked, a fresh one gets Native
@@ -340,11 +344,13 @@ without it).
   derivation path; a multisig's address type and vault number) are folded.
   A folded one that holds a changed value says the path in use, and the
   warning about a path other wallets will not look at stays shown. A
-  multisig's passphrase box is in the dialog that adds or imports a seed.
-- **Connecting a Trezor, BitBox02 or Passport**: numbered steps, a status
-  line, a note on passphrases, and help folded away (PIN and models, first
-  time, camera). For a Trezor, USB is the main button and Bluetooth a second
-  one where there is Bluetooth.
+  multisig's passphrase box is in the dialog that adds or imports a seed. A
+  new seed's format (BIP39 or Electrum) is folded too.
+- **Connecting a hardware wallet** (`gui/ui/connect.slint`): the same page for
+  every device: numbered steps, a card with how it connects and whether it
+  was read, a note on passphrases, and help folded away. The multisig
+  wizard's dialog shows the same steps, with a multisig's menus. For a Trezor,
+  USB is the main button and Bluetooth a second one where there is Bluetooth.
 - **To restore this wallet you need** (`core::restore`): the wizard's last
   page and the Information window list what brings the wallet back where this
   computer is lost, naming things to keep and never a secret: the seed words

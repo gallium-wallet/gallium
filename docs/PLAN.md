@@ -176,15 +176,3 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
-
-## Findings of the 1.2.0 audits (agreed 2026-12-31)
-
-Fixed one at a time, each with its test:
-
-1. S29: the signer says a Coldcard's keys came from a file.
-2. B19: no Taproot account from a Coldcard's export.
-3. C34: every account of an export is shown.
-4. C36: Legacy accounts asked for over USB and NFC.
-5. C30, C31, C32, C37: the wizard with the new devices.
-6. C33: the "Max" checkbox on macOS.
-7. S31, C29, C35, C38.

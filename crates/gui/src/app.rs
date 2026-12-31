@@ -138,6 +138,26 @@ impl MsRow {
         }
     }
 
+    /// [`MsRow::on_device`], unless the device cannot sign with a key that
+    /// deep: then the key stays elsewhere, and the row says why.
+    fn said_on(expected: &str, device: i32) -> Self {
+        use gallium_core::multisig::{device_signs_below, parse_key};
+        let id = MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize];
+        if parse_key(expected).is_ok_and(|k| !device_signs_below(id, &k.path)) {
+            return MsRow {
+                source: 2,
+                text: expected.to_string(),
+                key: Some(expected.to_string()),
+                status: format!(
+                    "{} cannot sign with a key this deep in its path",
+                    gallium_core::types::device_name(id)
+                ),
+                ..Default::default()
+            };
+        }
+        MsRow::on_device(expected, device)
+    }
+
     /// An imported key that Tangem's cards cannot sign with: they are not
     /// offered for it.
     fn not_tangem(&self) -> bool {
@@ -2560,6 +2580,7 @@ impl App {
         {
             let _ = r.dialog.hide();
             self.review = None;
+            self.close_tx_file();
         }
         let was_active = i == self.active;
         if i < self.active {
@@ -4463,6 +4484,7 @@ impl App {
                 }
                 let _ = r.dialog.hide();
                 self.review = None;
+                self.close_tx_file();
                 self.send_clear();
                 self.ui.global::<WalletUi>().set_tab(TAB_HISTORY);
             }
@@ -6546,7 +6568,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..KEY_FILE_PLACE => MsRow::on_device(&expected, v - 2),
+            2..KEY_FILE_PLACE => MsRow::said_on(&expected, v - 2),
             _ => MsRow {
                 source: 2,
                 text: expected.clone(),
@@ -9619,6 +9641,14 @@ mod load_tests {
         assert_eq!(KEY_FILE_PLACE, 12);
         // Tangem is offered only for a key its cards can sign with.
         assert!(on(&trezor, 1).not_tangem() && !on(&tangem, 5).not_tangem());
+        // A device that cannot reach the key is not taken, with the reason.
+        let deep = key("48h/0h/0h/2h/0h/0h/0h/0h/0h");
+        for d in 0..MS_DEVICES.len() as i32 {
+            let r = MsRow::said_on(&deep, d);
+            let cannot = ["tangem", "keycard", "tapsigner"].contains(&MS_DEVICES[d as usize]);
+            assert_eq!(r.source == 2 && r.status.contains("cannot sign"), cannot);
+            assert!(r.key.is_some());
+        }
         // Not read: taken as said, also after a check was cancelled.
         let mut r = on(&trezor, 1);
         assert!(r.key.is_some() && r.unread);

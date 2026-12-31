@@ -110,9 +110,15 @@ pub fn device_path(
 }
 
 /// Whether `device` can sign with the addresses' keys below a multisig key
-/// at `path`: Tangem's cards derive at most five steps ([`device_path`]).
+/// at `path`, two normal steps below it. Tangem's cards derive at most five
+/// steps ([`device_path`]), a Keycard ten, a TAPSIGNER eight hardened ones.
 pub fn device_signs_below(device: &str, path: &DerivationPath) -> bool {
-    device != "tangem" || path.len() <= 3
+    match device {
+        "tangem" => path.len() <= 3,
+        "keycard" => path.len() <= 8,
+        "tapsigner" => path.len() <= 8 && path.into_iter().all(|c| c.is_hardened()),
+        _ => true,
+    }
 }
 
 fn rel(change: bool, index: u32) -> Option<[ChildNumber; 2]> {
@@ -682,6 +688,16 @@ mod tests {
         }
         let bip48 = bip48_path(0, 0, ScriptType::P2wshMulti).unwrap();
         assert!(!device_signs_below("tangem", &bip48));
+        let path = |p: &str| p.parse::<DerivationPath>().unwrap();
+        let deep = path("48h/0h/0h/2h/0h/0h/0h/0h");
+        let deeper = path("48h/0h/0h/2h/0h/0h/0h/0h/0h");
+        for device in ["keycard", "tapsigner"] {
+            assert!(device_signs_below(device, &deep));
+            assert!(!device_signs_below(device, &deeper));
+        }
+        // A TAPSIGNER derives only hardened steps of its own.
+        assert!(!device_signs_below("tapsigner", &path("48h/0")));
+        assert!(device_signs_below("keycard", &path("48h/0")));
     }
 
     #[test]

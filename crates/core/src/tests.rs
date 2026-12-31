@@ -2763,3 +2763,49 @@ fn news_of_spends_and_alerts() {
     }]);
     assert!(kinds(&mut n, &w).is_empty());
 }
+
+/// A finished input whose signature leaves the outputs open to change is
+/// not taken, from a file or from a device.
+#[test]
+fn finished_inputs_sign_everything() {
+    use crate::device::{merge, take_signatures};
+    use bitcoin::secp256k1::{Message, Secp256k1, SecretKey};
+    use bitcoin::sighash::{EcdsaSighashType, SighashCache};
+    let secp = Secp256k1::new();
+    let key = SecretKey::from_slice(&[7; 32]).unwrap();
+    let pk = bitcoin::CompressedPublicKey(key.public_key(&secp));
+    let spk = bitcoin::ScriptBuf::new_p2wpkh(&pk.wpubkey_hash());
+    let tx = bitcoin::Transaction {
+        version: Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn::default()],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(9_000),
+            script_pubkey: spk.clone(),
+        }],
+    };
+    let mut asked = bitcoin::Psbt::from_unsigned_tx(tx.clone()).unwrap();
+    asked.inputs[0].witness_utxo = Some(bitcoin::TxOut {
+        value: Amount::from_sat(10_000),
+        script_pubkey: spk.clone(),
+    });
+    for (ty, taken) in [
+        (EcdsaSighashType::All, true),
+        (EcdsaSighashType::None, false),
+    ] {
+        let hash = SighashCache::new(&tx)
+            .p2wpkh_signature_hash(0, &spk, Amount::from_sat(10_000), ty)
+            .unwrap();
+        let sig = bitcoin::ecdsa::Signature {
+            signature: secp.sign_ecdsa(&Message::from_digest(hash.to_byte_array()), &key),
+            sighash_type: ty,
+        };
+        let mut answer = asked.clone();
+        answer.inputs[0].final_script_witness = Some(bitcoin::Witness::p2wpkh(&sig, &pk.0));
+        let mut p = asked.clone();
+        assert_eq!(take_signatures(&mut p, &answer).is_ok(), taken);
+        assert_eq!(p.inputs[0].final_script_witness.is_some(), taken);
+        let mut p = asked.clone();
+        assert_eq!(merge(&mut p, answer).unwrap().complete, taken);
+    }
+}

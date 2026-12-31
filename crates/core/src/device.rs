@@ -54,6 +54,8 @@ pub enum DeviceError {
     Sighash(usize),
     #[error("signing input {0}: {1}")]
     Sign(usize, String),
+    #[error("input {0}: a finished signature that does not fit, or a kind not asked for: refused")]
+    Signature(usize),
     #[error("the signed transaction is not the one that was reviewed")]
     NotSameTransaction,
     #[error("could not combine the signatures: {0}")]
@@ -784,6 +786,7 @@ pub fn take_signatures(psbt: &mut Psbt, signed: &Psbt) -> Result<usize, DeviceEr
     if signed.unsigned_tx != psbt.unsigned_tx || signed.inputs.len() != psbt.inputs.len() {
         return Err(DeviceError::NotSameTransaction);
     }
+    check_finals(psbt, signed).map_err(DeviceError::Signature)?;
     let mut gained = 0;
     for (mine, theirs) in psbt.inputs.iter_mut().zip(&signed.inputs) {
         let before = signature_count(mine);
@@ -792,9 +795,6 @@ pub fn take_signatures(psbt: &mut Psbt, signed: &Psbt) -> Result<usize, DeviceEr
         }
         if mine.tap_key_sig.is_none() {
             mine.tap_key_sig = theirs.tap_key_sig;
-        }
-        for (k, sig) in &theirs.tap_script_sigs {
-            mine.tap_script_sigs.entry(*k).or_insert(*sig);
         }
         if mine.final_script_witness.is_none() && mine.final_script_sig.is_none() {
             mine.final_script_witness = theirs.final_script_witness.clone();
@@ -805,6 +805,35 @@ pub fn take_signatures(psbt: &mut Psbt, signed: &Psbt) -> Result<usize, DeviceEr
         }
     }
     Ok(gained)
+}
+
+/// What `signed` has beyond [`check_signatures`]: a final script must
+/// verify against what `psbt` says is spent, covering the whole
+/// transaction; taproot script signatures, which no wallet of Gallium's
+/// needs, are refused. The first input that has another.
+fn check_finals(psbt: &Psbt, signed: &Psbt) -> Result<(), usize> {
+    let secp = Secp256k1::verification_only();
+    let utxos: Vec<Option<TxOut>> = (0..psbt.inputs.len()).map(|i| spent(psbt, i)).collect();
+    let mut tx = psbt.unsigned_tx.clone();
+    for (i, (mine, theirs)) in psbt.inputs.iter().zip(&signed.inputs).enumerate() {
+        if !theirs.tap_script_sigs.is_empty() {
+            return Err(i);
+        }
+        // The same as before is not the device's.
+        if theirs.final_script_sig == mine.final_script_sig
+            && theirs.final_script_witness == mine.final_script_witness
+        {
+            continue;
+        }
+        if theirs.final_script_sig.is_some() || theirs.final_script_witness.is_some() {
+            tx.input[i].script_sig = theirs.final_script_sig.clone().unwrap_or_default();
+            tx.input[i].witness = theirs.final_script_witness.clone().unwrap_or_default();
+            if !final_ok(&secp, &tx, i, &utxos) {
+                return Err(i);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn signature_count(i: &Input) -> usize {
@@ -948,7 +977,7 @@ pub fn check_signatures(psbt: &Psbt) -> Result<(), usize> {
 }
 
 /// Whether input `i` of `tx`, with its final script and witness in it, is
-/// validly signed; true too where that cannot be told (a script of a kind
+/// validly signed, over the whole transaction (`ALL`); true too where that cannot be told (a script of a kind
 /// not known here, or an output not known).
 fn final_ok<C: Verification>(
     secp: &Secp256k1<C>,
@@ -956,7 +985,7 @@ fn final_ok<C: Verification>(
     i: usize,
     utxos: &[Option<TxOut>],
 ) -> bool {
-    use crate::verify::{InputError, verify_input};
+    use crate::verify::{InputError, signs_all, verify_input};
     let Some(Some(utxo)) = utxos.get(i) else {
         return true;
     };
@@ -974,8 +1003,9 @@ fn final_ok<C: Verification>(
         ScriptType::P2wpkh
     } else if spk.is_p2tr() {
         if witness.len() > 1 {
-            // An annex or a script path.
-            return true;
+            // An annex (never relayed) is refused; a script path is not
+            // known here.
+            return witness.last().is_none_or(|w| w.first() != Some(&0x50));
         }
         ScriptType::P2tr
     } else if let Some(ws) = &ws {
@@ -997,7 +1027,7 @@ fn final_ok<C: Verification>(
     matches!(
         verify_input(secp, tx, i, utxos, st, None),
         Ok(()) | Err(InputError::MissingPrevouts)
-    )
+    ) && signs_all(tx, i, st)
 }
 
 /// Takes every signature out of `psbt` that does not verify. The inputs

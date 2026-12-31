@@ -46,30 +46,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **What limits it**: `on_flood` (`crates/harden/src/input.rs`): the signer ends itself after three seconds in a row of more than 10 000 messages to the system a second, and Gallium says so. The Mac is safe, but the signer could not be used.
 - **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on a page of the signer with a text field with each new macOS version, before a release.
 
-## Wizard
-
-### C35 — A multisig takes an imported key too deep for a Keycard or TAPSIGNER to sign with
-- **Source**: `crates/core/src/multisig.rs` (`device_signs_below`); `crates/gui/src/app.rs` (`ms_place`, `not_tangem`); `crates/hw-keycard/src/card.rs` (`MAX_STEPS`); `crates/hw-cktap/src/card.rs` (`MAX_PATH`).
-- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
-- **Finding**: Only Tangem is left out for a key path its cards cannot reach. A Keycard derives 10 steps, so a key 9 deep has addresses 11 deep that it refuses to sign for; a TAPSIGNER has 8 hardened steps at most (the latter found while checking). Reading the key from the card refuses it, but that check is optional for an imported key. A wallet that needs this signature cannot reach its threshold with that device. The standard BIP48 path is 4 deep.
-- **Defensive Improvement**: Have `device_signs_below` know these limits too, and refuse the choice with the reason.
-
-### C38 — The transaction file window stays open when its review is gone
-- **Source**: `crates/gui/src/app.rs` (`review_broadcast`, `close_session`, `close_tx_file`).
-- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
-- **Finding**: A successful broadcast and closing the reviewed wallet drop the review without closing the "Save to a drive" window. Its buttons then do nothing.
-- **Defensive Improvement**: Call `close_tx_file` in both places.
-
-## Building Transactions
-
-### C29 — Final scripts in a signed answer are not held to `SIGHASH_ALL`
-- **Source**: `crates/core/src/device.rs` (`check_signatures`, `take_signatures`, `final_ok`, `drop_bad`); `crates/core/src/verify.rs` (`verify_input`, `signs_all`); `crates/signer/src/device.rs` (`device_signed`); `crates/hw-qr/src/lib.rs` (`signed`).
-- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
-- **Finding**: `check_signatures` looks at `partial_sigs` and `tap_key_sig` only. `take_signatures` also copies `final_script_sig`, `final_script_witness` and `tap_script_sigs` from a device's answer, unchecked. Where an answer goes through `merge` (a Coldcard Q's finished transaction, a file from a drive), `final_ok` drops a final script that does not verify, but `verify_input` accepts any sighash type, and `signs_all` is not asked. So a signature that leaves outputs open to change can be taken and handed to the app. Making one needs the key, so it takes a device that misbehaves, which could as well sign another transaction.
-- **Defensive Improvement**: In `final_ok`, for the kinds it verifies, require `signs_all` too; have `device_signed` run the same test on final scripts and refuse `tap_script_sigs`, which Gallium's wallets never need.
-
-## Secrets in Memory
-
 ## Tooling & Compiler Settings
 
 ### C7 — Release profile omits overflow checks

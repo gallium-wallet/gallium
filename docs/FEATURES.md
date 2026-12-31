@@ -726,7 +726,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Passport included, a key file here): the wizard asks which device holds
   each. A seed must match at its own path. A device need not be connected:
   "Check now" reads it, else the signing test or the first signature
-  tells. Tangem is offered only for a key its cards can sign with. With no
+  tells. Tangem is offered only for a key its cards can sign with; a
+  Keycard or TAPSIGNER picked for a key too deep for it to sign with is not
+  taken, and the row says so. With no
   key here the vault can be made too; the last page says that it only
   watches.
 - **Import from a drive** (`gui/src/setupfiles.rs`): "From a file…" beside the pasted
@@ -1190,7 +1192,8 @@ which signs with such a card, is above.)
 - **Accounts**: native and nested segwit and legacy; taproot from applet
   4.0 on.
 - **Multisig keys** at the BIP48 path. A key more than eight steps deep is
-  refused, as the card derives ten at most.
+  refused, as the card derives ten at most; the wizard does not take a
+  Keycard for an imported key that deep.
 - **Signing**: one command per input; the key derived on the card must be
   the one the PSBT names and each signature verify, and the PSBT is changed
   only when all are good. Taproot outputs with scripts are refused. Messages

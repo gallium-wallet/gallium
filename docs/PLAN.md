@@ -182,7 +182,7 @@ only: nothing is refused.
 From Astra's impressions and Claude's second draft
 (`reviews/2026-12-31/draft-claude-2.md`). The author's wallets come first: a
 single-seed native segwit wallet, with and without a passphrase, and Trezor
-devices. In this order (4 before 3: agreed the same day):
+devices. In this order (4 and then 5 before 3: agreed the same day):
 
 1. Done: "To restore this wallet you need" (`FEATURES.md`).
 2. Done: a folded "Advanced" says what is in force (`FEATURES.md`).

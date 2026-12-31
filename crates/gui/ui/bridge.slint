@@ -1,6 +1,6 @@
 // Everything the main window shows for the active wallet, and every action
 // it can request. Rust fills the properties and handles the callbacks.
-import { Choice, CompRow, HistoryRow, CoinRow, AddrRow, RecvRow, AddrLine, ChartTick, ChartPoint } from "types.slint";
+import { AddrLine, AddrRow, ChartPoint, ChartTick, Choice, CoinRow, CompRow, Field, HistoryRow, PreviewCoin, RecvRow } from "types.slint";
 
 // One menu item: what it says, the action it sends (`menu`), whether it
 // can be chosen now.
@@ -150,28 +150,59 @@ export global WalletUi {
 
     // Send.
     in-out property <string> send-to;
+    // Several recipients, one per line; the list kept while one is paid.
+    in-out property <bool> send-many;
+    in-out property <string> send-batch;
+    callback send-toggle-many();
     in-out property <string> send-desc;
     in-out property <string> send-amount;
     in-out property <bool> send-max;
+    in property <string> send-max-text;
     in-out property <int> send-comp: 0;
+    in property <string> send-comp-name;
+    // What the list shows: another than `send-comp` while the user is asked
+    // whether to give up the chosen coins for it.
+    in-out property <int> send-comp-shown: 0;
+    in property <string> send-switch-to;
+    callback send-comp-picked();
+    callback send-switch(bool);
     in property <string> send-spendable;
+    in property <string> send-coins-title;
     in property <string> send-coins-text;
     in property <bool> send-manual;
+    callback send-edit-coins();
     in property <bool> send-mixing-needed;
+    // Needed and not confirmed.
+    in property <bool> send-mixing-open;
     in-out property <bool> send-allow-mixing;
     in-out property <string> send-mix-confirm;
+    // The rate to use (0: the custom one is no rate); 0 slow, 1 normal,
+    // 2 fast, 3 custom.
     in-out property <float> send-fee-rate: 6;
-    in property <float> fee-slow: 2;
-    in property <float> fee-normal: 6;
-    in property <float> fee-fast: 12;
-    in property <string> send-fee-text;
+    in-out property <int> send-fee-kind: 1;
+    in-out property <string> send-fee-custom;
+    callback send-fee-pick(int);
+    in property <[string]> fee-rates: ["", "", "", ""];
+    in property <[string]> fee-costs: ["", "", "", ""];
+    in property <[string]> fee-waits: ["", "", "", ""];
+    in property <string> fee-note;
     in-out property <bool> send-rbf: true;
     // Split the change into this many outputs (1 = one change output).
     in-out property <int> send-change-outputs: 1;
+    in property <string> send-advanced-text;
     in property <string> send-check;
     in property <bool> send-check-ok;
-    in property <bool> send-pay-many;
     in property <string> send-error;
+    // The preview: ready, or why not (a problem, or just not filled in).
+    in property <bool> send-ready;
+    in property <string> send-preview-note;
+    in property <bool> send-preview-problem;
+    in property <[Field]> send-preview;
+    in property <string> send-decrease;
+    in property <string> send-size;
+    in property <[PreviewCoin]> send-inputs;
+    in property <int> send-inputs-count;
+    in-out property <bool> send-inputs-all;
     callback send-changed();
     callback send-clear();
     callback send-clear-coins();

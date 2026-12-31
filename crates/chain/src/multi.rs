@@ -388,6 +388,10 @@ impl ChainSource for MultiClient {
         self.servers[*i].broadcast(tx, 0)
     }
 
+    fn fees_known(&self) -> bool {
+        self.servers.iter().any(|s| s.fees().is_some())
+    }
+
     fn fee_estimates(&self) -> FeeEstimates {
         let all: Vec<FeeEstimates> = self.servers.iter().filter_map(|s| s.fees()).collect();
         if all.is_empty() {

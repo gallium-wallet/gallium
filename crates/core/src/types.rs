@@ -240,10 +240,13 @@ pub fn no_rules_yet(spk: &Script) -> bool {
     }
 }
 
-/// A fee rate a transaction can be built with: at least 1 sat/vB, and a
-/// number.
+/// The highest fee rate a transaction is built with, in sat/vB: far above
+/// any ever needed, and low enough that no sum with a fee overflows.
+pub const MAX_FEE_RATE: u32 = 10_000;
+
+/// A fee rate a transaction can be built with (not NaN, not infinite).
 pub fn fee_rate_ok(rate: f64) -> bool {
-    rate.is_finite() && rate >= 1.0
+    (1.0..=f64::from(MAX_FEE_RATE)).contains(&rate)
 }
 
 pub type CompartmentId = u32;

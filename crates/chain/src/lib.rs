@@ -28,6 +28,10 @@ pub trait ChainSource {
     /// [`unanswered`] for the errors.
     fn broadcast(&mut self, tx: &Transaction, server: usize) -> Result<Txid, String>;
     fn fee_estimates(&self) -> FeeEstimates;
+    /// Whether those came from the chain, not from this program.
+    fn fees_known(&self) -> bool {
+        true
+    }
     /// Transactions the wallet already has (from its file), given before
     /// the first `watch`: a client may skip fetching and reporting them
     /// again, and reports only what changed.

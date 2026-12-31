@@ -13,7 +13,7 @@ use bitcoin::{Address, Amount, OutPoint, Txid};
 use gallium_chain::ChainSource;
 use gallium_chain::demo::{DemoChain, DemoClient};
 use gallium_chain::net::{Proxy, Target};
-use gallium_core::builder::{CoinChoice, Draft, Recipient, SendPolicy, SendRequest};
+use gallium_core::builder::{CoinChoice, Draft, SendPolicy, SendRequest};
 use gallium_core::keys::KeychainId;
 use gallium_core::message::verify_message;
 use gallium_core::types::{Chain, CompartmentId, ScriptType};
@@ -424,6 +424,7 @@ macro_rules! escape_hides {
 }
 
 mod certs;
+mod send;
 
 /// Per-wallet state of the main window's forms, filters and selections:
 /// saved when switching away from a wallet tab and restored on return.
@@ -453,7 +454,10 @@ struct UiState {
     send_comp: i32,
     send_allow_mixing: bool,
     send_mix_confirm: SharedString,
-    send_fee_rate: f32,
+    send_many: bool,
+    send_batch: SharedString,
+    send_fee_kind: i32,
+    send_fee_custom: SharedString,
     send_rbf: bool,
     send_change_outputs: i32,
     send_error: SharedString,
@@ -490,7 +494,10 @@ impl Default for UiState {
             send_comp: 0,
             send_allow_mixing: false,
             send_mix_confirm: SharedString::new(),
-            send_fee_rate: 6.0,
+            send_many: false,
+            send_batch: SharedString::new(),
+            send_fee_kind: 1,
+            send_fee_custom: SharedString::new(),
             send_rbf: true,
             send_change_outputs: 1,
             send_error: SharedString::new(),
@@ -529,7 +536,10 @@ impl UiState {
             send_comp: g.get_send_comp(),
             send_allow_mixing: g.get_send_allow_mixing(),
             send_mix_confirm: g.get_send_mix_confirm(),
-            send_fee_rate: g.get_send_fee_rate(),
+            send_many: g.get_send_many(),
+            send_batch: g.get_send_batch(),
+            send_fee_kind: g.get_send_fee_kind(),
+            send_fee_custom: g.get_send_fee_custom(),
             send_rbf: g.get_send_rbf(),
             send_change_outputs: g.get_send_change_outputs(),
             send_error: g.get_send_error(),
@@ -566,7 +576,12 @@ impl UiState {
         g.set_send_comp(self.send_comp);
         g.set_send_allow_mixing(self.send_allow_mixing);
         g.set_send_mix_confirm(self.send_mix_confirm.clone());
-        g.set_send_fee_rate(self.send_fee_rate);
+        g.set_send_many(self.send_many);
+        g.set_send_batch(self.send_batch.clone());
+        g.set_send_fee_kind(self.send_fee_kind);
+        g.set_send_fee_custom(self.send_fee_custom.clone());
+        g.set_send_switch_to("".into());
+        g.set_send_inputs_all(false);
         g.set_send_rbf(self.send_rbf);
         g.set_send_change_outputs(self.send_change_outputs);
         g.set_send_error(self.send_error.clone());
@@ -743,6 +758,8 @@ struct Review {
     next: Option<Option<String>>,
     /// A loaded transaction no open wallet can sign: shown only.
     view_only: bool,
+    /// What the Send page built it from, to build it with other coins.
+    request: Option<SendRequest>,
 }
 
 /// A multisig wallet's keys on hardware wallets and in key files, in key
@@ -998,6 +1015,7 @@ pub struct App {
     unit: Rc<Cell<Unit>>,
     clipboard: Option<arboard::Clipboard>,
     review: Option<Review>,
+    picker: Option<send::Picker>,
     cosign: Option<CosignDialog>,
     /// The review's PSBT as a file, and the drives its list shows.
     tx_file: Option<TxFileDialog>,
@@ -1258,6 +1276,7 @@ pub fn start(
             })),
             clipboard: arboard::Clipboard::new().ok(),
             review: None,
+            picker: None,
             cosign: None,
             cosign_tx: None,
             cosign_files: Vec::new(),
@@ -1515,11 +1534,14 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_send_changed(with_app!(weak, |a| a.refresh_send()));
     g.on_send_clear(with_app!(weak, |a| a.send_clear()));
     g.on_send_clear_coins(with_app!(weak, |a| {
-        if let Some(s) = a.sessions.get_mut(a.active) {
-            s.send_coins.clear();
-        }
+        a.set_send_coins(Vec::new());
         a.refresh_send();
     }));
+    g.on_send_edit_coins(with_app!(weak, |a| a.picker_from_send()));
+    g.on_send_toggle_many(with_app!(weak, |a| a.send_toggle_many()));
+    g.on_send_fee_pick(with_app!(weak, |a, i: i32| a.send_fee_pick(i)));
+    g.on_send_comp_picked(with_app!(weak, |a| a.send_comp_picked()));
+    g.on_send_switch(with_app!(weak, |a, yes: bool| a.send_switch(yes)));
     g.on_send_pay(with_app!(weak, |a| a.send_pay()));
 
     // Compartments.
@@ -1733,6 +1755,7 @@ impl App {
         if i >= self.sessions.len() || i == self.active {
             return;
         }
+        self.close_picker();
         let g = self.ui.global::<WalletUi>();
         if let Some(s) = self.sessions.get_mut(self.active) {
             s.ui = UiState::save(&g);
@@ -1747,17 +1770,9 @@ impl App {
         UiState {
             send_rbf: self.settings.rbf,
             send_change_outputs: self.settings.change_outputs as i32,
-            send_fee_rate: self.preset_fee_rate(),
+            send_fee_kind: self.settings.fee_preset as i32,
             ..UiState::default()
         }
-    }
-
-    fn preset_fee_rate(&self) -> f32 {
-        let est = match self.session() {
-            Some(s) => s.client.fee_estimates(),
-            None => self.chain.borrow().fee_estimates(),
-        };
-        fee_of(&est, self.settings.fee_preset as i32) as f32
     }
 
     fn policy(&self) -> SendPolicy {
@@ -2759,6 +2774,7 @@ impl App {
             self.review = None;
             self.close_tx_file();
         }
+        self.close_picker();
         let was_active = i == self.active;
         if i < self.active {
             self.active -= 1;
@@ -3386,276 +3402,9 @@ impl App {
 
     // ------------------------------------------------------------ send
 
-    /// Parses the Send form. With `require_amount` false (live checking), a
-    /// single recipient without an amount is accepted.
-    fn send_recipients(&self, w: &Wallet, require_amount: bool) -> Result<Vec<Recipient>, String> {
-        let g = self.ui.global::<WalletUi>();
-        let unit = self.unit.get();
-        let to = g.get_send_to();
-        let lines: Vec<&str> = to
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect();
-        let payee = |s: &str| gallium_core::uri::payee(s, w.network());
-        // A link's own amount is the one to pay, or none is paid.
-        let agrees = |asked: Option<Amount>, amount: Option<Amount>| match asked {
-            Some(a) if amount != Some(a) => Err(format!(
-                "the link asks for {}, not this amount",
-                fmt::amount(a.to_sat(), unit)
-            )),
-            _ => Ok(()),
-        };
-        // A link with parameters is one payment, commas and all.
-        let link = |s: &str| gallium_core::uri::is_uri(s) && s.contains('?');
-        match lines.as_slice() {
-            [] => Err(String::new()),
-            [one] if !one.contains(',') || link(one) => {
-                let (address, asked) = payee(one)?;
-                let amount = if g.get_send_max() {
-                    None
-                } else {
-                    let a = g.get_send_amount();
-                    if a.trim().is_empty() {
-                        if require_amount {
-                            return Err("Enter an amount, or tick Max.".into());
-                        }
-                        return Ok(vec![Recipient {
-                            address,
-                            amount: None,
-                        }]);
-                    }
-                    Some(Amount::from_sat(
-                        fmt::parse_amount(&a, unit)
-                            .ok_or_else(|| format!("invalid amount \"{a}\""))?,
-                    ))
-                };
-                agrees(asked, amount)?;
-                Ok(vec![Recipient { address, amount }])
-            }
-            many => many
-                .iter()
-                .enumerate()
-                .map(|(i, l)| {
-                    let (a, v) = gallium_core::uri::payment_line(l)
-                        .ok_or(format!("line {}: expected \"address, amount\"", i + 1))?;
-                    let at = |e| format!("line {}: {e}", i + 1);
-                    let (address, asked) = payee(a).map_err(at)?;
-                    let v = v.trim();
-                    let amount = if v == "!" {
-                        None
-                    } else {
-                        Some(Amount::from_sat(
-                            fmt::parse_amount(v, unit)
-                                .ok_or(format!("line {}: invalid amount \"{v}\"", i + 1))?,
-                        ))
-                    };
-                    agrees(asked, amount).map_err(at)?;
-                    Ok(Recipient { address, amount })
-                })
-                .collect(),
-        }
-    }
-
-    fn refresh_send(&self) {
-        let Some(s) = self.session() else { return };
-        let g = self.ui.global::<WalletUi>();
-        let unit = self.unit.get();
-        let w = s.wallet.borrow();
-        let comp = self.comp_at(g.get_send_comp());
-        g.set_send_spendable(spendable_text(&w, comp, &s.send_coins, &self.policy(), unit).into());
-
-        let manual = !s.send_coins.is_empty();
-        g.set_send_manual(manual);
-        let coins: Vec<_> = s.send_coins.iter().filter_map(|op| w.utxo(op)).collect();
-        let sum: u64 = coins.iter().map(|u| u.txout.value.to_sat()).sum();
-        g.set_send_coins_text(if manual {
-            format!(
-                "{} selected coins ({})",
-                coins.len(),
-                fmt::amount(sum, unit)
-            )
-            .into()
-        } else {
-            "Automatic, from this compartment only".into()
-        });
-        g.set_send_mixing_needed(manual && coins.iter().any(|u| u.compartment != comp));
-
-        let est = s.client.fee_estimates();
-        g.set_fee_slow(est.slow as f32);
-        g.set_fee_normal(est.normal as f32);
-        g.set_fee_fast(est.fast as f32);
-        g.set_send_fee_text(format!("{:.1} sat/vB", g.get_send_fee_rate()).into());
-
-        g.set_send_pay_many(
-            g.get_send_to()
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .count()
-                > 1
-                || g.get_send_to().contains(','),
-        );
-        drop(w);
-        self.apply_payment_link();
-        let w = s.wallet.borrow();
-        match self.send_recipients(&w, false) {
-            Ok(r) => {
-                let total: u64 = r.iter().filter_map(|r| r.amount).map(|a| a.to_sat()).sum();
-                let max = r.iter().any(|r| r.amount.is_none());
-                let text = if r.len() == 1 {
-                    let a = &r[0].address;
-                    let kind = match a.address_type() {
-                        Some(bitcoin::AddressType::P2pkh) => "legacy",
-                        Some(bitcoin::AddressType::P2sh) => "script hash",
-                        Some(bitcoin::AddressType::P2wpkh) => "native segwit",
-                        Some(bitcoin::AddressType::P2wsh) => "segwit script",
-                        Some(bitcoin::AddressType::P2tr) => "taproot",
-                        _ => "address",
-                    };
-                    let own = w
-                        .addr_by_spk(&a.script_pubkey())
-                        .map(|o| {
-                            format!(
-                                " · your own address ({})",
-                                w.compartment(o.compartment)
-                                    .map(|c| c.name.as_str())
-                                    .unwrap_or("?")
-                            )
-                        })
-                        .unwrap_or_default();
-                    format!("✔ {} address{own}", kind)
-                } else {
-                    format!(
-                        "✔ {} recipients · {}{}",
-                        r.len(),
-                        fmt::amount(total, unit),
-                        if max { " + everything else" } else { "" }
-                    )
-                };
-                let note = self
-                    .uri_note
-                    .borrow()
-                    .as_ref()
-                    .filter(|(a, _)| g.get_send_to().trim() == a)
-                    .map(|(_, n)| format!("  ·  {n}"))
-                    .unwrap_or_default();
-                g.set_send_check(format!("{text}{note}").into());
-                g.set_send_check_ok(true);
-            }
-            Err(e) => {
-                g.set_send_check(if e.is_empty() {
-                    "".into()
-                } else {
-                    format!("✘ {e}").into()
-                });
-                g.set_send_check_ok(false);
-            }
-        }
-    }
-
-    /// A pasted `bitcoin:` link (BIP21) fills address, amount and description.
-    fn apply_payment_link(&self) {
-        let g = self.ui.global::<WalletUi>();
-        let text = g.get_send_to();
-        let line = text.trim();
-        if !gallium_core::uri::is_uri(line) || line.contains('\n') {
-            return;
-        }
-        match gallium_core::uri::parse(line) {
-            Ok(u) => {
-                let addr = u.address.assume_checked_ref().to_string();
-                let mut note = vec!["bitcoin: link".to_string()];
-                if let Some(a) = u.amount {
-                    let v = match self.unit.get() {
-                        Unit::Btc => {
-                            let s = format!("{:.8}", a.to_btc());
-                            s.trim_end_matches('0').trim_end_matches('.').to_string()
-                        }
-                        Unit::Sat => a.to_sat().to_string(),
-                    };
-                    g.set_send_amount(v.into());
-                    g.set_send_max(false);
-                    note.push(format!(
-                        "amount {}",
-                        fmt::amount(a.to_sat(), self.unit.get())
-                    ));
-                }
-                let desc = u.label.clone().or(u.message.clone());
-                if let Some(d) = desc
-                    && g.get_send_desc().trim().is_empty()
-                {
-                    note.push(format!("\"{d}\""));
-                    g.set_send_desc(d.into());
-                }
-                g.set_send_to(addr.as_str().into());
-                *self.uri_note.borrow_mut() = Some((addr, note.join(", ")));
-            }
-            Err(e) => {
-                g.set_send_error(format!("Payment link: {e}").into());
-            }
-        }
-    }
-
-    fn send_clear(&mut self) {
-        let g = self.ui.global::<WalletUi>();
-        *self.uri_note.borrow_mut() = None;
-        g.set_send_rbf(self.settings.rbf);
-        g.set_send_change_outputs(self.settings.change_outputs as i32);
-        g.set_send_fee_rate(self.preset_fee_rate());
-        g.set_send_to("".into());
-        g.set_send_desc("".into());
-        g.set_send_amount("".into());
-        g.set_send_max(false);
-        g.set_send_allow_mixing(false);
-        g.set_send_mix_confirm("".into());
-        g.set_send_error("".into());
-        if let Some(s) = self.sessions.get_mut(self.active) {
-            s.send_coins.clear();
-        }
-        self.refresh_send();
-    }
-
-    fn send_pay(&mut self) {
-        let g = self.ui.global::<WalletUi>();
-        let Some(s) = self.session() else { return };
-        let result = {
-            let w = s.wallet.borrow();
-            self.send_recipients(&w, true).and_then(|recipients| {
-                let comp = self.comp_at(g.get_send_comp());
-                let allow_mixing = g.get_send_allow_mixing() && g.get_send_mix_confirm().trim() == "MIX";
-                if g.get_send_mixing_needed() && !allow_mixing {
-                    return Err("Selected coins come from other compartments: confirm mixing (type MIX) or use automatic selection.".into());
-                }
-                let req = SendRequest {
-                    compartment: comp,
-                    coins: if s.send_coins.is_empty() {
-                        CoinChoice::Auto
-                    } else {
-                        CoinChoice::Manual(s.send_coins.clone())
-                    },
-                    recipients,
-                    fee_rate: g.get_send_fee_rate() as f64,
-                    rbf: g.get_send_rbf(),
-                    allow_mixing,
-                    policy: SendPolicy {
-                        change_outputs: g.get_send_change_outputs().clamp(1, 8) as u32,
-                        ..self.policy()
-                    },
-                };
-                w.build(&req).map_err(|e| e.to_string())
-            })
-        };
-        match result {
-            Ok(draft) => {
-                g.set_send_error("".into());
-                self.open_review(draft, g.get_send_desc().to_string());
-            }
-            Err(e) if e.is_empty() => g.set_send_error("Enter a recipient.".into()),
-            Err(e) => g.set_send_error(e.into()),
-        }
-    }
-
-    fn open_review(&mut self, draft: Draft, label: String) {
+    /// `request`: what it was built from, when the Send page made it.
+    fn open_review(&mut self, draft: Draft, label: String, request: Option<SendRequest>) {
+        self.close_picker();
         self.close_tx_file();
         if let Some(r) = self.review.take() {
             let _ = r.dialog.hide();
@@ -3670,19 +3419,23 @@ impl App {
                 .compartment(draft.compartment)
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
-            let mut fields = vec![
-                field("From", comp.clone()),
-                field("Sending out", fmt::amount(draft.external_amount, unit)),
-                field(
-                    "Fee",
-                    format!(
-                        "{}  ·  {:.1} sat/vB  ·  {:.0} vB",
-                        fmt::sats(draft.fee),
-                        draft.fee_rate,
-                        draft.vsize
-                    ),
-                ),
-            ];
+            let (heading, sums) = send::review_sums(&draft, unit);
+            d.set_heading(heading.into());
+            d.set_sums(vm(sums));
+            let n = draft.psbt.unsigned_tx.input.len();
+            d.set_coins_text(
+                format!(
+                    "{n} coin{}{}",
+                    if n == 1 { "" } else { "s" },
+                    match request.as_ref().map(|r| &r.coins) {
+                        Some(CoinChoice::Auto) => format!(" · Automatic, from {comp}"),
+                        Some(CoinChoice::Manual(_)) => " · Chosen by you".into(),
+                        None => String::new(),
+                    }
+                )
+                .into(),
+            );
+            d.set_can_edit(request.is_some());
             if !draft.change.is_empty() {
                 let v: u64 = draft
                     .change
@@ -3691,15 +3444,15 @@ impl App {
                     .sum();
                 let n = draft.change.len();
                 let split = if n > 1 {
-                    format!("  ·  split into {n} outputs")
+                    format!(", split into {n} outputs")
                 } else {
                     String::new()
                 };
-                fields.push(field(
-                    "Change back to",
-                    format!("{comp}  ·  {}{split}", fmt::amount(v, unit)),
-                ));
+                d.set_change_text(
+                    format!("Change to {comp} · {}{split}", fmt::amount(v, unit)).into(),
+                );
             }
+            let mut fields = Vec::new();
             if let Some(old) = draft.replaces {
                 fields.push(field(
                     "Replaces",
@@ -3727,18 +3480,6 @@ impl App {
                     ),
                 ));
             }
-            fields.push(field(
-                "Replaceable",
-                if draft.psbt.unsigned_tx.is_explicitly_rbf() {
-                    "yes (RBF)"
-                } else {
-                    "no"
-                },
-            ));
-            fields.push(field(
-                "Signer",
-                "Gallium Signer: check it there, then hold ✓ to sign",
-            ));
             d.set_fields(vm(fields));
             d.set_warnings(vm(draft
                 .warnings
@@ -3770,6 +3511,7 @@ impl App {
                 a.set_note("PSBT copied (base64).");
             }
         }));
+        d.on_edit_coins(with_app!(self.me, |a| a.picker_from_review()));
         d.on_paste_psbt(with_app!(self.me, |a| a.review_paste()));
         d.on_files(with_app!(self.me, |a| a.open_tx_file()));
         d.on_sign(with_app!(self.me, |a| a.review_sign()));
@@ -3822,6 +3564,11 @@ impl App {
             .session()
             .is_some_and(|s| !s.wallet.borrow().is_watch_only());
         d.set_can_sign(can_sign);
+        // Where others sign, how to reach them is in view.
+        d.set_tools(self.session().is_some_and(|s| {
+            let w = s.wallet.borrow();
+            w.is_watch_only() || w.keychains().iter().any(|k| k.is_multisig())
+        }));
         let _ = d.show();
         self.review = Some(Review {
             dialog: d,
@@ -3835,6 +3582,7 @@ impl App {
             pending: None,
             next: None,
             view_only: false,
+            request,
         });
         self.review_devices();
         if let Some(i) = self.review_other()
@@ -4060,7 +3808,7 @@ impl App {
             (BumpMode::Cpfp, false) => format!("Speeds up: {label}"),
             (BumpMode::Rbf, _) => label,
         };
-        self.open_review(draft, label);
+        self.open_review(draft, label, None);
     }
 
     /// A cosigner's PSBT from the clipboard, reviewed and signed like one
@@ -4197,9 +3945,10 @@ impl App {
             Ok(draft) => {
                 let _ = d.hide();
                 self.cosign = None;
-                self.open_review(draft, "Loaded transaction".into());
+                self.open_review(draft, "Loaded transaction".into(), None);
                 if view && let Some(r) = &mut self.review {
                     r.view_only = true;
+                    r.dialog.set_tools(true);
                 }
                 self.review_devices();
                 // Its signatures count: complete, it can be broadcast.
@@ -4742,24 +4491,12 @@ impl App {
     }
 
     fn coins_spend(&mut self) {
-        let Some(s) = self.sessions.get_mut(self.active) else {
-            return;
-        };
+        let Some(s) = self.session() else { return };
         let sel: Vec<_> = s.coins.selected.borrow().iter().copied().collect();
         let first = sel
             .first()
             .and_then(|op| s.wallet.borrow().utxo(op).map(|u| u.compartment));
-        s.send_coins = sel;
-        self.go_send(first);
-    }
-
-    fn go_send(&mut self, comp: Option<CompartmentId>) {
-        let g = self.ui.global::<WalletUi>();
-        if let Some(c) = comp {
-            g.set_send_comp(self.comp_index(c));
-        }
-        g.set_tab(TAB_SEND);
-        self.refresh_send();
+        self.go_send(first, sel);
     }
 
     fn coin_action(&mut self, key: &str, action: &str) {
@@ -4772,8 +4509,7 @@ impl App {
         match action {
             "spend" => {
                 let comp = s.wallet.borrow().utxo(&op).map(|u| u.compartment);
-                s.send_coins = vec![op];
-                self.go_send(comp);
+                self.go_send(comp, vec![op]);
             }
             "freeze" => s.wallet.borrow_mut().set_frozen(op, true),
             "unfreeze" => s.wallet.borrow_mut().set_frozen(op, false),
@@ -4889,18 +4625,19 @@ impl App {
                 if from.is_empty() {
                     from.insert(id);
                 }
-                let coins: Vec<OutPoint> = s
-                    .wallet
-                    .borrow()
-                    .utxos()
-                    .filter(|u| from.contains(&u.addr) && !u.frozen)
-                    .map(|u| u.outpoint)
-                    .collect();
+                let policy = self.policy();
+                let coins: Vec<OutPoint> = {
+                    let w = self.sessions[self.active].wallet.borrow();
+                    w.utxos()
+                        .filter(|u| from.contains(&u.addr))
+                        .filter(|u| w.unavailable(u, &policy).is_none())
+                        .map(|u| u.outpoint)
+                        .collect()
+                };
                 if coins.is_empty() {
                     self.set_note("No spendable coins on this address.");
                 } else {
-                    s.send_coins = coins;
-                    self.go_send(Some(comp));
+                    self.go_send(Some(comp), coins);
                 }
             }
             "freeze" | "unfreeze" => s
@@ -4930,7 +4667,7 @@ impl App {
                 g.set_tab(TAB_RECEIVE);
                 self.refresh_receive();
             }
-            "send" => self.go_send(Some(id)),
+            "send" => self.send_from(id),
             "coins" => {
                 g.set_coins_filter(idx + 1);
                 g.set_tab(TAB_COINS);
@@ -9021,50 +8758,6 @@ fn signatures_left(psbt: &bitcoin::Psbt) -> String {
     }
 }
 
-fn spendable_text(
-    w: &Wallet,
-    comp: CompartmentId,
-    chosen: &[OutPoint],
-    policy: &SendPolicy,
-    unit: Unit,
-) -> String {
-    let coins: Vec<&gallium_core::wallet::Utxo> = if chosen.is_empty() {
-        w.utxos().filter(|u| u.compartment == comp).collect()
-    } else {
-        chosen.iter().filter_map(|op| w.utxo(op)).collect()
-    };
-    let (mut ok, mut frozen, mut waiting) = (0u64, 0u64, 0u64);
-    for u in &coins {
-        let v = u.txout.value.to_sat();
-        if u.frozen {
-            frozen += v;
-        } else if u.height.is_none() && u.external && !policy.spend_unconfirmed {
-            waiting += v;
-        } else {
-            ok += v;
-        }
-    }
-    let mut text = format!("spendable {}", fmt::amount(ok, unit));
-    if !chosen.is_empty() {
-        let n = coins.len();
-        text += &format!(" from {n} chosen coin{}", if n == 1 { "" } else { "s" });
-    }
-    let mut extra = Vec::new();
-    if waiting > 0 {
-        extra.push(format!(
-            "{} unconfirmed, waiting",
-            fmt::amount(waiting, unit)
-        ));
-    }
-    if frozen > 0 {
-        extra.push(format!("{} frozen", fmt::amount(frozen, unit)));
-    }
-    if !extra.is_empty() {
-        text += &format!(" (+{})", extra.join(", "));
-    }
-    text
-}
-
 /// A whole address in groups of 4, on as few lines of at most `most`
 /// groups as hold it, shared out evenly (11 groups: 6 and 5, not 8 and 3).
 pub(crate) fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
@@ -9344,8 +9037,7 @@ impl App {
         self.recv_new(false);
     }
 
-    /// Returns what "Pay to" really has: the picture shows an address no
-    /// wallet accepts, which Review would refuse too.
+    /// Returns what "Pay to" really has: see `shot_send_unusable`.
     pub fn shot_send(&mut self) -> SharedString {
         let addr = {
             let w = self.sessions[0].wallet.borrow();
@@ -9360,9 +9052,7 @@ impl App {
         g.set_send_to(format!("bitcoin:{addr}?amount=0.12&label=Rent%20December").into());
         g.set_send_comp(1);
         self.refresh_send();
-        let to = g.get_send_to();
-        g.set_send_to(fmt::shown(to.to_string()).into());
-        to
+        g.get_send_to()
     }
 
     /// The server lies: a forged spend of a coin, a tampered parent.

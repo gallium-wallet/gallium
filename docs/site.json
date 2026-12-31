@@ -194,7 +194,7 @@
     {"file": "signer-shots/signer-hold.png", "title": "Gallium Signer", "caption": "The signer looks like a hardware device: hold ✓ to sign. Offline, no network.", "kind": "signer"},
     {"file": "signer-shots/signer-multisig.png", "title": "Multisig on the signer", "caption": "Which keys sign here, before and after.", "kind": "signer"},
     {"file": "signer-shots/skin-1-to.png", "title": "Signer skins", "caption": "Graphite, Titanium, Signal Orange or Paper.", "kind": "signer"},
-    {"file": "shots/send.png", "title": "Send", "caption": "Coin choice, fee rate, change split and RBF.", "kind": "app"},
+    {"file": "shots/send.png", "title": "Send", "caption": "The payment, the coins and the fee, with a live preview beside them.", "kind": "app"},
     {"file": "shots/compartments.png", "title": "Compartments", "caption": "Each compartment with its own colour and balance.", "kind": "app"},
     {"file": "shots/certificate.png", "title": "Server certificates", "caption": "A certificate no CA vouches for is never accepted silently.", "kind": "app"},
     {"file": "shots/new-2-type.png", "title": "New wallet", "caption": "One wizard for seeds, keys, watch-only, multisig and hardware wallets.", "kind": "app"}
@@ -220,6 +220,8 @@
     { "area": "Sending", "title": "Fee bumps", "text": "Increase the fee or cancel with RBF, or speed up with a child (CPFP), built from the wallet's own copy of the transaction.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "PSBT everywhere", "text": "Copy and paste PSBTs, sign with another open wallet, load any transaction to preview or cosign; the broadcast txid must match the one computed.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "Sign with a memory card", "text": "Save any transaction to a microSD card or USB stick, sign it on a device that reads files, and let Gallium find the signed one and check it. A signed one can be saved too, and loaded on another computer to send it.", "source": "FEATURES.md#Sending", "since": "1.2.0" },
+    { "area": "Sending", "title": "See the payment before you make it", "text": "While you fill in the Send page, Gallium shows what the payment costs, what comes back to you, how much your balance goes down and which coins it uses.", "source": "FEATURES.md#Sending", "since": "next" },
+    { "area": "Sending", "title": "Change the coins at any point", "text": "Open the same list of coins from Send or from the review, tick the ones to spend and see the new fee and change at once. Only the coins you tick are spent.", "source": "FEATURES.md#Sending", "since": "next" },
     { "area": "Sending", "title": "Fee warnings and BIP21", "text": "Warnings above a fee rate and a fee percentage; bitcoin: links fill in the Send form.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "Retry failed payments", "text": "If sending fails, try again or pick another server. If a server never answered, the payment may still have gone out, so Gallium keeps its coins aside and you don't pay twice by accident.", "source": "FEATURES.md#Sending", "since": "1.0.6" },
     { "area": "Sending", "title": "Change you can recover", "text": "When you spend, the leftover coins come back to you as change. Gallium keeps them on addresses a wallet restored from your seed words checks, and the signer warns you if they would go further.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.6" },

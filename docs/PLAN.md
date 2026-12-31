@@ -177,34 +177,6 @@ On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
 
-## Usability: connect, send, review (agreed 2026-12-31)
-
-In this order:
-
-1. Done: connecting a Trezor, BitBox02 or Passport in steps (`FEATURES.md`).
-2. Send: the fee's cost and a rough waiting time beside Slow, Normal and Fast,
-   the chosen one marked; RBF and change splitting in a folded "Advanced".
-3. Review: PSBT, file and raw hex under one "Sign elsewhere…"; they stay in
-   view where the wallet has no keys here.
-
-## The new Send panel (agreed 2026-12-31)
-
-Astra's design, tried by the author in its demo
-(`reviews/2026-12-31/astra-impressions-3.md`, `send-proposal.html`); items 2
-and 3 of the section above are built with it. The author's changes to the
-demo: no "Try a payment" or "Reset demo"; addresses shown as Gallium shows
-them now; the number of change outputs stays a field with arrows, 1 to 8.
-
-1. One coin picker, opened from Send and from Review: the proposed coins
-   ticked, search, by address, unavailable coins with the reason, other
-   compartments with `MIX`, totals; Cancel changes nothing. Only the chosen
-   coins are ever spent.
-2. Send in three parts (payment, spend from, network fee) with a live
-   preview from the builder Review uses; "Pay multiple…"; Slow, Normal, Fast
-   and Custom; RBF and change outputs under "Advanced options".
-3. Review: what leaves the wallet first, "Edit selection…" until something is
-   signed, PSBT, file and raw hex under one heading.
-
 ## The vault's design across the app (agreed 2026-12-31)
 
 The multisig vault's concepts (side rail, cards, one dialog per choice) in
@@ -216,10 +188,8 @@ restoring; recovery given the prominence it deserves. By area:
 1. Done: the same step-by-step navigation for every kind of wallet
    (`FEATURES.md`).
 2. Done: a card for each device, its connection and check clear.
-3. Sending: a calm payment form, advanced settings on demand (with item 2 of
-   the section above).
-4. Transaction review: recipient, amount, fee and total in a clear order
-   (with item 3 of the section above).
+3. Done: a calm payment form, advanced settings on demand (`FEATURES.md`).
+4. Done: a review with recipient, amount, fee and total in a clear order.
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
 

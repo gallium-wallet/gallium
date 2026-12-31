@@ -1,0 +1,258 @@
+// The coins of one payment, opened from Send and from Review. Nothing
+// changes until "Use N coins" or "Use automatic selection".
+import { Button, CheckBox, LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Field, PickRow } from "types.slint";
+import { Badge, Cell, Dialog, HeaderCell, LinkText, MixConsent, Muted, RowBase, RowKeys, Say, SectionTitle, SortHeader, SumBar, Swatch, TableHeader } from "widgets.slint";
+
+component Tick inherits Rectangle {
+    // 0 no, 1 some of them, 2 yes.
+    in property <int> state;
+    in property <bool> enabled;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.4;
+    border-color: root.state > 0 ? Theme.accent : Theme.muted;
+    background: root.state > 0 ? Theme.accent : transparent;
+    if root.state == 2: Text { accessible-role: none; text: "✓"; color: white; font-family: Theme.mono; font-size: 11px; }
+    if root.state == 1: Rectangle { width: 8px; height: 2px; background: white; }
+}
+
+export component CoinPickerDialog inherits Dialog {
+    title: "Choose coins";
+    preferred-width: 940px;
+    preferred-height: 660px;
+    // Narrower, a taproot address would not fit.
+    min-width: 920px;
+    min-height: 460px;
+    in property <string> compartment;
+    in property <string> unit;
+    in property <[PickRow]> rows;
+    in property <int> count;
+    // Inputs, fee, change.
+    in property <[Field]> sums;
+    in property <string> payment;
+    in property <string> problem;
+    in property <string> hidden;
+    in property <string> select-text;
+    in property <bool> can-use;
+    // Coins of several compartments: what each gives.
+    in property <[Field]> mixed;
+    in property <bool> automatic;
+    in-out property <string> search;
+    in-out property <bool> grouped;
+    in-out property <bool> hide-unavailable: true;
+    in-out property <bool> others;
+    in-out property <bool> ascending;
+    in-out property <bool> allow-mixing;
+    in-out property <string> mix-confirm;
+    callback view-changed();
+    callback toggle(int);
+    callback select-visible();
+    callback clear();
+    callback show-hidden();
+    callback use();
+    callback use-automatic();
+    callback cancel();
+    escaped => { root.cancel(); }
+    property <length> row-h: 42px;
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            SectionTitle { text: "Choose coins"; horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                Badge { text: root.others ? "All compartments" : root.compartment; tint: Theme.header; text-color: Theme.muted; }
+            }
+        }
+        Muted { text: "All selected coins will be spent. Any change returns to " + root.compartment + "."; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            LineEdit {
+                accessible-label: "Search";
+                placeholder-text: "Search label, address, amount or outpoint";
+                text <=> root.search;
+                edited => { root.view-changed(); }
+            }
+            CheckBox {
+                text: "Group by address";
+                horizontal-stretch: 0;
+                checked <=> root.grouped;
+                toggled => { root.view-changed(); }
+            }
+            CheckBox {
+                text: "Hide unavailable";
+                horizontal-stretch: 0;
+                checked <=> root.hide-unavailable;
+                toggled => { root.view-changed(); }
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            TableHeader {
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    padding-right: Theme.s2 + 12px;
+                    spacing: Theme.s3;
+                    Rectangle { width: 22px; }
+                    HeaderCell { text: "Label / Address"; horizontal-stretch: 1; }
+                    HeaderCell { text: "Compartment"; width: 130px; }
+                    HeaderCell { text: "Conf."; width: 64px; numeric: true; }
+                    SortHeader {
+                        width: 150px;
+                        text: root.unit;
+                        numeric: true;
+                        sort-column: 0;
+                        ascending: root.ascending;
+                        sort(_) => {
+                            root.ascending = !root.ascending;
+                            root.view-changed();
+                        }
+                    }
+                }
+            }
+            keys := RowKeys {
+                vertical-stretch: 1;
+                label: "Coins";
+                row-size: root.row-h;
+                count: root.rows.length;
+                offset <=> list.content-y;
+                view: list.visible-height;
+                toggled(i) => { root.toggle(i); }
+                opened(i) => { root.toggle(i); }
+                list := ListView {
+                    // `keys` is the list for screen readers.
+                    accessible-role: none;
+                    for row[i] in root.rows: RowBase {
+                        height: root.row-h;
+                        index: i;
+                        selected: row.state == 2;
+                        tint: row.group ? transparent : row.color;
+                        label: (row.state == 1 ? "partly selected, " : "") + row.amount + " " + root.unit + Say.part("", row.title) + Say.part("", row.reason) + Say.part("", row.note)
+                                + Say.part("compartment", row.compartment) + Say.part("address", row.address) + Say.part("confirmations", row.conf);
+                        marked: keys.marked == i;
+                        put => { keys.put(i); }
+                        toggled => { keys.toggled(i); }
+                        picked(m) => {
+                            if m != 4 {
+                                root.toggle(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.s2;
+                            padding-right: Theme.s2;
+                            spacing: Theme.s3;
+                            HorizontalLayout {
+                                width: 22px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Tick { state: row.state; enabled: row.enabled; }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                padding-left: row.child ? Theme.s4 : 0;
+                                HorizontalLayout {
+                                    spacing: Theme.s2;
+                                    if row.title != "": Text {
+                                        accessible-role: none;
+                                        text: row.title;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                        color: row.enabled ? Theme.text : Theme.muted;
+                                    }
+                                    if row.reason != "": Text { accessible-role: none; text: row.reason; color: Theme.warning; }
+                                    Muted { accessible-role: none; text: row.note; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; min-width: 0; }
+                                }
+                                if row.address != "": Cell {
+                                    text: row.address;
+                                    font-family: Theme.mono;
+                                    font-size: row.group ? 12px : Theme.font-small;
+                                    dim: !row.group;
+                                }
+                            }
+                            HorizontalLayout {
+                                width: 130px;
+                                spacing: Theme.s1 + 2px;
+                                if row.compartment != "": VerticalLayout {
+                                    alignment: center;
+                                    Swatch { tint: row.color; }
+                                }
+                                Cell { text: row.compartment; dim: !row.enabled; horizontal-stretch: 1; }
+                            }
+                            Cell { width: 64px; text: row.conf; numeric: true; color: row.conf == "pending" ? Theme.pending : Theme.text; }
+                            Cell { width: 150px; text: row.amount; numeric: true; dim: !row.enabled; font-weight: row.group ? 700 : 400; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.rows.length == 0: Muted { text: root.search != "" ? "No coin matches the search." : "No coins to show."; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button { text: root.select-text; enabled: root.rows.length > 0; clicked => { root.select-visible(); } }
+            Button { text: "Clear selection"; enabled: root.count > 0; clicked => { root.clear(); } }
+            if root.hidden != "": VerticalLayout {
+                alignment: center;
+                LinkText { text: root.hidden; clicked => { root.show-hidden(); } }
+            }
+            Rectangle { }
+            CheckBox {
+                text: "Show other compartments";
+                horizontal-stretch: 0;
+                checked <=> root.others;
+                toggled => { root.view-changed(); }
+            }
+        }
+        SumBar { sums: root.sums; }
+        if root.payment != "": Muted { text: root.payment; }
+        if root.problem != "": Text {
+            accessible-live-region: polite;
+            text: root.problem;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        if root.mixed.length > 1: Rectangle {
+            background: Theme.warning.transparentize(0.88);
+            border-radius: 8px;
+            VerticalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s1;
+                Text { text: "Spending across compartments"; font-weight: 600; color: Theme.warning; }
+                for m in root.mixed: HorizontalLayout {
+                    Text { text: m.key; horizontal-stretch: 1; }
+                    Text { text: m.value; font-family: Theme.mono; }
+                }
+                MixConsent {
+                    text: "Spending these coins together links the compartments on-chain, permanently. Change returns to " + root.compartment + ".";
+                    allowed <=> root.allow-mixing;
+                    typed <=> root.mix-confirm;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: center;
+                LinkText {
+                    text: "Use automatic selection";
+                    clicked => { root.use-automatic(); }
+                }
+            }
+            Rectangle { }
+            Button { text: "Cancel"; clicked => { root.cancel(); } }
+            Button {
+                text: root.count == 0 ? "Use coins" : root.count == 1 ? "Use 1 coin" : "Use " + root.count + " coins";
+                primary: true;
+                enabled: root.can-use && (root.mixed.length < 2 || (root.allow-mixing && root.mix-confirm == "MIX"));
+                clicked => { root.use(); }
+            }
+        }
+    }
+}

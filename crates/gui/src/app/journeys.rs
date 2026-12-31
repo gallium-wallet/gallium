@@ -6,6 +6,7 @@
 use std::io;
 use std::sync::mpsc::{Receiver, channel};
 
+use crate::CoinPickerDialog;
 use bitcoin::psbt::Psbt;
 use gallium_core::secrets::Secrets;
 use gallium_harden::launch::Started;
@@ -169,6 +170,7 @@ impl Journey {
         g.invoke_send_pay();
         assert_eq!(g.get_send_error(), "");
         let review = self.review();
+        press(&review, "PSBT & transaction tools, closed");
         press(&review, "Save / read file…");
         let files = self
             .app
@@ -189,7 +191,7 @@ impl Journey {
     /// Signed, which closes the file window (it was about the unsigned
     /// one), and the window opened again for the signed one.
     fn signed(&mut self, review: &ReviewDialog, files: &TxFileDialog) -> TxFileDialog {
-        press(review, "Sign");
+        press(review, "Continue to signer…");
         self.until("signed", |j| {
             let a = j.app.borrow();
             a.review.as_ref().is_some_and(|r| r.signed.is_some())
@@ -255,6 +257,201 @@ fn broadcast() {
     press(&review, "Broadcast");
     j.both_gone(&review, &files);
     assert_eq!(j.history(), before + 1);
+}
+
+fn spends(r: &Review) -> Vec<OutPoint> {
+    let mut v: Vec<_> = r
+        .psbt
+        .unsigned_tx
+        .input
+        .iter()
+        .map(|i| i.previous_output)
+        .collect();
+    v.sort();
+    v
+}
+
+/// The coins changed from Review: cancelled, nothing is another; used, the
+/// review is a new one with exactly those coins; signed, they are fixed.
+#[test]
+fn coins_changed_from_review() {
+    let mut j = Journey::opened();
+    let (review, _) = j.reviewing();
+    let proposed = spends(j.app.borrow().review.as_ref().unwrap());
+    let picker = |j: &Journey| {
+        let a = j.app.borrow();
+        a.picker.as_ref().map(|p| p.dialog.clone_strong())
+    };
+    let ticked = |d: &CoinPickerDialog| -> Vec<usize> {
+        let rows = d.get_rows();
+        (0..rows.row_count())
+            .filter(|i| rows.row_data(*i).unwrap().state == 2)
+            .collect()
+    };
+    press(&review, "Edit selection…");
+    let d = picker(&j).expect("the picker");
+    assert_eq!(d.get_count() as usize, proposed.len());
+    assert_eq!(ticked(&d).len(), proposed.len(), "the proposed are ticked");
+    press(&d, "Clear selection");
+    assert_eq!(d.get_count(), 0);
+    assert!(!d.get_can_use(), "an empty selection is not automatic");
+    press(&d, "Cancel");
+    assert!(picker(&j).is_none() && !d.window().is_visible());
+    let a = j.app.borrow();
+    assert_eq!(spends(a.review.as_ref().unwrap()), proposed);
+    assert!(a.sessions[0].send_coins.is_empty(), "still automatic");
+    drop(a);
+
+    // One more coin than proposed.
+    press(&review, "Edit selection…");
+    let d = picker(&j).expect("the picker");
+    let rows = d.get_rows();
+    let more = (0..rows.row_count())
+        .find(|i| {
+            let r = rows.row_data(*i).unwrap();
+            r.state == 0 && r.enabled
+        })
+        .expect("another coin");
+    d.invoke_toggle(more as i32);
+    let n = proposed.len() + 1;
+    assert_eq!((d.get_count() as usize, d.get_can_use()), (n, true));
+    press(&d, &format!("Use {n} coins"));
+    assert!(!review.window().is_visible(), "the old review is gone");
+    let new = j.review();
+    let now = {
+        let a = j.app.borrow();
+        let r = a.review.as_ref().unwrap();
+        assert!(proposed.iter().all(|op| spends(r).contains(op)));
+        assert!(r.signed.is_none());
+        let mut chosen = a.sessions[0].send_coins.clone();
+        chosen.sort();
+        assert_eq!(chosen, spends(r), "the form has them too");
+        chosen
+    };
+    assert_eq!(now.len(), n);
+
+    // Signed meanwhile: the picker cannot change it any more.
+    press(&new, "Edit selection…");
+    let d = picker(&j).expect("the picker");
+    press(&new, "Continue to signer…");
+    j.until("signed", |j| {
+        let a = j.app.borrow();
+        a.review.as_ref().is_some_and(|r| r.signed.is_some())
+    });
+    d.invoke_use();
+    assert!(d.get_problem().contains("cannot change"));
+    d.invoke_use_automatic();
+    let a = j.app.borrow();
+    assert_eq!(spends(a.review.as_ref().unwrap()), now);
+    drop(a);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&new, "Edit selection…").count(),
+        0
+    );
+}
+
+/// The Send page: its preview is what Review has; chosen coins are given up
+/// for another compartment only when asked; mixing is asked for again when
+/// the coins change; a list of payments outlives paying one.
+#[test]
+fn the_send_page() {
+    let mut j = Journey::opened();
+    let (review, files) = j.reviewing();
+    press(&review, "Cancel");
+    j.both_gone(&review, &files);
+    let ui = j.ui.clone_strong();
+    let g = ui.global::<WalletUi>();
+    let shown = |g: &WalletUi| (g.get_send_decrease(), g.get_send_inputs_count());
+    g.invoke_send_changed();
+    assert!(g.get_send_ready(), "{}", g.get_send_preview_note());
+    let before = shown(&g);
+    g.invoke_send_pay();
+    {
+        let a = j.app.borrow();
+        let d = &a.review.as_ref().unwrap().draft;
+        let less = d.external_amount + d.fee;
+        assert_eq!(before.0, fmt::amount(less, a.unit.get()).as_str());
+        assert_eq!(before.1 as usize, d.prevouts.len());
+    }
+    press(&j.review(), "Cancel");
+
+    // A second compartment, with chosen coins.
+    let coin = {
+        let a = j.app.borrow();
+        let mut w = a.sessions[0].wallet.borrow_mut();
+        w.add_compartment("Other");
+        w.utxos().next().unwrap().outpoint
+    };
+    j.app.borrow_mut().refresh();
+    let chosen = |j: &Journey| j.app.borrow().sessions[0].send_coins.clone();
+    let here = g.get_send_comp();
+    j.app.borrow_mut().set_send_coins(vec![coin]);
+    let other = g.get_compartment_names().row_count() as i32 - 1;
+    g.set_send_comp_shown(other);
+    g.invoke_send_comp_picked();
+    assert_eq!(g.get_send_switch_to(), "Other");
+    assert_eq!((g.get_send_comp(), chosen(&j)), (here, vec![coin]));
+    g.invoke_send_switch(false);
+    assert_eq!((g.get_send_comp_shown(), chosen(&j)), (here, vec![coin]));
+    // The coin belongs elsewhere now: mixing, to be confirmed.
+    {
+        let a = j.app.borrow();
+        let w = &a.sessions[0].wallet;
+        let to = w.borrow().compartments().last().unwrap().id;
+        w.borrow_mut().set_utxos_compartment(&[coin], to);
+    }
+    j.app.borrow_mut().refresh();
+    assert!(g.get_send_mixing_open());
+    g.invoke_send_pay();
+    assert!(g.get_send_error().contains("MIX"), "{}", g.get_send_error());
+    g.set_send_allow_mixing(true);
+    g.set_send_mix_confirm("MIX".into());
+    g.invoke_send_changed();
+    assert!(g.get_send_mixing_needed() && !g.get_send_mixing_open());
+    j.app.borrow_mut().set_send_coins(Vec::new());
+    assert!(!g.get_send_allow_mixing(), "not for other coins");
+    j.app.borrow_mut().set_send_coins(vec![coin]);
+    g.invoke_send_changed();
+    assert!(g.get_send_mixing_open());
+    g.set_send_comp_shown(other);
+    g.invoke_send_comp_picked();
+    g.invoke_send_switch(true);
+    assert_eq!((g.get_send_comp(), chosen(&j).len()), (other, 0));
+    g.set_send_comp_shown(here);
+    g.invoke_send_comp_picked();
+    assert_eq!(
+        (g.get_send_comp(), g.get_send_switch_to()),
+        (here, "".into())
+    );
+
+    // Several, one, and several again.
+    let to = g.get_send_to();
+    g.set_send_to(format!("{to}, 0.001 {to}, 0.002").into());
+    g.invoke_send_changed();
+    assert!(g.get_send_many() && g.get_send_ready());
+    let list = format!("{to}, 0.001\n{to}, 0.002");
+    assert_eq!(g.get_send_to(), list.as_str());
+    g.invoke_send_toggle_many();
+    assert!(!g.get_send_many());
+    assert_eq!(
+        (g.get_send_to(), g.get_send_amount()),
+        (to.clone(), "0.001".into())
+    );
+    g.set_send_amount("0.003".into());
+    g.invoke_send_toggle_many();
+    assert_eq!(g.get_send_to(), list.replace("0.001", "0.003").as_str());
+    assert!(g.get_send_ready());
+
+    // Without a rate, nothing to review; and none that would overflow.
+    g.invoke_send_fee_pick(3);
+    assert!(g.get_send_ready(), "from the rate in use");
+    for bad in ["", "0", "1e30", "x"] {
+        g.set_send_fee_custom(bad.into());
+        g.invoke_send_changed();
+        assert!(!g.get_send_ready() && !g.get_fee_note().is_empty(), "{bad}");
+    }
+    g.invoke_send_clear();
+    assert!(!g.get_send_many() && g.get_send_to().is_empty());
 }
 
 /// Closing the wallet under a review: both windows go, and the signer is

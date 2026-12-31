@@ -263,8 +263,32 @@ without it).
 
 ## Sending
 
-- **Send tab**: recipients, fee rate, coin choice, change split, RBF on by
-  default (Settings). BIP21 `bitcoin:` links pasted into Send fill in
+- **Send tab** (`gui/src/app/send.rs`): Payment, Spend from and Network
+  fee, beside a preview. One recipient has an address and an amount; Max
+  says what it covers and what arrives. "Pay multiple…" (or pasting a
+  list) takes `address, amount` lines, `!` for everything else; the list is
+  kept while one recipient is paid. Slow, Normal and Fast show their rate,
+  what this payment would cost at it and the rough wait the server was
+  asked about (24, 6 and 2 blocks); Custom takes a rate from 1 to 10 000
+  sat/vB. The page says when the rates are Gallium's own defaults or the
+  server is not connected. "Advanced options", folded with a summary: RBF
+  (on by default, Settings) and 1 to 8 change outputs.
+- **Payment preview**: what goes to others and to yourself, the fee, the
+  change, what the wallet's balance decreases by, the size and the coins,
+  or why it cannot be made. The figures come from the plan the transaction
+  is built from (`Wallet::estimate`) and give out no address.
+- **Choosing coins**: "Choose coins…" on Send and "Edit selection…" in the
+  preview and in Review open one window with the proposed coins ticked:
+  search by label, address, amount or outpoint, group by address, sort by
+  amount, coins that cannot be spent with the reason, other compartments,
+  and the totals with the estimated fee and change, selected coins that are
+  not shown counted. Only the ticked coins are spent, never others added.
+  Cancel changes nothing; "Use automatic selection" is a choice of its own.
+  Coins of several compartments need the tick and `MIX`, again for every
+  other selection. Picking another compartment on Send asks before it
+  clears chosen coins. From Review it makes a new review; once something is
+  signed, the coins are fixed.
+- **Links**: BIP21 `bitcoin:` links pasted into Send fill in
   address, amount and label. A link with an unknown `req-` parameter, a
   wrong amount or a parameter given twice is refused as a whole, on the
   page, at Pay and in a list of payments; in a list, a link's own amount
@@ -291,7 +315,11 @@ without it).
   rules, extra coins only from compartments already spent, confirmed only)
   and speed up with a child (CPFP, priced for the pair). Built from the
   wallet's own copy of the transaction, never from server data.
-- **Review dialog** combines signatures: Sign (this wallet), sign with
+- **Review dialog** starts with what goes to others and to yourself, the
+  fee and what the wallet's balance decreases by. "PSBT & transaction
+  tools" (copy and paste a PSBT, files, raw hex) is folded, and open for
+  watch-only and multisig wallets.
+  It combines signatures: "Continue to signer…" (this wallet), sign with
   another open wallet holding a key, sign on a hardware wallet per key,
   Copy PSBT / Paste signed PSBT. Multisig signers are steps; the next
   starts by itself.

@@ -56,7 +56,7 @@ pub fn build(coins: &[SweepCoin], to: &Address, fee_rate: f64, tip: u32) -> Resu
         return Err("nothing to sweep".into());
     }
     if !fee_rate_ok(fee_rate) {
-        return Err("fee rate must be at least 1 sat/vB".into());
+        return Err(crate::builder::BuildError::FeeRate.to_string());
     }
     let spk = to.script_pubkey();
     let mut ready: Vec<&SweepCoin> = coins

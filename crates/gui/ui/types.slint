@@ -64,6 +64,33 @@ export struct CoinRow {
     spendable: bool,
 }
 
+// A coin (or, grouped, an address) in the coin picker.
+export struct PickRow {
+    group: bool,
+    // A coin under its address.
+    child: bool,
+    // 0 not selected, 1 some of the group's coins, 2 selected.
+    state: int,
+    enabled: bool,
+    title: string,
+    // Why it cannot be spent now.
+    reason: string,
+    note: string,
+    address: string,
+    compartment: string,
+    color: color,
+    conf: string,
+    amount: string,
+}
+
+// A coin in the Send page's preview.
+export struct PreviewCoin {
+    title: string,
+    address: string,
+    amount: string,
+    color: color,
+}
+
 export struct AddrRow {
     id: int,
     selected: bool,

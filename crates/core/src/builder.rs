@@ -12,8 +12,8 @@ use bitcoin::{
 
 use crate::keys::{AddrPath, KeychainId};
 use crate::types::{
-    CompartmentId, MAX_STANDARD_VBYTES, ScriptType, fee_rate_ok, mature, no_rules_yet,
-    output_vbytes, tx_overhead_vbytes,
+    CompartmentId, MAX_FEE_RATE, MAX_STANDARD_VBYTES, ScriptType, fee_rate_ok, mature,
+    no_rules_yet, output_vbytes, tx_overhead_vbytes,
 };
 use crate::wallet::{AddrId, Flow, FlowItem, Owner, RESTORE_GAP, Utxo, Wallet};
 
@@ -154,10 +154,7 @@ pub enum BuildError {
         "coin {0} is an unconfirmed payment from someone else; wait for a confirmation or allow it in Settings"
     )]
     Unconfirmed(OutPoint),
-    #[error(
-        "coin {0} was mined in block {1}: it can be spent from block {next} on",
-        next = .1.saturating_add(100)
-    )]
+    #[error("coin {0} is newly mined: it can be spent from block {1} on")]
     Immature(OutPoint, u32),
     #[error(
         "the transaction would be too large for the network ({vsize} vB, at most 100000), with {inputs} coins and {outputs} outputs: choose fewer coins in Coins, or pay in several transactions"
@@ -177,7 +174,7 @@ pub enum BuildError {
     OtherCompartment(OutPoint),
     #[error("not enough funds: need {needed} sat, {available} sat available")]
     Insufficient { needed: u64, available: u64 },
-    #[error("fee rate must be at least 1 sat/vB")]
+    #[error("the fee rate must be between 1 and {MAX_FEE_RATE} sat/vB")]
     FeeRate,
     #[error("the amounts add up to more than 21 million BTC")]
     TooMuch,
@@ -199,8 +196,91 @@ pub enum BuildError {
     Psbt(String),
 }
 
+/// Refuses what nodes do not pass on.
+fn size_ok(vsize: f64, inputs: usize, outputs: usize) -> Result<(), BuildError> {
+    if vsize > MAX_STANDARD_VBYTES {
+        return Err(BuildError::TooLarge {
+            vsize: vsize.ceil() as u64,
+            inputs,
+            outputs,
+        });
+    }
+    Ok(())
+}
+
+/// Why a coin of the wallet cannot be spent now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    Frozen,
+    /// On a watched address: no key for it here.
+    Watched,
+    /// Newly mined: can be spent from this block on.
+    Immature(u32),
+    /// From someone else, and only the server's word until it confirms.
+    Unconfirmed,
+}
+
+/// What a payment would be: from the same plan as [`Wallet::build`], without
+/// the transaction.
+#[derive(Clone, Debug)]
+pub struct Estimate {
+    /// In the order chosen (automatic: confirmed first, then largest).
+    pub inputs: Vec<OutPoint>,
+    pub total_in: u64,
+    /// Paid to others, and to addresses of this wallet (not the change).
+    pub to_others: u64,
+    pub to_self: u64,
+    pub change: u64,
+    pub change_outputs: usize,
+    pub fee: u64,
+    pub vsize: f64,
+}
+
 impl Wallet {
+    /// Whether a payment may spend this coin now; [`Wallet::build`] goes by
+    /// the same answer.
+    pub fn unavailable(&self, u: &Utxo, policy: &SendPolicy) -> Option<Unavailable> {
+        if u.frozen {
+            Some(Unavailable::Frozen)
+        } else if !self.can_build(u.addr) {
+            Some(Unavailable::Watched)
+        } else if !mature(u.coinbase, u.height, self.tip.0) {
+            let mined = u.height.unwrap_or(self.tip.0);
+            Some(Unavailable::Immature(mined.saturating_add(100)))
+        } else if u.height.is_none() && u.external && !policy.spend_unconfirmed {
+            Some(Unavailable::Unconfirmed)
+        } else {
+            None
+        }
+    }
+
+    /// What `req` would spend, pay and cost. Changes nothing: no address is
+    /// given out.
+    pub fn estimate(&self, req: &SendRequest) -> Result<Estimate, BuildError> {
+        let a = self.plan(req)?;
+        size_ok(a.vsize, a.inputs.len(), a.outputs.len())?;
+        let sum = |f: &dyn Fn(&PlannedOutput) -> bool| -> u64 {
+            a.outputs.iter().filter(|o| f(o)).map(|o| o.amount).sum()
+        };
+        let ours = |o: &PlannedOutput| self.by_spk.contains_key(&o.spk);
+        Ok(Estimate {
+            inputs: a.inputs.iter().map(|u| u.outpoint).collect(),
+            total_in: a.inputs.iter().map(|u| u.txout.value.to_sat()).sum(),
+            to_others: sum(&|o| o.change.is_none() && !ours(o)),
+            to_self: sum(&|o| o.change.is_none() && ours(o)),
+            change: sum(&|o| o.change.is_some()),
+            change_outputs: a.outputs.iter().filter(|o| o.change.is_some()).count(),
+            fee: a.fee,
+            vsize: a.vsize,
+        })
+    }
+
     pub fn build(&self, req: &SendRequest) -> Result<Draft, BuildError> {
+        self.assemble(self.plan(req)?)
+    }
+
+    /// The coins, amounts, change and fee of a payment.
+    fn plan(&self, req: &SendRequest) -> Result<Assembly, BuildError> {
         if req.recipients.is_empty() {
             return Err(BuildError::NoRecipients);
         }
@@ -229,17 +309,16 @@ impl Wallet {
                 let mut v = Vec::new();
                 for op in ops {
                     let u = self.utxos.get(op).ok_or(BuildError::UnknownCoin(*op))?;
-                    if u.frozen {
-                        return Err(BuildError::Frozen(*op));
-                    }
-                    if !self.can_build(u.addr) {
-                        return Err(BuildError::Watched(*op));
-                    }
-                    if !mature(u.coinbase, u.height, self.tip.0) {
-                        return Err(BuildError::Immature(*op, u.height.unwrap_or(self.tip.0)));
-                    }
-                    if u.height.is_none() && u.external && !req.policy.spend_unconfirmed {
-                        return Err(BuildError::Unconfirmed(*op));
+                    match self.unavailable(u, &req.policy) {
+                        None => {}
+                        Some(Unavailable::Frozen) => return Err(BuildError::Frozen(*op)),
+                        Some(Unavailable::Watched) => return Err(BuildError::Watched(*op)),
+                        Some(Unavailable::Immature(from)) => {
+                            return Err(BuildError::Immature(*op, from));
+                        }
+                        Some(Unavailable::Unconfirmed) => {
+                            return Err(BuildError::Unconfirmed(*op));
+                        }
                     }
                     if u.compartment != req.compartment && !req.allow_mixing {
                         return Err(BuildError::OtherCompartment(*op));
@@ -252,14 +331,16 @@ impl Wallet {
                 let mut v: Vec<&Utxo> = self
                     .utxos
                     .values()
-                    .filter(|u| u.compartment == req.compartment && !u.frozen)
-                    .filter(|u| self.can_build(u.addr))
-                    .filter(|u| mature(u.coinbase, u.height, self.tip.0))
-                    // Unconfirmed payments from others only exist on the server's word.
-                    .filter(|u| u.height.is_some() || !u.external || req.policy.spend_unconfirmed)
+                    .filter(|u| u.compartment == req.compartment)
+                    .filter(|u| self.unavailable(u, &req.policy).is_none())
                     .collect();
                 // Confirmed first, then largest first.
-                v.sort_by_key(|u| (u.height.is_none(), std::cmp::Reverse(u.txout.value)));
+                // The outpoint decides between equals, so that a review
+                // spends the coins its estimate showed.
+                v.sort_by_key(|u| {
+                    let value = std::cmp::Reverse(u.txout.value);
+                    (u.height.is_none(), value, u.outpoint)
+                });
                 v
             }
         };
@@ -432,7 +513,7 @@ impl Wallet {
                 change: Some(slot.0),
             });
         }
-        self.assemble(Assembly {
+        Ok(Assembly {
             inputs: selected.into_iter().cloned().collect(),
             outputs: outs,
             fee,
@@ -472,13 +553,7 @@ impl Wallet {
         if inputs.is_empty() {
             return Err(BuildError::NoCoins);
         }
-        if vsize > MAX_STANDARD_VBYTES {
-            return Err(BuildError::TooLarge {
-                vsize: vsize.ceil() as u64,
-                inputs: inputs.len(),
-                outputs: outs.len(),
-            });
-        }
+        size_ok(vsize, inputs.len(), outs.len())?;
         for o in outs.iter().filter(|o| no_rules_yet(&o.spk)) {
             let to = Address::from_script(&o.spk, self.network())
                 .map(|a| a.to_string())

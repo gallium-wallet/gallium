@@ -1,7 +1,7 @@
 // Small shared building blocks.
-import { Button, Palette } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { AddrLine, FlowCard } from "types.slint";
+import { AddrLine, Field, FlowCard } from "types.slint";
 
 // An address in groups of four, first and last group emphasised, the way
 // hardware wallets show them.
@@ -95,6 +95,8 @@ export component Dialog inherits Window {
 export component RowKeys inherits FocusScope {
     in property <string> label;
     in property <int> count;
+    // The height of its rows.
+    in property <length> row-size: Theme.row-height;
     // The ListView's `content-y` and `visible-height`.
     in-out property <length> offset;
     in property <length> view;
@@ -132,8 +134,8 @@ export component RowKeys inherits FocusScope {
     }
     function bring(i: int) {
         root.at = Math.clamp(i, 0, root.count - 1);
-        root.offset = min(0px, max(root.offset, -root.at * Theme.row-height));
-        root.offset = min(root.offset, max(-root.at * Theme.row-height, root.view - (root.at + 1) * Theme.row-height));
+        root.offset = min(0px, max(root.offset, -root.at * root.row-size));
+        root.offset = min(root.offset, max(-root.at * root.row-size, root.view - (root.at + 1) * root.row-size));
     }
     function go(i: int, shift: bool) {
         root.bring(i);
@@ -143,7 +145,7 @@ export component RowKeys inherits FocusScope {
         if reason == FocusReason.tab-navigation {
             root.shown = true;
             if root.count > 0 && (root.at < 0 || root.at >= root.count) {
-                root.bring(root.at < 0 ? Math.ceil(-root.offset / Theme.row-height) : root.count - 1);
+                root.bring(root.at < 0 ? Math.ceil(-root.offset / root.row-size) : root.count - 1);
             }
         }
     }
@@ -151,7 +153,7 @@ export component RowKeys inherits FocusScope {
         if root.count <= 0 {
             return reject;
         }
-        let page = max(1, Math.floor(root.view / Theme.row-height) - 1);
+        let page = max(1, Math.floor(root.view / root.row-size) - 1);
         let on-row = root.at >= 0 && root.at < root.count;
         let menu = e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift)
             || (e.text == Key.Return && (e.modifiers.control || e.modifiers.meta));
@@ -480,6 +482,95 @@ export component Badge inherits Rectangle {
             font-size: Theme.font-small;
             font-weight: 700;
             vertical-alignment: center;
+        }
+    }
+}
+
+// A small action, as a word.
+export component LinkText inherits Press {
+    in property <string> text;
+    callback clicked();
+    horizontal-stretch: 0;
+    height: words.preferred-height + 4px;
+    min-width: words.preferred-width + 4px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    pressed => { root.clicked(); }
+    words := Text {
+        x: 2px;
+        width: self.preferred-width;
+        accessible-role: none;
+        text: root.text;
+        color: Theme.accent;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        // On the words only.
+        x: 0;
+        width: words.preferred-width + 4px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: 2px;
+        y: parent.height - 2px;
+        width: words.preferred-width;
+        height: 1px;
+        background: ta.has-hover ? Theme.accent : transparent;
+    }
+}
+
+// Coins of several compartments in one payment: a tick and a typed word.
+export component MixConsent inherits VerticalLayout {
+    in property <string> text;
+    in-out property <bool> allowed;
+    in-out property <string> typed;
+    callback edited();
+    spacing: Theme.s1;
+    Text {
+        accessible-live-region: polite;
+        text: root.text;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Theme.s2;
+        CheckBox {
+            text: "Allow mixing for this transaction";
+            // Not stretched: a checkbox takes clicks on all its width.
+            horizontal-stretch: 0;
+            checked <=> root.allowed;
+            toggled => { root.edited(); }
+        }
+        if root.allowed: LineEdit {
+            accessible-label: "Type MIX to allow mixing";
+            width: 160px;
+            placeholder-text: "type MIX";
+            text <=> root.typed;
+            edited => { root.edited(); }
+        }
+        Rectangle { }
+    }
+}
+
+// The figures of a transaction side by side.
+export component SumBar inherits Rectangle {
+    in property <[Field]> sums;
+    background: Theme.stripe;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s4;
+        for f in root.sums: VerticalLayout {
+            // The same share for each.
+            horizontal-stretch: 1;
+            preferred-width: 0;
+            spacing: 2px;
+            Text { text: f.key; color: Theme.muted; font-size: Theme.font-small; overflow: elide; min-width: 0; }
+            Text { text: f.value; font-family: Theme.mono; font-weight: 700; overflow: elide; min-width: 0; }
         }
     }
 }

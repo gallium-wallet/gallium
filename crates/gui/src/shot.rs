@@ -105,7 +105,24 @@ pub fn run(dir: &str) {
     save(&main(), main_size, &dir.join("receive-gap.png"));
     app.borrow_mut().shot_tab(1);
     let to = app.borrow_mut().shot_send();
+    app.borrow_mut().shot_send_unusable();
     save(&main(), main_size, &dir.join("send.png"));
+
+    let real = to.clone();
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_send_many(&real);
+    app.borrow_mut().shot_send_unusable();
+    save(&main(), main_size, &dir.join("send-many.png"));
+    app.borrow_mut().shot_send_one(&to);
+    for (view, name) in ["picker", "picker-addresses", "picker-mixing"]
+        .into_iter()
+        .enumerate()
+    {
+        app.borrow_mut().shot_picker(view as i32);
+        if let Some(w) = windows.borrow().get(before) {
+            save(w, (940, 700), &dir.join(format!("{name}.png")));
+        }
+    }
 
     let before = windows.borrow().len();
     app.borrow_mut().shot_review(to);

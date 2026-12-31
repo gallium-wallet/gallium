@@ -218,6 +218,10 @@ impl ChainSource for ElectrumClient {
         self.shared.lock().map(|s| s.connected).unwrap_or(false)
     }
 
+    fn fees_known(&self) -> bool {
+        self.fees().is_some()
+    }
+
     fn fee_estimates(&self) -> FeeEstimates {
         self.shared
             .lock()

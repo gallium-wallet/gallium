@@ -2,10 +2,10 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Fact } from "connect.slint";
-import { Help, KeyCard, VaultIcons } from "vault.slint";
+import { Fold, Help, KeyCard, VaultIcons } from "vault.slint";
 import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
-import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader, Dialog } from "widgets.slint";
+import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, SumBar, TableHeader, Dialog } from "widgets.slint";
 
 component FieldRow inherits HorizontalLayout {
     in property <Field> field;
@@ -352,7 +352,19 @@ export component ReviewDialog inherits Dialog {
     // The flow view's, and the padding.
     min-width: 940px;
     preferred-height: 700px;
+    in property <string> heading: "Review transaction";
+    // What it does to the wallet, side by side.
+    in property <[Field]> sums;
     in property <[Field]> fields;
+    // "2 coins · Automatic", and where the change goes.
+    in property <string> coins-text;
+    in property <string> change-text;
+    // Built from the Send page: its coins can be changed, until something
+    // is signed.
+    in property <bool> can-edit;
+    callback edit-coins();
+    // PSBT, files and raw hex, unfolded.
+    in-out property <bool> tools;
     in property <[string]> warnings;
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
@@ -410,7 +422,9 @@ export component ReviewDialog inherits Dialog {
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
-        SectionTitle { text: "Check where every coin goes before signing"; }
+        SectionTitle { text: root.heading; }
+        Muted { text: "Check each amount and address. Click a QR code to enlarge it."; }
+        SumBar { sums: root.sums; }
         for f in root.fields: FieldRow { field: f; }
         HorizontalLayout {
             spacing: Theme.s3;
@@ -423,7 +437,16 @@ export component ReviewDialog inherits Dialog {
             color: Theme.warning;
             wrap: word-wrap;
         }
-        Rectangle { height: Theme.s2; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Text { text: root.coins-text; font-weight: 600; vertical-alignment: center; }
+            if root.can-edit && !root.busy && !root.signed && root.progress == "": LinkText {
+                text: "Edit selection…";
+                clicked => { root.edit-coins(); }
+            }
+            Rectangle { }
+            Muted { text: root.change-text; vertical-alignment: center; wrap: no-wrap; }
+        }
         FlowScroll {
             vertical-stretch: 1;
             inputs: root.inputs;
@@ -489,21 +512,33 @@ export component ReviewDialog inherits Dialog {
             color: Theme.positive;
             wrap: word-wrap;
         }
-        HorizontalLayout {
+        if root.tools && !root.signed: HorizontalLayout {
             spacing: Theme.s2;
-            if !root.signed: Button {
+            alignment: start;
+            Button {
                 text: root.progress != "" ? "Copy PSBT" : "Copy unsigned PSBT";
                 clicked => { root.copy-psbt(); }
             }
-            if !root.signed: Button {
+            Button {
                 text: "Paste signed PSBT";
                 enabled: !root.busy;
                 clicked => { root.paste-psbt(); }
             }
-            if !root.signed: Button {
+            Button {
                 text: "Save / read file…";
                 enabled: !root.busy;
                 clicked => { root.files(); }
+            }
+            Button {
+                text: "Copy raw hex";
+                clicked => { root.copy-raw(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            if !root.signed: VerticalLayout {
+                alignment: center;
+                Fold { title: "PSBT & transaction tools"; open <=> root.tools; width: 200px; }
             }
             if root.signed: Button {
                 text: "Copy raw signed transaction";
@@ -512,10 +547,6 @@ export component ReviewDialog inherits Dialog {
             if root.signed: Button {
                 text: "Save to a drive…";
                 clicked => { root.files(); }
-            }
-            if !root.signed: Button {
-                text: "Copy raw hex";
-                clicked => { root.copy-raw(); }
             }
             Rectangle { }
             Button {
@@ -542,7 +573,7 @@ export component ReviewDialog inherits Dialog {
                 clicked => { root.sign-next(); }
             }
             if !root.signed && root.steps.length == 0 && root.can-sign: Button {
-                text: "Sign";
+                text: "Continue to signer…";
                 primary: true;
                 enabled: !root.busy;
                 clicked => { root.sign(); }

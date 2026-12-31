@@ -590,7 +590,7 @@ fn send_checkboxes_are_as_wide_as_they_look() {
     let w = main_window();
     let g = w.global::<WalletUi>();
     g.set_tab(1);
-    g.set_send_pay_many(false);
+    g.set_send_many(false);
     g.set_send_mixing_needed(true);
     let click = |x: f32, y: f32| {
         let position = slint::LogicalPosition::new(x, y);
@@ -605,6 +605,15 @@ fn send_checkboxes_are_as_wide_as_they_look() {
         "Allow mixing for this transaction",
         "Replaceable (RBF): allows bumping the fee later",
     ] {
+        if label.starts_with("Replaceable") {
+            // Under a heading.
+            assert_eq!(
+                ElementHandle::find_by_accessible_label(&w, label).count(),
+                0
+            );
+            control(&w, AccessibleRole::Button, "Advanced options, closed")
+                .invoke_accessible_default_action();
+        }
         let c = control(&w, AccessibleRole::Checkbox, label);
         let (at, size) = (c.absolute_position(), c.size());
         let before = c.accessible_checked();
@@ -911,7 +920,21 @@ fn dialog_controls_have_names() {
     }])));
     dialog!(TxDialog, |_| ());
     dialog!(BumpDialog, |_| ());
-    dialog!(ReviewDialog, |_| ());
+    dialog!(ReviewDialog, |w| {
+        w.set_tools(true);
+        w.set_can_edit(true);
+    });
+    dialog!(CoinPickerDialog, |w| {
+        w.set_rows(vm(vec![PickRow {
+            title: "Salary".into(),
+            amount: "0.1".into(),
+            ..Default::default()
+        }]));
+        w.set_select_text("Select 1 shown".into());
+        w.set_hidden("1 selected not shown: show".into());
+        w.set_mixed(vm(vec![Default::default(); 2]));
+        w.set_allow_mixing(true);
+    });
     dialog!(CosignDialog, |w| w
         .set_files(names(&["Choose one of 2 files…"])));
     dialog!(TxFileDialog, |w| w.set_drives(names(&["CARD"])));
@@ -1017,6 +1040,7 @@ fn escape_closes_dialogs() {
     escapes!(CertDialog, on_dismiss, |_| (), true);
     escapes!(CertsDialog, on_dismiss, |_| (), true);
     escapes!(AlertsDialog, on_dismiss, |_| (), true);
+    escapes!(CoinPickerDialog, on_cancel, |_| (), true);
     escapes!(BumpDialog, on_cancel, |_| (), true);
     escapes!(CosignDialog, on_cancel, |_| (), true);
     escapes!(TxFileDialog, on_dismiss, |_| (), true);

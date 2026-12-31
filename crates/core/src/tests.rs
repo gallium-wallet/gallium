@@ -2878,3 +2878,102 @@ fn finished_inputs_sign_everything() {
         assert_eq!(merge(&mut p, answer).unwrap().complete, taken);
     }
 }
+
+/// The Send panel shows an estimate, Review the transaction: the same
+/// coins, amounts and fee, and an estimate gives out no address.
+#[test]
+fn an_estimate_is_the_transaction() {
+    let mut w = test_wallet();
+    let other = w.add_compartment("Other");
+    let kc = w.keychains()[0].id;
+    let own = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+    let far = w.reveal(kc, false, other).unwrap();
+    let spk = w.addr(own).spk.clone();
+    let far_spk = w.addr(far).spk.clone();
+    // Two alike: the choice between them must not change either.
+    let a = fund(&mut w, &spk, 60_000, 1);
+    let b = fund(&mut w, &spk, 60_000, 2);
+    let c = fund(&mut w, &far_spk, 90_000, 3);
+    let me = w.addr(own).address.to_string();
+    let manual = |v: &[OutPoint]| CoinChoice::Manual(v.to_vec());
+    let mut reqs = vec![
+        pay(SOMEONE, Some(20_000), CoinChoice::Auto),
+        pay(SOMEONE, Some(100_000), CoinChoice::Auto),
+        pay(SOMEONE, None, CoinChoice::Auto),
+        pay(&me, Some(20_000), manual(&[b])),
+        pay(SOMEONE, None, manual(&[a])),
+        // The change would be dust: it goes to the fee.
+        pay(SOMEONE, Some(59_600), manual(&[a])),
+    ];
+    let mut two = pay(SOMEONE, Some(10_000), manual(&[a, c]));
+    two.recipients
+        .extend(pay(&me, Some(5_000), CoinChoice::Auto).recipients);
+    two.allow_mixing = true;
+    two.policy.change_outputs = 3;
+    reqs.push(two);
+    for (i, req) in reqs.iter().enumerate() {
+        let version = w.version();
+        let e = w.estimate(req).unwrap();
+        let d = w.build(req).unwrap();
+        assert_eq!(w.version(), version, "{i}: nothing changed");
+        let tx = &d.psbt.unsigned_tx;
+        let mut coins: Vec<_> = tx.input.iter().map(|i| i.previous_output).collect();
+        let mut shown = e.inputs.clone();
+        coins.sort();
+        shown.sort();
+        assert_eq!(shown, coins, "{i}");
+        assert_eq!((e.fee, e.vsize), (d.fee, d.vsize), "{i}");
+        assert_eq!(e.to_others, d.external_amount, "{i}");
+        assert_eq!(e.change_outputs, d.change.len(), "{i}");
+        let change: u64 = d
+            .change
+            .iter()
+            .map(|(v, _)| tx.output[*v].value.to_sat())
+            .sum();
+        assert_eq!(e.change, change, "{i}");
+        assert_eq!(
+            e.total_in,
+            e.to_others + e.to_self + e.change + e.fee,
+            "{i}"
+        );
+    }
+    assert_eq!(w.estimate(&reqs[3]).unwrap().to_self, 20_000);
+
+    // Refused alike.
+    w.set_frozen(a, true);
+    for req in [
+        pay(SOMEONE, Some(1_000), manual(&[a])),
+        pay(SOMEONE, Some(1_000), manual(&[c])),
+        pay(SOMEONE, Some(100_000), CoinChoice::Auto),
+        SendRequest {
+            fee_rate: 1e300,
+            ..pay(SOMEONE, Some(1_000), CoinChoice::Auto)
+        },
+        SendRequest {
+            fee_rate: f64::NAN,
+            ..pay(SOMEONE, Some(1_000), CoinChoice::Auto)
+        },
+    ] {
+        let e = w.estimate(&req).unwrap_err().to_string();
+        assert_eq!(e, w.build(&req).unwrap_err().to_string());
+    }
+}
+
+/// What the coin picker greys out is what the builder refuses.
+#[test]
+fn unavailable_coins_are_the_ones_refused() {
+    use crate::builder::Unavailable;
+    let mut w = test_wallet();
+    let spk = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let ok = fund(&mut w, &spk, 50_000, 1);
+    let cold = fund(&mut w, &spk, 50_000, 2);
+    w.set_frozen(cold, true);
+    let policy = Default::default();
+    let why = |op: &OutPoint| w.unavailable(w.utxo(op).unwrap(), &policy);
+    assert_eq!(why(&ok), None);
+    assert_eq!(why(&cold), Some(Unavailable::Frozen));
+    for u in w.utxos() {
+        let req = pay(SOMEONE, Some(1_000), CoinChoice::Manual(vec![u.outpoint]));
+        assert_eq!(why(&u.outpoint).is_none(), w.build(&req).is_ok());
+    }
+}

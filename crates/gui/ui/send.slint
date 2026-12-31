@@ -1,227 +1,404 @@
-import { Button, CheckBox, ComboBox, LineEdit, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+// The Send page: the payment, what it is spent from and the network fee,
+// beside a preview of the transaction Review would show.
+import { Button, CheckBox, ComboBox, LineEdit, Palette, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { PreviewCoin } from "types.slint";
 import { WalletUi } from "bridge.slint";
-import { FieldLabel, Muted } from "widgets.slint";
+import { Badge, LinkText, MixConsent, Muted, Press, SectionTitle } from "widgets.slint";
+import { Fold } from "vault.slint";
 
-export component SendTab inherits VerticalLayout {
-    padding: Theme.s3;
-    spacing: Theme.s4;
-    alignment: start;
+component Part inherits HorizontalLayout {
+    in property <string> label;
+    spacing: Theme.s3;
+    // Beside the first line of what it names.
+    VerticalLayout {
+        padding-top: 4px;
+        alignment: start;
+        Text {
+            width: 100px;
+            text: root.label;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Theme.s1;
+        @children
+    }
+}
 
-    GridLayout {
-        spacing: Theme.s2;
-        max-width: 860px;
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
 
-        Row {
-            FieldLabel { text: "Pay to"; vertical-alignment: top; }
-            VerticalLayout {
-                spacing: Theme.s1;
-                TextEdit {
+// A framed area, for what belongs together.
+component Panel inherits Rectangle {
+    in property <bool> warning;
+    background: root.warning ? Theme.warning.transparentize(0.88) : Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.warning ? Theme.warning.transparentize(0.5) : Theme.line;
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s1;
+        @children
+    }
+}
+
+component FeeCard inherits Rectangle {
+    in property <string> name;
+    in property <string> rate;
+    in property <string> cost;
+    in property <bool> active;
+    callback clicked();
+    horizontal-stretch: 1;
+    // All alike, whatever is in them.
+    preferred-width: 100px;
+    height: 62px;
+    border-radius: 8px;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? Theme.accent : Theme.line;
+    background: root.active ? Palette.accent-background.transparentize(0.88) : ta.has-hover ? Theme.stripe : Theme.card;
+    accessible-role: radio-button;
+    accessible-label: root.name + ", " + root.rate + (root.cost == "" ? "" : ", " + root.cost);
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 8px;
+        pressed => { root.clicked(); }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+        Text {
+            accessible-role: none;
+            text: root.name;
+            font-weight: 600;
+            color: root.active ? Theme.accent : Theme.text;
+            horizontal-alignment: center;
+        }
+        Muted { accessible-role: none; text: root.rate; horizontal-alignment: center; }
+        if root.cost != "": Muted { accessible-role: none; text: root.cost; horizontal-alignment: center; }
+    }
+}
+
+component CoinCard inherits Rectangle {
+    in property <PreviewCoin> coin;
+    background: Theme.card;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: 4px;
+        background: root.coin.color;
+    }
+    VerticalLayout {
+        padding: 6px;
+        padding-left: 12px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Text { text: root.coin.title; font-weight: 600; overflow: elide; horizontal-stretch: 1; min-width: 0; vertical-alignment: center; }
+            Text { text: root.coin.amount; font-family: Theme.mono; vertical-alignment: center; }
+        }
+        Text { text: root.coin.address; font-family: Theme.mono; font-size: Theme.font-small; color: Theme.muted; wrap: char-wrap; }
+    }
+}
+
+export component SendTab inherits ScrollView {
+    HorizontalLayout {
+        padding: Theme.s4;
+        padding-right: Theme.s6;
+        spacing: Theme.s6;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            max-width: 700px;
+            alignment: start;
+            spacing: Theme.s3;
+
+            HorizontalLayout {
+                SectionTitle { text: "Payment"; horizontal-stretch: 1; }
+                LinkText {
+                    text: WalletUi.send-many ? "Pay one recipient" : "Pay multiple…";
+                    clicked => { WalletUi.send-toggle-many(); }
+                }
+            }
+            Part {
+                label: "Pay to";
+                if !WalletUi.send-many: LineEdit {
                     accessible-label: "Pay to";
-                    height: 64px;
+                    font-size: Theme.font;
+                    font-family: Theme.mono;
+                    placeholder-text: "Address or bitcoin: link";
+                    text <=> WalletUi.send-to;
+                    edited => { WalletUi.send-changed(); }
+                }
+                if WalletUi.send-many: TextEdit {
+                    accessible-label: "Pay to";
+                    height: 96px;
                     font-size: Theme.font;
                     font-family: Theme.mono;
                     text <=> WalletUi.send-to;
                     edited => { WalletUi.send-changed(); }
                 }
-                Muted { text: "One address, or several lines of \"address, amount\" (amount \"!\" = everything else)."; }
-            }
-        }
-        Row {
-            Rectangle { }
-            Text {
-                accessible-live-region: polite;
-                text: WalletUi.send-check;
-                color: WalletUi.send-check-ok ? Theme.positive : Theme.negative;
-                font-family: Theme.mono;
-                wrap: word-wrap;
-            }
-        }
-        Row {
-            FieldLabel { text: "Description"; }
-            LineEdit {
-                accessible-label: "Description";
-                placeholder-text: "Label in your history";
-                text <=> WalletUi.send-desc;
-            }
-        }
-        Row {
-            FieldLabel { text: "Amount"; }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                LineEdit {
-                    accessible-label: "Amount";
-                    width: 200px;
-                    enabled: !WalletUi.send-max && !WalletUi.send-pay-many;
-                    text <=> WalletUi.send-amount;
-                    horizontal-alignment: right;
-                    edited => { WalletUi.send-changed(); }
-                }
-                Text {
-                    text: WalletUi.unit;
-                    vertical-alignment: center;
-                }
-                CheckBox {
-                    text: "Max";
-                    // Not stretched: a checkbox takes clicks on all its width.
-                    horizontal-stretch: 0;
-                    enabled: !WalletUi.send-pay-many;
-                    checked <=> WalletUi.send-max;
-                    toggled => { WalletUi.send-changed(); }
-                }
-                Rectangle { }
-            }
-        }
-        Row {
-            FieldLabel { text: "From"; }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                ComboBox {
-                    accessible-label: "From";
-                    width: 220px;
-                    model: WalletUi.compartment-names;
-                    current-index <=> WalletUi.send-comp;
-                    selected => { WalletUi.send-changed(); }
-                }
-                Muted {
-                    text: WalletUi.send-spendable;
-                    vertical-alignment: center;
-                }
-                Rectangle { }
-            }
-        }
-        Row {
-            FieldLabel { text: "Coins"; }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                Text {
-                    text: WalletUi.send-coins-text;
-                    vertical-alignment: center;
-                }
-                if WalletUi.send-manual: Button {
-                    text: "Use automatic selection";
-                    clicked => { WalletUi.send-clear-coins(); }
-                }
-                Rectangle { }
-            }
-        }
-        if WalletUi.send-mixing-needed: Row {
-            Rectangle { }
-            VerticalLayout {
-                spacing: Theme.s1;
-                Text {
+                if WalletUi.send-many: Muted { text: "One \"address, amount in " + WalletUi.unit + "\" per line; the amount \"!\" sends everything else."; }
+                if WalletUi.send-check != "": Text {
                     accessible-live-region: polite;
-                    text: "⚠ Some selected coins belong to other compartments. Spending them together links the compartments on-chain, permanently.";
-                    color: Theme.warning;
+                    text: WalletUi.send-check;
+                    color: WalletUi.send-check-ok ? Theme.positive : Theme.negative;
+                    font-family: Theme.mono;
                     wrap: word-wrap;
                 }
+            }
+            if !WalletUi.send-many: Part {
+                label: "Amount";
                 HorizontalLayout {
                     spacing: Theme.s2;
-                    CheckBox {
-                        text: "Allow mixing for this transaction";
-                        checked <=> WalletUi.send-allow-mixing;
+                    LineEdit {
+                        accessible-label: "Amount";
+                        width: 200px;
+                        enabled: !WalletUi.send-max;
+                        text <=> WalletUi.send-amount;
+                        horizontal-alignment: right;
+                        edited => { WalletUi.send-changed(); }
                     }
-                    if WalletUi.send-allow-mixing: LineEdit {
-                        accessible-label: "Type MIX to allow mixing";
-                        width: 160px;
-                        placeholder-text: "type MIX";
-                        text <=> WalletUi.send-mix-confirm;
+                    Text { text: WalletUi.unit; vertical-alignment: center; }
+                    CheckBox {
+                        text: "Max";
+                        // Not stretched: a checkbox takes clicks on all its width.
+                        horizontal-stretch: 0;
+                        checked <=> WalletUi.send-max;
+                        toggled => { WalletUi.send-changed(); }
                     }
                     Rectangle { }
                 }
+                if WalletUi.send-max: Muted { accessible-live-region: polite; text: WalletUi.send-max-text; }
             }
-        }
-        Row {
-            FieldLabel { text: "Fee rate"; }
+            Part {
+                label: "Label";
+                LineEdit {
+                    accessible-label: "Label";
+                    placeholder-text: "Optional · Only in your history";
+                    text <=> WalletUi.send-desc;
+                }
+            }
+
+            Line { }
+            SectionTitle { text: "Spend from"; }
+            Part {
+                label: "Compartment";
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    ComboBox {
+                        accessible-label: "Compartment";
+                        width: 220px;
+                        model: WalletUi.compartment-names;
+                        current-index <=> WalletUi.send-comp-shown;
+                        selected => { WalletUi.send-comp-picked(); }
+                    }
+                    Muted {
+                        text: WalletUi.send-spendable;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                if WalletUi.send-switch-to != "": Panel {
+                    warning: true;
+                    Text {
+                        accessible-live-region: polite;
+                        text: "Switch to " + WalletUi.send-switch-to + "? This clears the coins you chose.";
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.s2;
+                        Button { text: "Cancel"; clicked => { WalletUi.send-switch(false); } }
+                        Button { text: "Switch to " + WalletUi.send-switch-to; clicked => { WalletUi.send-switch(true); } }
+                    }
+                }
+            }
+            Part {
+                label: "Coins";
+                Panel {
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: WalletUi.send-coins-title; font-weight: 600; }
+                            Muted { text: WalletUi.send-coins-text; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: WalletUi.send-manual ? "Edit coins…" : "Choose coins…";
+                                clicked => { WalletUi.send-edit-coins(); }
+                            }
+                        }
+                    }
+                    if WalletUi.send-manual: LinkText {
+                        text: "Use automatic selection";
+                        clicked => { WalletUi.send-clear-coins(); }
+                    }
+                }
+                if WalletUi.send-mixing-needed: Panel {
+                    warning: true;
+                    MixConsent {
+                        text: "Some of the chosen coins belong to other compartments. Spending them together links the compartments on-chain, permanently. Change returns to " + WalletUi.send-comp-name + ".";
+                        allowed <=> WalletUi.send-allow-mixing;
+                        typed <=> WalletUi.send-mix-confirm;
+                        edited => { WalletUi.send-changed(); }
+                    }
+                }
+            }
+
+            Line { }
+            SectionTitle { text: "Network fee"; }
             HorizontalLayout {
                 spacing: Theme.s2;
-                Slider {
-                    accessible-label: "Fee rate";
-                    width: 260px;
-                    minimum: 1;
-                    maximum: 300;
-                    value <=> WalletUi.send-fee-rate;
-                    changed => { WalletUi.send-changed(); }
+                for name[i] in ["Slow", "Normal", "Fast", "Custom"]: FeeCard {
+                    name: name + (WalletUi.fee-waits[i] == "" ? "" : " · " + WalletUi.fee-waits[i]);
+                    rate: WalletUi.fee-rates[i];
+                    cost: WalletUi.fee-costs[i];
+                    active: WalletUi.send-fee-kind == i;
+                    clicked => { WalletUi.send-fee-pick(i); }
                 }
-                Text {
-                    width: 110px;
-                    text: WalletUi.send-fee-text;
-                    font-family: Theme.mono;
-                    vertical-alignment: center;
-                }
-                Button {
-                    text: "Slow";
-                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-slow; WalletUi.send-changed(); }
-                }
-                Button {
-                    text: "Normal";
-                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-normal; WalletUi.send-changed(); }
-                }
-                Button {
-                    text: "Fast";
-                    clicked => { WalletUi.send-fee-rate = WalletUi.fee-fast; WalletUi.send-changed(); }
-                }
-                Rectangle { }
             }
-        }
-        Row {
-            Rectangle { }
-            // Not stretched: a checkbox takes clicks on all its width.
+            if WalletUi.send-fee-kind == 3: HorizontalLayout {
+                spacing: Theme.s2;
+                alignment: start;
+                Text { text: "Custom rate"; vertical-alignment: center; }
+                LineEdit {
+                    accessible-label: "Custom fee rate in sat/vB";
+                    width: 160px;
+                    horizontal-alignment: right;
+                    text <=> WalletUi.send-fee-custom;
+                    edited => { WalletUi.send-changed(); }
+                }
+                Text { text: "sat/vB"; vertical-alignment: center; }
+            }
+            if WalletUi.fee-note != "": Text {
+                accessible-live-region: polite;
+                text: WalletUi.fee-note;
+                color: Theme.warning;
+                wrap: word-wrap;
+            }
+
+            Line { }
             HorizontalLayout {
+                adv := Fold { title: "Advanced options"; horizontal-stretch: 1; }
+                Muted { text: WalletUi.send-advanced-text; vertical-alignment: center; horizontal-stretch: 0; wrap: no-wrap; }
+            }
+            // Not stretched: a checkbox takes clicks on all its width.
+            if adv.open: HorizontalLayout {
                 alignment: start;
                 CheckBox {
                     text: "Replaceable (RBF): allows bumping the fee later";
                     checked <=> WalletUi.send-rbf;
+                    toggled => { WalletUi.send-changed(); }
                 }
             }
-        }
-        Row {
-            Rectangle { }
-            HorizontalLayout {
+            if adv.open: HorizontalLayout {
                 spacing: Theme.s2;
                 alignment: start;
-                Text {
-                    text: "Split change into";
-                    vertical-alignment: center;
-                }
+                Text { text: "Split change into"; vertical-alignment: center; }
                 SpinBox {
                     accessible-label: "Split change into this many outputs";
                     width: 90px;
                     minimum: 1;
                     maximum: 8;
                     value <=> WalletUi.send-change-outputs;
+                    edited => { WalletUi.send-changed(); }
                 }
                 Text {
-                    text: WalletUi.send-change-outputs == 1 ? "output (fresh address)" : "outputs (fresh addresses, uneven amounts)";
+                    text: WalletUi.send-change-outputs == 1 ? "output (fresh address)" : "outputs (fresh addresses, uneven amounts): more of them cost more";
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
             }
         }
-        Row {
-            Rectangle { }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                alignment: start;
-                Button {
-                    text: "Clear";
-                    clicked => { WalletUi.send-clear(); }
+
+        VerticalLayout {
+            width: 340px;
+            alignment: start;
+            spacing: Theme.s2;
+            Panel {
+                HorizontalLayout {
+                    SectionTitle { text: "Payment preview"; horizontal-stretch: 1; }
+                    if WalletUi.send-ready: VerticalLayout {
+                        alignment: center;
+                        Badge { text: "Estimate"; tint: Theme.header; text-color: Theme.muted; }
+                    }
                 }
+                Rectangle { height: Theme.s1; }
+                if !WalletUi.send-ready: Text {
+                    accessible-live-region: polite;
+                    text: WalletUi.send-preview-note;
+                    color: WalletUi.send-preview-problem ? Theme.negative : Theme.muted;
+                    wrap: word-wrap;
+                }
+                if WalletUi.send-ready: VerticalLayout {
+                    spacing: Theme.s1;
+                    for f in WalletUi.send-preview: HorizontalLayout {
+                        spacing: Theme.s2;
+                        Text { text: f.key; color: Theme.muted; horizontal-stretch: 1; overflow: elide; min-width: 0; vertical-alignment: center; }
+                        Text { text: f.value; font-family: Theme.mono; vertical-alignment: center; }
+                    }
+                    Rectangle { height: Theme.s1; }
+                    Line { }
+                    Rectangle { height: Theme.s1; }
+                    Muted { text: "Wallet balance decreases by"; }
+                    Text { text: WalletUi.send-decrease; font-size: Theme.font-title; font-weight: 700; }
+                    Muted { text: WalletUi.send-size; }
+                    Rectangle { height: Theme.s1; }
+                    Line { }
+                    Rectangle { height: Theme.s1; }
+                    HorizontalLayout {
+                        Text { text: WalletUi.send-manual ? "Chosen coins" : "Proposed coins"; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                        LinkText { text: "Edit selection…"; clicked => { WalletUi.send-edit-coins(); } }
+                    }
+                    for c in WalletUi.send-inputs: CoinCard { coin: c; }
+                    if WalletUi.send-inputs-count > 3: HorizontalLayout {
+                        alignment: start;
+                        LinkText {
+                            text: WalletUi.send-inputs-all ? "Show fewer" : "Show all " + WalletUi.send-inputs-count + " coins";
+                            clicked => {
+                                WalletUi.send-inputs-all = !WalletUi.send-inputs-all;
+                                WalletUi.send-changed();
+                            }
+                        }
+                    }
+                    Muted { text: WalletUi.send-manual ? "Only the chosen coins can fund this payment." : "Confirmed first, then largest first."; }
+                }
+                Rectangle { height: Theme.s1; }
                 Button {
-                    text: "Review…";
+                    text: "Review transaction…";
                     primary: true;
+                    enabled: WalletUi.send-ready && !WalletUi.send-mixing-open;
                     clicked => { WalletUi.send-pay(); }
                 }
+                if WalletUi.send-ready && WalletUi.send-mixing-open: Muted { text: "Allow mixing first, or choose other coins."; }
+                if WalletUi.send-error != "": Text {
+                    accessible-live-region: polite;
+                    text: WalletUi.send-error;
+                    color: Theme.negative;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                LinkText { text: "Clear payment"; clicked => { WalletUi.send-clear(); } }
             }
         }
-        Row {
-            Rectangle { }
-            Text {
-                accessible-live-region: polite;
-                text: WalletUi.send-error;
-                color: Theme.negative;
-                wrap: word-wrap;
-            }
-        }
+        Rectangle { horizontal-stretch: 0; }
     }
 }

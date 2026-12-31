@@ -176,3 +176,22 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
+
+## Recovery and whole journeys (agreed 2026-12-31)
+
+From Astra's impressions and Claude's second draft
+(`reviews/2026-12-31/draft-claude-2.md`). The author's wallets come first: a
+single-seed native segwit wallet, with and without a passphrase, and Trezor
+devices. In this order:
+
+1. "To restore this wallet you need": on the wizard's last page and in the
+   Information window. No secret is shown.
+2. A folded "Advanced" says the path in use and keeps the custom-path warning
+   shown; the multisig passphrase box comes out of the fold.
+3. A test harness that drives the whole app with a made-up signer, first from a
+   live review with the file window open: cancel, broadcast, close the wallet.
+4. Backups checked from outside, with Bitcoin Core on regtest in Docker (no
+   download of the chain): Core derives the same addresses from the backup
+   text; a new signer restored only from the listed materials spends.
+5. Payments that go wrong, on regtest with an Electrum server: replaced,
+   dropped, reorganised, a broadcast never answered and then a restart.

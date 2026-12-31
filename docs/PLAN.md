@@ -187,6 +187,23 @@ In this order:
 3. Review: PSBT, file and raw hex under one "Sign elsewhere…"; they stay in
    view where the wallet has no keys here.
 
+## The vault's design across the app (agreed 2026-12-31)
+
+The multisig vault's concepts (side rail, cards, one dialog per choice) in
+every wizard and for every device. The principles, GPT's, taken by the author:
+one decision at a time; every key shown the same way; controls close to what
+they affect; consequences in ordinary language; creating apart from
+restoring; recovery given the prominence it deserves. By area:
+
+1. Wallet creation: the same step-by-step navigation for every kind.
+2. Hardware wallets: a card for each device, its connection and check clear.
+3. Sending: a calm payment form, advanced settings on demand (with item 2 of
+   the section above).
+4. Transaction review: recipient, amount, fee and total in a clear order
+   (with item 3 of the section above).
+5. Recovery: a personal checklist of exactly what the user needs.
+6. Settings: grouped sections, short explanations, sensible defaults.
+
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

@@ -255,11 +255,15 @@ fn check_address(w: &Wallet, keychains: &[KeychainId], text: &str) -> (String, b
     let known = w
         .addr_by_spk(&a.script_pubkey())
         .filter(|i| keychains.contains(&i.keychain));
+    let of = known
+        .filter(|_| keychains.len() > 1)
+        .and_then(|i| w.keychains().iter().find(|k| k.id == i.keychain))
+        .map_or(String::new(), |k| format!(" of {}", k.name));
     match known.map(|i| i.path) {
         Some(AddrPath::Derived { change, index }) => {
             let kind = if change { "change" } else { "receiving" };
             (
-                format!("This wallet has it too: {kind} address {index}."),
+                format!("This wallet has it too: {kind} address {index}{of}."),
                 true,
             )
         }
@@ -993,6 +997,15 @@ mod tests {
         );
         assert!(check(&first.to_uppercase()).1);
         assert!(check(&of(true, 4)).0.contains("change address 4"));
+        // Of several accounts: which.
+        let (demo, _) = Wallet::demo(Chain::Mainnet);
+        let ids: Vec<_> = demo.keychains().iter().map(|k| k.id).collect();
+        let second = demo.first_addresses(ids[1], false, 2).remove(1);
+        let said = check_address(&demo, &ids, &second).0;
+        assert!(said.contains(&format!(
+            "receiving address 1 of {}",
+            demo.keychains()[1].name
+        )));
         // Another wallet's, another account's, another network's, none.
         let other = example_device().first_addresses(0, false, 1).remove(0);
         assert!(!check(&other).1 && check(&other).0.starts_with("Not one of"));

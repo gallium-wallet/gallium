@@ -627,52 +627,56 @@ export component WalletInfoDialog inherits Dialog {
                         font-weight: 600;
                         wrap: word-wrap;
                     }
-                    for a[i] in root.export-addresses: VerticalLayout {
-                        if !a.change || root.change-open: HorizontalLayout {
-                            spacing: Theme.s3;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                Muted { text: a.name; }
-                                Key { text: a.address; }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                HorizontalLayout {
-                                    spacing: Theme.s2;
-                                    Button {
-                                        text: "Copy address";
-                                        clicked => { root.at = 2000 + i; root.copy-address(i); }
-                                    }
-                                    Button {
-                                        text: root.export-qr-at == i ? "Hide QR" : "Show QR";
-                                        clicked => {
-                                            if root.export-qr-at == i {
-                                                root.export-qr-at = -1;
-                                            } else {
-                                                root.show-qr(i);
+                    // Hidden change addresses take no room.
+                    VerticalLayout {
+                        for a[i] in root.export-addresses: VerticalLayout {
+                            if !a.change || root.change-open: HorizontalLayout {
+                                padding-bottom: Theme.s2;
+                                spacing: Theme.s3;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Muted { text: a.name; }
+                                    Key { text: a.address; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        spacing: Theme.s2;
+                                        Button {
+                                            text: "Copy address";
+                                            clicked => { root.at = 2000 + i; root.copy-address(i); }
+                                        }
+                                        Button {
+                                            text: root.export-qr-at == i ? "Hide QR" : "Show QR";
+                                            clicked => {
+                                                if root.export-qr-at == i {
+                                                    root.export-qr-at = -1;
+                                                } else {
+                                                    root.show-qr(i);
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        if root.at == 2000 + i && (!a.change || root.change-open): Said { text: root.message; ok: root.ok; }
-                        if root.export-qr-at == i && (!a.change || root.change-open): HorizontalLayout {
-                            alignment: start;
-                            padding-top: Theme.s2;
-                            padding-bottom: Theme.s2;
-                            Rectangle {
-                                width: 240px;
-                                height: 240px;
-                                background: white;
-                                Image {
-                                    accessible-role: image;
-                                    accessible-label: "QR code of " + a.address;
-                                    width: 208px;
-                                    height: 208px;
-                                    source: root.export-qr;
-                                    image-rendering: pixelated;
+                            if root.at == 2000 + i && (!a.change || root.change-open): Said { text: root.message; ok: root.ok; }
+                            if root.export-qr-at == i && (!a.change || root.change-open): HorizontalLayout {
+                                alignment: start;
+                                padding-top: Theme.s2;
+                                padding-bottom: Theme.s2;
+                                Rectangle {
+                                    width: 240px;
+                                    height: 240px;
+                                    background: white;
+                                    Image {
+                                        accessible-role: image;
+                                        accessible-label: "QR code of " + a.address;
+                                        width: 208px;
+                                        height: 208px;
+                                        source: root.export-qr;
+                                        image-rendering: pixelated;
+                                    }
                                 }
                             }
                         }

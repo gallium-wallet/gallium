@@ -78,3 +78,42 @@ judge of it.
 | The same hierarchy in Send, transaction review and Settings | Planned (`PLAN.md`) |
 
 **Tally, Astra:** facts confirmed 9, answered 1, refuted 0.
+
+# Claude's check of Astra's second impressions
+
+Checked `astra-impressions-2.md` against `c6b98e3` by reading the source. The
+author asked for the text changes and the list in Information.
+
+## Facts
+
+* **An import called "New wallet".** Confirmed when it is started from New
+  wallet; from Import wallet the title was right. The steps, the heading and
+  the count were those of a new vault either way. Fixed.
+* **The summary surer than the badges.** Confirmed: a full green bar with both
+  rows not checked. Fixed: blue, with the devices checked counted apart.
+* **Whether the full key is compared.** It is (`same_key`: fingerprint, path
+  and extended public key), so "Key matched" is true.
+* **Review without the check status.** Partly: "Not checked" was there, a key
+  that matched or signs elsewhere had nothing. Fixed.
+* **"2 of 3 is safer" said of an existing vault.** Confirmed, fixed.
+* **A changed assignment keeps its check.** Refuted: `App::ms_place` starts the
+  row anew. A cancelled check and a wrong device were told apart already; the
+  wrong device now also offers "Change device".
+* **The old result when the choice changes.** It was cleared already.
+* **"It finds the vault's coins again".** Confirmed: only addresses are
+  compared. Fixed.
+
+## Suggestions
+
+| Suggestion | Where it stands |
+|---|---|
+| The wording for import, both all-keys rules, the signing test, the comparison | There now |
+| "What was checked" folded under a comparison | There now; it says that a setup does not name its test network |
+| Tangem's reason with the path | There now, in view, on a card no longer faded |
+| Vault checks with dates in Information | There now: key matched, signing test, setup matched |
+| "Setup imported" and "Key assigned" in that list | Left out: the open vault and its key names show them |
+| "Recovery demonstrated", "Spending demonstrated" | Left out: Gallium cannot see a recovery elsewhere, and History shows the spends |
+| Buttons under a mismatch | The file list is above it; the text says where the right setup is |
+| A clean restore and a spend with both signers | No such run in `HARDWARE.md` |
+
+**Tally, Astra:** facts confirmed 4, partly 1, answered 2, refuted 1.

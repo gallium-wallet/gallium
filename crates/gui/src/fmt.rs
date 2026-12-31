@@ -200,6 +200,11 @@ pub fn day(ts: u64) -> String {
     format!("{d} {}", MONTHS[(m - 1) as usize])
 }
 
+/// UTC "26 Oct 2026".
+pub fn full_day(ts: u64) -> String {
+    format!("{} {}", day(ts), civil(ts).0)
+}
+
 /// UTC "Oct 2026".
 pub fn month(ts: u64) -> String {
     let (y, m, _) = civil(ts);

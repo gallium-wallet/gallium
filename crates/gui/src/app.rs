@@ -22,6 +22,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::fmt::{self, Unit};
 use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
+use gallium_core::checks::Check;
+
 use crate::sending::Sending;
 use crate::settings::{Server, Settings};
 use crate::setupfiles::{self, SetupDrive};
@@ -29,12 +31,12 @@ use crate::signer::{Purpose, SignerLink};
 use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
-    BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice,
-    CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
-    MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestBackupDialog,
-    TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
-    WalletWizard, WatchDialog, lookup, qr,
+    BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, CheckRow,
+    Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow,
+    MenuEntry, MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog,
+    ServerRow, SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow,
+    TestBackupDialog, TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab,
+    WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -141,7 +143,7 @@ impl MsRow {
             device,
             key: Some(expected.to_string()),
             unread: true,
-            status: "Not checked. Optional: you can test it later too.".into(),
+            status: "Assigned by you. You can check it now or later.".into(),
             ..Default::default()
         }
     }
@@ -190,7 +192,10 @@ impl MsRow {
         self.failed = true;
         if self.unread {
             self.key = self.expected.clone();
-            self.status = format!("Not checked ({e}). Optional: you can test it later too.");
+            self.status = format!(
+                "Not checked: {}. You can check it now or later.",
+                e.trim_end_matches('.')
+            );
         } else {
             self.status = format!("{}.", capital(e.trim_end_matches('.')));
         }
@@ -867,6 +872,60 @@ fn device_keys(w: &Wallet) -> Vec<TestKey> {
         .iter()
         .map(|(fp, d)| key(d, fp.clone()))
         .collect()
+}
+
+/// What was checked of each signing key, for Information; none for a wallet
+/// without a key the signing test takes.
+fn check_rows(w: &Wallet) -> Vec<CheckRow> {
+    let tested = device_keys(w);
+    let mut rows: Vec<CheckRow> = tested
+        .iter()
+        .map(|k| {
+            let fp = k.fingerprint.parse().ok();
+            let when = |c: fn(bitcoin::bip32::Fingerprint) -> Check| {
+                fp.and_then(|f| w.checked(c(f))).map(fmt::full_day)
+            };
+            let (state, note) = match (when(Check::Signed), when(Check::Key)) {
+                (Some(t), _) => (2, format!("Passed the signing test on {t}.")),
+                (_, Some(t)) => (
+                    1,
+                    format!("Gave this vault's public key on {t}. No signing test yet."),
+                ),
+                _ => (0, "No signing test yet.".to_string()),
+            };
+            CheckRow {
+                name: k.name.as_str().into(),
+                key: k.fingerprint.as_str().into(),
+                note: note.into(),
+                state,
+                key_file: k.key_file,
+                hw: hw_number(&k.device),
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    for p in w.keychains().iter().filter_map(|k| k.policy()) {
+        for k in &p.keys {
+            let fp = k.fingerprint.to_string();
+            if !tested.iter().any(|t| t.fingerprint == fp) {
+                rows.push(CheckRow {
+                    name: if w.has_seed() {
+                        "Seed in the wallet file, or held elsewhere"
+                    } else {
+                        "Held elsewhere"
+                    }
+                    .into(),
+                    key: fp.into(),
+                    note: "Not tested from here.".into(),
+                    state: 3,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    rows
 }
 
 /// `s` with a capital first letter.
@@ -2395,13 +2454,28 @@ impl App {
             ) => {
                 // The signer forgot the seed: it is in the wallet now.
                 self.wiz_seed = None;
+                let checks = self.ms_checks();
                 self.close_wizard();
-                match self.add_opened(wallet, file, encrypted, &data) {
-                    Ok(_) => self.open_signing_test(true),
+                match self.add_opened(wallet, file.clone(), encrypted, &data) {
+                    Ok(_) => {
+                        for c in checks {
+                            self.note_check(&file, c);
+                        }
+                        self.open_signing_test(true)
+                    }
                     Err(e) => self.set_note(format!("Could not open the new wallet: {e}")),
                 }
             }
             (Purpose::TestSigning { file, row }, Response::SigningTested) => {
+                let key = self
+                    .signing_test
+                    .as_ref()
+                    .filter(|(f, _)| *f == file)
+                    .and_then(|(_, d)| d.get_rows().row_data(row))
+                    .and_then(|r| r.key.parse().ok());
+                if let Some(fp) = key {
+                    self.note_check(&file, Check::Signed(fp));
+                }
                 self.signing_tested(&file, row, 2, "It can sign for this wallet.".into())
             }
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
@@ -5356,8 +5430,8 @@ impl App {
         let file = at(d.get_drive())
             .and_then(|i| self.backup_drives.get(i))
             .and_then(|x| x.files.get(at(d.get_file())?));
-        if let Some(f) = file {
-            self.backup_compared(Ok(&f.vault.policy));
+        if let Some(p) = file.map(|f| f.vault.policy.clone()) {
+            self.backup_compared(Ok(&p));
         }
     }
 
@@ -5371,7 +5445,7 @@ impl App {
         }
     }
 
-    fn backup_compared(&self, backup: Result<&gallium_core::multisig::Policy, String>) {
+    fn backup_compared(&mut self, backup: Result<&gallium_core::multisig::Policy, String>) {
         let Some((_, d)) = &self.test_backup else {
             return;
         };
@@ -5385,6 +5459,12 @@ impl App {
         };
         d.set_differences(vm(said.into_iter().map(SharedString::from).collect()));
         d.set_result(result);
+        if result == 1
+            && let Some((file, _)) = &self.test_backup
+        {
+            let file = file.clone();
+            self.note_check(&file, Check::Backup);
+        }
     }
 
     fn run_signing_test(&mut self, row: usize) {
@@ -5482,6 +5562,8 @@ impl App {
                 a.info_message("The seed words are on the signer's screen.", true);
             }
         }));
+        d.on_signing_test(with_app!(self.me, |a| a.open_signing_test(false)));
+        d.on_test_backup(with_app!(self.me, |a| a.open_test_backup()));
         d.on_add_standard(with_app!(self.me, |a| a.info_add(false)));
         d.on_add_custom(with_app!(self.me, |a| a.info_add(true)));
         d.on_refresh_drives(with_app!(self.me, |a| a.info_drives()));
@@ -5607,7 +5689,6 @@ impl App {
                     "private keys"
                 },
             ),
-            field("Server", s.client.description()),
             field(
                 "File",
                 if s.file.is_empty() {
@@ -5617,17 +5698,28 @@ impl App {
                 },
             ),
             field(
+                "Password",
+                if s.encrypted {
+                    "set: asked for when the wallet is opened"
+                } else {
+                    "none: anyone with the file can spend (Wallet → Password…)"
+                },
+            ),
+        ]));
+        d.set_details(vm(vec![
+            field("Server", s.client.description()),
+            field(
                 "Encryption",
                 if s.encrypted {
                     "Argon2id (256 MiB, 3 passes) + XChaCha20-Poly1305"
                 } else {
-                    "none: anyone with the file can spend (Wallet → Password…)"
+                    "none"
                 },
             ),
             field(
                 "Keys",
                 "only in Gallium Signer, which opens and saves the file; \
-                 this app never sees them (Wallet → Lock keys now)",
+                 this app never sees them (unlocked there until the wallet is closed)",
             ),
             field("Gap limit", w.gap_limit.to_string()),
             field("Auto-freeze below", fmt::sats(w.dust_threshold.to_sat())),
@@ -5690,6 +5782,21 @@ impl App {
             })
             .collect()));
         d.set_has_seed(w.has_seed());
+        let multisig = w.keychains().iter().any(|k| k.is_multisig());
+        d.set_can_add(!multisig && (w.has_seed() || w.key_file().is_some()));
+        d.set_checks(vm(check_rows(&w)));
+        let backup = w.checked(Check::Backup);
+        d.set_backup_matched(backup.is_some());
+        d.set_backup_note(
+            match backup {
+                Some(t) => format!(
+                    "Compared with this vault on {}: the same.",
+                    fmt::full_day(t)
+                ),
+                None => "Not compared with this vault yet.".into(),
+            }
+            .into(),
+        );
         d.set_backup(fmt::shown(gallium_core::backup::backup_text(&w)).into());
         d.set_restore(restore_text(&gallium_core::restore::of_wallet(&w)).into());
         d.set_descriptor(
@@ -7212,10 +7319,12 @@ impl App {
         {
             // Known to be the wrong one: not taken until chosen anew.
             r.unread = false;
+            r.key = None;
             r.status = format!(
-                "This {name} is [{fp}], not the imported key [{}]: another device or passphrase?",
+                "This {name} gave another key, [{fp}]; the vault needs [{}]. Is it another device, or another passphrase?",
                 key_fingerprint(&e)
             );
+            r.failed = true;
             self.ms_refresh();
             return;
         }
@@ -7230,7 +7339,11 @@ impl App {
             return;
         }
         r.unread = false;
-        r.status = "Read from the device".into();
+        r.status = if r.expected.is_some() {
+            "The device gave the public key in the setup.".into()
+        } else {
+            "Read from the device".into()
+        };
         r.key = Some(key);
         self.ms_refresh();
     }
@@ -7567,7 +7680,7 @@ impl App {
             .map(|(i, r)| {
                 if r.unplaced {
                     return Err(format!(
-                        "Key {}: say where it is. If you cannot sign with it here, choose “Not here”.",
+                        "Key {}: say where it is. If you cannot sign with it here, choose “Signs elsewhere”.",
                         i + 1
                     ));
                 }
@@ -7576,10 +7689,10 @@ impl App {
                     .as_deref()
                     .ok_or_else(|| match (r.expected.is_some(), r.source) {
                         (true, 1) => {
-                            format!("Key {}: import its seed (or set it to “Not here”)", i + 1)
+                            format!("Key {}: import its seed (or choose “Signs elsewhere”)", i + 1)
                         }
                         (true, _) => format!(
-                            "Key {}: use its own device (or set it to “Not here”)",
+                            "Key {}: use its own device (or choose “Signs elsewhere”)",
                             i + 1
                         ),
                         (false, 3) => format!("Key {}: read it from the device", i + 1),
@@ -7640,6 +7753,13 @@ impl App {
                 status: r.status.as_str().into(),
                 ok: r.key.is_some(),
                 unread: r.unread,
+                path: r
+                    .expected
+                    .as_deref()
+                    .and_then(|k| gallium_core::multisig::parse_key(k).ok())
+                    .map(|k| format!("m/{}", k.path))
+                    .unwrap_or_default()
+                    .into(),
                 not_tangem: r.not_tangem(),
                 busy: r.busy,
                 failed: r.failed && !r.busy,
@@ -7658,6 +7778,8 @@ impl App {
         d.set_ms_added(self.ms.iter().filter(|r| r.key.is_some()).count() as i32);
         // The threshold is about the keys the vault is to have.
         let n = d.get_ms_total();
+        d.set_ms_progress(self.ms_progress(n).into());
+        let existing = self.ms.iter().any(|r| r.expected.is_some());
         if self.ms_threshold_auto {
             // 2 of 2, 2 of 3, 3 of 4, 3 of 5, …
             d.set_threshold((n / 2 + 1).min(n).max(1));
@@ -7682,9 +7804,18 @@ impl App {
         let m = d.get_threshold();
         let mut warnings = Vec::new();
         if n >= 2 && m == n {
-            warnings.push(SharedString::from(
-                "Every key is needed: losing any one of them (or its seed words) loses the coins. 2 of 3 is safer.",
-            ));
+            // An existing vault's rule is what it is: no other to suggest.
+            warnings.push(SharedString::from(if existing {
+                format!(
+                    "{} signing keys are required. This is a {n}-of-{n} vault: make sure each key can be recovered. The setup file alone cannot authorize payments.",
+                    if n == 2 { "Both".into() } else { format!("All {n}") }
+                )
+            } else {
+                format!(
+                    "Every key is required. If you permanently lose access to any signing key, you cannot spend from this vault. A {n}-of-{} vault would let you spend if one key became unavailable.",
+                    n + 1
+                )
+            }));
         }
         if n >= 2 && m == 1 {
             warnings.push(SharedString::from(
@@ -7762,6 +7893,57 @@ impl App {
     }
 
     /// What the signer and the devices of this vault do on Create.
+    /// How many of the vault's `total` keys are there; of an imported one's,
+    /// how many have a place and whose device gave the key.
+    fn ms_progress(&self, total: i32) -> String {
+        let done = self.ms.iter().filter(|r| r.key.is_some()).count();
+        if !self.ms.iter().any(|r| r.expected.is_some()) {
+            return format!("{done} of {total} added");
+        }
+        let devices: Vec<_> = self.ms.iter().filter(|r| r.source == 3).collect();
+        let checked = devices
+            .iter()
+            .filter(|r| r.key.is_some() && !r.unread)
+            .count();
+        let checks = match (devices.len(), checked) {
+            (0, _) => String::new(),
+            (1, 0) => " · Device not checked".into(),
+            (1, _) => " · Device checked".into(),
+            (2, 0) => " · Neither device checked".into(),
+            (_, 0) => " · No device checked".into(),
+            (n, c) => format!(" · {c} of {n} devices checked"),
+        };
+        format!("{done} of {total} keys assigned{checks}")
+    }
+
+    /// What the wizard's keys have shown so far, to note in the new vault.
+    fn ms_checks(&self) -> Vec<Check> {
+        self.ms
+            .iter()
+            .filter_map(|r| {
+                let k = gallium_core::multisig::parse_key(r.key.as_deref()?).ok()?;
+                match r.source {
+                    3 if !r.unread => Some(Check::Key(k.fingerprint)),
+                    // The signer makes no vault whose key files do not sign.
+                    4 => Some(Check::Signed(k.fingerprint)),
+                    0 | 1 if r.own_file => Some(Check::Signed(k.fingerprint)),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// Notes in the wallet of `file` that `check` came out right just now.
+    fn note_check(&mut self, file: &str, check: Check) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        if let Some(s) = self.sessions.iter().find(|s| s.file == file) {
+            s.wallet.borrow_mut().set_checked(check, now);
+        }
+        self.refresh_info();
+    }
+
     fn ms_create_note(&self) -> String {
         let named = |want: fn(&str) -> bool| -> String {
             let mut names: Vec<&str> = Vec::new();
@@ -7793,7 +7975,7 @@ impl App {
             );
         }
         if self.ms.iter().any(|r| r.source == 3) {
-            t += " After that you can test the signing keys, before receiving coins.";
+            t += " After that you can test the signing keys.";
         }
         t
     }
@@ -9267,6 +9449,39 @@ impl App {
             switch("bluetooth", "Bluetooth", true),
             switch("bluetooth-window", "Bluetooth window", true),
         ]);
+    }
+
+    /// A page of the Information window, as for a vault with some checks.
+    pub fn shot_info_page(&mut self, page: i32) {
+        let Some(d) = &self.info else { return };
+        d.set_page(page);
+        let row = |name: &str, key: &str, state, hw, note: &str| CheckRow {
+            name: name.into(),
+            key: key.into(),
+            note: note.into(),
+            state,
+            key_file: false,
+            hw,
+        };
+        d.set_checks(vm(vec![
+            row(
+                "Trezor",
+                "73c5da0a",
+                2,
+                2,
+                "Passed the signing test on 31 Dec 2026.",
+            ),
+            row(
+                "Tangem",
+                "28645006",
+                1,
+                4,
+                "Gave this vault's public key on 31 Dec 2026. No signing test yet.",
+            ),
+            row("Held elsewhere", "b8688df1", 3, 0, "Not tested from here."),
+        ]));
+        d.set_backup_matched(true);
+        d.set_backup_note("Compared with this vault on 31 Dec 2026: the same.".into());
     }
 
     pub fn shot_settings_page(&mut self, page: i32) {

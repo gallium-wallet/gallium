@@ -54,6 +54,9 @@ pub struct WalletData {
     pub tx_labels: Vec<(String, String)>,
     pub seen_coins: Vec<String>,
     pub alerts: Vec<AlertData>,
+    /// What was checked and when (see `checks::Check`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub checks: std::collections::BTreeMap<String, u64>,
     pub dust_threshold: u64,
     pub gap_limit: u32,
     pub reveal_counter: u64,
@@ -592,6 +595,11 @@ impl Wallet {
                     txid: a.txid.map(|t| t.to_string()),
                 })
                 .collect(),
+            checks: self
+                .checks
+                .iter()
+                .map(|(c, t)| (c.to_string(), *t))
+                .collect(),
             dust_threshold: self.dust_threshold.to_sat(),
             gap_limit: self.gap_limit,
             reveal_counter: self.reveal_counter,
@@ -647,6 +655,11 @@ impl Wallet {
         }
         for k in &d.keychains {
             w.add_keychain_data(k, legacy.as_ref())?;
+        }
+        for (c, t) in &d.checks {
+            if let Ok(c) = c.parse() {
+                w.set_checked(c, *t);
+            }
         }
         // Address metadata, matched by (keychain, path, type).
         let index: HashMap<(u32, Option<bool>, Option<u32>, ScriptType), usize> = w

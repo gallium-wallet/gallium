@@ -71,6 +71,7 @@ export component NavItem inherits Rectangle {
 
 // The sidebar's column: the window's name above its `NavItem`s.
 export component Sidebar inherits VerticalLayout {
+    in property <string> title: "Settings";
     width: 220px;
     padding: Theme.s3;
     padding-top: Theme.s4;
@@ -79,7 +80,7 @@ export component Sidebar inherits VerticalLayout {
     HorizontalLayout {
         padding-left: Theme.s4;
         Text {
-            text: "Settings";
+            text: root.title;
             font-size: Theme.font-title;
             font-weight: 600;
             height: 40px;

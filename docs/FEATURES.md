@@ -369,8 +369,20 @@ without it).
   by themselves. For a multisig: the descriptor or setup file, how many of
   the keys spend, and where each comes back from. Last, that labels,
   compartments and frozen coins are only in the wallet file.
-- **Information window** (Wallet; what a button did is said right below it): keychains as copyable keys, backups
-  (see "Key storage").
+- **Information window** (Wallet; what a button did is said right below
+  it), a sidebar of five pages. Overview: name, network, kind, file,
+  whether it has a password, and what was checked. Backup: a multisig's
+  setup to save, copy or test, the seed words, what restores the wallet.
+  Accounts: the public keys to copy, and "Add account" where the wallet has
+  a seed of its own. Other wallets: the keys in their forms (see "Key
+  storage"). Details: server, encryption, gap limit, auto-freeze.
+- **What was checked** (`core::checks`; Information, for a wallet with a key
+  on a hardware wallet or a multisig's in a key file): for each such key the
+  day (UTC) it last passed the signing test, or its device last gave exactly
+  the vault's public key in the wizard; for a multisig also the day a saved
+  setup last matched. The other keys of a multisig are listed as not tested
+  from here. Kept in the wallet file by the app, as a memo: nothing depends
+  on it.
 - **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰
   app menu (Wallet, View, Tools submenus, Settings, Keyboard shortcuts,
   About, Quit) show the same items, from one list each made in
@@ -745,10 +757,14 @@ Gallium runs as two processes, and a third that only does Bluetooth
     own key file). The hardware wallets are a list of cards as on the first
     page; after Next a dialog says how to connect the one picked and reads its
     key. Each key of an imported vault must be placed before Review: "Where is
-    it?" has the same list, a key file, its seed words, and "Not here". "Edit" changes a key, reads it again, copies it or takes it
-    out of the vault.
+    it?" has the same list, a key file, its seed words, and "Signs elsewhere". For an imported
+    vault the steps and texts say so ("Vault setup", "Identify keys", "Where
+    are your signing keys?"), and the count tells keys assigned from devices
+    checked; a device that gives another key is named on its row, with "Try
+    again" and "Change device". "Edit" changes a key, reads it again, copies
+    it or takes it out of the vault.
   - **Review**: the rule, the network and address type, and each key's
-    fingerprint.
+    fingerprint; for an imported vault also whether its device was checked.
   - **Backup**: the name, then a card with "Save setup file" (to a mounted
     drive, as "Setup file on microSD" below) and "Copy descriptor", which
     turns green once it is saved to a file (copied is said apart: the
@@ -757,7 +773,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
     vault's setup was neither saved nor copied, Create asks once more: what
     losing it means, both buttons again, and "Create without it".
 
-  Refused: two keys with one fingerprint. Warned: m = n, 1 of n, several
+  Refused: two keys with one fingerprint. Warned: m = n (for a new
+  vault with the rule that would allow a loss), 1 of n, several
   signer seeds in one file, a key that another open multisig has too (give
   each vault its own number).
 - **Existing wallets as keys** (pipe 24, `WalletSeed`): the open wallets
@@ -778,7 +795,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   without a range is refused, and so are a setup file without a `Format`
   line (legacy P2SH to a Coldcard) and one whose `Format`, or a descriptor
   whose script, is not what its keys' prefix (Ypub, Zpub) says. Each
-  key then says where it is (not here, seed words here, a device,
+  key then says where it is (signs elsewhere, seed words here, a device,
   Passport included, a key file here): the wizard asks which device holds
   each. A seed must match at its own path. A device need not be connected:
   "Check now" reads it, else the signing test or the first signature

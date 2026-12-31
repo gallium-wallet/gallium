@@ -212,7 +212,13 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_dialogs();
     let ws = windows.borrow();
     if let Some(w) = ws.get(before) {
-        save(w, (780, 1400), &dir.join("info.png"));
+        for (page, name) in ["overview", "backup", "accounts", "other", "details"]
+            .into_iter()
+            .enumerate()
+        {
+            app.borrow_mut().shot_info_page(page as i32);
+            save(w, (880, 720), &dir.join(format!("info-{name}.png")));
+        }
     }
     if let Some(w) = ws.get(before + 1) {
         save(w, (680, 460), &dir.join("message.png"));

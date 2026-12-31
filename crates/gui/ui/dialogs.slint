@@ -3,6 +3,7 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, Spi
 import { Theme } from "theme.slint";
 import { Fact } from "connect.slint";
 import { Help, KeyCard, VaultIcons } from "vault.slint";
+import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
 import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader, Dialog } from "widgets.slint";
 
@@ -857,9 +858,9 @@ export component SigningTestDialog inherits Dialog {
                 alignment: start;
                 spacing: Theme.s3;
                 padding-right: Theme.s3;
-                SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
+                SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test your signing keys? (optional)" : "Test the signing keys of “" + root.wallet + "” (optional)"; }
                 Text {
-                    text: "Check that each key can really sign for this wallet, before you send coins to it. It is a made-up payment: no money moves.";
+                    text: "Check that your signing keys work with this wallet. The test uses a simulated payment: no bitcoin moves.";
                     wrap: word-wrap;
                 }
                 Text {
@@ -944,7 +945,7 @@ export component TestBackupDialog inherits Dialog {
                 alignment: start;
                 spacing: Theme.s3;
                 padding-right: Theme.s3;
-                SectionTitle { text: "Is your saved setup the one of “" + root.wallet + "”?"; }
+                SectionTitle { text: "Does this backup match “" + root.wallet + "”?"; }
                 Text {
                     text: "Pick the setup file you saved, or paste the descriptor you kept. Gallium compares it with the open vault: the rule, every public key and its path, and the first addresses. Nothing is changed.";
                     wrap: word-wrap;
@@ -999,22 +1000,30 @@ export component TestBackupDialog inherits Dialog {
                 }
                 if root.result == 1: Text {
                     accessible-live-region: polite;
-                    text: "✓ This setup describes the same vault.";
+                    text: "✓ This backup matches your vault.";
                     color: Theme.positive;
                     font-size: Theme.font-large;
                     font-weight: 700;
                     wrap: word-wrap;
                 }
                 if root.result == 1: Text {
-                    text: "It finds the vault's coins again. To spend you still need " + (root.threshold == 1 ? "one signing key" : root.threshold + " signing keys") + ": this did not test their backups.";
+                    text: "The spending rule, public keys and derivation paths match. This setup can recreate your vault's addresses.";
+                    wrap: word-wrap;
+                }
+                if root.result == 1: Text {
+                    text: "You still need " + (root.threshold == 1 ? "one signing key" : root.threshold + " signing keys") + " to spend. Their backups have not been tested.";
                     wrap: word-wrap;
                 }
                 if root.result > 1: Text {
                     accessible-live-region: polite;
-                    text: root.result == 2 ? "This is not the setup of this vault. Do not rely on it to restore it." : "This cannot be read as a multisig setup.";
+                    text: root.result == 2 ? "This backup describes a different vault." : "This could not be compared.";
                     color: Theme.negative;
                     font-size: Theme.font-large;
                     font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if root.result == 2: Text {
+                    text: "Do not rely on it to restore “" + root.wallet + "”.";
                     wrap: word-wrap;
                 }
                 if root.result > 1: VerticalLayout {
@@ -1024,7 +1033,17 @@ export component TestBackupDialog inherits Dialog {
                         wrap: word-wrap;
                     }
                 }
-                if root.result == 2: Muted { text: "To keep the right one: Wallet → Information…, Save setup file or Copy descriptor."; }
+                if root.result == 2: Muted { text: "To keep the right one: Wallet → Information… → Backup."; }
+                if root.result == 3: Muted { text: "That says nothing about your vault. Try another copy, or the descriptor or setup file as Gallium or another wallet exports it."; }
+                if root.result == 1 || root.result == 2: Help {
+                    title: "What was checked";
+                    facts: [
+                        { key: "Rule", value: "How many keys there are and how many must sign, and the address type." },
+                        { key: "Keys", value: "Every public key, with its fingerprint and derivation path. Their order does not matter." },
+                        { key: "Addresses", value: "The first five receiving and the first five change addresses." },
+                        { key: "Network", value: "That the keys are for real bitcoin or for test coins. A setup does not say which test network." },
+                    ];
+                }
             }
         }
         HorizontalLayout {
@@ -1045,14 +1064,40 @@ component Said inherits Text {
     wrap: word-wrap;
 }
 
+// A key of the wallet and what was checked of it. `state`: 0 nothing, 1 its
+// device gave the key, 2 it passed the signing test, 3 it signs elsewhere.
+export struct CheckRow {
+    name: string,
+    key: string,
+    note: string,
+    state: int,
+    key-file: bool,
+    hw: int,
+}
+
 export component WalletInfoDialog inherits Dialog {
     in property <string> window-title: "Wallet information";
     title: root.window-title;
     callback dismiss();
     escaped => { root.dismiss(); }
-    preferred-width: 780px;
+    preferred-width: 880px;
     preferred-height: 620px;
+    min-width: 720px;
+    min-height: 440px;
+    // 0 Overview, 1 Backup, 2 Accounts, 3 Other wallets, 4 Details.
+    in-out property <int> page;
     in property <[Field]> fields;
+    // Technical ones, for Details.
+    in property <[Field]> details;
+    // What was checked of its keys ([]: none can be tested from here), and
+    // of a multisig's saved setup.
+    in property <[CheckRow]> checks;
+    in property <string> backup-note;
+    in property <bool> backup-matched;
+    callback signing-test();
+    callback test-backup();
+    // Accounts can be derived from a seed of its own.
+    in property <bool> can-add;
     in property <[KeychainInfo]> keychains;
     in property <bool> has-seed;
     in property <[string]> types;
@@ -1083,182 +1128,252 @@ export component WalletInfoDialog inherits Dialog {
     callback add-standard();
     callback add-custom();
 
-    ScrollView {
-        VerticalLayout {
-            padding: Theme.s4;
-            spacing: Theme.s2;
-            alignment: start;
-            for f in root.fields: FieldRow { field: f; }
-
-            if root.restore != "": VerticalLayout {
-                spacing: Theme.s2;
-                Rectangle { height: Theme.s3; }
-                SectionTitle { text: "To restore this wallet you need"; }
-                Text {
-                    text: root.restore;
-                    wrap: word-wrap;
-                }
+    HorizontalLayout {
+        Sidebar {
+            title: "Wallet";
+            for n[i] in [
+                { name: "Overview", icon: VaultIcons.wallet },
+                { name: "Backup", icon: VaultIcons.file },
+                { name: "Accounts", icon: VaultIcons.key },
+                { name: "Other wallets", icon: VaultIcons.sweep },
+                { name: "Details", icon: VaultIcons.words },
+            ]: NavItem {
+                text: n.name;
+                icon: n.icon;
+                active: root.page == i;
+                clicked => { root.page = i; }
             }
-
-            Rectangle { height: Theme.s3; }
-            SectionTitle { text: "Seed words"; }
-            if !root.has-seed: Muted { text: "This wallet has no seed."; }
-            if root.has-seed: HorizontalLayout {
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: Theme.s6;
+                padding-top: Theme.s4;
+                spacing: Theme.s2;
                 alignment: start;
-                spacing: Theme.s3;
-                Button {
-                    text: "Show seed words on the signer…";
-                    clicked => { root.at = 1; root.show-seed(); }
-                }
-                Muted {
-                    text: "They appear only on the signer's screen, one word at a time.";
-                    vertical-alignment: center;
-                }
-            }
-
-            if root.at == 1: Said { text: root.message; ok: root.ok; }
-
-            if root.descriptor != "": VerticalLayout {
-                spacing: Theme.s2;
-                Rectangle { height: Theme.s3; }
-                SectionTitle { text: "Multisig descriptor"; }
-                Muted { text: "Seed words alone cannot restore a multisig: keep this list of all its keys with them (on paper, or a file you back up)."; }
-                HorizontalLayout {
-                    alignment: start;
-                    Button {
-                        text: "Copy descriptor";
-                        clicked => { root.at = 2; root.copy-descriptor(); }
-                    }
-                }
-                if root.at == 2: Said { text: root.message; ok: root.ok; }
-                Rectangle { height: Theme.s2; }
-                Text {
-                    text: "Setup file for a hardware wallet's microSD (Passport, Coldcard, Keystone)";
-                    font-weight: 600;
-                }
-                Muted { text: "Saved as the wallet's name with .txt at the top of the drive; an existing file is never replaced. It holds public keys only."; }
-                HorizontalLayout {
-                    alignment: start;
+                if root.page == 0: VerticalLayout {
                     spacing: Theme.s2;
-                    if root.drives.length > 0: ComboBox {
-                        accessible-label: "Drive";
-                        width: 260px;
-                        model: root.drives;
-                        current-index <=> root.drive;
-                    }
-                    if root.drives.length == 0: Muted {
-                        text: "No drive found: insert the microSD card, then Look again.";
-                        vertical-alignment: center;
-                    }
-                    Button {
-                        text: "Save setup file";
-                        enabled: root.drives.length > 0;
-                        clicked => { root.at = 3; root.save-setup(); }
-                    }
-                    Button {
-                        text: "Look again";
-                        clicked => { root.refresh-drives(); }
-                    }
-                }
-                if root.at == 3: Said { text: root.message; ok: root.ok; }
-            }
-
-            if root.backup != "": VerticalLayout {
-                spacing: Theme.s2;
-                Rectangle { height: Theme.s3; }
-                SectionTitle { text: "Backup / use elsewhere"; }
-                Muted { text: "The public keys in the forms other wallets take: to watch this wallet in Electrum or Sparrow, or to register a multisig on a hardware wallet. They cannot spend."; }
-                TextEdit {
-                    accessible-label: "Backup text";
-                    height: 220px;
-                    text: root.backup;
-                    read-only: true;
-                    wrap: char-wrap;
-                    font-family: Theme.mono;
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    Button {
-                        text: "Copy all";
-                        clicked => { root.at = 4; root.copy-backup(); }
+                    PageTitle { text: "Overview"; }
+                    for f in root.fields: FieldRow { field: f; key-width: 90px; }
+                    if root.checks.length > 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        Rectangle { height: Theme.s3; }
+                        SectionTitle { text: "What was checked"; }
+                        for c in root.checks: KeyCard {
+                            icon: c.key-file ? VaultIcons.file : c.hw > 0 ? VaultIcons.hw(c.hw) : VaultIcons.person;
+                            title: c.name;
+                            detail: "Signing key";
+                            fingerprint: c.key;
+                            note: c.note;
+                            pill: ["Not checked", "Key matched", "✓ Signing tested", ""][c.state];
+                            pill-color: c.state == 2 ? Theme.positive : c.state == 1 ? Theme.accent : Theme.warning;
+                        }
+                        if root.descriptor != "": KeyCard {
+                            icon: VaultIcons.vault;
+                            title: "Saved setup";
+                            detail: "The spending rule and every public key";
+                            note: root.backup-note;
+                            pill: root.backup-matched ? "✓ Matched" : "Not checked";
+                            pill-color: root.backup-matched ? Theme.positive : Theme.warning;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: "Signing test…";
+                                clicked => { root.signing-test(); }
+                            }
+                            if root.descriptor != "": Button {
+                                text: "Test backup…";
+                                clicked => { root.test-backup(); }
+                            }
+                        }
+                        Muted { text: "What passed then may fail today: a device can break, a file can be lost. The backups of the keys are not tested here."; }
                     }
                 }
-                if root.at == 4: Said { text: root.message; ok: root.ok; }
-            }
-
-            Rectangle { height: Theme.s3; }
-            SectionTitle { text: "Keychains"; }
-            for k[i] in root.keychains: VerticalLayout {
-                spacing: Theme.s1;
-                padding-bottom: Theme.s2;
-                Text {
-                    text: k.name;
-                    font-weight: 600;
-                }
-                HorizontalLayout {
+                if root.page == 1: VerticalLayout {
                     spacing: Theme.s2;
-                    LineEdit {
-                        accessible-label: "Public key " + (i + 1);
-                        text: k.origin;
+                    PageTitle { text: "Backup"; }
+                    if root.descriptor != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Your vault's setup"; }
+                        Text {
+                            text: "Seed words and devices alone cannot restore a multisig: keep its setup too. It names every public key. It cannot spend, but whoever has it sees the balance and history.";
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            if root.drives.length > 0: ComboBox {
+                                accessible-label: "Drive";
+                                width: 200px;
+                                model: root.drives;
+                                current-index <=> root.drive;
+                            }
+                            Button {
+                                text: "Save setup file";
+                                primary: root.drives.length > 0;
+                                enabled: root.drives.length > 0;
+                                clicked => { root.at = 3; root.save-setup(); }
+                            }
+                            Button {
+                                text: "Look again";
+                                clicked => { root.refresh-drives(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.at == 3: Said { text: root.message; ok: root.ok; }
+                        Muted { text: root.drives.length == 0 ? "To save a file, plug in a USB stick or memory card, then Look again." : "A .txt file at the top of the drive; an existing file is never replaced. Passport, Coldcard and Keystone can import it from a microSD card."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: "Copy descriptor";
+                                clicked => { root.at = 2; root.copy-descriptor(); }
+                            }
+                            Button {
+                                text: "Test backup…";
+                                clicked => { root.test-backup(); }
+                            }
+                        }
+                        if root.at == 2: Said { text: root.message; ok: root.ok; }
+                        Rectangle { height: Theme.s3; }
+                    }
+                    if root.has-seed: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Seed words"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s3;
+                            Button {
+                                text: "Show seed words on the signer…";
+                                clicked => { root.at = 1; root.show-seed(); }
+                            }
+                            Muted {
+                                text: "They appear only on the signer's screen, one word at a time.";
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.at == 1: Said { text: root.message; ok: root.ok; }
+                        Rectangle { height: Theme.s3; }
+                    }
+                    if root.restore != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "To restore this wallet you need"; }
+                        Text {
+                            text: root.restore;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if root.page == 2: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Accounts"; }
+                    Muted { text: "Its public keys and addresses. They cannot spend, but whoever has a public key sees its balance and history."; }
+                    for k[i] in root.keychains: VerticalLayout {
+                        spacing: Theme.s1;
+                        padding-bottom: Theme.s2;
+                        Text {
+                            text: k.name;
+                            font-weight: 600;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            LineEdit {
+                                accessible-label: "Public key " + (i + 1);
+                                text: k.origin;
+                                read-only: true;
+                                font-family: Theme.mono;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: "Copy";
+                                clicked => { root.at = 10 + i; root.copy-keychain(i); }
+                            }
+                        }
+                        if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
+                        if k.detail != "": Muted { text: k.detail; }
+                    }
+                    if root.can-add: VerticalLayout {
+                        spacing: Theme.s2;
+                        Rectangle { height: Theme.s3; }
+                        SectionTitle { text: "Add account"; }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Type"; }
+                            ComboBox {
+                                accessible-label: "Type";
+                                width: 260px;
+                                model: root.types;
+                                current-index <=> root.acct-type;
+                            }
+                            Rectangle { }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Account"; }
+                            SpinBox {
+                                accessible-label: "Account";
+                                width: 120px;
+                                minimum: 0;
+                                maximum: 1000;
+                                value <=> root.acct-number;
+                            }
+                            Button {
+                                text: "Add standard account";
+                                clicked => { root.at = 0; root.add-standard(); }
+                            }
+                            Rectangle { }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Custom path"; }
+                            LineEdit {
+                                accessible-label: "Custom path";
+                                width: 260px;
+                                placeholder-text: "m/84'/0'/7'";
+                                text <=> root.custom-path;
+                                font-family: Theme.mono;
+                            }
+                            Button {
+                                text: "Add custom path";
+                                clicked => { root.at = 0; root.add-custom(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.at == 0: Said { text: root.message; ok: root.ok; }
+                    }
+                }
+                if root.page == 3: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Other wallets"; }
+                    Muted { text: "The public keys in the forms other wallets take: to watch this wallet in Electrum or Sparrow, or to register a multisig on a hardware wallet. They cannot spend."; }
+                    TextEdit {
+                        accessible-label: "Backup text";
+                        height: 340px;
+                        text: root.backup;
                         read-only: true;
+                        wrap: char-wrap;
                         font-family: Theme.mono;
-                        horizontal-stretch: 1;
                     }
-                    Button {
-                        text: "Copy";
-                        clicked => { root.at = 10 + i; root.copy-keychain(i); }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Copy all";
+                            clicked => { root.at = 4; root.copy-backup(); }
+                        }
                     }
+                    if root.at == 4: Said { text: root.message; ok: root.ok; }
                 }
-                if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
-                if k.detail != "": Muted { text: k.detail; }
+                if root.page == 4: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Details"; }
+                    for f in root.details: FieldRow { field: f; }
+                }
             }
-
-            Rectangle { height: Theme.s3; }
-            SectionTitle { text: "Add account"; }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                FieldLabel { text: "Type"; }
-                ComboBox {
-                    accessible-label: "Type";
-                    width: 260px;
-                    model: root.types;
-                    current-index <=> root.acct-type;
-                }
-                Rectangle { }
-            }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                FieldLabel { text: "Account"; }
-                SpinBox {
-                    accessible-label: "Account";
-                    width: 120px;
-                    minimum: 0;
-                    maximum: 1000;
-                    value <=> root.acct-number;
-                }
-                Button {
-                    text: "Add standard account";
-                    clicked => { root.at = 0; root.add-standard(); }
-                }
-                Rectangle { }
-            }
-            HorizontalLayout {
-                spacing: Theme.s2;
-                FieldLabel { text: "Custom path"; }
-                LineEdit {
-                    accessible-label: "Custom path";
-                    width: 260px;
-                    placeholder-text: "m/84'/0'/7'";
-                    text <=> root.custom-path;
-                    font-family: Theme.mono;
-                }
-                Button {
-                    text: "Add custom path";
-                    clicked => { root.at = 0; root.add-custom(); }
-                }
-                Rectangle { }
-            }
-            if root.at == 0: Said { text: root.message; ok: root.ok; }
         }
     }
 }

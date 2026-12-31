@@ -316,6 +316,13 @@ fn a_saved_setup_is_compared_with_the_vault() {
         .unwrap()
         .1
         .clone_strong();
+    let noted = || {
+        let a = j.app.borrow();
+        let w = a.sessions[0].wallet.borrow();
+        w.checked(Check::Backup).is_some()
+    };
+    d.invoke_check_text(vault(&a, &c).as_str().into());
+    assert!(!noted(), "another vault's");
     for (text, result, differences) in [
         (vault(&a, &b), 1, 0),
         (vault(&b, &a), 1, 0),
@@ -325,6 +332,7 @@ fn a_saved_setup_is_compared_with_the_vault() {
         d.invoke_check_text(text.as_str().into());
         assert_eq!(d.get_result(), result, "{text}");
         assert_eq!(d.get_differences().row_count(), differences, "{text}");
+        assert!(noted(), "{text}");
     }
 }
 
@@ -374,8 +382,13 @@ fn vault_takes_the_keys_its_rule_says() {
     assert!(!d.get_ms_ready());
     assert_eq!(d.get_ms_added(), 0);
     assert!(d.get_ms_status().starts_with("Key 1: say where it is"));
+    assert_eq!(d.get_ms_progress(), "0 of 2 keys assigned");
     d.invoke_ms_place(0, 3);
     assert!(!d.get_ms_ready());
+    assert_eq!(
+        d.get_ms_progress(),
+        "1 of 2 keys assigned · Device not checked"
+    );
     assert!(d.get_ms_status().starts_with("Key 2: say where it is"));
     d.invoke_ms_place(1, 0);
     assert!(d.get_ms_ready(), "{}", d.get_ms_status());
@@ -390,6 +403,26 @@ fn vault_takes_the_keys_its_rule_says() {
     );
     d.invoke_ms_place(0, 2);
     d.invoke_ms_place(1, 4);
+    // An existing vault's rule is not argued with, and only the device that
+    // gave the very key counts as checked.
+    let warned = d.get_ms_warnings().row_data(0).unwrap();
+    assert!(warned.starts_with("Both signing keys are required. This is a 2-of-2"));
+    assert!(d.get_ms_progress().ends_with("Neither device checked"));
+    let read = |key: &str| {
+        let mut a = j.app.borrow_mut();
+        a.ms_dev_key(0, 0, key.into());
+        a.ms_checks().len()
+    };
+    assert_eq!(read(&keys[2]), 0);
+    let row = d.get_ms_rows().row_data(0).unwrap();
+    assert!(row.failed && !row.unread && row.status.contains("gave another key"));
+    d.invoke_ms_place(0, 2);
+    assert_eq!(read(&keys[0]), 1);
+    assert!(d.get_ms_progress().ends_with("1 of 2 devices checked"));
+    // Said to be elsewhere after all: nothing was checked.
+    d.invoke_ms_place(0, 0);
+    assert_eq!(j.app.borrow().ms_checks().len(), 0);
+    d.invoke_ms_place(0, 2);
     let note = d.get_ms_create_note();
     assert!(
         note.contains("QR codes for Passport") && note.contains("BitBox02: asked"),

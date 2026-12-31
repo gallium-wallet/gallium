@@ -353,7 +353,7 @@ fn a_refused_device_says_why() {
     let w = WalletWizard::new().unwrap();
     w.set_choice(1);
     w.set_position(2);
-    let elsewhere = "signs elsewhere, by Copy PSBT";
+    let elsewhere = "Send the transaction to its holder with Copy PSBT.";
     for (status, shown) in [("", elsewhere), ("cannot sign it", "cannot sign it")] {
         w.set_ms_rows(vm(vec![MsKey {
             source: 2,
@@ -383,6 +383,7 @@ fn what_restores_the_wallet_is_shown() {
     assert!(last.is_some());
     shown(ElementHandle::find_by_accessible_label(&w, list).count());
     let w = WalletInfoDialog::new().unwrap();
+    w.set_page(1);
     w.set_restore(list.into());
     shown(ElementHandle::find_by_accessible_label(&w, list).count());
 }
@@ -783,20 +784,22 @@ fn information_answers_beside_the_button() {
     let d = WalletInfoDialog::new().unwrap();
     d.window().set_size(PhysicalSize::new(1240, 3000));
     d.set_has_seed(true);
+    d.set_can_add(true);
     d.set_descriptor("wsh(…)".into());
     d.set_backup("keys".into());
     d.set_drives(names(&["CARD"]));
     d.set_keychains(vm(vec![Default::default(), Default::default()]));
     d.set_message("It worked.".into());
     d.show().unwrap();
-    for (name, nth) in [
-        ("Show seed words on the signer…", 0),
-        ("Copy descriptor", 0),
-        ("Save setup file", 0),
-        ("Copy all", 0),
-        ("Copy", 1),
-        ("Add custom path", 0),
+    for (page, name, nth) in [
+        (1, "Show seed words on the signer…", 0),
+        (1, "Copy descriptor", 0),
+        (1, "Save setup file", 0),
+        (3, "Copy all", 0),
+        (2, "Copy", 1),
+        (2, "Add custom path", 0),
     ] {
+        d.set_page(page);
         let button = ElementHandle::find_by_accessible_label(&d, name)
             .nth(nth)
             .expect(name);
@@ -845,7 +848,7 @@ fn a_vault_without_its_setup_kept_is_asked_about() {
         w.set_ms_rows(keys(pasted));
         w.set_setup_kept(kept);
         let before = made.get();
-        press("Create");
+        press(if pasted { "Import" } else { "Create" });
         assert_eq!((w.get_ms_dialog(), made.get()), (0, before + 1));
     }
 }
@@ -896,7 +899,7 @@ fn dialog_controls_have_names() {
     macro_rules! dialog {
         ($t:ident, $fill:expr) => {{
             let w = $t::new().unwrap();
-            let fill: fn(&$t) = $fill;
+            let fill: &dyn Fn(&$t) = &$fill;
             fill(&w);
             open(&w);
             assert!(all_named(&w, stringify!($t)) > 0, stringify!($t));
@@ -922,10 +925,17 @@ fn dialog_controls_have_names() {
     });
     dialog!(SigningTestDialog, |w| w
         .set_rows(vm(vec![Default::default()])));
-    dialog!(WalletInfoDialog, |w| {
-        w.set_drives(names(&["CARD"]));
-        w.set_keychains(vm(vec![Default::default()]));
-    });
+    for page in 0..5 {
+        dialog!(WalletInfoDialog, |w| {
+            w.set_page(page);
+            w.set_can_add(true);
+            w.set_has_seed(true);
+            w.set_descriptor("wsh(…)".into());
+            w.set_checks(vm(vec![Default::default()]));
+            w.set_drives(names(&["CARD"]));
+            w.set_keychains(vm(vec![Default::default()]));
+        });
+    }
     dialog!(ImportKeysDialog, |_| ());
     dialog!(WatchDialog, |w| w.set_create(true));
     dialog!(CertDialog, |_| ());

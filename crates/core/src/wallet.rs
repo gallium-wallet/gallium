@@ -274,6 +274,8 @@ pub struct Wallet {
     pub(crate) alerts: Vec<Alert>,
     /// The id of the next alert.
     pub(crate) next_alert: u64,
+    /// What was checked and when (see `checks`).
+    pub(crate) checks: BTreeMap<crate::checks::Check, u64>,
     /// Unsolicited incoming coins below this are frozen automatically.
     pub dust_threshold: Amount,
     pub gap_limit: u32,
@@ -316,6 +318,7 @@ impl Wallet {
             seen_utxos: HashSet::new(),
             alerts: Vec::new(),
             next_alert: 0,
+            checks: BTreeMap::new(),
             dust_threshold: Amount::from_sat(1000),
             gap_limit: 20,
             tip: (0, 0),
@@ -1078,6 +1081,11 @@ impl Wallet {
     /// Changes whenever anything the GUI shows changes.
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// Something of it changed that is to be saved.
+    pub(crate) fn touch(&mut self) {
+        self.version += 1;
     }
 
     /// Whether the wallet was created from seed words (shown from the vault).

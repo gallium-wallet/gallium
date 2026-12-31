@@ -524,7 +524,7 @@ export component SettingsDialog inherits Dialog {
                             SettingRow {
                                 first: true;
                                 title: "Gallium Signer";
-                                description: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; Wallet → Lock keys now makes it ask for the password again.";
+                                description: "Keys, passwords and wallet files are handled only by Gallium Signer, a separate program without network access. Passwords are typed on its screen; every transaction is reviewed and signed there. While a wallet is open its keys stay unlocked in the signer, kept encrypted in its memory; closing the wallet makes it forget them.";
                             }
                             if root.lock != "": SettingRow {
                                 title: root.lock;

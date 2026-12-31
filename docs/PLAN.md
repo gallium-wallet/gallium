@@ -205,15 +205,6 @@ restoring; recovery given the prominence it deserves. By area:
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
 
-### From Astra's second impressions (the author, 2026-12-31)
-
-- The small text changes: importing an existing vault worded as such, a key
-  assigned told from a key checked, all-keys-required rules, the signing
-  test, the backup comparison.
-- Wallet → Information made less daunting, with a short list of what was
-  checked for a vault (keys matched, signing tests, backup compared) and
-  when.
-
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

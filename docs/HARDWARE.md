@@ -16,6 +16,7 @@ Short hashes name builds from before this repository's first commit.
 
 | Date | Device | What | Result |
 |---|---|---|---|
+| 2026-12-31 | Tangem card and Trezor Model One | Gallium a61b64d, on the author's Mac: a 2 of 2 multisig of the two made in the new wizard, its setup file saved to a memory card, the signing test passed (Wallet → Signing test…). Restored from that file it had the same addresses, but no device was chosen for its keys, so there was no signing test. No coins received or sent | works |
 | 2026-12-30 | Trezor Safe 7, Bluetooth (Windows) | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: a wallet's accounts read; a new, empty passphrase wallet made and its signing test confirmed on the Trezor; the test of another wallet refused by name when another Trezor (on the cable) or another passphrase answered. No coins received or sent | works |
 | 2026-12-30 | Trezor Model One (firmware 1.12.1), USB | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: found, its accounts read, a wallet made and its signing test confirmed on the Trezor. No coins received or sent | works |
 | 2026-12-30 | Camera (Windows) | Gallium e8b3359 on the author's Windows PC, worked by Claude over SSH, the author at the device: its picture shown on the signer; no code read | works |

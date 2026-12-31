@@ -387,9 +387,6 @@ fn what_restores_the_wallet_is_shown() {
     shown(ElementHandle::find_by_accessible_label(&w, list).count());
 }
 
-/// A folded "Advanced" that holds a changed value says the path in use,
-/// the warning about a custom path stays, and a vault's passphrase box is
-/// not folded away.
 /// Connecting a Trezor, a BitBox02 or a Passport: the steps and the passphrase are in
 /// view, the rest is folded until asked for.
 #[test]
@@ -443,9 +440,22 @@ fn connecting_a_device_in_steps() {
         control(&w, AccessibleRole::Button, &format!("{help}, open"))
             .invoke_accessible_default_action();
         assert_eq!(told(), 0);
+        // And by a click on its text, as the mouse does it.
+        let fold = control(&w, AccessibleRole::Button, &format!("{help}, closed"));
+        let (at, size) = (fold.absolute_position(), fold.size());
+        let position = slint::LogicalPosition::new(at.x + 30.0, at.y + size.height / 2.0);
+        let button = slint::platform::PointerEventButton::Left;
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(told(), 1, "{help}: clicked at {at:?}, {size:?}");
     }
 }
 
+/// A folded "Advanced" that holds a changed value says the path in use,
+/// the warning about a custom path stays, and a vault's passphrase box is
+/// not folded away.
 #[test]
 fn folded_advanced_says_what_is_in_force() {
     i_slint_backend_testing::init_no_event_loop();

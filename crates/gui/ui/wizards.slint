@@ -267,7 +267,9 @@ component Fold inherits Press {
         color: Theme.accent;
     }
     TouchArea {
-        width: label.width;
+        // On the text: without it, centred.
+        x: 0;
+        width: label.x + label.width;
         mouse-cursor: pointer;
         clicked => { root.pressed(); }
     }
@@ -1189,14 +1191,15 @@ export component WalletWizard inherits Dialog {
                     HorizontalLayout {
                         spacing: Theme.s3;
                         FieldLabel { text: "Keys in this vault"; width: 150px; vertical-alignment: center; }
-                        ComboBox {
+                        SpinBox {
                             accessible-label: "Keys in this vault";
                             width: 90px;
-                            model: ["2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"];
-                            current-index: root.ms-total - 2;
+                            minimum: 2;
+                            maximum: 15;
+                            value <=> root.ms-total;
                             enabled: root.ms-rows.length == 0 && root.still;
-                            selected => {
-                                root.ms-total = self.current-index + 2;
+                            edited(v) => {
+                                root.ms-total = v;
                                 root.ms-total-set();
                             }
                         }

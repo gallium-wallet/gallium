@@ -187,6 +187,12 @@ In this order:
 3. Review: PSBT, file and raw hex under one "Sign elsewhere…"; they stay in
    view where the wallet has no keys here.
 
+## Multisig dialog (agreed 2026-12-31)
+
+Built from `reviews/2026-12-31/multisig-proposal.html`: the spending rule
+first, then a row for each key, a review, and a backup step. Nothing the
+wizard does today is lost.
+
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

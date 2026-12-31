@@ -349,8 +349,8 @@ not a risk beyond that of a typical wallet.
 - **In short**: On Linux, whether screen readers may read the signer is a
   switch the app can turn off by itself. For someone who depends on a
   screen reader, a bad program could make the signer unreadable from its
-  next start, and turning the switch on again has to be confirmed on that
-  signer.
+  next start, and the switch can then only be turned on again on that
+  signer, which the screen reader can no longer read.
 - **Where**:
   - Linux: **not protected**
   - macOS, Windows: **protected** (there is no such switch)
@@ -359,8 +359,10 @@ not a risk beyond that of a typical wallet.
   `switches`); `crates/signer/src/main.rs` (`screen_readers`).
 - **Issue**: `Request::SetSwitch` with the id `screen-reader` and off needs
   no ✓ on the signer, like the switches of devices; unlike them it takes
-  away the user's means of reading the signer's own pages. Turning it on
-  needs ✓ on a page that screen reader then cannot read.
+  away the user's means of reading the signer's own pages. To turn it on
+  again, the app's request needs ✓ on a signer page, and the switch in the
+  signer's own Settings (`settings.rs`, `device_on`, no ✓) is on a window
+  of the signer; neither can then be read by the screen reader.
 - **Impact**: a compromised app can leave a blind user unable to use the
   signer until the setting is restored by someone who can see, or in its
   file. Only service is degraded.

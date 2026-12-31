@@ -58,7 +58,7 @@
 - **Underlying Issue**: `SECURITY.md` S31 (`crates/signer/src/device.rs`).
 - **Severity for Average User**: **Low**
 - **Scenario**: On Linux a user works the signer with a screen reader. A compromised app turns the signer's "Screen reader" switch off.
-- **Reality**: nothing is asked. From its next start the signer offers no text, and the page that would turn the switch on again cannot be read.
+- **Reality**: nothing is asked. From its next start the signer offers no text, and neither the page that confirms turning it on again nor the signer's Settings can be read.
 - **Impact**: no coins are lost; the signer cannot be used without help.
 
 ---

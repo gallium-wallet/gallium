@@ -33,3 +33,8 @@ All eight findings hold, by reading the code; none was run.
 | 8 file window outlives review | `CODE.md` C38 | |
 
 It says it did no security audit, so it says nothing about S29-S31.
+
+Its follow-up on S29-S31: what it confirmed matches the code. Its note that
+the signer's own Settings turns a switch on without ✓ is right; S31 is
+reworded. It did not assess the attacks, so S30's (the relay on a version 3
+Keycard) still rests on Claude's reading alone.

@@ -101,6 +101,9 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_tab(2);
     app.borrow_mut().shot_receive();
     save(&main(), main_size, &dir.join("receive.png"));
+    app.borrow().shot_receive_vault(true);
+    save(&main(), (960, 780), &dir.join("receive-vault.png"));
+    app.borrow().shot_receive_vault(false);
     app.borrow_mut().shot_receive_gap();
     save(&main(), main_size, &dir.join("receive-gap.png"));
     app.borrow_mut().shot_tab(1);

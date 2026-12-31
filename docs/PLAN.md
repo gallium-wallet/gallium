@@ -206,16 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Receive: the current address easy to check (agreed 2027-01-01)
-
-From `reviews/2027-01-01/astra-impressions-7.md`, without search and payment
-requests:
-
-1. The address, its QR code, whether it was used and what to do with it in one
-   white panel; how to compare it on the signer or a hardware wallet beside
-   Copy address; its type, path and compartment folded.
-2. The label field says whose label it holds: a label of an earlier address
-   never goes to a new one by itself, one typed on purpose does.
-3. The list: label beside the address, what happened to it in words, and said
-   when older ones are left out.

@@ -1,6 +1,7 @@
 // Everything the main window shows for the active wallet, and every action
 // it can request. Rust fills the properties and handles the callbacks.
 import { AddrLine, AddrRow, ChartPoint, ChartTick, Choice, CoinRow, CompRow, Field, HistoryRow, PreviewCoin, RecvRow } from "types.slint";
+import { Fact } from "connect.slint";
 
 // One menu item: what it says, the action it sends (`menu`), whether it
 // can be chosen now.
@@ -128,14 +129,26 @@ export global WalletUi {
     in property <[string]> recv-types;
     in-out property <int> recv-type: 0;
     in-out property <string> recv-label;
+    // The label the address shown has already.
+    in property <string> recv-saved;
     in property <bool> recv-has-address;
     in property <int> recv-current-id: -1;
     in property <string> recv-address;
     in property <[AddrLine]> recv-lines;
-    in property <string> recv-info;
+    // Its type, account, path and compartment, and whether it was paid.
+    in property <[Fact]> recv-details;
+    in-out property <bool> recv-details-open;
+    in property <string> recv-activity;
+    // A message can be signed with it (it has one key, and not elsewhere).
+    in property <bool> recv-can-sign;
+    // The hardware wallets that can show it too.
+    in property <[string]> recv-devices;
+    callback recv-show-device(int);
     in property <image> recv-qr;
     in property <bool> recv-used;
     in property <[RecvRow]> recv-list;
+    // How many more there are than the list has.
+    in property <int> recv-older;
     callback recv-new();
     // Why the next address was not made at once (too many unused ones
     // before it; "": nothing to say), and making it all the same.

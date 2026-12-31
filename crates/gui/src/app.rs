@@ -14,7 +14,7 @@ use gallium_chain::ChainSource;
 use gallium_chain::demo::{DemoChain, DemoClient};
 use gallium_chain::net::{Proxy, Target};
 use gallium_core::builder::{CoinChoice, Draft, SendPolicy, SendRequest};
-use gallium_core::keys::KeychainId;
+use gallium_core::keys::{AddrPath, KeychainId};
 use gallium_core::message::verify_message;
 use gallium_core::types::{Chain, CompartmentId, ScriptType};
 use gallium_core::wallet::{AddrId, Flow, Owner, RESTORE_GAP, Wallet};
@@ -32,7 +32,7 @@ use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, CheckRow,
-    Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, MainWindow, MenuEntry,
+    Choice, CompRow, CosignDialog, Fact, Field, FlowCard, ImportKeysDialog, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
     SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestBackupDialog,
     TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
@@ -448,6 +448,7 @@ struct UiState {
     recv_comp: i32,
     recv_type: i32,
     recv_label: SharedString,
+    recv_saved: SharedString,
     send_to: SharedString,
     send_desc: SharedString,
     send_amount: SharedString,
@@ -488,6 +489,7 @@ impl Default for UiState {
             recv_comp: 0,
             recv_type: 0,
             recv_label: SharedString::new(),
+            recv_saved: SharedString::new(),
             send_to: SharedString::new(),
             send_desc: SharedString::new(),
             send_amount: SharedString::new(),
@@ -530,6 +532,7 @@ impl UiState {
             recv_comp: g.get_recv_comp(),
             recv_type: g.get_recv_type(),
             recv_label: g.get_recv_label(),
+            recv_saved: g.get_recv_saved(),
             send_to: g.get_send_to(),
             send_desc: g.get_send_desc(),
             send_amount: g.get_send_amount(),
@@ -570,6 +573,7 @@ impl UiState {
         g.set_recv_comp(self.recv_comp);
         g.set_recv_type(self.recv_type);
         g.set_recv_label(self.recv_label.clone());
+        g.set_recv_saved(self.recv_saved.clone());
         g.set_send_to(self.send_to.clone());
         g.set_send_desc(self.send_desc.clone());
         g.set_send_amount(self.send_amount.clone());
@@ -828,6 +832,23 @@ struct SweepPlan {
     keychain: KeychainId,
     /// Unused receive addresses in a row before the one it goes to.
     unused: usize,
+}
+
+/// The most addresses the Receive tab lists.
+const RECV_SHOWN: usize = 500;
+
+/// What was seen of an address.
+fn activity(txs: u32, frozen: bool) -> String {
+    let seen = match txs {
+        0 => "Unused".to_string(),
+        1 => "1 transaction".into(),
+        n => format!("{n} transactions"),
+    };
+    if frozen {
+        format!("{seen} · frozen")
+    } else {
+        seen
+    }
 }
 
 /// What a receive address after `unused` unused ones in a row means.
@@ -1519,9 +1540,8 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_recv_pick(with_app!(weak, |a, id: i32| {
         if let Some(s) = a.sessions.get_mut(a.active) {
             s.recv_current = Some(id as usize);
-            let label = s.wallet.borrow().addr(id as usize).label.clone();
-            a.ui.global::<WalletUi>().set_recv_label(label.into());
         }
+        a.recv_own_label();
         a.refresh_receive();
     }));
     g.on_recv_save_label(with_app!(weak, |a| {
@@ -1530,6 +1550,21 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
         {
             let label = a.ui.global::<WalletUi>().get_recv_label();
             s.wallet.borrow_mut().set_address_label(id, label.trim());
+            a.recv_own_label();
+            a.refresh_receive();
+        }
+    }));
+    g.on_recv_show_device(with_app!(weak, |a, i: i32| {
+        if let Some(s) = a.sessions.get(a.active)
+            && let Some(id) = s.recv_current
+        {
+            let one = s.wallet.borrow().hardware().is_some();
+            let action = if one {
+                "device".into()
+            } else {
+                format!("key:{i}")
+            };
+            a.addr_action(id, &action);
         }
     }));
     g.on_recv_sign(with_app!(weak, |a| {
@@ -2751,6 +2786,9 @@ impl App {
         match r {
             Ok(id) => {
                 self.sessions[i].recv_current = Some(id);
+                if i == self.active {
+                    self.recv_own_label();
+                }
                 self.set_note("New key added: back it up as the signer showed it.");
             }
             Err(e) => self.set_note(format!("New key: {e}")),
@@ -3330,14 +3368,49 @@ impl App {
                     .map(|c| c.name.as_str())
                     .unwrap_or("?");
                 let path = w.keychains()[a.keychain as usize].path_text(a.path);
-                g.set_recv_info(
-                    format!("{} · {path} · compartment {comp}", a.script_type.label()).into(),
-                );
+                let kc = &w.keychains()[a.keychain as usize];
+                let mut facts = vec![("Type", a.script_type.label().to_string())];
+                if kc.name != a.script_type.label() {
+                    facts.push(("Account", kc.name.clone()));
+                }
+                if let AddrPath::Derived { index, .. } = a.path {
+                    facts.push(("Number", index.to_string()));
+                }
+                facts.push(("Key origin", path));
+                facts.push(("Compartment", comp.to_string()));
+                g.set_recv_details(vm(facts
+                    .into_iter()
+                    .map(|(key, value)| Fact {
+                        key: key.into(),
+                        value: value.into(),
+                    })
+                    .collect()));
+                g.set_recv_can_sign(!kc.is_multisig() && a.pubkey.is_some());
+                g.set_recv_activity(activity(a.tx_count, a.frozen).into());
                 g.set_recv_qr(qr::image(&addr));
                 g.set_recv_used(a.tx_count > 0);
             }
             None => g.set_recv_has_address(false),
         }
+        let saved: SharedString = s
+            .recv_current
+            .map_or("", |id| w.addr(id).label.as_str())
+            .into();
+        // A label not typed over is the address's: it goes with it.
+        if g.get_recv_label() == g.get_recv_saved() {
+            g.set_recv_label(saved.clone());
+        }
+        g.set_recv_saved(saved);
+        g.set_recv_devices(vm(match w.hardware() {
+            Some(d) if gallium_core::types::has_screen(d) => {
+                vec![gallium_core::types::device_name(d).into()]
+            }
+            Some(_) => Vec::new(),
+            None => hw_key_devices(&w)
+                .into_iter()
+                .map(|(_, l)| SharedString::from(l))
+                .collect(),
+        }));
         let comp = self.comp_at(g.get_recv_comp());
         // Newest handed-out address first.
         let mut given: Vec<_> = w
@@ -3346,18 +3419,15 @@ impl App {
             .filter(|a| a.revealed && !a.is_change() && a.compartment == comp)
             .collect();
         given.sort_by_key(|a| std::cmp::Reverse((a.revealed_seq, a.id)));
+        g.set_recv_older(given.len().saturating_sub(RECV_SHOWN) as i32);
         let list: Vec<RecvRow> = given
             .into_iter()
-            .take(500)
+            .take(RECV_SHOWN)
             .map(|a| RecvRow {
                 id: a.id as i32,
                 address: fmt::shown(a.address.to_string()).into(),
                 kind: a.script_type.short().into(),
-                used: if a.tx_count > 0 {
-                    format!("{} tx", a.tx_count).into()
-                } else {
-                    "unused".into()
-                },
+                used: activity(a.tx_count, false).into(),
                 label: a.label.as_str().into(),
                 frozen: a.frozen,
             })
@@ -3365,18 +3435,35 @@ impl App {
         g.set_recv_list(vm(list));
     }
 
+    /// The Label field drops what is typed: it takes the label of the
+    /// address shown next.
+    fn recv_own_label(&self) {
+        let g = self.ui.global::<WalletUi>();
+        g.set_recv_label(g.get_recv_saved());
+    }
+
+    /// A label typed for the next address; not one an earlier address has.
+    fn recv_new_label(&self) -> String {
+        let g = self.ui.global::<WalletUi>();
+        let typed = g.get_recv_label();
+        if typed == g.get_recv_saved() {
+            return String::new();
+        }
+        typed.trim().to_string()
+    }
+
     /// `anyway`: also after so many unused ones that restoring from the
     /// seed would not find it by itself (said first).
     fn recv_new(&mut self, anyway: bool) {
         let g = self.ui.global::<WalletUi>();
         let comp = self.comp_at(g.get_recv_comp());
+        let label = self.recv_new_label();
         let Some(s) = self.sessions.get_mut(self.active) else {
             return;
         };
         if s.wallet.borrow().is_key_wallet() {
             // A wallet of private keys: a new key, made on the signer.
             let t = ScriptType::ALL[g.get_recv_type().clamp(0, 3) as usize];
-            let label = g.get_recv_label().trim().to_string();
             self.wallet_call(
                 self.active,
                 move |wallet| Request::NewKey {
@@ -3403,13 +3490,13 @@ impl App {
         }
         g.set_recv_gap("".into());
         let id = s.wallet.borrow_mut().reveal(kc, false, comp);
-        if let Some(id) = id {
-            let label = g.get_recv_label();
-            if !label.trim().is_empty() {
-                s.wallet.borrow_mut().set_address_label(id, label.trim());
-            }
+        if let Some(id) = id
+            && !label.is_empty()
+        {
+            s.wallet.borrow_mut().set_address_label(id, &label);
         }
         s.recv_current = id;
+        self.recv_own_label();
         self.refresh_receive();
     }
 
@@ -4662,6 +4749,7 @@ impl App {
                 let g = self.ui.global::<WalletUi>();
                 g.set_recv_comp(self.comp_index(comp));
                 g.set_tab(TAB_RECEIVE);
+                self.recv_own_label();
                 self.refresh_receive();
             }
             _ => {}
@@ -8791,6 +8879,20 @@ impl App {
     pub fn shot_receive(&mut self) {
         self.recv_new(true);
         self.recv_new(true);
+    }
+
+    /// As for a vault on two devices, its details open.
+    pub fn shot_receive_vault(&self, on: bool) {
+        self.refresh_receive();
+        let g = self.ui.global::<WalletUi>();
+        g.set_recv_details_open(on);
+        if on {
+            let a = "bc1qwqdg6squsna38e46795at95yu9atm8azzmyvckulcc7kytlcckxswvvzej";
+            g.set_recv_lines(vm(addr_lines(a, 6)));
+            g.set_recv_qr(qr::image(a));
+            g.set_recv_can_sign(false);
+            g.set_recv_devices(vm(vec!["Trezor".into(), "Passport".into()]));
+        }
     }
 
     /// Asked for one more address than others would find.

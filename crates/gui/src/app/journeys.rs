@@ -353,6 +353,59 @@ fn coins_changed_from_review() {
 /// The Send page: its preview is what Review has; chosen coins are given up
 /// for another compartment only when asked; mixing is asked for again when
 /// the coins change; a list of payments outlives paying one.
+/// A label stays with its address: a new one gets only what was typed for
+/// it, whatever row, compartment or account came before.
+#[test]
+fn a_label_is_of_one_address() {
+    let mut j = Journey::opened();
+    let (review, files) = j.reviewing();
+    press(&review, "Cancel");
+    j.both_gone(&review, &files);
+    let ui = j.ui.clone_strong();
+    let g = ui.global::<WalletUi>();
+    let label = |j: &Journey| {
+        let a = j.app.borrow();
+        let s = &a.sessions[0];
+        let id = s.recv_current.expect("an address");
+        (id as i32, s.wallet.borrow().addr(id).label.clone())
+    };
+    let new = |g: &WalletUi| g.invoke_recv_new_anyway();
+    g.set_recv_label("Invoice 1".into());
+    new(&g);
+    let (first, said) = label(&j);
+    assert_eq!(said, "Invoice 1");
+    assert_eq!(g.get_recv_activity(), "Unused");
+    // The next one does not take it over, in the field neither.
+    new(&g);
+    let (second, said) = label(&j);
+    assert!(second != first && said.is_empty() && g.get_recv_label().is_empty());
+    // Picked: its label; then a new one again.
+    g.invoke_recv_pick(first);
+    assert_eq!(g.get_recv_label(), "Invoice 1");
+    new(&g);
+    assert_eq!(label(&j).1, "");
+    // Another compartment: the label is not left in the field.
+    g.invoke_recv_pick(first);
+    g.invoke_recv_changed();
+    assert!(!g.get_recv_has_address() && g.get_recv_label().is_empty());
+    // Typed on purpose: it stays over that, and is the new one's.
+    g.set_recv_label("Invoice 2".into());
+    g.invoke_recv_changed();
+    new(&g);
+    assert_eq!(label(&j).1, "Invoice 2");
+    // Changed, and cleared.
+    g.invoke_recv_pick(first);
+    g.set_recv_label(" Paid ".into());
+    g.invoke_recv_save_label();
+    assert_eq!(
+        (label(&j).1.as_str(), g.get_recv_label().as_str()),
+        ("Paid", "Paid")
+    );
+    g.set_recv_label("".into());
+    g.invoke_recv_save_label();
+    assert_eq!(label(&j).1, "");
+}
+
 #[test]
 fn the_send_page() {
     let mut j = Journey::opened();

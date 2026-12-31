@@ -363,6 +363,16 @@ without it).
   and "Copy address" below it.
 - **Transaction window**: the wallet's name, status, date, amounts, fee
   and origin above the flow view, and the label to edit.
+- **Receive**: on the left the compartment, account (or the type of a new
+  key) and an optional label; on the right the address chosen, with its QR
+  code, whether any transaction was seen on it, copying it, and showing it
+  on the signer or on a hardware wallet with a screen that has the wallet or
+  one of the vault's keys. Its type, account, number, key origin and
+  compartment are folded; Sign message is there only where one key signs. A
+  label belongs to its address: a new one gets only what was typed for it,
+  never the label of the address shown before. Below, the compartment's
+  addresses, newest first, with label, type and number of transactions; past
+  500 it says how many older ones are left to the Addresses tab.
 - Addresses grouped in 4s, first and last group emphasised. Receive and
   the flow view share the groups out evenly over the lines: legacy and
   P2SH 5 + 4, native SegWit 6 + 5, Taproot and P2WSH 8 + 8 (6 + 5 + 5 on

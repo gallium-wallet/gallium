@@ -367,6 +367,26 @@ fn a_refused_device_says_why() {
     }
 }
 
+/// The last page of the wizard and the Information window show what brings
+/// the wallet back.
+#[test]
+fn what_restores_the_wallet_is_shown() {
+    i_slint_backend_testing::init_no_event_loop();
+    let list = "• The seed words.";
+    let shown = |n: usize| assert_eq!(n, 1);
+    let w = WalletWizard::new().unwrap();
+    w.set_restore(list.into());
+    let last = (0..8).find(|p| {
+        w.set_position(*p);
+        w.get_page() == 6
+    });
+    assert!(last.is_some());
+    shown(ElementHandle::find_by_accessible_label(&w, list).count());
+    let w = WalletInfoDialog::new().unwrap();
+    w.set_restore(list.into());
+    shown(ElementHandle::find_by_accessible_label(&w, list).count());
+}
+
 /// The empty space beside a checkbox of the Send panel is not the
 /// checkbox: a click there must not tick it.
 #[test]

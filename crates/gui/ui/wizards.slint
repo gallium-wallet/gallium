@@ -609,6 +609,7 @@ export component WalletWizard inherits Dialog {
     // The destination may have changed since.
     changed page => { root.path-edited(); if root.page == 6 && root.sweeping { root.sweep-rate-changed(); } }
     changed custom-path => { root.path-edited(); }
+    changed seed-place => { root.path-edited(); }
     changed other-type => { root.path-edited(); }
     changed network => { root.path-edited(); root.seed-changed(); root.refresh-key-files(); if root.ms-from-file { root.ms-look(); } }
     changed words => { root.seed-changed(); }
@@ -741,7 +742,9 @@ export component WalletWizard inherits Dialog {
         : root.source == 7 ? ["Start", "Destination", "Keys", "Sweep"]
         : root.source == 8 ? ["Start", "Destination", "Card", "Sweep"]
         : ["Start", "Details", "Finish"];
-    property <int> page: root.sequence[root.position];
+    out property <int> page: root.sequence[root.position];
+    // What brings this wallet back, for the last page (`core::restore`).
+    in property <string> restore;
     property <bool> last: root.position >= root.sequence.length - 1;
     property <string> coin: root.network == 0 ? "0'" : "1'";
     property <string> ms-key-path: "m/48'/" + root.coin + "/" + root.account + "'/" + (root.ms-script == 0 ? "2'" : "1'");
@@ -2026,6 +2029,10 @@ export component WalletWizard inherits Dialog {
                     SummaryRow {
                         key: "Wallet file";
                         value: root.source == 2 || root.source == 4 || (root.multisig && !root.ms-has-seeds) || (!root.multisig && (root.from-key-file || ((root.source == 0 || root.source == 1) && root.seed-place == 1))) ? "Encrypted; holds no keys. Its password is set on Gallium Signer." : "Encrypted, keys included; its password is set on Gallium Signer.";
+                    }
+                    if root.restore != "": Note {
+                        title: "To restore this wallet you need";
+                        text: root.restore;
                     }
                     Rectangle { height: Theme.s2; }
                     Note {

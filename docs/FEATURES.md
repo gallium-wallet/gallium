@@ -336,6 +336,17 @@ without it).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and
   addresses.
+- **To restore this wallet you need** (`core::restore`): the wizard's last
+  page and the Information window list what brings the wallet back where this
+  computer is lost, naming things to keep and never a secret: the seed words
+  or shares; the passphrase (the wizard knows whether one was used, the
+  window says "if you set one"); a key file and its password, or its words;
+  a hardware wallet or the backup made when it was set up, and its
+  passphrase; private keys; or, to watch only, the public keys and addresses.
+  Then each account's type and path, with those other wallets may not look at
+  by themselves. For a multisig: the descriptor or setup file, how many of
+  the keys spend, and where each comes back from. Last, that labels,
+  compartments and frozen coins are only in the wallet file.
 - **Information window** (Wallet): keychains as copyable keys, backups
   (see "Key storage").
 - **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰

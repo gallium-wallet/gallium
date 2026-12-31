@@ -901,6 +901,8 @@ export component WalletInfoDialog inherits Dialog {
     in property <string> descriptor;
     // The public keys in other wallets' forms (see `core::backup`).
     in property <string> backup;
+    // What brings the wallet back if this computer is lost (`core::restore`).
+    in property <string> restore;
     // Mounted drives (a microSD card) to save the multisig setup file to.
     in property <[string]> drives;
     in-out property <int> drive: 0;
@@ -919,6 +921,16 @@ export component WalletInfoDialog inherits Dialog {
             spacing: Theme.s2;
             alignment: start;
             for f in root.fields: FieldRow { field: f; }
+
+            if root.restore != "": VerticalLayout {
+                spacing: Theme.s2;
+                Rectangle { height: Theme.s3; }
+                SectionTitle { text: "To restore this wallet you need"; }
+                Text {
+                    text: root.restore;
+                    wrap: word-wrap;
+                }
+            }
 
             Rectangle { height: Theme.s3; }
             SectionTitle { text: "Seed words"; }

@@ -14,6 +14,7 @@ pub mod news;
 pub mod path;
 pub mod persist;
 pub mod policy;
+pub mod restore;
 pub mod secrets;
 pub mod sign;
 pub mod sweep;

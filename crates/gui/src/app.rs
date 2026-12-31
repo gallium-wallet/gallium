@@ -340,6 +340,41 @@ fn wizard_device(card: i32) -> Option<&'static str> {
         .copied()
 }
 
+/// A restore list as shown: a bullet a line.
+fn restore_text(lines: &[String]) -> String {
+    lines
+        .iter()
+        .map(|l| match l.strip_prefix(gallium_core::restore::UNDER) {
+            Some(under) => format!("      – {under}"),
+            None => format!("• {l}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Where multisig key `i` of the wizard comes back from.
+fn ms_restore(i: usize, r: &MsRow, passphrase: bool) -> String {
+    let fp = r
+        .key
+        .as_deref()
+        .map(key_fingerprint)
+        .map_or_else(|| (i + 1).to_string(), |f| format!("[{f}]"));
+    let from = match r.source {
+        0 | 1 if r.own_file => "its key file and password, or its seed words".into(),
+        0 | 1 if passphrase => "its seed words and passphrase".into(),
+        0 | 1 => "its seed words".into(),
+        3 => format!(
+            "your {}, or its backup",
+            gallium_core::types::device_name(
+                MS_DEVICES[r.device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize]
+            )
+        ),
+        4 => "its key file and password, or its seed words".into(),
+        _ => "held elsewhere: whoever has it keeps its backup".into(),
+    };
+    format!("Key {fp}: {from}.")
+}
+
 fn field(k: &str, v: impl Into<String>) -> Field {
     Field {
         key: k.into(),
@@ -5423,6 +5458,7 @@ impl App {
             .collect()));
         d.set_has_seed(w.has_seed());
         d.set_backup(fmt::shown(gallium_core::backup::backup_text(&w)).into());
+        d.set_restore(restore_text(&gallium_core::restore::of_wallet(&w)).into());
         d.set_descriptor(
             w.keychains()
                 .iter()
@@ -6474,6 +6510,75 @@ impl App {
         d.set_path_ok(ok);
         d.set_path_note(note.into());
         self.refresh_found();
+        // The last page says what brings the wallet back.
+        if d.get_page() == 6 {
+            let list = self.wizard_restore(&d);
+            d.set_restore(restore_text(&list).into());
+        }
+    }
+
+    /// [`gallium_core::restore`] for the wallet the wizard is about to make.
+    fn wizard_restore(&self, d: &WalletWizard) -> Vec<String> {
+        use gallium_core::restore::{self, Origin};
+        if d.get_sweeping() {
+            return Vec::new();
+        }
+        if d.get_multisig() {
+            let keys: Vec<String> = self
+                .ms
+                .iter()
+                .enumerate()
+                .map(|(i, r)| ms_restore(i, r, d.get_passphrase()))
+                .collect();
+            return restore::multisig(d.get_threshold().max(1) as usize, &keys);
+        }
+        let chain = Self::wizard_chain(d);
+        let passphrase = Some(d.get_passphrase());
+        let words = |n: i32| {
+            if n == 0 {
+                "The 12 seed words"
+            } else {
+                "The 24 seed words"
+            }
+        };
+        let origin = match d.get_source() {
+            0 if d.get_seed_place() == 1 => Origin::KeyFile,
+            0 if d.get_new_format() == 1 => Origin::Words("The Electrum seed words", passphrase),
+            0 => Origin::Words(words(d.get_new_words()), passphrase),
+            1 if d.get_from_key_file() || d.get_seed_place() == 1 => Origin::KeyFile,
+            1 if d.get_electrum_hex() => {
+                Origin::Words("The old Electrum words, or their hex form", Some(false))
+            }
+            1 => match d.get_seed_format() {
+                1 => Origin::Words("Enough of the Shamir shares", passphrase),
+                3 => Origin::Words("The Electrum seed words", passphrase),
+                _ => Origin::Words("The seed words", passphrase),
+            },
+            2 => match wizard_device(d.get_device()) {
+                Some(id) => Origin::Device(id),
+                None => return Vec::new(),
+            },
+            3 => Origin::PrivateKeys,
+            4 => Origin::Watched,
+            _ => return Vec::new(),
+        };
+        // Keys and addresses have no accounts to look for.
+        let accounts: Vec<(ScriptType, bitcoin::bip32::DerivationPath)> =
+            if matches!(origin, Origin::PrivateKeys | Origin::Watched) {
+                Vec::new()
+            } else {
+                self.wizard_accounts(d)
+                    .iter()
+                    .filter_map(|a| {
+                        let t = ScriptType::parse(&a.script_type)?;
+                        let standard =
+                            format!("m/{}'/{}'/{}'", t.purpose(), chain.coin_type(), a.account);
+                        let path = a.path.as_deref().unwrap_or(&standard);
+                        Some((t, gallium_core::path::parse(path).ok()?.1))
+                    })
+                    .collect()
+            };
+        restore::single(&[origin], &accounts, chain.coin_type())
     }
 
     // ---- multisig keys
@@ -9562,7 +9667,9 @@ mod flow_tests {
 mod load_tests {
     use bitcoin::hashes::Hash as _;
 
-    use super::{Chain, KEY_FILE_PLACE, MS_DEVICES, MsRow, SatscardRead, Unit};
+    use super::{
+        Chain, KEY_FILE_PLACE, MS_DEVICES, MsRow, SatscardRead, Unit, ms_restore, restore_text,
+    };
 
     #[test]
     fn fee_choices() {
@@ -9686,6 +9793,25 @@ mod load_tests {
         r.expected = Some(key.into());
         r.no_export("no file".into());
         assert_eq!(r.key.as_deref(), Some(key));
+    }
+
+    #[test]
+    fn what_brings_each_multisig_key_back() {
+        let row = |source, own_file| MsRow {
+            source,
+            own_file,
+            device: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            ms_restore(0, &row(0, false), false),
+            "Key 1: its seed words."
+        );
+        assert!(ms_restore(0, &row(1, false), true).contains("words and passphrase"));
+        assert!(ms_restore(0, &row(0, true), false).contains("key file"));
+        assert!(ms_restore(1, &row(3, false), false).contains("your Trezor"));
+        assert!(ms_restore(2, &row(2, false), false).contains("elsewhere"));
+        assert_eq!(restore_text(&["a".into(), "\tb".into()]), "• a\n      – b");
     }
 
     #[test]

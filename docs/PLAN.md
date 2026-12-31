@@ -184,8 +184,7 @@ From Astra's impressions and Claude's second draft
 single-seed native segwit wallet, with and without a passphrase, and Trezor
 devices. In this order:
 
-1. "To restore this wallet you need": on the wizard's last page and in the
-   Information window. No secret is shown.
+1. Done: "To restore this wallet you need" (`FEATURES.md`).
 2. A folded "Advanced" says the path in use and keeps the custom-path warning
    shown; the multisig passphrase box comes out of the fold.
 3. A test harness that drives the whole app with a made-up signer, first from a

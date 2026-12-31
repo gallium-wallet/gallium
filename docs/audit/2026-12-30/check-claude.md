@@ -16,3 +16,20 @@
   descriptions were not checked.
 - **Test results** it reports (all tests, the fuzz targets) were not
   checked, beyond the one test above.
+
+# Check of `astra.md` (Claude, 2026-12-31)
+
+All eight findings hold, by reading the code; none was run.
+
+| Astra | Logged as | Note |
+|---|---|---|
+| 1 export accounts hidden | `CODE.md` C34 | |
+| 2 Taproot from a Coldcard file | `BITCOIN.md` B19 | the QR route does it too |
+| 3 imported key beyond Keycard | `CODE.md` C35 | TAPSIGNER has the same gap |
+| 4 Legacy not asked for | `CODE.md` C36 | older than 1.2.0, and not only the two new drivers |
+| 5 failed file reread | `CODE.md` C37 | |
+| 6 Coldcard Q's Next | `CODE.md` C31 | already logged |
+| 7 key file shown as Coldcard Q | `CODE.md` C30 | already logged |
+| 8 file window outlives review | `CODE.md` C38 | |
+
+It says it did no security audit, so it says nothing about S29-S31.

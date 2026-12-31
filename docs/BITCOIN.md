@@ -35,6 +35,7 @@ imports) is what most findings are about.
 | | What | Severity |
 |---|---|---|
 | B18 | Multisig key account not raised for a new multisig | low |
+| B19 | A Coldcard export's Taproot account can receive, not be spent | medium |
 
 ## Derivation paths
 
@@ -55,6 +56,25 @@ imports) is what most findings are about.
   on the chain once spent. In a multisig with a Tangem key the cosigners'
   paths differ in form, so a restore needs the descriptor, not a
   convention.
+
+## Scripts and signing
+
+### B19 — A Coldcard export's Taproot account can receive, not be spent (medium)
+
+- **Source**: `crates/hw-qr/src/ur.rs` (`coldcard_json`, `accounts`,
+  `export_accounts`); `crates/signer/src/device.rs` (`export_accounts`,
+  `qr_accounts`); `crates/hw-coldcard/src/lib.rs` (`format`, `sign`).
+- **Rule**: a wallet hands out an address only for coins it can spend
+  again (BIP86 for the path; no rule covers the device).
+- **Finding**: the Generic JSON's `bip86` section becomes a Taproot
+  account like the others, from a memory card or by QR code, and can be
+  ticked in the wizard. Gallium's Coldcard driver leaves Taproot out when
+  it reads by cable and refuses to sign it, saying the firmware does not
+  spend from it (as the wizard does). Not established: which firmware
+  writes `bip86` into the file. Found by Astra, checked against the code.
+- **Consequence**: coins received by such an account cannot be spent with
+  that Coldcard by Gallium; if its firmware refuses them too, only the
+  seed restored elsewhere spends them.
 
 ## Checked and found to follow the rules
 

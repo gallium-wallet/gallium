@@ -66,6 +66,36 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: For a multisig key from "Coldcard (USB, file)" the app sends every export file it finds on the drives, and the signer then never asks the device. An old file left on a stick, without the account asked for, ends with "no key for m/… in it: export that account number too", with the Coldcard connected by USB; one of another Coldcard or passphrase gives its key instead (see also `SECURITY.md` S29).
 - **Defensive Improvement**: Ask which is meant, as the single-key wizard does with its two buttons, and send `exports` only when the file is chosen.
 
+### C34 — An account from an export is neither shown nor ticked unless the ones before it have history
+- **Source**: `crates/gui/src/lookup.rs` (`found`, `missing`, `run`, `Found::shown`); `crates/gui/src/app.rs` (`wizard_scan_more`).
+- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
+- **Finding**: Only account 0 of each type is looked up at first, a later one only after the one before it has history, and the list shows account 0 and used accounts. That suits a seed, but an export holds what the user chose on the device: with account 1 alone, the signer says two accounts were read and the list is empty, whatever they hold. With accounts 0 and 1, an unused account 0 hides account 1. Both the file and the QR exports go this way, and the text under "for more accounts" asks for exactly such an export. No key or coin changes; the wallet cannot be made with those accounts.
+- **Defensive Improvement**: Look up, and show, every account an export holds. A device read by cable must stay as it is, as it returns five of each type.
+
+### C35 — A multisig takes an imported key too deep for a Keycard or TAPSIGNER to sign with
+- **Source**: `crates/core/src/multisig.rs` (`device_signs_below`); `crates/gui/src/app.rs` (`ms_place`, `not_tangem`); `crates/hw-keycard/src/card.rs` (`MAX_STEPS`); `crates/hw-cktap/src/card.rs` (`MAX_PATH`).
+- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
+- **Finding**: Only Tangem is left out for a key path its cards cannot reach. A Keycard derives 10 steps, so a key 9 deep has addresses 11 deep that it refuses to sign for; a TAPSIGNER has 8 hardened steps at most (the latter found while checking). Reading the key from the card refuses it, but that check is optional for an imported key. A wallet that needs this signature cannot reach its threshold with that device. The standard BIP48 path is 4 deep.
+- **Defensive Improvement**: Have `device_signs_below` know these limits too, and refuse the choice with the reason.
+
+### C36 — Legacy accounts are not asked for from a device read by cable or NFC
+- **Source**: `crates/signer/src/device.rs` (`device_accounts`); `crates/gui/src/lookup.rs` (`missing`); `crates/gui/ui/wizards.slint` (the devices' facts).
+- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
+- **Finding**: The signer asks for Native SegWit, Nested SegWit and Taproot only, and asking for more accounts extends only the types already there. So discovery shows no Legacy history, although the wizard lists Legacy for Trezor, Ledger, TAPSIGNER, Keycard and Coldcard, and their drivers take the type. Older than 1.2.0: v1.1.2 asked for the same three.
+- **Defensive Improvement**: Ask for `P2pkh` as well, after checking that each driver passes over, without failing, a type its device lacks.
+
+### C37 — After a failed file read the wizard keeps the Coldcard read before
+- **Source**: `crates/gui/src/app.rs` (`wizard_scan_file`, `wizard_reset_seed`); `crates/gui/ui/wizards.slint` (`can-next`).
+- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
+- **Finding**: A successful read sets `seed_ok`. If "Read its file from a memory card" then finds no export, or those of several wallets, only the status line changes: Next stays enabled and leads to the earlier device's accounts. The signer still shows that fingerprint and its addresses before the wallet is made.
+- **Defensive Improvement**: Drop what was read and clear `seed_ok` before looking for files, as `wizard_scan_device` does.
+
+### C38 — The transaction file window stays open when its review is gone
+- **Source**: `crates/gui/src/app.rs` (`review_broadcast`, `close_session`, `close_tx_file`).
+- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
+- **Finding**: A successful broadcast and closing the reviewed wallet drop the review without closing the "Save to a drive" window. Its buttons then do nothing.
+- **Defensive Improvement**: Call `close_tx_file` in both places.
+
 ## Send
 
 ### C33 — On macOS a click beside "Max" ticks it

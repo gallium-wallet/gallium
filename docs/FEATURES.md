@@ -1169,6 +1169,12 @@ which signs with such a card, is above.)
   extended public keys), a card not set up or without a key (that is done
   on a Keycard Shell or in another wallet), one holding keys of another
   network, one blocked, and one with a pairing password of its own.
+- **Version 3 cards** (3.1, 3.2) cannot prove that the card taking the PIN
+  is the genuine one that was checked. They are refused before any PIN,
+  unless accepted in the signer's Settings → Device quirks ("Version 3
+  Keycards", off at first; turning it on takes ✓ on the signer, turning it
+  off none; the app neither sees nor sets it). Accepted, every PIN page
+  warns of it. Kept in `<config>/Gallium/signer/device-quirks`.
 - **PIN**: six digits typed on the signer, which shows the tries left
   where the card tells them: from the start on version 4, after a wrong one
   before. The card blocks itself when they are used up; unblocking it is

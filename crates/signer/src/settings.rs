@@ -58,6 +58,12 @@ pub fn open() {
                 }
             });
             let weak = w.as_weak();
+            w.on_quirk_on(move |i, on| {
+                if let Some(w) = weak.upgrade() {
+                    quirk_on(&w, i as usize, on);
+                }
+            });
+            let weak = w.as_weak();
             w.on_save_policy(move || {
                 if let Some(w) = weak.upgrade() {
                     save(&w);
@@ -90,6 +96,7 @@ pub fn open() {
 }
 
 fn fill(w: &SignerSettings) {
+    fill_quirks(w, "");
     let checks: Vec<CheckRow> = gallium_harden::self_check(Role::Signer)
         .into_iter()
         .map(|c| CheckRow {
@@ -183,6 +190,7 @@ pub fn refresh() {
     WINDOW.with(|cell| {
         if let Some(w) = cell.borrow().as_ref() {
             fill_devices(w, "");
+            fill_quirks(w, "");
             fill_cameras(w);
         }
     });
@@ -216,6 +224,38 @@ fn device_on(w: &SignerSettings, i: usize, on: bool) {
     if id == "camera" {
         fill_cameras(w);
     }
+}
+
+fn fill_quirks(w: &SignerSettings, note: &str) {
+    let rows: Vec<DeviceRow> = crate::hw::QUIRKS
+        .iter()
+        .map(|(id, name, about)| DeviceRow {
+            name: (*name).into(),
+            detail: (*about).into(),
+            on: crate::hw::quirk_accepted(id),
+        })
+        .collect();
+    w.set_quirks(ModelRc::new(VecModel::from(rows)));
+    w.set_quirks_note(note.into());
+}
+
+/// Off at once; on only after ✓ on the signer.
+fn quirk_on(w: &SignerSettings, i: usize, on: bool) {
+    let Some((id, _, _)) = crate::hw::QUIRKS.get(i).copied() else {
+        return;
+    };
+    let mut note = String::new();
+    if on {
+        with_device(|d| {
+            note = match d.ask_quirk(id) {
+                Ok(()) => "Confirm with ✓ on the signer.".into(),
+                Err(e) => e.into(),
+            };
+        });
+    } else if let Err(e) = crate::hw::set_quirk(id, false) {
+        note = format!("Not saved: {e}");
+    }
+    fill_quirks(w, &note);
 }
 
 fn pick_camera(w: &SignerSettings, i: usize) {

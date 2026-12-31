@@ -28,6 +28,8 @@ const EXPORT: u8 = 0xC2;
 struct User {
     pins: Mutex<VecDeque<String>>,
     asked: Mutex<Vec<(Option<u8>, bool)>>,
+    /// Whether each was asked with the warning of version 3.
+    warned: Mutex<Vec<bool>>,
     prompts: Mutex<Vec<Prompt>>,
     wallet: Option<Fingerprint>,
 }
@@ -50,10 +52,16 @@ impl Ui for User {
         self.wallet
     }
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
-        let Ask::Pin { left, again } = what else {
+        let Ask::Pin {
+            left,
+            again,
+            unproven,
+        } = what
+        else {
             panic!("asked {what:?}");
         };
         self.asked.lock().unwrap().push((left, again));
+        self.warned.lock().unwrap().push(unproven);
         let pin = self.pins.lock().unwrap().pop_front();
         Ok(Zeroizing::new(pin.ok_or(Error::Cancelled)?))
     }
@@ -68,7 +76,10 @@ fn with(version: (u8, u8), change: impl FnOnce(&mut Mock)) -> (Keycard<Reader>, 
     change(&mut m);
     let r = Reader::new(m);
     let public = PublicKey::from_secret_key(&Secp256k1::new(), &maker());
-    (Keycard::with(r.clone(), vec![public]), r)
+    (
+        Keycard::with(r.clone(), vec![public]).accept_version_3(|| true),
+        r,
+    )
 }
 
 fn error<T: std::fmt::Debug>(r: Result<T, Error>) -> String {
@@ -108,6 +119,27 @@ fn accounts() {
         }
         // Its place is free again.
         assert!(r.card().pairings.iter().all(Option::is_none));
+    }
+}
+
+/// A card of version 3 is turned away before its PIN unless accepted, and
+/// then every PIN is asked with a warning; version 4 needs neither.
+#[test]
+fn version_3_only_when_accepted() {
+    for version in VERSIONS {
+        let old = version.0 < 4;
+        let (k, _) = with(version, |_| {});
+        let refusing = k.clone().accept_version_3(|| false);
+        let u = user(&[PIN]);
+        if old {
+            assert!(error(read(&refusing, &u)).contains("Device quirks"));
+            assert!(u.asked.lock().unwrap().is_empty());
+        } else {
+            read(&refusing, &u).unwrap();
+        }
+        let u = user(&["000000", PIN]);
+        read(&k, &u).unwrap();
+        assert_eq!(*u.warned.lock().unwrap(), [old, old]);
     }
 }
 

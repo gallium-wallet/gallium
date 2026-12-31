@@ -48,8 +48,9 @@ None of them leaves Gallium below such a wallet:
 - **S29** lets a compromised app give a Coldcard wallet keys that are not
   the Coldcard's; a typical wallet, which reads the device itself, can do
   that with any hardware wallet.
-- **S30** weakens the signer's check that a Keycard is genuine, which a
-  wallet that does not check cards does not have at all.
+- **S30**, only for who accepts version 3 Keycards, weakens the signer's
+  check that a Keycard is genuine, which a wallet that does not check cards
+  does not have at all.
 - **S31** lets a compromised app make the signer unreadable to a screen
   reader; a compromised typical wallet can do what it likes with its own
   window.
@@ -391,23 +392,29 @@ not a risk beyond that of a typical wallet.
   the user does not hold; one such key alone cannot spend where two or
   more signatures are needed.
 
-### S30 — A Keycard of version 3 is not shown to be the card that takes the PIN (medium)
+### S30 — An accepted version 3 Keycard is not shown to be the card that takes the PIN (medium)
 
-- **In short**: Before asking for a Keycard's PIN, the signer checks that
-  the card is a genuine Keycard. On cards of version 3 that check is not
-  tied to the connection the PIN is then sent over. A counterfeit card, or
-  something hidden between the reader and the card, could pass the check by
-  asking a real Keycard to answer it, and then receive your PIN. It needs
-  that hardware at your reader. Version 4 cards are not affected.
+- **In short**: Version 3 Keycards are turned away unless you accept them
+  in the signer's Settings, under "Device quirks". If you do: the signer's
+  check that a card is a genuine Keycard is not tied to the connection the
+  PIN is then sent over. A counterfeit card, or something hidden between
+  the reader and the card, could pass the check by asking a real Keycard to
+  answer it, and then receive your PIN. It needs that hardware at your
+  reader. Version 4 cards are not affected.
 - **Source**: `crates/hw-keycard/src/card.rs` (`Card::genuine`,
-  `Card::open`, `Card::pin`, `Selected::parse`).
-- **Issue**: for applets 3.x the key of the secure channel is the one the
-  card gives in its answer to SELECT, which nothing signs. The genuineness
-  check is separate: IDENTIFY returns a certificate and a signature by the
-  certified key over the signer's random challenge alone, which does not
-  cover the channel key. Any genuine card can be asked to answer it. The
-  pairing password is the public standard one. On 4.x the certified key
-  signs the channel's keys, so the two are tied.
+  `Card::open`, `Card::pin`, `Selected::parse`); `crates/hw-keycard/src/lib.rs`
+  (`Keycard::tap`, `accept_version_3`); `crates/signer/src/hw.rs` (`QUIRKS`,
+  `KEYCARD_3`).
+- **Issue**: with the quirk accepted, for applets 3.x the key of the secure
+  channel is the one the card gives in its answer to SELECT, which nothing
+  signs. The genuineness check is separate: IDENTIFY returns a certificate
+  and a signature by the certified key over the signer's random challenge
+  alone, which does not cover the channel key. Any genuine card can be
+  asked to answer it. The pairing password is the public standard one. On
+  4.x the certified key signs the channel's keys, so the two are tied. The
+  version is what the card says of itself. The acceptance is a file in the
+  signer's folder, which an app that can write there (S1) can write too;
+  the PIN page warns every time.
 - **Impact**: whoever can put a device between the reader and the card, or
   a counterfeit in the card's place, learns the PIN, which then signs with
   the real card if they have it. It can also answer with keys of its own,

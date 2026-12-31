@@ -177,19 +177,6 @@ On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
 
-## Device quirks: version 3 Keycards (agreed 2026-12-31)
-
-About S30 of `SECURITY.md`. A new section of the signer's Settings, "Device
-quirks", for weaknesses of particular devices that the user may accept.
-
-- **Version 3 Keycards**: a switch, off at first. Off: such a card is
-  refused before its PIN is asked, saying why and where the switch is. On:
-  before every PIN a warning that the card's version cannot prove it is the
-  one receiving it.
-- Turning it on needs ✓ on the signer, which programs with screen reader
-  access cannot press (S20).
-- Only in the signer: the app can neither read nor change it.
-
 ## Findings of the 1.2.0 audits (agreed 2026-12-31)
 
 Fixed one at a time, each with its test:
@@ -200,5 +187,4 @@ Fixed one at a time, each with its test:
 4. C36: Legacy accounts asked for over USB and NFC.
 5. C30, C31, C32, C37: the wizard with the new devices.
 6. C33: the "Max" checkbox on macOS.
-7. S30: "Device quirks", above.
-8. S31, C29, C35, C38.
+7. S31, C29, C35, C38.

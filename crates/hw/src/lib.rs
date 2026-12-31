@@ -144,8 +144,13 @@ pub enum Ask {
     /// `again` after a wrong one.
     Passcode { again: bool },
     /// A Keycard's PIN (6 digits), with the tries `left` where the card
-    /// says; `again` after a wrong one.
-    Pin { left: Option<u8>, again: bool },
+    /// says; `again` after a wrong one. `unproven`: a card that cannot
+    /// prove it is the one that takes it (applet 3.x): say so.
+    Pin {
+        left: Option<u8>,
+        again: bool,
+        unproven: bool,
+    },
 }
 
 /// The signer's side of a driver call.

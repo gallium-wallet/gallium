@@ -27,6 +27,58 @@ fn off_path() -> Option<std::path::PathBuf> {
     gallium_store::config_dir().map(|d| d.join("signer").join("devices-off"))
 }
 
+/// A weakness of some device that the user may accept, in the signer's
+/// Settings only ("Device quirks"): the app neither reads nor sets it. All
+/// are off unless accepted.
+pub const KEYCARD_3: &str = "keycard-3";
+
+/// Id, name and what accepting it means.
+pub const QUIRKS: [(&str, &str, &str); 1] = [(
+    KEYCARD_3,
+    "Version 3 Keycards",
+    "Use Keycards of version 3. Such a card cannot prove that it is the one taking your PIN: a counterfeit card, or hardware at the reader, could receive it. The PIN page says so each time.",
+)];
+
+/// `<config>/Gallium/signer/device-quirks`: the quirks accepted, one per
+/// line. Read each time: rare, and short.
+fn quirks_path() -> Option<std::path::PathBuf> {
+    gallium_store::config_dir().map(|d| d.join("signer").join("device-quirks"))
+}
+
+/// The ids of `QUIRKS` in the file's text; anything else is ignored.
+fn read_quirks(text: &str) -> Vec<&'static str> {
+    QUIRKS
+        .iter()
+        .map(|q| q.0)
+        .filter(|id| text.lines().any(|l| l.trim() == *id))
+        .collect()
+}
+
+fn accepted_quirks() -> Vec<&'static str> {
+    let text = quirks_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .filter(|b| b.len() <= 4096)
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+    read_quirks(&text)
+}
+
+pub fn quirk_accepted(id: &str) -> bool {
+    accepted_quirks().contains(&id)
+}
+
+/// Accepts a quirk or not, and saves it. Accepting is done only after ✓
+/// ([`crate::device::Device::ask_quirk`]).
+pub fn set_quirk(id: &str, on: bool) -> Result<(), String> {
+    let mut all = accepted_quirks();
+    all.retain(|q| *q != id);
+    if let Some(q) = QUIRKS.iter().find(|q| q.0 == id && on) {
+        all.push(q.0);
+    }
+    let p = quirks_path().ok_or("no config folder")?;
+    gallium_store::write(&p, all.join("\n").as_bytes()).map_err(|e| e.to_string())
+}
+
 /// What can be turned off besides the devices: the camera (every QR
 /// read), NFC (every card on a reader: TAPSIGNER, SATSCARD, Tangem, Keycard) and
 /// Bluetooth (the radio, whatever the device).
@@ -365,7 +417,9 @@ fn new_driver(id: &str) -> Option<Arc<dyn Driver>> {
         #[cfg(feature = "tangem")]
         "tangem" => Some(Arc::new(gallium_hw_tangem::Tangem::new())),
         #[cfg(feature = "keycard")]
-        "keycard" => Some(Arc::new(gallium_hw_keycard::Keycard::new())),
+        "keycard" => Some(Arc::new(
+            gallium_hw_keycard::Keycard::new().accept_version_3(|| quirk_accepted(KEYCARD_3)),
+        )),
         _ => None,
     }
 }
@@ -536,6 +590,15 @@ impl Ui for Relay {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quirks_are_off_unless_named() {
+        assert!(super::read_quirks("").is_empty());
+        assert!(super::read_quirks("keycard\nkeycard-4\n").is_empty());
+        assert_eq!(super::read_quirks(" keycard-3 \n"), [super::KEYCARD_3]);
+        // Not a switch: the app is not told of it, and cannot set it.
+        assert!(super::switches().iter().all(|s| s.0 != super::KEYCARD_3));
+    }
+
     use super::*;
 
     /// The file names devices; anything else in it is ignored.

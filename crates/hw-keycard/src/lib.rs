@@ -38,6 +38,9 @@ use card::{Card, Pin, Selected};
 /// Device id of Keycard wallets (`gallium_core::types::DEVICES`).
 pub const ID: &str = "keycard";
 
+/// Why a card of applet 3.x is turned away.
+const VERSION_3_OFF: &str = "this Keycard is of version 3, which cannot prove that it is the card taking your PIN. To use it anyway: Gallium Signer's Settings, Device quirks";
+
 /// Looks at a card found: true to take it.
 pub type Pick<'a> = &'a mut dyn FnMut(Box<dyn Link>) -> Result<bool, gallium_nfc::Error>;
 
@@ -80,6 +83,10 @@ pub struct Keycard<C = Nfc> {
     cards: C,
     /// Keys a card's certificate may be signed by.
     makers: Vec<PublicKey>,
+    /// Whether the user accepts cards of applet 3.x, asked at each card:
+    /// their genuineness check is not tied to the channel the PIN goes
+    /// through.
+    version_3: fn() -> bool,
 }
 
 impl Keycard {
@@ -258,7 +265,17 @@ impl<C: Cards> Keycard<C> {
     /// Cards from elsewhere than a reader, certified by one of `makers`:
     /// tests and the fuzz target.
     pub fn with(cards: C, makers: Vec<PublicKey>) -> Keycard<C> {
-        Keycard { cards, makers }
+        Keycard {
+            cards,
+            makers,
+            version_3: || false,
+        }
+    }
+
+    /// Takes cards of applet 3.x where `accepted` says so.
+    pub fn accept_version_3(mut self, accepted: fn() -> bool) -> Keycard<C> {
+        self.version_3 = accepted;
+        self
     }
 
     /// Waits for a Keycard and checks it.
@@ -271,6 +288,13 @@ impl<C: Cards> Keycard<C> {
                 Ok(Some(reply)) => match Selected::parse(&reply) {
                     Ok(selected) => {
                         ui.prompt(Prompt::Working);
+                        if let Selected::Known(info) = &selected
+                            && info.version.0 < 4
+                            && !(self.version_3)()
+                        {
+                            found = Some(Err(card::Error::Unusable(VERSION_3_OFF.into())));
+                            return Ok(true);
+                        }
                         found = Some(match Card::new(link, selected, &self.makers) {
                             // Taken off, or ✕: the search goes on, or stops.
                             Err(card::Error::Removed) => {
@@ -306,7 +330,11 @@ impl<C: Cards> Keycard<C> {
         let mut card = self.tap(ui)?;
         let (mut left, mut again) = (card.tries(), false);
         loop {
-            let pin = ui.ask(Ask::Pin { left, again })?;
+            let pin = ui.ask(Ask::Pin {
+                left,
+                again,
+                unproven: card.info().version.0 < 4,
+            })?;
             // The card counts no such PIN, so it is not told of it.
             let well_formed =
                 pin.len() == card::PIN_LENGTH && pin.bytes().all(|b| b.is_ascii_digit());

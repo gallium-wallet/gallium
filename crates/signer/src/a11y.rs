@@ -418,15 +418,21 @@ fn other_windows_controls_have_names() {
         on: true,
     }]));
     open(&w);
-    // The four sections and Close, and what each page adds.
+    w.set_quirks(vm(vec![DeviceRow {
+        name: "Version 3 Keycards".into(),
+        detail: "A weakness".into(),
+        on: false,
+    }]));
+    // The five sections and Close, and what each page adds.
     for (section, own) in [
         ("Wallet policy", 7),
         ("Devices", 1),
+        ("Device quirks", 1),
         ("Camera", 1),
         ("Security", 0),
     ] {
         control(&w, section).invoke_accessible_default_action();
-        assert!(all_named(&w, section) >= 5 + own, "{section}");
+        assert!(all_named(&w, section) >= 6 + own, "{section}");
     }
 
     let w = SignerApprovals::new().unwrap();

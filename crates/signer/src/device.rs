@@ -907,6 +907,34 @@ impl Device {
         crate::front::ask(&self.ui);
     }
 
+    /// Accepting a device's quirk, asked in the signer's Settings: only ✓
+    /// does it, which no program can press through accessibility. A page of
+    /// the signer's own (call 0: nobody is answered).
+    pub fn ask_quirk(&mut self, id: &'static str) -> Result<(), &'static str> {
+        if self.flow.is_some() || self.phrase_intro {
+            return Err("Finish what the signer shows first.");
+        }
+        let Some((_, name, _)) = crate::hw::QUIRKS.iter().find(|q| q.0 == id) else {
+            return Err("no such quirk");
+        };
+        let page = Page {
+            big: (*name).into(),
+            body: "Accept?\nSuch a card cannot\nprove it is the one\ntaking your PIN.".into(),
+            ..page(TEXT, "TURN ON?")
+        };
+        self.pages(0, vec![page], move |d, _| {
+            let shown = match crate::hw::set_quirk(id, true) {
+                Ok(()) => result(true, "Done."),
+                Err(e) => result(false, &format!("Not saved:\n{e}")),
+            };
+            d.show(LED_IDLE, vec![shown]);
+            d.result_up.set(true);
+            crate::settings::refresh();
+        });
+        self.bring_to_front();
+        Ok(())
+    }
+
     // -------------------------------------------------------- buttons
 
     pub fn confirmed(&mut self) {
@@ -964,6 +992,8 @@ impl Device {
                     step: Step::Working(f),
                 });
             }
+            // The signer's own question: nobody waits for an answer.
+            Some(Flow { call: 0, .. }) => self.idle(),
             // ✕ while a new seed's words are asked back: see them again.
             Some(Flow {
                 call,
@@ -6592,7 +6622,11 @@ private keys.",
                 &format!("{name}'s passcode\nfor signing."),
                 again.then_some("wrong code, try again"),
             ),
-            Ask::Pin { left, again } => pin_page(name, left, again),
+            Ask::Pin {
+                left,
+                again,
+                unproven,
+            } => pin_page(name, left, again, unproven),
         };
         self.ui.set_password(SharedString::new());
         self.show(LED_ALERT, vec![page]);
@@ -7042,7 +7076,7 @@ pub fn same_code_page(device: &str, code: &str) -> Page {
 
 /// A card's PIN, with the tries it has `left` before it blocks itself, if
 /// known; `again` after a wrong one.
-pub fn pin_page(name: &str, left: Option<u8>, again: bool) -> Page {
+pub fn pin_page(name: &str, left: Option<u8>, again: bool, unproven: bool) -> Page {
     let error = match (left, again) {
         (Some(1), true) => Some("wrong PIN: ONE try left".to_string()),
         (Some(1), false) => Some("ONE try left".to_string()),
@@ -7050,9 +7084,14 @@ pub fn pin_page(name: &str, left: Option<u8>, again: bool) -> Page {
         (None, true) => Some("not a PIN: 6 digits".to_string()),
         (_, false) => None,
     };
+    let note = if unproven {
+        "WARNING: version 3 cannot\nprove it is the card\nthat takes this PIN."
+    } else {
+        "Too many wrong ones\nblock the card."
+    };
     password(
         "PIN",
-        &format!("{name}'s PIN, 6 digits.\nToo many wrong ones\nblock the card."),
+        &format!("{name}'s PIN, 6 digits.\n{note}"),
         error.as_deref(),
     )
 }

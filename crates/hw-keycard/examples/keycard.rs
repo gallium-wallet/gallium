@@ -48,7 +48,7 @@ impl Ui for User {
         self.wallet
     }
     fn ask(&self, what: Ask) -> Result<Zeroizing<String>, Error> {
-        let Ask::Pin { left, again } = what else {
+        let Ask::Pin { left, again, .. } = what else {
             panic!("asked {what:?}");
         };
         self.asked.lock().unwrap().push((left, again));
@@ -68,7 +68,7 @@ fn main() {
     let card = Emulator(socket.into());
     let maker = SecretKey::from_slice(&[0x11; 32]).unwrap();
     let makers = vec![PublicKey::from_secret_key(&secp, &maker)];
-    let k = Keycard::with(card.clone(), makers.clone());
+    let k = Keycard::with(card.clone(), makers.clone()).accept_version_3(|| true);
     let what = || identify(&mut *card.connect().unwrap()).unwrap();
     let fails = |r: Result<(), Error>, why: &str| {
         let e = r.unwrap_err().to_string();
@@ -95,10 +95,14 @@ fn main() {
 
     println!("== a card of another maker");
     let real = PublicKey::from_slice(&gallium_hw_keycard::card::MAKER).unwrap();
-    let other = Keycard::with(card.clone(), vec![words.to_keypair(&secp).public_key()]);
+    let other = Keycard::with(card.clone(), vec![words.to_keypair(&secp).public_key()])
+        .accept_version_3(|| true);
     fails(read(&other, &User::new(&[])), "not a genuine");
     fails(
-        read(&Keycard::with(card.clone(), vec![real]), &User::new(&[])),
+        read(
+            &Keycard::with(card.clone(), vec![real]).accept_version_3(|| true),
+            &User::new(&[]),
+        ),
         "not a genuine",
     );
 

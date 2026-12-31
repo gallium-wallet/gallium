@@ -461,8 +461,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             "Card PIN",
             1,
             vec![
-                device::pin_page("Keycard", Some(3), false),
-                device::pin_page("Keycard", Some(1), true),
+                device::pin_page("Keycard", Some(3), false, true),
+                device::pin_page("Keycard", Some(1), true, false),
             ],
         ),
         ("Watch", 1, watch),

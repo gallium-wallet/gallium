@@ -1781,7 +1781,7 @@ export component SignerSettings inherits Window {
     preferred-height: 620px;
     min-width: 720px;
     min-height: 440px;
-    // 0 wallet policy, 1 devices, 2 camera, 3 security
+    // 0 wallet policy, 1 devices, 2 camera, 3 security, 4 device quirks
     in-out property <int> page: 0;
     in property <[CheckRow]> checks;
     // The programs that may get what is typed, one per line ("": the
@@ -1806,6 +1806,10 @@ export component SignerSettings inherits Window {
     in property <[DeviceRow]> devices;
     in property <string> devices-note;
     callback device-on(int, bool);
+    // Weaknesses of devices the user may accept, each off at first.
+    in property <[DeviceRow]> quirks;
+    in property <string> quirks-note;
+    callback quirk-on(int, bool);
     callback pick-wallet(int);
     callback save-policy();
     callback dismiss();
@@ -1842,6 +1846,13 @@ export component SignerSettings inherits Window {
                         icon: "M7 3 L17 3 L17 21 L7 21 Z M9.5 6 L14.5 6 L14.5 11 L9.5 11 Z M12 16 L12 17";
                         active: root.page == 1;
                         clicked => { root.page = 1; }
+                    }
+                    NavItem {
+                        text: "Device quirks";
+                        // A warning triangle.
+                        icon: "M12 4 L21 20 L3 20 Z M12 10 L12 14 M12 17 L12 17.5";
+                        active: root.page == 4;
+                        clicked => { root.page = 4; }
                     }
                     NavItem {
                         text: "Camera";
@@ -1968,6 +1979,32 @@ export component SignerSettings inherits Window {
                             Muted {
                                 text: "Changes apply at once.";
                             }
+                        }
+
+                        if root.page == 4: VerticalLayout {
+                            spacing: Theme.s2;
+                            PageTitle { text: "Device quirks"; }
+                            Muted {
+                                text: "Known weaknesses of some devices. Gallium Signer does not use such a device unless you accept its weakness here. Turning one on takes ✓ on the signer.";
+                            }
+                            Rectangle { height: Theme.s2; }
+                            Card {
+                                for q[i] in root.quirks: SettingRow {
+                                    first: i == 0;
+                                    title: q.name;
+                                    description: q.detail;
+                                    Switch {
+                                        accessible-label: q.name;
+                                        checked: q.on;
+                                        toggled => {
+                                            root.quirk-on(i, self.checked);
+                                            // The rows are made anew.
+                                            scope.focus();
+                                        }
+                                    }
+                                }
+                            }
+                            if root.quirks-note != "": Muted { text: root.quirks-note; }
                         }
 
                         if root.page == 2: VerticalLayout {

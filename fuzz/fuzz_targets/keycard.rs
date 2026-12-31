@@ -123,7 +123,7 @@ fuzz_target!(|input: &[u8]| {
     };
     let makers = vec![PublicKey::from_secret_key(&secp, &maker)];
     let user = || User(Mutex::new(1 + (choice >> 3 & 7)));
-    let k = Keycard::with(reader(true), makers.clone());
+    let k = Keycard::with(reader(true), makers.clone()).accept_version_3(|| true);
     let net = Network::Bitcoin;
     let path = |s: &str| s.parse::<DerivationPath>().unwrap();
     match choice & 7 {
@@ -148,7 +148,7 @@ fuzz_target!(|input: &[u8]| {
         }
         _ => {
             // What it is to sign, from the card as it is.
-            let good = Keycard::with(reader(false), makers);
+            let good = Keycard::with(reader(false), makers).accept_version_3(|| true);
             let at = path("84'/0'/0'/0/0");
             let master = gallium_hw::testing::master(WORDS, net);
             let key = master.derive_priv(&secp, &at).unwrap();

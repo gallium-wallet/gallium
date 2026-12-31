@@ -650,7 +650,7 @@ fn wizard_controls_have_names() {
         // The vault's dialogs: each source, each kind of key, import.
         w.set_choice(1);
         w.set_position(2);
-        for dialog in 1..=6 {
+        for dialog in 1..=7 {
             for n in 0..6 {
                 w.set_ms_pick(n);
                 w.set_ms_edit(n);
@@ -809,6 +809,47 @@ fn information_answers_beside_the_button() {
     }
 }
 
+/// Create asks once more when a new vault's setup was neither saved nor
+/// copied, and not when it was, or when the vault was imported from it.
+#[test]
+fn a_vault_without_its_setup_kept_is_asked_about() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.window().set_size(PhysicalSize::new(1240, 2400));
+    let made = std::rc::Rc::new(std::cell::Cell::new(0));
+    let m = made.clone();
+    w.on_finish(move || m.set(m.get() + 1));
+    let press = |name: &str| {
+        control(&w, AccessibleRole::Button, name).invoke_accessible_default_action();
+    };
+    let keys = |pasted| {
+        vm(vec![
+            MsKey {
+                pasted,
+                ok: true,
+                ..Default::default()
+            };
+            3
+        ])
+    };
+    open(&w);
+    w.set_choice(1);
+    w.set_name("Vault".into());
+    w.set_ms_rows(keys(false));
+    w.set_position(4);
+    press("Create");
+    assert_eq!((w.get_ms_dialog(), made.get()), (7, 0));
+    press("Create without it");
+    assert_eq!((w.get_ms_dialog(), made.get()), (0, 1));
+    for (pasted, kept) in [(false, 1), (false, 2), (true, 0)] {
+        w.set_ms_rows(keys(pasted));
+        w.set_setup_kept(kept);
+        let before = made.get();
+        press("Create");
+        assert_eq!((w.get_ms_dialog(), made.get()), (0, before + 1));
+    }
+}
+
 /// The signing test says how far it is, and closes with Done only once
 /// every key has passed.
 #[test]
@@ -873,6 +914,12 @@ fn dialog_controls_have_names() {
     dialog!(TxFileDialog, |w| w.set_drives(names(&["CARD"])));
     dialog!(TxFileDialog, |w| w.set_signed(true));
     dialog!(MessageDialog, |_| ());
+    dialog!(TestBackupDialog, |w| {
+        w.set_drives(names(&["KEYS"]));
+        w.set_files(names(&["Vault"]));
+        w.set_result(2);
+        w.set_differences(names(&["Another key"]));
+    });
     dialog!(SigningTestDialog, |w| w
         .set_rows(vm(vec![Default::default()])));
     dialog!(WalletInfoDialog, |w| {
@@ -966,6 +1013,7 @@ fn escape_closes_dialogs() {
     escapes!(SettingsDialog, on_cancel, |_| (), true);
     escapes!(MessageDialog, on_dismiss, |_| (), true);
     escapes!(SigningTestDialog, on_dismiss, |_| (), true);
+    escapes!(TestBackupDialog, on_dismiss, |_| (), true);
     escapes!(ImportKeysDialog, on_dismiss, |_| (), true);
     escapes!(WatchDialog, on_dismiss, |_| (), true);
     escapes!(CertViewDialog, on_dismiss, |_| (), true);

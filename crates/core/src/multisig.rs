@@ -289,6 +289,64 @@ impl Policy {
         format!("{} of {}", self.threshold, self.keys.len())
     }
 
+    /// How `backup`, a saved setup, differs from this multisig, in plain
+    /// words; empty when it brings back the same one. The order of the
+    /// keys does not matter: the script sorts them.
+    pub fn differences(&self, backup: &Policy, network: Network) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.size() != backup.size() {
+            out.push(format!(
+                "It is for {} keys, this vault for {}.",
+                backup.size(),
+                self.size()
+            ));
+        }
+        if self.script_type != backup.script_type {
+            out.push(format!(
+                "Its addresses are {}, this vault's {}.",
+                backup.script_type.label(),
+                self.script_type.label()
+            ));
+        }
+        // What the addresses come from.
+        let same = |a: &MultiKey, b: &MultiKey| {
+            a.xpub.public_key == b.xpub.public_key && a.xpub.chain_code == b.xpub.chain_code
+        };
+        for k in &self.keys {
+            match backup.keys.iter().find(|b| same(k, b)) {
+                None => out.push(format!("Key [{}] of this vault is not in it.", k.fingerprint)),
+                Some(b) if b.fingerprint != k.fingerprint || b.path != k.path => {
+                    out.push(format!(
+                        "Key [{}] is there, but as [{}] at another path or from another seed: devices may refuse to sign with it.",
+                        k.fingerprint, b.fingerprint
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        for b in &backup.keys {
+            if !self.keys.iter().any(|k| same(k, b)) {
+                out.push(format!(
+                    "Its key [{}] is not one of this vault's.",
+                    b.fingerprint
+                ));
+            }
+        }
+        // The proof of it: the addresses themselves.
+        let secp = Secp256k1::verification_only();
+        let first = |p: &Policy| -> Vec<Option<Address>> {
+            [false, true]
+                .iter()
+                .flat_map(|c| (0..5).map(|i| p.address(&secp, *c, i, network)))
+                .collect()
+        };
+        let (a, b) = (first(self), first(backup));
+        if out.is_empty() && (a != b || a.contains(&None)) {
+            out.push("Its first addresses are not this vault's.".into());
+        }
+        out
+    }
+
     /// The descriptor with both chains (`/<0;1>/*`) and its checksum.
     pub fn descriptor(&self) -> String {
         let keys: Vec<String> = self
@@ -698,6 +756,44 @@ mod tests {
         // A TAPSIGNER derives only hardened steps of its own.
         assert!(!device_signs_below("tapsigner", &path("48h/0")));
         assert!(device_signs_below("keycard", &path("48h/0")));
+    }
+
+    /// A saved setup is the vault's own, in any order and form, or each
+    /// difference is named.
+    #[test]
+    fn a_backup_is_compared() {
+        let net = Network::Bitcoin;
+        let p = policy();
+        let diff = |b: &Policy| p.differences(b, net);
+        let file = parse_import(&p.setup_file("Family"), net).unwrap().policy;
+        assert_eq!(diff(&file), Vec::<String>::new());
+        let mut b = p.clone();
+        b.keys.reverse();
+        assert!(diff(&b).is_empty());
+        b.threshold = 1;
+        assert_eq!(diff(&b), ["It is for 1 of 3 keys, this vault for 2 of 3."]);
+        let mut b = p.clone();
+        b.script_type = ScriptType::P2shP2wshMulti;
+        assert_eq!(diff(&b).len(), 1);
+        let mut b = p.clone();
+        b.keys.pop();
+        assert_eq!(diff(&b).len(), 2);
+        // The same seed at another path is another key.
+        let secp = Secp256k1::new();
+        let mut b = p.clone();
+        let next = [ChildNumber::from_normal_idx(0).unwrap()];
+        b.keys[0].xpub = b.keys[0].xpub.derive_pub(&secp, &next).unwrap();
+        let said = diff(&b);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].ends_with("is not in it.") && said[1].starts_with("Its key"));
+        // The same keys, their origin told wrong.
+        let mut b = p.clone();
+        b.keys[1].path = bip48_path(0, 1, ScriptType::P2wshMulti).unwrap();
+        let said = diff(&b);
+        assert!(
+            said.len() == 1 && said[0].contains("another path"),
+            "{said:?}"
+        );
     }
 
     #[test]

@@ -32,9 +32,9 @@ use crate::{
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, Choice,
     CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow, MenuEntry,
     MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestRow, TxDialog,
-    TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog,
-    lookup, qr,
+    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestBackupDialog,
+    TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
+    WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -835,6 +835,15 @@ struct TestKey {
     key_file: bool,
 }
 
+/// Device `id` as the wizard's `Devices` and `VaultIcons.hw` count them,
+/// from 1; 0 for none of them.
+fn hw_number(id: &str) -> i32 {
+    MS_DEVICES
+        .iter()
+        .position(|d| *d == id)
+        .map_or(0, |i| i as i32 + 1)
+}
+
 /// The wallet's keys on hardware wallets, and a multisig's in key files.
 fn device_keys(w: &Wallet) -> Vec<TestKey> {
     let key = |d: &str, fingerprint: String| {
@@ -949,6 +958,10 @@ pub struct App {
     info: Option<WalletInfoDialog>,
     /// The signing test window and its wallet's file.
     signing_test: Option<(String, SigningTestDialog)>,
+    /// The Test backup window: the wallet's file, the window.
+    test_backup: Option<(String, TestBackupDialog)>,
+    backup_drives: Vec<SetupDrive>,
+    backup_rx: Option<Receiver<Vec<SetupDrive>>>,
     /// The drives the Information window offers for the setup file.
     info_drives: Vec<std::path::PathBuf>,
     /// The same, as the wizard lists them.
@@ -1196,6 +1209,9 @@ pub fn start(
             message_no: 0,
             info: None,
             signing_test: None,
+            test_backup: None,
+            backup_drives: Vec::new(),
+            backup_rx: None,
             info_drives: Vec::new(),
             setup_drives: Vec::new(),
             tx_file: None,
@@ -1520,6 +1536,9 @@ impl App {
             if !device_keys(&w).is_empty() {
                 wallet.push(item("Signing test…", "signing-test", true));
             }
+            if w.keychains().iter().any(|k| k.policy().is_some()) {
+                wallet.push(item("Test backup…", "test-backup", true));
+            }
             for (i, fp) in wallet_key_files(&w).iter().enumerate() {
                 wallet.push(item(
                     &format!("Password of key file [{fp}]…"),
@@ -1603,6 +1622,7 @@ impl App {
             }
             "info" => self.open_info(),
             "signing-test" => self.open_signing_test(false),
+            "test-backup" => self.open_test_backup(),
             "import" => {
                 if self
                     .session()
@@ -2736,6 +2756,19 @@ impl App {
                 Err(TryRecvError::Disconnected) => {
                     self.ms_look_rx = None;
                     self.ms_drives_found(Vec::new());
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.backup_rx {
+            match rx.try_recv() {
+                Ok(drives) => {
+                    self.backup_rx = None;
+                    self.backup_found(drives);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.backup_rx = None;
+                    self.backup_found(Vec::new());
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -5217,6 +5250,7 @@ impl App {
                         "".into()
                     },
                     key_file: k.key_file,
+                    hw: hw_number(&k.device),
                 }
             })
             .collect()));
@@ -5229,6 +5263,128 @@ impl App {
         }));
         let _ = d.show();
         self.signing_test = Some((file, d));
+    }
+
+    /// The Test backup window for the current multisig: a saved setup
+    /// compared with it. Public keys only; the signer is not asked.
+    fn open_test_backup(&mut self) {
+        let Some((file, name, policy)) = self.session().and_then(|s| {
+            let w = s.wallet.borrow();
+            let p = w.keychains().iter().find_map(|k| k.policy().cloned())?;
+            Some((s.file.clone(), w.name.clone(), p))
+        }) else {
+            return;
+        };
+        if let Some((_, d)) = self.test_backup.take() {
+            let _ = d.hide();
+        }
+        let d = TestBackupDialog::new().expect("dialog");
+        d.set_wallet(name.into());
+        d.set_threshold(policy.threshold as i32);
+        d.on_look(with_app!(self.me, |a| a.backup_look()));
+        d.on_drive_picked(with_app!(self.me, |a| a.backup_fill_files()));
+        d.on_check_file(with_app!(self.me, |a| a.backup_check_file()));
+        d.on_check_text(with_app!(self.me, |a, t: SharedString| a.backup_check(&t)));
+        d.on_dismiss(with_app!(self.me, |a| {
+            a.backup_rx = None;
+            if let Some((_, d)) = a.test_backup.take() {
+                let _ = d.hide();
+            }
+        }));
+        let _ = d.show();
+        self.test_backup = Some((file, d));
+        self.backup_look();
+    }
+
+    /// The wallet the window is about: its multisig and network.
+    fn backup_vault(&self) -> Option<(gallium_core::multisig::Policy, bitcoin::Network)> {
+        let (file, _) = self.test_backup.as_ref()?;
+        let s = self.sessions.iter().find(|s| s.file == *file)?;
+        let w = s.wallet.borrow();
+        let p = w.keychains().iter().find_map(|k| k.policy().cloned())?;
+        Some((p, w.network()))
+    }
+
+    fn backup_look(&mut self) {
+        let network = self.backup_vault().map(|(_, n)| n);
+        let (Some((_, d)), Some(network)) = (&self.test_backup, network) else {
+            return;
+        };
+        d.set_result(0);
+        d.set_looking(true);
+        d.set_note("Looking at the drives…".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.backup_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(setupfiles::look(&setupfiles::drives(), network));
+        });
+    }
+
+    fn backup_found(&mut self, mut drives: Vec<SetupDrive>) {
+        let Some((_, d)) = &self.test_backup else {
+            return;
+        };
+        drives.sort_by_key(|x| x.files.is_empty());
+        d.set_looking(false);
+        d.set_drives(vm(drives.iter().map(|x| x.name.as_str().into()).collect()));
+        d.set_drive(0);
+        self.backup_drives = drives;
+        self.backup_fill_files();
+    }
+
+    /// The setup files on the drive picked, and what there is to say.
+    fn backup_fill_files(&mut self) {
+        let Some((_, d)) = &self.test_backup else {
+            return;
+        };
+        let drive = usize::try_from(d.get_drive())
+            .ok()
+            .and_then(|i| self.backup_drives.get(i));
+        let files = drive.map(|x| x.files.as_slice()).unwrap_or_default();
+        d.set_files(vm(files.iter().map(|f| f.label().into()).collect()));
+        d.set_file(0);
+        d.set_result(0);
+        d.set_note(setupfiles::note(drive).into());
+    }
+
+    /// The file picked, as it was read when the drives were looked at.
+    fn backup_check_file(&mut self) {
+        let Some((_, d)) = &self.test_backup else {
+            return;
+        };
+        let at = |i: i32| usize::try_from(i).ok();
+        let file = at(d.get_drive())
+            .and_then(|i| self.backup_drives.get(i))
+            .and_then(|x| x.files.get(at(d.get_file())?));
+        if let Some(f) = file {
+            self.backup_compared(Ok(&f.vault.policy));
+        }
+    }
+
+    fn backup_check(&mut self, text: &str) {
+        let Some((_, network)) = self.backup_vault() else {
+            return self.backup_compared(Err("The wallet is closed.".into()));
+        };
+        match gallium_core::multisig::parse_import(text, network) {
+            Ok(i) => self.backup_compared(Ok(&i.policy)),
+            Err(e) => self.backup_compared(Err(e.to_string())),
+        }
+    }
+
+    fn backup_compared(&self, backup: Result<&gallium_core::multisig::Policy, String>) {
+        let Some((_, d)) = &self.test_backup else {
+            return;
+        };
+        let (result, said) = match (backup, self.backup_vault()) {
+            (Err(e), _) => (3, vec![e]),
+            (_, None) => (3, vec!["The wallet is closed.".to_string()]),
+            (Ok(b), Some((vault, network))) => {
+                let said = vault.differences(b, network);
+                (if said.is_empty() { 1 } else { 2 }, said)
+            }
+        };
+        d.set_differences(vm(said.into_iter().map(SharedString::from).collect()));
+        d.set_result(result);
     }
 
     fn run_signing_test(&mut self, row: usize) {
@@ -9142,7 +9298,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 53] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 54] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -9196,6 +9352,7 @@ impl App {
         ("new-ms-connect", false, 1, 2),
         ("import-ms-where", true, 1, 2),
         ("new-ms-restore", false, 1, 4),
+        ("new-ms-unkept", false, 1, 4),
     ];
 
     /// Key files as the signer would list them, for screenshots.
@@ -9310,7 +9467,7 @@ impl App {
                 d.set_ms_dialog(if name == "new-ms-devices" { 2 } else { 5 });
             }
             "new-ms-keys" | "new-ms-edit" | "new-ms-review" | "new-ms-finish"
-            | "new-ms-restore" => {
+            | "new-ms-restore" | "new-ms-unkept" => {
                 d.set_name("Family vault".into());
                 let d = d.clone_strong();
                 self.ms_changed();
@@ -9341,7 +9498,10 @@ impl App {
                     ..Default::default()
                 });
                 self.ms_text(2, &c);
-                if matches!(name, "new-ms-review" | "new-ms-finish" | "new-ms-restore") {
+                if matches!(
+                    name,
+                    "new-ms-review" | "new-ms-finish" | "new-ms-restore" | "new-ms-unkept"
+                ) {
                     self.ms[1].busy = false;
                     self.ms[1].status = "Read from the device".into();
                     self.ms[1].key = Some(b);
@@ -9353,6 +9513,9 @@ impl App {
                 }
                 if name == "new-ms-restore" {
                     self.setup_kept("Saved KEYS/Family vault.txt: public keys only.", 2);
+                }
+                if name == "new-ms-unkept" {
+                    d.set_ms_dialog(7);
                 }
                 if name == "new-ms-edit" {
                     d.set_ms_edit(0);
@@ -9797,6 +9960,18 @@ impl App {
         self.ui.global::<WalletUi>().set_tab(2);
     }
 
+    /// As for a multisig, its own setup file compared.
+    pub fn shot_test_backup(&mut self) {
+        let d = TestBackupDialog::new().expect("dialog");
+        d.set_wallet("Family vault".into());
+        d.set_threshold(2);
+        d.set_drives(vm(vec!["KEYS".into()]));
+        d.set_files(vm(vec!["Family vault · 2 of 3 · Family vault.txt".into()]));
+        d.set_result(1);
+        let _ = d.show();
+        self.test_backup = Some((String::new(), d));
+    }
+
     pub fn shot_dialogs(&mut self) {
         self.open_info();
         // As for a multisig, with a microSD card in.
@@ -9817,6 +9992,7 @@ impl App {
             state,
             status: status.into(),
             key_file: device == "Key file",
+            hw: hw_number(&device.to_lowercase()),
         };
         d.set_threshold(2);
         d.set_devices(true);

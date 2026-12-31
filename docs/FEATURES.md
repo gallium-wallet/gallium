@@ -753,8 +753,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
     drive, as "Setup file on microSD" below) and "Copy descriptor", which
     turns green once it is saved to a file (copied is said apart: the
     clipboard forgets); what Create does for this vault's devices; last, what restores the vault: the
-    setup file, how many signing keys, and key by key. Neither is required
-    for Create.
+    setup file, how many signing keys, and key by key. If a new
+    vault's setup was neither saved nor copied, Create asks once more: what
+    losing it means, both buttons again, and "Create without it".
 
   Refused: two keys with one fingerprint. Warned: m = n, 1 of n, several
   signer seeds in one file, a key that another open multisig has too (give
@@ -835,6 +836,13 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **On Coldcard Q** (QR): the same, with its own menu steps and BBQr codes;
   the key comes from its Generic JSON export, for account 0 unless another
   is chosen there. At most 15 keys.
+- **Test backup** (Wallet → Test backup…, multisig wallets;
+  `Policy::differences`): a setup file on a mounted drive or a pasted
+  descriptor, setup file or BSMS record is compared with the open vault: the
+  rule, the address type, every public key (in any order) with its
+  fingerprint and path, and the first five receiving and change addresses.
+  It says that it is the same vault, or names each difference. Public keys
+  only; the signer is not asked, and the keys' own backups are not tested.
 - **Setup file on microSD** (Information, multisig wallets; also the
   wizard's Backup step; `setupfiles::save`): the drives
   mounted now (`gallium_harden::drives`, the system's own disk left out;

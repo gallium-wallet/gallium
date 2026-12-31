@@ -824,6 +824,8 @@ export struct TestRow {
     state: int,
     status: string,
     key-file: bool,
+    // Which device, as `VaultIcons.hw` counts them.
+    hw: int,
 }
 
 export component SigningTestDialog inherits Dialog {
@@ -868,7 +870,7 @@ export component SigningTestDialog inherits Dialog {
                     color: root.done ? Theme.positive : Theme.text;
                 }
                 for r[i] in root.rows: KeyCard {
-                    icon: r.key-file ? VaultIcons.file : VaultIcons.device;
+                    icon: r.key-file ? VaultIcons.file : VaultIcons.hw(r.hw);
                     title: r.device;
                     detail: r.key-file ? "Seed in a file of its own" : "Hardware wallet";
                     fingerprint: r.key;
@@ -903,6 +905,132 @@ export component SigningTestDialog inherits Dialog {
             Button {
                 text: root.done ? "Done" : root.fresh ? "Skip" : "Close";
                 primary: root.done;
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+// A multisig's saved setup compared with the open vault.
+export component TestBackupDialog inherits Dialog {
+    title: "Test backup";
+    preferred-width: 640px;
+    preferred-height: 520px;
+    in property <string> wallet;
+    in property <int> threshold;
+    in property <[string]> drives;
+    in-out property <int> drive;
+    in property <[string]> files;
+    in-out property <int> file;
+    in property <string> note;
+    in property <bool> looking;
+    in-out property <string> pasted;
+    // 0 not compared yet, 1 the same vault, 2 not, 3 cannot be read.
+    in-out property <int> result;
+    in property <[string]> differences;
+    callback look();
+    callback drive-picked();
+    callback check-file();
+    callback check-text(string);
+    callback dismiss();
+    escaped => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: Theme.s3;
+                padding-right: Theme.s3;
+                SectionTitle { text: "Is your saved setup the one of “" + root.wallet + "”?"; }
+                Text {
+                    text: "Pick the setup file you saved, or paste the descriptor you kept. Gallium compares it with the open vault: the rule, every public key and its path, and the first addresses. Nothing is changed.";
+                    wrap: word-wrap;
+                }
+                Text { text: "From a file"; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    if root.drives.length > 0: ComboBox {
+                        accessible-label: "Drive";
+                        width: 160px;
+                        model: root.drives;
+                        current-index <=> root.drive;
+                        selected => { root.drive-picked(); }
+                    }
+                    if root.files.length > 0: ComboBox {
+                        accessible-label: "Setup file";
+                        horizontal-stretch: 1;
+                        model: root.files;
+                        current-index <=> root.file;
+                        selected => { root.result = 0; }
+                    }
+                    if root.files.length > 0: Button {
+                        text: "Compare file";
+                        primary: true;
+                        enabled: !root.looking;
+                        clicked => { root.check-file(); }
+                    }
+                    Button {
+                        text: "Look again";
+                        enabled: !root.looking;
+                        clicked => { root.look(); }
+                    }
+                    if root.files.length == 0: Rectangle { }
+                }
+                if root.note != "": Muted { text: root.note; }
+                Text { text: "Or from a descriptor"; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    LineEdit {
+                        accessible-label: "Descriptor to compare";
+                        placeholder-text: "wsh(sortedmulti(2,[…]xpub…,…))";
+                        text <=> root.pasted;
+                        font-family: Theme.mono;
+                        edited => { root.result = 0; }
+                        accepted(t) => { root.check-text(t); }
+                    }
+                    Button {
+                        text: "Compare";
+                        enabled: root.pasted != "";
+                        clicked => { root.check-text(root.pasted); }
+                    }
+                }
+                if root.result == 1: Text {
+                    accessible-live-region: polite;
+                    text: "✓ This setup describes the same vault.";
+                    color: Theme.positive;
+                    font-size: Theme.font-large;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if root.result == 1: Text {
+                    text: "It finds the vault's coins again. To spend you still need " + (root.threshold == 1 ? "one signing key" : root.threshold + " signing keys") + ": this did not test their backups.";
+                    wrap: word-wrap;
+                }
+                if root.result > 1: Text {
+                    accessible-live-region: polite;
+                    text: root.result == 2 ? "This is not the setup of this vault. Do not rely on it to restore it." : "This cannot be read as a multisig setup.";
+                    color: Theme.negative;
+                    font-size: Theme.font-large;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if root.result > 1: VerticalLayout {
+                    spacing: Theme.s1;
+                    for t in root.differences: Text {
+                        text: "• " + t;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.result == 2: Muted { text: "To keep the right one: Wallet → Information…, Save setup file or Copy descriptor."; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: "Close";
                 clicked => { root.dismiss(); }
             }
         }

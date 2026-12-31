@@ -11,10 +11,12 @@ import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, Text
 import { Theme } from "theme.slint";
 import { Badge, Cell, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
 import { Connect, Fact } from "connect.slint";
-import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons, Help } from "vault.slint";
+import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons, Help, Icon } from "vault.slint";
 
+// `icon` (of `VaultIcons`), or a few letters: `mark`.
 export struct WizOption {
     mark: string,
+    icon: string,
     title: string,
     detail: string,
     badge: string,
@@ -115,7 +117,11 @@ component OptionCard inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: 18px;
             background: root.selected ? Theme.accent : Theme.header;
-            Text {
+            if root.option.icon != "": Icon {
+                commands: root.option.icon;
+                tint: root.selected ? white : Theme.accent;
+            }
+            if root.option.icon == "": Text {
                 accessible-role: none;
                 text: root.option.mark;
                 font-weight: 700;
@@ -208,17 +214,17 @@ component SummaryRow inherits HorizontalLayout {
 // never run with a real one (`core::types::untested`) last.
 global Devices {
     out property <[WizOption]> all: [
-        { mark: "GS", title: "Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
-        { mark: "BB", title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
-        { mark: "TZ", title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 over Bluetooth too.", badge: "USB", enabled: true },
-        { mark: "PP", title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
-        { mark: "TG", title: "Tangem", detail: "Tangem Wallet card or ring, tapped on an NFC reader with its access code. No screen: check on the signer.", badge: "NFC", enabled: true },
-        { mark: "LG", title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
-        { mark: "TS", title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
-        { mark: "KS", title: "Keycard Shell", detail: "Air-gapped, signs with a Keycard put into it: animated QR codes both ways, read with the camera.", badge: "QR", enabled: true },
-        { mark: "KC", title: "Keycard", detail: "Keycard's card, tapped on an NFC reader with its PIN. No screen: check on the signer.", badge: "NFC", enabled: true },
-        { mark: "CC", title: "Coldcard", detail: "Coinkite's Mk4, Mk5 and Q. Keys stay on the device; confirm on its screen.", badge: "USB, card", enabled: true },
-        { mark: "CQ", title: "Coldcard Q", detail: "Air-gapped: QR codes both ways, read with the camera. With a cable or a memory card: choose Coldcard.", badge: "QR", enabled: true },
+        { icon: VaultIcons.plus, title: "Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { icon: VaultIcons.hw(1), title: "BitBox02", detail: "Keys stay on the device; confirm on its screen.", badge: "USB", enabled: true },
+        { icon: VaultIcons.hw(2), title: "Trezor", detail: "Model One, T, Safe 3, 5 and 7. Safe 7 over Bluetooth too.", badge: "USB", enabled: true },
+        { icon: VaultIcons.hw(3), title: "Foundation Passport", detail: "Air-gapped: data goes both ways as animated QR codes, read with the camera.", badge: "QR", enabled: true },
+        { icon: VaultIcons.hw(4), title: "Tangem", detail: "Tangem Wallet card or ring, tapped on an NFC reader with its access code. No screen: check on the signer.", badge: "NFC", enabled: true },
+        { icon: VaultIcons.hw(5), title: "Ledger", detail: "Nano S Plus, Nano X, Flex, Stax, with the Bitcoin app.", badge: "USB", enabled: true },
+        { icon: VaultIcons.hw(6), title: "TAPSIGNER", detail: "Coinkite's card (or SATSCHIP), tapped on an NFC reader with its code. No screen: check on the signer.", badge: "NFC", enabled: true },
+        { icon: VaultIcons.hw(7), title: "Keycard Shell", detail: "Air-gapped, signs with a Keycard put into it: animated QR codes both ways, read with the camera.", badge: "QR", enabled: true },
+        { icon: VaultIcons.hw(8), title: "Keycard", detail: "Keycard's card, tapped on an NFC reader with its PIN. No screen: check on the signer.", badge: "NFC", enabled: true },
+        { icon: VaultIcons.hw(9), title: "Coldcard", detail: "Coinkite's Mk4, Mk5 and Q. Keys stay on the device; confirm on its screen.", badge: "USB, card", enabled: true },
+        { icon: VaultIcons.hw(10), title: "Coldcard Q", detail: "Air-gapped: QR codes both ways, read with the camera. With a cable or a memory card: choose Coldcard.", badge: "QR", enabled: true },
     ];
     out property <[WizOption]> hardware: [all[1], all[2], all[3], all[4], all[5], all[6], all[7], all[8], all[9], all[10]];
     out property <[string]> names: ["Gallium Signer", "BitBox02", "Trezor", "Foundation Passport", "Tangem", "Ledger", "TAPSIGNER", "Keycard Shell", "Keycard", "Coldcard", "Coldcard Q"];
@@ -356,11 +362,11 @@ global Kinds {
 global Starts {
     // New wallet: (source, device) per card.
     out property <[WizOption]> new-cards: [
-        { mark: "GS", title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
-        { mark: "M", title: "Multisig vault", detail: "Several keys (e.g. 2 of 3) on different devices, signer seeds or with other people; any chosen number of them can spend.", badge: "", enabled: true },
+        { icon: VaultIcons.plus, title: "New seed on Gallium Signer", detail: "A new seed on this computer, kept by the signer (no network). Good for everyday amounts.", badge: "", enabled: true },
+        { icon: VaultIcons.vault, title: "Multisig vault", detail: "Several keys (e.g. 2 of 3) on different devices, signer seeds or with other people; any chosen number of them can spend.", badge: "", enabled: true },
         Devices.all[1], Devices.all[2], Devices.all[3], Devices.all[4], Devices.all[5], Devices.all[6], Devices.all[7], Devices.all[8], Devices.all[9], Devices.all[10],
-        { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
-        { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
+        { icon: VaultIcons.eye, title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
+        { icon: VaultIcons.key, title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet.", badge: "", enabled: true },
     ];
     // The heading over a card ("": it belongs to the ones above).
     out property <[string]> new-groups: ["On this computer", "Several keys together", "On a hardware wallet", "", "", "", "", "", "", "", "", "", "From keys you already have", ""];
@@ -368,14 +374,14 @@ global Starts {
     out property <[int]> new-sources: [0, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 3];
     out property <[int]> new-devices: [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0];
     out property <[WizOption]> import-cards: [
-        { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
-        { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
-        { mark: "HW", title: "Hardware wallet", detail: "Connect your device to find its accounts. Its keys stay on it.", badge: "", enabled: true },
-        { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
-        { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
-        { mark: "→", title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
-        { mark: "SC", title: "Sweep a SATSCARD", detail: "Coinkite's bearer card, tapped on an NFC reader: a slot is unsealed with its code and its coins move to one of your open wallets.", badge: "NFC", enabled: true },
-        { mark: "!", title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
+        { icon: VaultIcons.words, title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
+        { icon: VaultIcons.vault, title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
+        { icon: VaultIcons.device, title: "Hardware wallet", detail: "Connect your device to find its accounts. Its keys stay on it.", badge: "", enabled: true },
+        { icon: VaultIcons.key, title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
+        { icon: VaultIcons.eye, title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
+        { icon: VaultIcons.sweep, title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
+        { icon: VaultIcons.satscard, title: "Sweep a SATSCARD", detail: "Coinkite's bearer card, tapped on an NFC reader: a slot is unsealed with its code and its coins move to one of your open wallets.", badge: "NFC", enabled: true },
+        { icon: VaultIcons.danger, title: "Brain wallet", detail: "A key made from a phrase you remember. Unsafe: only sweeping its coins to another wallet is offered.", badge: "unsafe", enabled: true },
     ];
     out property <[int]> import-sources: [1, 6, 2, 3, 4, 7, 8, 5];
     // Wallet → Sweep…: what can be swept into the open wallet.
@@ -420,7 +426,8 @@ export component WalletWizard inherits Dialog {
     // The dialog over the vault's steps: 0 none, 1 where a key is, 2 that
     // source's choices (`ms-pick`: 0 new seed, 1 seed words, 2 public key, 3
     // hardware wallet, 4 key file, 5 open wallet), 3 key `ms-edit`, 4 import,
-    // 5 connecting the device picked, 6 where imported key `ms-edit` is.
+    // 5 connecting the device picked, 6 where imported key `ms-edit` is,
+    // 7 Create without having kept the setup.
     in-out property <int> ms-dialog: 0;
     in-out property <int> ms-pick: 0;
     in-out property <int> ms-edit: 0;
@@ -432,6 +439,9 @@ export component WalletWizard inherits Dialog {
     // Why the last import was not taken ("": it was).
     in property <string> ms-import-error;
     property <bool> still: root.ms-dialog == 0;
+    // A new vault whose setup was neither saved nor copied (an imported
+    // one's was).
+    property <bool> unkept: root.multisig && root.setup-kept == 0 && root.ms-rows.length > 0 && !root.ms-rows[0].pasted;
     // Where an imported key is said to be, in its dialog (-1: not said).
     in-out property <int> ms-where: -1;
     // The key whose device is chosen anew (-1: a new key's).
@@ -741,7 +751,7 @@ export component WalletWizard inherits Dialog {
 
     HorizontalLayout {
         if root.position > 0: Rail {
-            icon: root.multisig ? VaultIcons.vault : root.source == 2 || root.source == 8 ? VaultIcons.device : root.source == 0 ? VaultIcons.plus : root.source == 4 ? VaultIcons.wallet : VaultIcons.key;
+            icon: root.multisig ? VaultIcons.vault : root.source == 2 ? VaultIcons.hw(root.device) : root.source == 0 ? VaultIcons.plus : root.source == 1 ? VaultIcons.words : root.source == 4 ? VaultIcons.eye : VaultIcons.key;
             title: root.source == 2 ? Devices.names[root.device] : Starts.source-names[root.source];
             steps: root.steps;
             current: root.position - 1;
@@ -1208,7 +1218,7 @@ export component WalletWizard inherits Dialog {
                             wrap: word-wrap;
                         }
                         for k[i] in root.ms-rows: KeyCard {
-                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
+                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.hw(k.device + 1) : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.words : VaultIcons.plus;
                             title: k.wallet != "" ? "Wallet " + k.wallet
                                 : k.pasted ? "[" + k.fp + "]"
                                 : k.source == 3 ? root.ms-device-names[k.device]
@@ -1295,7 +1305,7 @@ export component WalletWizard inherits Dialog {
                             font-weight: 700;
                         }
                         for k[i] in root.ms-rows: KeyCard {
-                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.device : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.key : VaultIcons.plus;
+                            icon: k.wallet != "" ? VaultIcons.wallet : k.source == 3 ? VaultIcons.hw(k.device + 1) : k.source == 4 ? VaultIcons.file : k.source == 2 ? VaultIcons.person : k.source == 1 ? VaultIcons.words : VaultIcons.plus;
                             title: k.wallet != "" ? "Wallet " + k.wallet
                                 : k.source == 3 ? root.ms-device-names[k.device]
                                 : k.source == 4 ? "Key file"
@@ -1403,7 +1413,7 @@ export component WalletWizard inherits Dialog {
                                 : "Never here, and never in a program connected to the internet.";
                         }
                         KeyCard {
-                            icon: root.from-key-file ? VaultIcons.file : VaultIcons.key;
+                            icon: root.from-key-file ? VaultIcons.file : VaultIcons.words;
                             title: root.from-key-file ? "Key file" : "Your seed";
                             detail: root.from-key-file ? "Unlocked with its own password" : "Typed on Gallium Signer";
                             note: root.seed-busy ? "Continue on the signer…" : root.seed-status;
@@ -1440,8 +1450,7 @@ export component WalletWizard inherits Dialog {
                             ];
                         }
                         KeyCard {
-                            icon: VaultIcons.device;
-                            title: "SATSCARD";
+                            icon: VaultIcons.satscard;                            title: "SATSCARD";
                             detail: "Card on an NFC reader";
                             note: root.seed-busy ? "Continue on the signer; keep the card on the reader." : root.satscard-read ? "Its slots are below." : "Not read yet.";
                             note-color: root.seed-busy ? Theme.warning : Theme.muted;
@@ -1568,8 +1577,7 @@ export component WalletWizard inherits Dialog {
                             steps: Connect.steps(root.device, Connect.by-camera(root.device) ? "Open camera on the signer" : Connect.by-reader(root.device) ? "Read it on the signer" : root.device == 2 && root.bluetooth ? "Read" : "Read via USB", root.network != 0, false, root.bluetooth);
                         }
                         KeyCard {
-                            icon: VaultIcons.device;
-                            title: Devices.names[root.device];
+                            icon: VaultIcons.hw(root.device);                            title: Devices.names[root.device];
                             detail: Connect.link(root.device, root.bluetooth);
                             note: root.seed-busy ? Connect.busy(root.device, Devices.names[root.device]) : root.seed-status != "" ? root.seed-status : "Its accounts are not read yet.";
                             note-color: root.seed-busy ? Theme.warning : root.seed-ok ? Theme.positive : root.seed-status != "" ? Theme.negative : Theme.muted;
@@ -1856,6 +1864,7 @@ export component WalletWizard inherits Dialog {
                                 text: "The setup file alone lets you monitor your vault. Spending also requires " + (root.threshold == 1 ? "one signature." : root.threshold + " signatures.");
                                 wrap: word-wrap;
                             }
+                            Muted { text: "Later, Wallet → Test backup… compares a saved setup with this vault."; }
                             if root.restore != "": Note {
                                 title: "Key by key";
                                 text: root.restore;
@@ -1990,7 +1999,9 @@ export component WalletWizard inherits Dialog {
                     primary: true;
                     enabled: root.can-next && !root.busy && !root.seed-busy && root.still;
                     clicked => {
-                        if root.last {
+                        if root.last && root.unkept {
+                            root.ask(7);
+                        } else if root.last {
                             root.finish();
                         } else {
                             root.next();
@@ -2039,8 +2050,7 @@ export component WalletWizard inherits Dialog {
             picked => { root.ms-pick = 0; root.ms-pick-own = false; root.ask(2); }
         }
         SourceRow {
-            icon: VaultIcons.key;
-            title: "Import seed";
+            icon: VaultIcons.words;            title: "Import seed";
             detail: "Type existing recovery words on Gallium Signer.";
             picked => { root.ms-pick = 1; root.ms-pick-own = false; root.ask(2); }
         }
@@ -2312,7 +2322,7 @@ export component WalletWizard inherits Dialog {
                 padding-right: Theme.s3;
                 alignment: start;
                 OptionCard {
-                    option: { mark: "–", title: root.ms-places[0], detail: "It signs elsewhere, by Copy PSBT.", badge: "", enabled: true };
+                    option: { icon: VaultIcons.person, title: root.ms-places[0], detail: "It signs elsewhere, by Copy PSBT.", badge: "", enabled: true };
                     selected: root.ms-where == 0;
                     picked => { root.ms-where = 0; }
                 }
@@ -2320,18 +2330,18 @@ export component WalletWizard inherits Dialog {
                     badge: i == 1 && root.bluetooth ? "USB, Bluetooth" : d.badge;
                     // Tangem (4) signs only with keys its cards can derive.
                     property <bool> cannot: i == 3 && root.ms-rows[root.ms-edit].not-tangem;
-                    option: { mark: d.mark, title: d.title, detail: cannot ? "Its cards cannot sign with this key." : d.detail, badge: d.badge, enabled: !cannot };
+                    option: { icon: d.icon, title: d.title, detail: cannot ? "Its cards cannot sign with this key." : d.detail, badge: d.badge, enabled: !cannot };
                     selected: root.ms-where == i + 2;
                     untested: root.untested[i + 1];
                     picked => { root.ms-where = i + 2; }
                 }
                 OptionCard {
-                    option: { mark: "KF", title: root.ms-places[12], detail: "Its seed is in a key file on this computer or a drive.", badge: "", enabled: true };
+                    option: { icon: VaultIcons.file, title: root.ms-places[12], detail: "Its seed is in a key file on this computer or a drive.", badge: "", enabled: true };
                     selected: root.ms-where == 12;
                     picked => { root.ms-where = 12; }
                 }
                 OptionCard {
-                    option: { mark: "abc", title: root.ms-places[1], detail: "Its seed words are typed on Gallium Signer.", badge: "", enabled: true };
+                    option: { icon: VaultIcons.words, title: root.ms-places[1], detail: "Its seed words are typed on Gallium Signer.", badge: "", enabled: true };
                     selected: root.ms-where == 1;
                     picked => { root.ms-where = 1; }
                 }
@@ -2351,6 +2361,68 @@ export component WalletWizard inherits Dialog {
                 clicked => {
                     root.ms-dialog = 0;
                     root.ms-place(root.ms-edit, root.ms-where);
+                }
+            }
+        }
+    }
+    if root.ms-dialog == 7: Sheet {
+        card-width: 520px;
+        title: root.setup-kept == 0 ? "You have not kept this vault's setup" : root.setup-kept == 2 ? "✓ Your vault's setup is saved" : "Copied: now store it";
+        Text {
+            text: root.threshold < root.ms-total
+                ? "If this computer is lost or breaks, " + root.threshold + " of your " + root.ms-total + " keys will not bring the vault back. The setup names all " + root.ms-total + " public keys: without it, and with one key missing, the coins are lost for good."
+                : "If this computer is lost or breaks, your keys alone do not show where the coins are. Without the setup you would have to rebuild the vault by hand, from every key and exactly this rule.";
+            color: root.setup-kept == 0 ? Theme.negative : Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "Seed words and hardware wallets do not contain it. Keep it now, away from this computer.";
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Save setup file";
+                horizontal-stretch: 1;
+                primary: root.setup-kept == 0 && root.setup-drives.length > 0;
+                enabled: root.setup-drives.length > 0;
+                clicked => { root.setup-save(); }
+            }
+            Button {
+                text: "Copy descriptor";
+                horizontal-stretch: 1;
+                primary: root.setup-kept == 0;
+                clicked => { root.copy-descriptor(); }
+            }
+        }
+        if root.setup-drives.length == 0: HorizontalLayout {
+            spacing: Theme.s2;
+            Muted { text: "To save a file, plug in a USB stick or memory card."; vertical-alignment: center; horizontal-stretch: 1; }
+            Button {
+                text: "Look again";
+                clicked => { root.setup-look(); }
+            }
+        }
+        if root.setup-drives.length > 0: Muted { text: "The file goes to " + root.setup-drives[root.setup-drive] + "."; }
+        if root.setup-note != "": Text {
+            accessible-live-region: polite;
+            text: root.setup-note;
+            color: root.setup-ok ? Theme.positive : Theme.negative;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Back";
+                clicked => { root.ms-dialog = 0; }
+            }
+            Rectangle { }
+            Button {
+                text: root.setup-kept == 0 ? "Create without it" : "Create";
+                primary: root.setup-kept != 0;
+                clicked => {
+                    root.ms-dialog = 0;
+                    root.finish();
                 }
             }
         }

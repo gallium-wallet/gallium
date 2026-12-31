@@ -284,6 +284,50 @@ fn bip48_key(words: &str) -> String {
     .expr()
 }
 
+/// Wallet → Test backup: the vault's own descriptor is the same vault,
+/// another one is not, and what is no setup is said to be none.
+#[test]
+fn a_saved_setup_is_compared_with_the_vault() {
+    let j = Journey::opened();
+    let [a, b, c] = [
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "legal winner thank year wave sausage worth useful legal winner thank yellow",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+    ]
+    .map(bip48_key);
+    let vault = |x: &str, y: &str| format!("wsh(sortedmulti(2,{x}/<0;1>/*,{y}/<0;1>/*))");
+    let policy =
+        gallium_core::multisig::parse_descriptor(&vault(&a, &b), bitcoin::Network::Bitcoin)
+            .unwrap();
+    j.app.borrow_mut().menu("test-backup");
+    assert!(j.app.borrow().test_backup.is_none(), "not a multisig");
+    {
+        let a = j.app.borrow();
+        let mut w = gallium_core::wallet::Wallet::watch_only("Vault", Chain::Mainnet);
+        w.add_multisig(policy).unwrap();
+        *a.sessions[0].wallet.borrow_mut() = w;
+    }
+    j.app.borrow_mut().menu("test-backup");
+    let d = j
+        .app
+        .borrow()
+        .test_backup
+        .as_ref()
+        .unwrap()
+        .1
+        .clone_strong();
+    for (text, result, differences) in [
+        (vault(&a, &b), 1, 0),
+        (vault(&b, &a), 1, 0),
+        (vault(&a, &c), 2, 2),
+        ("nonsense".into(), 3, 1),
+    ] {
+        d.invoke_check_text(text.as_str().into());
+        assert_eq!(d.get_result(), result, "{text}");
+        assert_eq!(d.get_differences().row_count(), differences, "{text}");
+    }
+}
+
 /// A vault is ready only with as many keys as its rule says, takes no
 /// more, and an import sets the rule from the file.
 #[test]

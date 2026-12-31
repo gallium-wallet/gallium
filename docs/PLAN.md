@@ -189,5 +189,4 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 3. A test harness that drives the whole app with a made-up signer, first from a
    live review with the file window open: cancel, broadcast, close the wallet.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
-5. Payments that go wrong, on regtest with an Electrum server: replaced,
-   dropped, reorganised, a broadcast never answered and then a restart.
+5. Done: payments that go wrong, tried on regtest (`make payments-check`).

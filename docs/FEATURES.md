@@ -1433,6 +1433,10 @@ Uncommitted changes are left out, and said to be.
 list tried against Bitcoin Core on regtest, in a container without a network
 (`TESTS.md` §1).
 
+**Payments check** (`make payments-check`): replaced, dropped, reorganised and
+never-answered payments, tried with Bitcoin Core and electrs on regtest, in a
+container without a network (`TESTS.md` §1).
+
 **Known checksums of a release** (`packaging/build/release-sums.sh`):
 `checksums/<version>-x86.sha256` and `checksums/<version>-arm.sha256`, one
 per kind of build machine, each with the manifests of all five builds

@@ -57,6 +57,8 @@
 #                         in Coinkite's simulator (Mk5 and Q, pinned)
 #   make backup-check     Gallium's backups against Bitcoin Core on regtest (32.1,
 #                         pinned), in a container without a network
+#   make payments-check   payments that go wrong, with Bitcoin Core and electrs
+#                         on regtest, in a container without a network
 #   make ledger-emulator  starts Speculos with the Bitcoin app for demo mode
 #                         (APDU port 9999, screen at http://127.0.0.1:5000);
 #                         then, in a DEMO=1 build,
@@ -117,7 +119,7 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
 
 .DEFAULT_GOAL := build
 .PHONY: build macos macos-wall macos-dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
-        cktap-sim shell-sim keycard-sim coldcard-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums tag review backup-check repro-check icons all shell
+        cktap-sim shell-sim keycard-sim coldcard-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums tag review backup-check payments-check repro-check icons all shell
 
 build: macos linux windows
 
@@ -201,6 +203,9 @@ ledger-emulator-stop:
 
 backup-check:
 	@sh $(B)/backup-check.sh
+
+payments-check:
+	@sh $(B)/payments-check.sh
 
 fuzz:
 	@sh $(B)/fuzz.sh $(FUZZ) $(FUZZ_SECONDS)

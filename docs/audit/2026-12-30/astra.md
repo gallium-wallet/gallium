@@ -61,3 +61,25 @@ Choose **Key file here** for an imported key. After the row refreshes, the locat
 Open **Save to a drive…** for a signed transaction, leave that window open and broadcast successfully from the review. The file window can still offer Save with a drive selected. Clicking it does nothing. Closing the wallet while reviewing also drops the review without closing the file window.
 
 `crates/gui/ui/dialogs.slint:506–512,551–555,582–600` exposes the separate controls. `crates/gui/src/app.rs:4026–4050` shows and retains the window. The success branch at 4423–4452 and `close_session` at 2543–2548 clear `review` without calling `close_tx_file`. `tx_file_save` and `tx_file_read` (4064–4068, 4087–4091) then return immediately. Ordinary review cancellation explicitly closes the file window (3505–3508).
+
+------
+
+## Follow-up: S29, S30 and S31 in `docs/SECURITY.md`
+
+I checked these entries against commit `85ebc6c`. The cited implementation files were unchanged from v1.2.0. This was a static check of implementation behavior. I did not independently assess the attack scenarios or severity ratings.
+
+### S29 — Coldcard export provenance: behavior confirmed
+
+`crates/signer/src/device.rs:1369–1377` routes account requests according to whether `exports` is empty. For a file import, `export_accounts` (5824–5836) passes the parsed accounts to `device_read` (5958–5985). The result page (7092–7102) says “Read N accounts from Coldcard [fingerprint]” without mentioning the file. The multisig key result (5855) explicitly says “from its file”. During wallet creation, `create_from_seed` (3378–3398) asks the user to compare each account’s first address with the device.
+
+### S30 — Keycard genuineness check: partially verified
+
+`crates/hw-keycard/src/card.rs:226–230,364–373` requires applet version 3.1 or later and calls `Card::genuine` during initialization. `crates/hw-keycard/src/lib.rs:305–328` requests the PIN after initialization succeeds and checks the wallet fingerprint after PIN acceptance when an expected fingerprint is supplied.
+
+For Gallium, the relevant 3.x versions start at **3.1**. I did not verify the proposed impersonation attack or the claimed difference in protection between 3.x and 4.x.
+
+### S31 — Linux screen-reader switch: behavior confirmed, with a qualification
+
+`crates/signer/src/hw.rs:192–199,275–300` exposes the switch only on Linux and saves changes. For requests from the app, `crates/signer/src/device.rs:3964–4019` turns the switch off immediately and asks for confirmation before turning it back on. At the next signer startup, `crates/signer/src/main.rs:981–982` reads the saved setting before `crates/harden/src/lib.rs:238–244` applies the Linux desktop-service restrictions.
+
+The requirement to confirm with ✓ applies specifically to **requests from the app**. The signer’s own Settings window calls `hw::set_on` directly (`crates/signer/src/settings.rs:204–211`). This separate route still requires the user to operate the signer’s interface.

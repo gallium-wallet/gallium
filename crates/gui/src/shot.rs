@@ -188,9 +188,9 @@ pub fn run(dir: &str) {
         let before = windows.borrow().len();
         app.borrow_mut().shot_wizard(i);
         if let Some(w) = windows.borrow().get(before) {
-            // The multisig import page is long: shown whole.
+            // The rows of an imported vault are long: shown whole.
             let size = if *name == "import-ms-keys" {
-                (920, 1000)
+                (920, 800)
             } else {
                 (920, 600)
             };

@@ -241,6 +241,7 @@
     { "area": "Key storage", "title": "Backup / use elsewhere", "text": "zpub/Zpub for Electrum, descriptors and a Coldcard-style setup file in the Information window.", "source": "FEATURES.md#Key storage", "since": "1.0.0" },
 
     { "area": "Multisig", "title": "Multisig vaults", "text": "sortedmulti behind P2WSH or P2SH-P2WSH, 2 to 15 keys from new seeds, seed words, hardware wallets, public keys or key files.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
+    { "area": "Multisig", "title": "A vault set up step by step", "text": "First how many keys and how many must sign, then a card for each key, a review and what to back up.", "source": "FEATURES.md#Multisig", "since": "next" },
     { "area": "Multisig", "title": "Import from other wallets", "text": "Descriptors, Coldcard-style setup files and BSMS 1.0 records, the first address checked.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
     { "area": "Multisig", "title": "Passport as a multisig key", "text": "The key read with the camera, the setup shown as QR codes for Passport, signing by QR.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
     { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },

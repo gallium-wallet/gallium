@@ -352,7 +352,7 @@ fn a_refused_device_says_why() {
     i_slint_backend_testing::init_no_event_loop();
     let w = WalletWizard::new().unwrap();
     w.set_choice(1);
-    w.set_position(1);
+    w.set_position(2);
     let elsewhere = "signs elsewhere, by Copy PSBT";
     for (status, shown) in [("", elsewhere), ("cannot sign it", "cannot sign it")] {
         w.set_ms_rows(vm(vec![MsKey {
@@ -473,17 +473,53 @@ fn folded_advanced_says_what_is_in_force() {
     assert_eq!(count("Non-standard path"), 1);
     w.set_choice(1);
     w.set_account(2);
-    go(3);
+    go(7);
     control(
         &w,
         AccessibleRole::Checkbox,
         "Advanced options (in use: m/48'/0'/2'/2')",
     );
-    control(
-        &w,
-        AccessibleRole::Checkbox,
-        "Seeds made or imported here use a passphrase (\"25th word\")",
+    // A vault's seed asks about a passphrase in its own dialog.
+    go(3);
+    for pick in [0, 1] {
+        w.set_ms_pick(pick);
+        w.set_ms_dialog(2);
+        control(
+            &w,
+            AccessibleRole::Checkbox,
+            "Use a passphrase (\"25th word\")",
+        );
+    }
+}
+
+/// The vault's keys page has a place for each key; a dialog takes over
+/// from what is behind it, and Escape closes it.
+#[test]
+fn vault_keys_are_added_in_a_dialog() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    open(&w);
+    w.set_choice(1);
+    w.set_position(2);
+    let add = |n| control(&w, AccessibleRole::Button, &format!("Add key {n}"));
+    for n in 1..=3 {
+        add(n);
+    }
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&w, "Add key 4").count(),
+        0
     );
+    add(1).invoke_accessible_default_action();
+    assert_eq!(w.get_ms_dialog(), 1);
+    assert_eq!(add(1).accessible_enabled(), Some(false));
+    // No open wallet: that source cannot be picked.
+    let source = |name| control(&w, AccessibleRole::Button, name);
+    assert_eq!(source("Existing wallet").accessible_enabled(), Some(false));
+    source("Hardware wallet").invoke_accessible_default_action();
+    assert_eq!((w.get_ms_dialog(), w.get_ms_pick()), (2, 3));
+    press(&w, slint::platform::Key::Escape);
+    assert_eq!(w.get_ms_dialog(), 0);
+    assert_eq!(add(1).accessible_enabled(), Some(true));
 }
 
 /// The empty space beside a checkbox of the Send panel is not the
@@ -550,6 +586,18 @@ fn wizard_controls_have_names() {
             }])
             .collect()));
         open(&w);
+        // The vault's dialogs: each source, each kind of key, import.
+        w.set_choice(1);
+        w.set_position(2);
+        for dialog in 1..=4 {
+            for n in 0..6 {
+                w.set_ms_pick(n);
+                w.set_ms_edit(n);
+                w.set_ms_dialog(dialog);
+                all_named(&w, &format!("vault dialog {dialog} {n}"));
+            }
+        }
+        w.set_ms_dialog(0);
         for choice in 0..9 {
             w.set_choice(choice);
             for page in 0..5 {
@@ -613,13 +661,15 @@ fn devices_are_listed_untested_last() {
     }
     // A multisig's key.
     w.set_choice(1);
-    w.set_position(1);
+    w.set_position(2);
     for (i, d) in devices.iter().enumerate() {
         w.set_ms_rows(vm(vec![MsKey {
             source: 3,
             device: i as i32,
             ..Default::default()
         }]));
+        w.set_ms_edit(0);
+        w.set_ms_dialog(3);
         let list = ElementQuery::from_root(&w)
             .match_descendants()
             .match_accessible_role(AccessibleRole::Combobox)
@@ -632,6 +682,8 @@ fn devices_are_listed_untested_last() {
         assert_eq!(name, device_name(d));
     }
     // An existing one's accounts.
+    w.set_ms_dialog(0);
+    w.set_position(1);
     w.set_importing(true);
     w.set_choice(2);
     let shown = cards();

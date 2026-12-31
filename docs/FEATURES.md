@@ -340,8 +340,7 @@ without it).
   derivation path; a multisig's address type and vault number) are folded.
   A folded one that holds a changed value says the path in use, and the
   warning about a path other wallets will not look at stays shown. A
-  multisig's passphrase box is beside the buttons that add its seeds, not
-  folded.
+  multisig's passphrase box is in the dialog that adds or imports a seed.
 - **Connecting a Trezor, BitBox02 or Passport**: numbered steps, a status
   line, a note on passphrases, and help folded away (PIN and models, first
   time, camera). For a Trezor, USB is the main button and Bluetooth a second
@@ -717,14 +716,29 @@ Gallium runs as two processes, and a third that only does Bluetooth
 
 ## Multisig
 
-- **Wizard** ("Multisig vault", its own card in New and Import): Start →
-  Keys → Finish. Keys: "+ New seed", "+ Seed words" (on the signer, BIP48
-  m/48'/coin'/account'/script', `SeedKey`), "+ Hardware wallet" (BitBox02,
-  Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard Shell, Keycard, Coldcard, Coldcard Q; `DeviceKey`), "+ Public key" (`[fp/path]xpub`), "+ Key
-  file", "+ Existing wallet", or a pasted descriptor. The threshold follows the keys as a
-  majority until set by hand. Refused: two keys with one fingerprint.
-  Warned: m = n, 1 of n, several signer seeds in one file, a key that
-  another open multisig has too (give each vault its own number).
+- **Wizard** ("Multisig vault", its own card in New and Import), its steps
+  down the side with the network below:
+  - **Spending rule**: the number of keys (2 to 15, 3 to begin with) and of
+    signatures needed (a majority until set by hand), what losing keys would
+    mean, the network, "Advanced options" (address type, vault number) and
+    "Import an existing vault".
+  - **Add keys**: a card for each key, a count of those added, and Review
+    only once all are there. "+ Add key" asks where the key is: a hardware
+    wallet (BitBox02, Trezor, Ledger, Passport, TAPSIGNER, Tangem, Keycard
+    Shell, Keycard, Coldcard, Coldcard Q; `DeviceKey`), an existing wallet, a
+    key file, a cosigner's public key (`[fp/path]xpub`), a new seed or typed
+    seed words (both on the signer, BIP48 m/48'/coin'/account'/script',
+    `SeedKey`; each with its length, passphrase and whether it goes in its
+    own key file). "Edit" changes a key, reads it again, copies it or takes it
+    out of the vault.
+  - **Review**: the rule, the network and address type, and each key's
+    fingerprint.
+  - **Backup**: the name, the descriptor, what restores the vault, and
+    Create.
+
+  Refused: two keys with one fingerprint. Warned: m = n, 1 of n, several
+  signer seeds in one file, a key that another open multisig has too (give
+  each vault its own number).
 - **Existing wallets as keys** (pipe 24, `WalletSeed`): the open wallets
   on the vault's network that can give a key are listed. One with a seed
   (its own or in a key file) is confirmed and unlocked on the signer,
@@ -752,8 +766,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   taken, and the row says why. With no
   key here the vault can be made too; the last page says that it only
   watches.
-- **Import from a drive** (`gui/src/setupfiles.rs`): "From a file…" beside the pasted
-  descriptor lists the mounted drives (but the system's own disk and, on
+- **Import from a drive** (`gui/src/setupfiles.rs`): "From a file…" in "Import
+  an existing vault" (opened by itself when importing) lists the mounted drives (but the system's own disk and, on
   macOS, volumes the Finder hides) and, for
   the one picked, the setup files at its top, not in folders: `.txt` files
   (at most 64 KB, no links or hidden files) with any of the above in them,

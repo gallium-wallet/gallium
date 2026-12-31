@@ -267,3 +267,64 @@ fn wallet_closed() {
     j.both_gone(&review, &files);
     j.until("told the signer", |j| j.signer.closed == [1]);
 }
+
+/// The BIP48 key of a well-known test seed.
+fn bip48_key(words: &str) -> String {
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let (_, s) = gallium_core::wallet::Wallet::from_mnemonic("k", Chain::Mainnet, words, "", &[])
+        .expect("seed");
+    let master = *s.master.as_deref().expect("master");
+    let path = gallium_core::multisig::bip48_path(0, 0, ScriptType::P2wshMulti).expect("path");
+    let x = master.derive_priv(&secp, &path).expect("derive");
+    gallium_core::multisig::MultiKey {
+        fingerprint: master.fingerprint(&secp),
+        path,
+        xpub: bitcoin::bip32::Xpub::from_priv(&secp, &x),
+    }
+    .expr()
+}
+
+/// A vault is ready only with as many keys as its rule says, takes no
+/// more, and an import sets the rule from the file.
+#[test]
+fn vault_takes_the_keys_its_rule_says() {
+    let j = Journey::opened();
+    j.app.borrow_mut().open_wizard(false);
+    let d = j.app.borrow().wizard.as_ref().unwrap().clone_strong();
+    d.set_choice(1);
+    d.set_position(2);
+    let keys: Vec<String> = [
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "legal winner thank year wave sausage worth useful legal winner thank yellow",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+        "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+    ]
+    .iter()
+    .map(|w| bip48_key(w))
+    .collect();
+    for (i, key) in keys.iter().take(3).enumerate() {
+        assert!(!d.get_ms_ready(), "ready with {i} of 3 keys");
+        d.invoke_ms_add_key(key.into());
+    }
+    assert!(d.get_ms_ready(), "{}", d.get_ms_status());
+    assert_eq!((d.get_threshold(), d.get_ms_added()), (2, 3));
+    d.invoke_ms_add_key(keys[3].as_str().into());
+    assert_eq!(d.get_keys(), 3, "a fourth key of three");
+    d.invoke_ms_remove(0);
+    assert!(!d.get_ms_ready());
+    assert_eq!(d.get_ms_status(), "2 of 3 keys added.");
+
+    // Not a descriptor: the keys stay, and the dialog says why.
+    d.set_ms_dialog(4);
+    d.invoke_ms_paste("nonsense".into());
+    assert_eq!((d.get_ms_dialog(), d.get_keys()), (4, 2));
+    assert!(d.get_ms_import_error().starts_with("Import: "));
+    let text = format!(
+        "wsh(sortedmulti(2,{}/<0;1>/*,{}/<0;1>/*))",
+        keys[0], keys[1]
+    );
+    d.invoke_ms_paste(text.into());
+    assert_eq!((d.get_ms_dialog(), d.get_position()), (0, 2));
+    assert_eq!((d.get_ms_total(), d.get_threshold()), (2, 2));
+    assert!(d.get_ms_ready(), "{}", d.get_ms_status());
+}

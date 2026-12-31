@@ -94,6 +94,8 @@ struct MsRow {
     device: i32,
     /// A new or typed seed goes in a key file of its own.
     own_file: bool,
+    /// It has a passphrase.
+    passphrase: bool,
     file: i32,
     text: String,
     /// The seed the signer keeps for it.
@@ -353,7 +355,7 @@ fn restore_text(lines: &[String]) -> String {
 }
 
 /// Where multisig key `i` of the wizard comes back from.
-fn ms_restore(i: usize, r: &MsRow, passphrase: bool) -> String {
+fn ms_restore(i: usize, r: &MsRow) -> String {
     let fp = r
         .key
         .as_deref()
@@ -361,7 +363,7 @@ fn ms_restore(i: usize, r: &MsRow, passphrase: bool) -> String {
         .map_or_else(|| (i + 1).to_string(), |f| format!("[{f}]"));
     let from = match r.source {
         0 | 1 if r.own_file => "its key file and password, or its seed words".into(),
-        0 | 1 if passphrase => "its seed words and passphrase".into(),
+        0 | 1 if r.passphrase => "its seed words and passphrase".into(),
         0 | 1 => "its seed words".into(),
         3 => format!(
             "your {}, or its backup",
@@ -5616,7 +5618,12 @@ impl App {
         d.on_toggle_account(with_app!(self.me, |a, i: i32| a.toggle_found(i)));
         d.on_path_edited(with_app!(self.me, |a| a.path_edited()));
         d.on_ms_changed(with_app!(self.me, |a| a.ms_changed()));
-        d.on_ms_add(with_app!(self.me, |a, v: i32| a.ms_add(v)));
+        d.on_ms_add_seed(with_app!(self.me, |a, s: i32, own: bool| a.ms_add_seed(s, own)));
+        d.on_ms_add_device(with_app!(self.me, |a, v: i32, card: bool| a.ms_add_device(v, card)));
+        d.on_ms_add_file(with_app!(self.me, |a, v: i32| a.ms_add_file(v)));
+        d.on_ms_add_key(with_app!(self.me, |a, t: SharedString| a.ms_add_key(&t)));
+        d.on_ms_check_key(with_app!(self.me, |a, t: SharedString| a.ms_check_key(&t)));
+        d.on_ms_total_set(with_app!(self.me, |a| a.ms_refresh()));
         d.on_ms_add_wallet(with_app!(self.me, |a, v: i32| a.ms_add_wallet(v)));
         d.on_ms_place(with_app!(self.me, |a, i: i32, v: i32| a.ms_place(i, v)));
         d.on_ms_paste_clipboard(with_app!(self.me, |a| {
@@ -6528,7 +6535,7 @@ impl App {
                 .ms
                 .iter()
                 .enumerate()
-                .map(|(i, r)| ms_restore(i, r, d.get_passphrase()))
+                .map(|(i, r)| ms_restore(i, r))
                 .collect();
             return restore::multisig(d.get_threshold().max(1) as usize, &keys);
         }
@@ -6722,27 +6729,76 @@ impl App {
         }
     }
 
-    /// Adds a key of kind `source` (see [`MsRow`]); a seed on the signer
-    /// is made or entered right away.
-    fn ms_add(&mut self, source: i32) {
-        if self.ms.len() >= gallium_core::multisig::MAX_KEYS || self.ms.iter().any(|r| r.busy) {
-            return;
+    /// Adds `row` while the vault lacks a key and none is being made or
+    /// read; its position.
+    fn ms_push(&mut self, row: MsRow) -> Option<i32> {
+        let total = self.wizard.as_ref()?.get_ms_total().max(0) as usize;
+        if self.ms.len() >= total.min(gallium_core::multisig::MAX_KEYS)
+            || self.ms.iter().any(|r| r.busy)
+        {
+            return None;
         }
-        self.ms.push(MsRow {
-            source: source.clamp(0, 4),
-            // Trezor first: the device list's middle.
-            device: 1,
+        self.ms.push(row);
+        Some(self.ms.len() as i32 - 1)
+    }
+
+    /// A new seed (0) or typed seed words (1), made on the signer at once.
+    fn ms_add_seed(&mut self, source: i32, own_file: bool) {
+        let passphrase = self.wizard.as_ref().is_some_and(|d| d.get_passphrase());
+        if let Some(i) = self.ms_push(MsRow {
+            source: source.clamp(0, 1),
+            own_file,
+            passphrase,
             ..Default::default()
-        });
-        let i = self.ms.len() - 1;
-        if source == 0 || source == 1 {
-            self.ms_seed(i as i32);
-        } else {
-            if source == 4 {
-                self.list_key_files();
-            }
-            self.ms_refresh();
+        }) {
+            self.ms_seed(i);
         }
+    }
+
+    /// Hardware wallet `device` ([`MS_DEVICES`]), read at once; `card`: from
+    /// its export file instead.
+    fn ms_add_device(&mut self, device: i32, card: bool) {
+        if let Some(i) = self.ms_push(MsRow {
+            source: 3,
+            device: device.clamp(0, MS_DEVICES.len() as i32 - 1),
+            ..Default::default()
+        }) {
+            if card {
+                self.ms_from_card(i);
+            } else {
+                self.ms_seed(i);
+            }
+        }
+    }
+
+    /// Key file `file` of the wizard's list, unlocked at once.
+    fn ms_add_file(&mut self, file: i32) {
+        if let Some(i) = self.ms_push(MsRow {
+            source: 4,
+            file,
+            ..Default::default()
+        }) {
+            self.ms_seed(i);
+        }
+    }
+
+    /// A cosigner's public key.
+    fn ms_add_key(&mut self, text: &str) {
+        if let Some(i) = self.ms_push(MsRow {
+            source: 2,
+            ..Default::default()
+        }) {
+            self.ms_text(i, text);
+        }
+    }
+
+    fn ms_check_key(&mut self, text: &str) {
+        let Some(d) = &self.wizard else { return };
+        let error = match gallium_core::multisig::parse_key(text) {
+            Err(e) if !text.trim().is_empty() => e.to_string(),
+            _ => String::new(),
+        };
+        d.set_ms_pick_error(error.into());
     }
 
     /// The open wallets on the wizard's network that can give a key, in
@@ -6800,7 +6856,7 @@ impl App {
     /// Adds open wallet `v` (of the wizard's list) as a key, and asks the
     /// signer or its device for it right away.
     fn ms_add_wallet(&mut self, v: i32) {
-        if self.ms.len() >= gallium_core::multisig::MAX_KEYS || self.ms.iter().any(|r| r.busy) {
+        if self.ms.iter().any(|r| r.busy) {
             return;
         }
         let picked = self.wizard.as_ref().and_then(|d| {
@@ -6810,13 +6866,14 @@ impl App {
         let Some((wallet, (source, device))) = picked else {
             return;
         };
-        self.ms.push(MsRow {
+        if let Some(i) = self.ms_push(MsRow {
             source,
             device,
             wallet: Some(wallet),
             ..Default::default()
-        });
-        self.ms_seed(self.ms.len() as i32 - 1);
+        }) {
+            self.ms_seed(i);
+        }
     }
 
     /// Asks the signer for the seed of row `row`'s wallet.
@@ -7066,7 +7123,11 @@ impl App {
         r.key = None;
         r.busy = true;
         r.status = String::new();
-        let (passphrase, network) = (d.get_passphrase(), chain.name().to_string());
+        // An imported key's seed: as ticked beside it.
+        if r.expected.is_some() {
+            r.passphrase = d.get_passphrase();
+        }
+        let (passphrase, network) = (r.passphrase, chain.name().to_string());
         let req = if r.source == 0 {
             Request::NewSeed {
                 words: if d.get_new_words() == 1 { 24 } else { 12 },
@@ -7200,21 +7261,8 @@ impl App {
         if let Some(n) = f.vault.name.filter(|_| d.get_name().trim().is_empty()) {
             d.set_name(n.into());
         }
+        // Taken, it shows the keys; refused, the dialog says why.
         self.ms_paste(&f.vault.policy.descriptor());
-        // What came of it, where the button is: the page's own status may
-        // be below what is in view.
-        if let Some(d) = &self.wizard {
-            let status = d.get_ms_status();
-            d.set_ms_file_note(if status.starts_with("Import:") {
-                status
-            } else {
-                format!(
-                    "{} imported. Now choose above which device holds each key.",
-                    f.file
-                )
-                .into()
-            });
-        }
     }
 
     /// A whole descriptor pasted: its threshold, script and keys.
@@ -7252,6 +7300,7 @@ impl App {
                 } else {
                     0
                 });
+                d.set_ms_total(p.keys.len() as i32);
                 d.set_keys(p.keys.len() as i32);
                 d.set_threshold(p.threshold as i32);
                 self.ms_threshold_auto = false;
@@ -7259,13 +7308,17 @@ impl App {
                 self.ms_refresh();
                 d.set_ms_status(
                     format!(
-                        "{} · all keys imported. Choose above which device holds each key.",
+                        "{} · all keys imported. Edit each key to say which device holds it.",
                         d.get_ms_status()
                     )
                     .into(),
                 );
+                // On to the keys, to say where each is.
+                d.set_ms_import_error("".into());
+                d.set_ms_dialog(0);
+                d.set_position(2);
             }
-            Err(e) => d.set_ms_status(format!("Import: {e}").into()),
+            Err(e) => d.set_ms_import_error(format!("Import: {e}").into()),
         }
     }
 
@@ -7308,6 +7361,10 @@ impl App {
                 ));
             }
         }
+        let total = d.get_ms_total().max(0) as usize;
+        if keys.len() != total {
+            return Err(format!("{} of {total} keys added.", keys.len()));
+        }
         gallium_core::multisig::Policy::new(
             d.get_threshold().max(1) as usize,
             keys,
@@ -7334,6 +7391,7 @@ impl App {
                 fp: r
                     .expected
                     .as_deref()
+                    .or(r.key.as_deref())
                     .map(key_fingerprint)
                     .unwrap_or_default()
                     .into(),
@@ -7352,10 +7410,12 @@ impl App {
             })
             .collect();
         d.set_ms_rows(ModelRc::new(VecModel::from(rows)));
-        let n = self.ms.len() as i32;
-        d.set_keys(n);
+        d.set_keys(self.ms.len() as i32);
+        d.set_ms_added(self.ms.iter().filter(|r| r.key.is_some()).count() as i32);
+        // The threshold is about the keys the vault is to have.
+        let n = d.get_ms_total();
         if self.ms_threshold_auto {
-            // 1 of 1, 2 of 2, 2 of 3, 3 of 4, 3 of 5, …
+            // 2 of 2, 2 of 3, 3 of 4, 3 of 5, …
             d.set_threshold((n / 2 + 1).min(n).max(1));
         } else if d.get_threshold() > n.max(1) {
             d.set_threshold(n.max(1));
@@ -7433,8 +7493,8 @@ impl App {
                 d.set_ms_descriptor("".into());
                 d.set_ms_status(if self.ms.iter().any(|r| r.busy) {
                     "Continue on the signer…".into()
-                } else if self.ms.len() < 2 {
-                    "Add at least two keys.".into()
+                } else if self.ms.len() < n.max(0) as usize {
+                    format!("{} of {n} keys added.", self.ms.len()).into()
                 } else {
                     e.into()
                 });
@@ -8943,7 +9003,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 44] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 49] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -8965,8 +9025,13 @@ impl App {
         ("sweep-1-start", true, 0, 0),
         ("import-sweep-keys", true, 5, 1),
         ("import-sweep-keys-ready", true, 5, 2),
-        ("new-ms-keys", false, 1, 1),
-        ("new-ms-finish", false, 1, 2),
+        ("new-ms-rule", false, 1, 1),
+        ("new-ms-keys", false, 1, 2),
+        ("new-ms-add", false, 1, 2),
+        ("new-ms-seed", false, 1, 2),
+        ("new-ms-edit", false, 1, 2),
+        ("new-ms-review", false, 1, 3),
+        ("new-ms-finish", false, 1, 4),
         ("import-shares", true, 0, 1),
         ("import-keys-addresses", true, 3, 3),
         ("import-brain-sweep", true, 7, 3),
@@ -8979,11 +9044,11 @@ impl App {
         ("new-hw-keycard", false, 9, 2),
         ("new-hw-coldcard", false, 10, 2),
         ("new-hw-coldcard-q", false, 11, 2),
-        ("import-ms-keys", true, 1, 1),
+        ("import-ms-keys", true, 1, 2),
         ("import-ms-file", true, 1, 1),
         ("import-ms-no-file", true, 1, 1),
         ("import-key-file", true, 0, 1),
-        ("new-ms-key-files", false, 1, 1),
+        ("new-ms-key-files", false, 1, 2),
         ("import-electrum", true, 0, 1),
         ("import-electrum-hex", true, 0, 1),
         ("import-electrum-accounts", true, 0, 3),
@@ -9093,7 +9158,9 @@ impl App {
                 d.set_device_passphrase(2);
             }
             "import-brain" => d.set_brain_understood(true),
-            "new-ms-keys" | "new-ms-finish" => {
+            "new-ms-add" => d.set_ms_dialog(1),
+            "new-ms-seed" => d.set_ms_dialog(2),
+            "new-ms-keys" | "new-ms-edit" | "new-ms-review" | "new-ms-finish" => {
                 d.set_name("Family vault".into());
                 let d = d.clone_strong();
                 self.ms_changed();
@@ -9124,7 +9191,7 @@ impl App {
                     ..Default::default()
                 });
                 self.ms_text(2, &c);
-                if name == "new-ms-finish" {
+                if name == "new-ms-review" || name == "new-ms-finish" {
                     self.ms[1].busy = false;
                     self.ms[1].status = format!("Read · Trezor [{}]", &b[1..9]);
                     self.ms[1].key = Some(b);
@@ -9134,7 +9201,10 @@ impl App {
                 for r in &mut self.ms {
                     r.seed = None;
                 }
-                let _ = d;
+                if name == "new-ms-edit" {
+                    d.set_ms_edit(0);
+                    d.set_ms_dialog(3);
+                }
             }
             "import-ms-keys" => {
                 let _ = d;
@@ -9156,9 +9226,6 @@ impl App {
                 self.ms_paste(&file);
                 self.ms_place(0, 3);
                 self.ms_place(1, 1);
-                if let Some(d) = &self.wizard {
-                    d.set_advanced(true);
-                }
             }
             "import-ms-file" | "import-ms-no-file" => {
                 let keys: Vec<String> = [
@@ -9180,6 +9247,7 @@ impl App {
                         name: Some("Family vault".into()),
                     },
                 }];
+                d.set_ms_dialog(4);
                 d.set_ms_from_file(true);
                 self.ms_drives_found(vec![SetupDrive {
                     name: "NO NAME".into(),
@@ -9806,14 +9874,15 @@ mod load_tests {
             device: 1,
             ..Default::default()
         };
-        assert_eq!(
-            ms_restore(0, &row(0, false), false),
-            "Key 1: its seed words."
-        );
-        assert!(ms_restore(0, &row(1, false), true).contains("words and passphrase"));
-        assert!(ms_restore(0, &row(0, true), false).contains("key file"));
-        assert!(ms_restore(1, &row(3, false), false).contains("your Trezor"));
-        assert!(ms_restore(2, &row(2, false), false).contains("elsewhere"));
+        assert_eq!(ms_restore(0, &row(0, false)), "Key 1: its seed words.");
+        let with_passphrase = MsRow {
+            passphrase: true,
+            ..row(1, false)
+        };
+        assert!(ms_restore(0, &with_passphrase).contains("words and passphrase"));
+        assert!(ms_restore(0, &row(0, true)).contains("key file"));
+        assert!(ms_restore(1, &row(3, false)).contains("your Trezor"));
+        assert!(ms_restore(2, &row(2, false)).contains("elsewhere"));
         assert_eq!(restore_text(&["a".into(), "\tb".into()]), "• a\n      – b");
     }
 

@@ -1,0 +1,279 @@
+// The pieces of the multisig vault's steps (wizards.slint): the side rail,
+// a key's card, a choice in a list and the dialog over them. The design and
+// the icons follow docs/reviews/2026-12-31/multisig-proposal.html.
+import { Theme } from "theme.slint";
+import { Muted, Press } from "widgets.slint";
+
+export global VaultIcons {
+    out property <string> vault: "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M2 8h2M2 16h2M12 8a4 4 0 1 0 .01 0M12 6v3M12 15v3M6 12h3M15 12h3";
+    out property <string> device: "M6 4q0-2 2-2h8q2 0 2 2v14l-6 4-6-4zM9 6h6v5H9zM9 15h1m4 0h1";
+    out property <string> wallet: "M20 7H5a2 2 0 0 1 0-4h12v4M3 5v13q0 2 2 2h15V7M21 11h-5a2 2 0 0 0 0 5h5z";
+    out property <string> key: "M14 13a6 6 0 1 0-3-3l-8 8v3h4v-3h3zM17 7h.1";
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> file: "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h6";
+    out property <string> person: "M12 3a4 4 0 1 0 .01 0M4 21v-2q0-5 8-5t8 5v2";
+}
+
+export component Icon inherits Path {
+    in property <color> tint: Theme.accent;
+    width: 20px;
+    height: 20px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: 1.6px;
+    fill: transparent;
+}
+
+component Tile inherits Rectangle {
+    in property <string> icon;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: Theme.accent.transparentize(0.9);
+    Icon {
+        commands: root.icon;
+    }
+}
+
+/// "Multisig vault": the steps down the side, the network below.
+export component VaultRail inherits Rectangle {
+    in property <[string]> steps;
+    // The current one, from 0.
+    in property <int> current;
+    in property <string> network;
+    width: 190px;
+    background: Theme.header;
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        alignment: space-between;
+        VerticalLayout {
+            spacing: Theme.s1;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.s2;
+                padding-bottom: Theme.s4;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        commands: VaultIcons.vault;
+                        tint: Theme.text;
+                    }
+                }
+                Text {
+                    text: "Multisig vault";
+                    font-size: Theme.font-large;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+            for s[i] in root.steps: Rectangle {
+                height: 36px;
+                border-radius: 7px;
+                background: i == root.current ? Theme.accent.transparentize(0.88) : transparent;
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    spacing: Theme.s2;
+                    alignment: start;
+                    Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 11px;
+                        border-width: i > root.current ? 1px : 0px;
+                        border-color: Theme.faint;
+                        background: i == root.current ? Theme.accent : i < root.current ? Theme.positive.transparentize(0.85) : transparent;
+                        Text {
+                            accessible-role: none;
+                            text: i < root.current ? "✓" : "" + (i + 1);
+                            color: i == root.current ? white : i < root.current ? Theme.positive : Theme.muted;
+                            font-size: Theme.font-small;
+                            font-weight: 700;
+                        }
+                    }
+                    Text {
+                        accessible-label: "Step " + (i + 1) + ", " + s + (i == root.current ? ", current step" : i < root.current ? ", done" : "");
+                        text: s;
+                        vertical-alignment: center;
+                        font-weight: i == root.current ? 700 : 400;
+                        color: i == root.current ? Theme.accent : Theme.muted;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            Rectangle { height: Theme.s2; }
+            Muted { text: "Network"; }
+            Text {
+                text: root.network;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+/// One key of the vault, or the place for one; its buttons are the children.
+export component KeyCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> detail;
+    // How it stands, in its colour ("": nothing to say).
+    in property <string> note;
+    in property <color> note-color: Theme.muted;
+    // The pill at its right ("": none).
+    in property <string> pill;
+    in property <color> pill-color: Theme.positive;
+    // The next one to add.
+    in property <bool> next;
+    in property <bool> empty;
+    min-height: 62px;
+    border-radius: 9px;
+    border-width: root.next ? 2px : 1px;
+    border-color: root.next ? Theme.accent.transparentize(0.4) : Theme.line;
+    background: root.next ? Theme.accent.transparentize(0.95) : root.empty ? transparent : Theme.card;
+    HorizontalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Tile { icon: root.icon; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Muted { text: root.detail; }
+            if root.note != "": Text {
+                accessible-live-region: polite;
+                text: root.note;
+                color: root.note-color;
+                wrap: word-wrap;
+            }
+        }
+        if root.pill != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 22px;
+                border-radius: 11px;
+                background: root.pill-color.transparentize(0.88);
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    padding-right: Theme.s2;
+                    Text {
+                        text: root.pill;
+                        color: root.pill-color;
+                        vertical-alignment: center;
+                        font-weight: 600;
+                        font-size: Theme.font-small;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.s2;
+                @children
+            }
+        }
+    }
+}
+
+/// A place a key can come from, to be picked.
+export component SourceRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> enabled: true;
+    callback picked();
+    min-height: 50px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: area.has-hover && root.enabled ? Theme.accent.transparentize(0.93) : Theme.card;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.picked();
+        }
+    }
+    Press {
+        enabled: root.enabled;
+        radius: 9px;
+        pressed => { root.picked(); }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.picked(); }
+    }
+    HorizontalLayout {
+        padding: Theme.s2;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Tile { icon: root.icon; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                accessible-role: none;
+                text: root.title;
+                font-weight: 600;
+            }
+            Muted { accessible-role: none; text: root.detail; }
+        }
+        Text {
+            accessible-role: none;
+            text: "›";
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// A dialog over the dimmed wizard: what is in it are the children. The
+/// wizard disables what is behind it.
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 420px;
+    background: #00000060;
+    // Nothing behind it takes a click.
+    TouchArea { }
+    Rectangle {
+        width: min(root.card-width, root.width - 2 * Theme.s4);
+        height: min(body.preferred-height, root.height - 2 * Theme.s3);
+        background: Theme.card;
+        border-radius: 12px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+        body := VerticalLayout {
+            padding: Theme.s4;
+            spacing: Theme.s2;
+            Text {
+                text: root.title;
+                font-size: Theme.font-title;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            @children
+        }
+    }
+}

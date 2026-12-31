@@ -5,6 +5,9 @@ findings. One folder per date, `<YYYY-MM-DD>/`: one report per reviewer
 (`<name>.md`, a second one `<name>-2.md`) and `check.md`. Reports stay as
 written. `docs/audit/` holds the reviews from before these rules.
 
+There are two kinds: reviews of code, which find faults, and impressions
+(below), which say what living with Gallium would be like.
+
 To start an agent: "Read `docs/reviews/README.md`. You are `<name>`, the
 reviewer (or the checker) of `<commit range>`."
 
@@ -58,3 +61,35 @@ A fix to what the user sees is tested on what is shown, not only on the value
 behind it. Whoever fixes does not sign the fix off: another agent follows the
 finding's trigger against the fixed code, and says so in `check.md`, filling
 in the `verify.md` that `make review` wrote.
+
+## Impressions
+
+An essay in plain English, `<name>-impressions.md`: the writer's opinion, free
+in form and judgment. It follows a wallet through its life as its owner would:
+
+1. Getting Gallium and trusting what was got.
+2. Making or restoring a wallet, and backing it up.
+3. The first coins: receiving, and checking the address.
+4. Everyday use: sending, fees, waiting, finding things again.
+5. When something goes wrong: a failed or stuck payment, a lost device, a
+   forgotten password, a new computer.
+6. Growing: more money, a hardware wallet, multisig, a second person.
+7. Years later: updates, recovery from the backup alone, moving to another
+   wallet.
+
+At each stage: what goes well, where the writer would hesitate and why, and
+what would change their mind. A stage not looked at is named as such. It says
+at the top what was read, run or tried, and keeps what was seen apart from what
+is guessed. No numbers, severities or table is required.
+
+A second writer does not read the first one's essay before writing. Agreement
+between models is not proof.
+
+The essay stays as written, and nobody argues with its judgments. Beside it,
+`check.md` has:
+
+- **Facts** it states about Gallium that are wrong or could not be confirmed.
+  A fault it describes is checked and logged like a finding.
+- **Suggestions**, each with where it stands: there, partly, not there, with
+  the place that shows it. No ranking. The author keeps or drops each; only
+  kept ones go to `IDEAS.md`.

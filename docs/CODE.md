@@ -46,6 +46,26 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **What limits it**: `on_flood` (`crates/harden/src/input.rs`): the signer ends itself after three seconds in a row of more than 10 000 messages to the system a second, and Gallium says so. The Mac is safe, but the signer could not be used.
 - **Defensive Improvement**: Run `packaging/macos/wall-test/calm.sh` on a page of the signer with a text field with each new macOS version, before a release.
 
+## Wizard
+
+### C30 — A multisig key set to "Key file here" is shown as "Coldcard Q (QR)"
+- **Source**: `crates/gui/src/app.rs` (`ms_refresh`'s rows: `4 => 11`; `ms_place`: `12`); `crates/gui/ui/wizards.slint` ("Where key … is").
+- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
+- **Finding**: With ten devices in the list, "Key file here" is entry 12, which is what `ms_place` takes, but the row built from it reports `place` 11, the entry of the Coldcard Q. After "Key file here" is picked for an imported key, the list shows "Coldcard Q (QR)", while the row asks for a key file. The number was right with six devices.
+- **Defensive Improvement**: Derive both numbers from `MS_DEVICES.len()` (`2 + len` for the key file), and test that each entry picked is the one shown.
+
+### C31 — The wizard's Next does not wait for a Coldcard Q to be read
+- **Source**: `crates/gui/ui/wizards.slint` (`device-reads`, `can-next`); `crates/gui/src/app.rs` (`wizard_finish`).
+- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
+- **Finding**: `device-reads` is true for devices 1 to 9; the Coldcard Q is 10. For it `can-next` is true on the connect page with nothing scanned, and on the accounts page with no account or while looking them up. Read without the device, the last step only says "The signer has nothing for this yet: go back a step."
+- **Defensive Improvement**: Make `device-reads` `root.device >= 1` up to the number of devices, taken from the list itself.
+
+### C32 — A Coldcard's export file on any drive takes the place of the plugged-in Coldcard
+- **Source**: `crates/gui/src/app.rs` (`ms_seed`); `crates/signer/src/device.rs` (`Request::DeviceKey` with `exports`, `export_key`).
+- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
+- **Finding**: For a multisig key from "Coldcard (USB, file)" the app sends every export file it finds on the drives, and the signer then never asks the device. An old file left on a stick, without the account asked for, ends with "no key for m/… in it: export that account number too", with the Coldcard connected by USB; one of another Coldcard or passphrase gives its key instead (see also `SECURITY.md` S29).
+- **Defensive Improvement**: Ask which is meant, as the single-key wizard does with its two buttons, and send `exports` only when the file is chosen.
+
 ## Building Transactions
 
 ### C29 — Final scripts in a signed answer are not held to `SIGHASH_ALL`

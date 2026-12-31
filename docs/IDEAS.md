@@ -41,6 +41,9 @@ and removed here; a dropped one is deleted.
   wallet).
 - **`bitcoin:` links from the OS**: macOS URL events, Windows registry,
   Linux `.desktop` MIME type.
+- **Scan a payment** (the author, 2026-12-31; small, for later): in Send,
+  read an address, or a whole payment with its amount and label, from a QR
+  code with the camera; a reader for QR codes is already there.
 - **Seeds**: discovery scan of more paths.
 - **BIP38 paper wallets** (agreed 2026-12-25): sweep a private key locked
   with a passphrase (`6P…`); the signer decrypts it.

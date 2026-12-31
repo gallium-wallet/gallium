@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gallium · Send bitcoin · Interactive proposal</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 3vh 2vw;
+      background: #e5ebf3;
+      color: #1d2b40;
+      font:
+        15px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Arial,
+        sans-serif;
+      accent-color: #1765d8;
+    }
+    article,
+    dialog {
+      border: 1px solid #bdc9da;
+      border-radius: 15px;
+      box-shadow: 0 15px 45px #20385522;
+      background: white;
+      color: inherit;
+      overflow: hidden;
+    }
+    article {
+      max-width: 1100px;
+      margin: auto;
+    }
+    header,
+    footer,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer,
+    nav {
+      padding: 12px 22px;
+      background: #f6f8fb;
+      border-bottom: 1px solid #dce3ec;
+    }
+    i {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff6158;
+    }
+    i + i {
+      background: #ffbd31;
+    }
+    i + i + i {
+      background: #29c841;
+      margin-right: 12px;
+    }
+    nav {
+      padding: 0 22px;
+      gap: 28px;
+      color: #607088;
+      font-size: 14px;
+      background: #fafbfd;
+    }
+    nav b {
+      padding: 12px 16px;
+      border-bottom: 3px solid #1966da;
+      color: #155bbc;
+    }
+    footer {
+      border: 0;
+      border-top: 1px solid #dce3ec;
+      font-size: 13px;
+      color: #51617a;
+    }
+    .end {
+      margin-left: auto;
+    }
+    main {
+      padding: 26px 34px 30px;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 27px;
+      letter-spacing: -0.7px;
+    }
+    h2 {
+      font-size: 17px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    small,
+    .sub,
+    p {
+      font-size: 13px;
+      color: #566981;
+      font-weight: 400;
+    }
+    small {
+      display: block;
+      margin-top: 4px;
+    }
+    .good {
+      color: #14754f;
+    }
+    .blue,
+    .link {
+      color: #145dbd;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.67fr) minmax(320px, 1fr);
+      gap: 36px;
+      margin-top: 20px;
+    }
+    section + section,
+    details {
+      border-top: 1px solid #e0e6ef;
+      margin-top: 20px;
+      padding-top: 17px;
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 110px minmax(0, 1fr);
+      align-items: baseline;
+      margin-top: 14px;
+    }
+    .field > label {
+      color: #495c74;
+      font-size: 14px;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c6d0df;
+      background: white;
+      border-radius: 7px;
+      padding: 8px 11px;
+      min-width: 0;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+    }
+    button,
+    select,
+    summary,
+    label:has(input[type="checkbox"]) {
+      cursor: pointer;
+    }
+    button {
+      font-weight: 500;
+      font-size: 14px;
+      box-shadow: 0 1px 2px #1931530c;
+    }
+    button:hover,
+    button.active {
+      background: #eaf2ff;
+      color: #1055b8;
+      border-color: #88b1ee;
+    }
+    button:disabled {
+      background: #eff2f7;
+      color: #718096;
+      border-color: #dce3ec;
+      cursor: default;
+    }
+    .primary {
+      background: #1463d6;
+      color: white;
+      border-color: #135ac2;
+    }
+    .primary:hover {
+      background: #0b4ea9;
+      color: white;
+    }
+    .link {
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      padding: 4px;
+    }
+    .full {
+      width: 100%;
+    }
+    .wide {
+      flex: 1;
+    }
+    .mono,
+    code,
+    textarea {
+      font:
+        14px/1.5 ui-monospace,
+        Menlo,
+        monospace;
+      overflow-wrap: anywhere;
+    }
+    .num {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin: 0 4px 0 0;
+      vertical-align: -3px;
+    }
+    input:focus,
+    textarea:focus,
+    select:focus,
+    button:focus-visible {
+      outline: 3px solid #92bcfa;
+      outline-offset: 1px;
+    }
+    .card,
+    aside {
+      background: #f6f9fd;
+      border: 1px solid #dbe3ef;
+      padding: 15px;
+      border-radius: 11px;
+    }
+    .choice {
+      background: #f4f8ff;
+      border-color: #bad2f6;
+    }
+    .choice button {
+      color: #145dbd;
+    }
+    aside {
+      align-self: start;
+      padding: 21px;
+      position: sticky;
+      top: 12px;
+    }
+    aside h2 {
+      margin-bottom: 17px;
+    }
+    .line {
+      display: flex;
+      gap: 10px;
+      justify-content: space-between;
+      align-items: baseline;
+      margin: 9px 0;
+      font-size: 14px;
+    }
+    .line > :last-child {
+      text-align: right;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #dae2ed;
+      margin: 17px 0;
+    }
+    .big {
+      font-size: 23px;
+      font-weight: 650;
+      letter-spacing: -0.5px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      font-weight: 650;
+      color: #516785;
+    }
+    .tag {
+      background: #e7effc;
+      color: #1557ae;
+      font-size: 12px;
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+    .warn,
+    .error {
+      border-radius: 8px;
+      padding: 12px;
+      background: #fff5df;
+      color: #83500b;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+    .error {
+      background: #fff0ee;
+      color: #a32d22;
+    }
+    .dot {
+      display: inline-block;
+      background: #758aa8;
+      border-radius: 50%;
+      width: 9px;
+      height: 9px;
+      margin-right: 6px;
+    }
+    .Business {
+      background: #9052bd;
+    }
+    summary {
+      color: #135dbc;
+      font-weight: 500;
+    }
+    summary small {
+      float: right;
+      margin: 1px 0;
+    }
+    details .row {
+      margin-top: 12px;
+    }
+    .rates button {
+      flex: 1;
+    }
+    .rates small {
+      font-size: 12px;
+    }
+    .item {
+      border-left: 3px solid #8297b5;
+      background: white;
+      border-radius: 5px;
+      padding: 9px 12px;
+      margin: 8px 0;
+      box-shadow: 0 0 0 1px #dde5f0;
+    }
+    .item .row {
+      gap: 6px;
+    }
+    .item b {
+      font-size: 14px;
+    }
+    .item small {
+      font-size: 12px;
+    }
+    .actions {
+      margin-top: 20px;
+    }
+    .actions .primary {
+      padding: 10px 17px;
+    }
+    dialog {
+      width: min(850px, 96vw);
+      max-height: 94dvh;
+      padding: 24px;
+      overflow: auto;
+      box-shadow: 0 22px 90px #12264542;
+    }
+    dialog::backdrop {
+      background: #15243c50;
+    }
+    dialog h1 {
+      font-size: 23px;
+    }
+    dialog p {
+      margin: 5px 0 14px;
+    }
+    #review {
+      width: min(1060px, 96vw);
+    }
+    #qr,
+    #finish {
+      max-width: 410px;
+      text-align: center;
+    }
+    #qr img {
+      width: min(310px, 100%);
+      image-rendering: pixelated;
+    }
+    .table {
+      max-height: 34vh;
+      overflow: auto;
+      border: 1px solid #dce3ec;
+      border-radius: 8px;
+      margin: 12px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 14px;
+    }
+    th {
+      background: #f4f7fb;
+      position: sticky;
+      top: 0;
+      color: #54657d;
+      font-size: 13px;
+      z-index: 1;
+    }
+    th,
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e4eaf1;
+    }
+    tr:last-child td {
+      border: 0;
+    }
+    tr:has(:checked) {
+      background: #eef5ff;
+    }
+    td label {
+      display: block;
+    }
+    td small {
+      margin: 0;
+    }
+    tr:hover {
+      background: #f7faff;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 15px;
+      margin-top: 13px;
+    }
+    .stats b {
+      display: block;
+      margin-top: 4px;
+    }
+    .flow {
+      position: relative;
+      display: grid;
+      grid-template-columns: 41% 41%;
+      justify-content: space-between;
+      align-items: center;
+      margin: 18px 0;
+    }
+    .flow > svg {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .flow > div {
+      position: relative;
+    }
+    .node {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      min-height: 73px;
+    }
+    .node > div {
+      flex: 1;
+      min-width: 0;
+    }
+    .node code {
+      font-size: 12px;
+    }
+    .node button {
+      padding: 0;
+      display: flex;
+      border: 0;
+    }
+    .node img {
+      width: 56px;
+    }
+    .fee {
+      border-color: #df8125;
+    }
+    .recipient {
+      border-color: #1d70d9;
+    }
+    .flow .item {
+      margin: 12px 0;
+    }
+    .break {
+      overflow-wrap: anywhere;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+      main,
+      dialog {
+        padding: 17px;
+      }
+      aside {
+        position: static;
+      }
+      .flow {
+        grid-template-columns: 1fr;
+      }
+      .flow > svg {
+        display: none;
+      }
+      .flow > div + div:before {
+        content: "↓ Outputs";
+        font-weight: bold;
+      }
+      .stats {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+      .stats b {
+        display: inline;
+        margin-left: 8px;
+      }
+      nav {
+        gap: 12px;
+      }
+      .field {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+      summary small {
+        float: none;
+      }
+      .rates {
+        gap: 4px;
+      }
+      .rates button {
+        padding: 6px 3px;
+      }
+      .table {
+        max-height: 40vh;
+      }
+      header,
+      footer {
+        padding: 10px;
+      }
+      .wide {
+        flex-basis: 115px;
+      }
+    }
+  </style>
+  <article>
+    <header>
+      <i></i><i></i><i></i><b>Gallium</b><span class="sub">/</span> Foundation Passport
+      <span class="end tag">Interactive demo · Offline</span
+      ><button class="link" onclick="location.reload()">Reset demo</button>
+    </header>
+    <nav>History <b>Send</b> Receive <span>Addresses</span> Coins <span>Compartments</span></nav>
+    <main>
+      <div class="row">
+        <h1>Send bitcoin</h1>
+        <span class="end sub">Try a payment:</span><button onclick="example(true)">To myself</button
+        ><button onclick="example(false)">To someone else</button>
+      </div>
+      <div class="grid">
+        <div id="form">
+          <section>
+            <div class="row">
+              <h2>Payment</h2>
+              <button id="mode" class="link end" onclick="toggleBatch()">Pay multiple…</button>
+            </div>
+            <div class="field">
+              <label for="to">Pay to</label>
+              <div>
+                <input id="to" class="full mono" placeholder="Demo address" /><textarea
+                  id="many"
+                  rows="4"
+                  hidden
+                  aria-label="Recipients and amounts"
+                ></textarea
+                ><small id="check"></small>
+              </div>
+            </div>
+            <div class="field" id="single">
+              <label for="amt">Amount</label>
+              <div class="row">
+                <input id="amt" class="wide mono num" inputmode="decimal" /> BTC
+                <label><input id="max" type="checkbox" /> Max</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="memo">Label</label><input id="memo" placeholder="Optional · Only in your history" />
+            </div>
+          </section>
+          <section>
+            <h2>Spend from</h2>
+            <div class="field">
+              <label for="comp">Compartment</label>
+              <div>
+                <select id="comp" onchange="switchComp()">
+                  <option>Default</option>
+                  <option>Business</option></select
+                ><small id="available"></small>
+              </div>
+            </div>
+            <div class="field">
+              <label>Coins</label>
+              <div class="card choice" id="choice"></div>
+            </div>
+            <div id="mixStatus"></div>
+          </section>
+          <section>
+            <h2>Network fee</h2>
+            <div class="row rates" style="margin-top: 12px" id="rates"></div>
+            <div class="row" id="custom" hidden style="margin-top: 12px">
+              <label for="rate">Custom rate</label
+              ><input id="rate" type="number" min="1" max="300" step="0.1" value="5" /> sat/vB
+            </div>
+          </section>
+          <details>
+            <summary>Advanced options <small id="adv"></small></summary>
+            <label class="row"><input type="checkbox" id="rbf" checked /> Allow fee increases (RBF)</label>
+            <div class="row">
+              <label for="split">Change outputs</label
+              ><select id="split">
+                <option>1</option>
+                <option selected>2</option>
+                <option>3</option></select
+              ><small>Extra outputs increase the fee.</small>
+            </div>
+          </details>
+        </div>
+        <aside id="preview" aria-live="polite"></aside>
+      </div>
+    </main>
+    <footer>
+      Simulation only · Fictional addresses and fee estimates. No signing or broadcasting.<button
+        class="link end"
+        onclick="clearPayment()"
+      >
+        Clear payment
+      </button>
+    </footer>
+  </article>
+  <dialog id="picker" aria-labelledby="pickTitle">
+    <div class="row">
+      <h1 id="pickTitle">Choose coins</h1>
+      <span class="end tag" id="scope"></span>
+    </div>
+    <p>All selected coins will be spent. Any change returns to <b id="changeTo"></b>.</p>
+    <div class="row">
+      <input
+        id="search"
+        type="search"
+        class="wide"
+        placeholder="Search label, address, amount or outpoint"
+        aria-label="Search coins"
+        oninput="window.list()"
+      /><label><input type="checkbox" id="group" onchange="window.list()" /> Group by address</label
+      ><label><input type="checkbox" id="hide" checked onchange="window.list()" /> Hide unavailable</label>
+    </div>
+    <div class="table">
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Label / Address</th>
+            <th>Compartment</th>
+            <th class="num">Conf.</th>
+            <th class="num">
+              <button
+                class="link"
+                onclick="
+                  sortDir = -sortDir;
+                  list();
+                "
+                id="sort"
+              >
+                BTC ↓
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="row">
+      <button onclick="mark(visible, true)">Select visible</button
+      ><button onclick="mark([...draft], false)">Clear selection</button
+      ><label class="end"
+        ><input type="checkbox" id="all" onchange="window.list()" /> Show other compartments</label
+      >
+    </div>
+    <div id="estimate" aria-live="polite"></div>
+    <div id="mix" class="warn" hidden>
+      <b>Spending across compartments</b>
+      <div id="parts"></div>
+      Combining these coins may permanently link their histories on-chain. <span id="return"></span>
+      <div class="row">
+        <label><input type="checkbox" id="allow" onchange="gate()" /> Allow mixing for this transaction</label
+        ><input id="word" size="9" placeholder="Type MIX" aria-label="Type MIX" oninput="gate()" />
+      </div>
+    </div>
+    <div class="row actions">
+      <button class="link" onclick="apply(null)">Use automatic selection</button
+      ><button class="end" onclick="$('picker').close()">Cancel</button
+      ><button class="primary" id="use" onclick="apply([...draft])"></button>
+    </div>
+  </dialog>
+  <dialog id="review" aria-labelledby="reviewTitle"></dialog>
+  <dialog id="qr">
+    <h2>Demo address</h2>
+    <img id="large" alt="Enlarged QR for the fictional address" />
+    <div class="mono break" id="address"></div>
+    <p>Scans as demo text only.</p>
+    <button onclick="$('qr').close()">Close</button>
+  </dialog>
+  <dialog id="finish">
+    <h2>Continue on Gallium Signer</h2>
+    <p>In Gallium, review the payment on the Signer, then scan its animated QR with Foundation Passport.</p>
+    <div class="card">End of demo. No transaction was created or sent.</div>
+    <div class="row actions">
+      <button onclick="$('finish').close()">Back to review</button
+      ><button
+        class="primary end"
+        onclick="
+          $('finish').close();
+          $('review').close();
+        "
+      >
+        Done
+      </button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      fmt = (n) => (n / 1e8).toFixed(8),
+      sat = (n) => n.toLocaleString("en-US") + " sat",
+      sum = (a) => a.reduce((s, x) => s + x.value, 0),
+      count = (n) => n + " coin" + (n === 1 ? "" : "s");
+    const wallet = [
+      ["Salary · March", "salary", 27925970, 1452],
+      ["Salary · April", "salary", 18500000, 832],
+      ["Exchange withdrawal", "exchange", 25000000, 590],
+      ["Change", "change-04", 5418206, 314],
+      ["Gift", "gift", 1250000, 121],
+      ["Savings", "reserve", 20000000, 68],
+      ["Refund", "refund", 1765466, 22],
+      ["Long-term savings", "cold", 4000000, 457, "Frozen"],
+      ["Incoming payment", "pending", 5600000, 0, "Awaiting confirmation"],
+      ["Invoice 21", "client", 18000000, 107],
+      ["Invoice 22", "client", 6500000, 83],
+      ["Conference refund", "travel", 1250000, 42],
+    ].map(([name, addr, value, conf, reason], id) => ({
+      id,
+      name,
+      addr: "demo:" + addr,
+      value,
+      conf,
+      reason,
+      comp: id < 9 ? "Default" : "Business",
+      op: "tx" + (401 + id) + ":" + (id % 2),
+    }));
+    const own = "demo:my-wallet",
+      other = "demo:coffee",
+      eligible = () => wallet.filter((c) => c.comp === source && !c.reason),
+      byId = (ids) => [...ids].map((i) => wallet[i]);
+    let source = "Default",
+      manual = null,
+      batch = false,
+      preset = 1,
+      draft,
+      visible,
+      sortDir = 1,
+      expanded = false;
+    function example(self) {
+      batch = false;
+      $("to").value = self ? own : other;
+      $("amt").value = "0.1";
+      $("max").checked = false;
+      refresh();
+    }
+    function clearPayment() {
+      manual = null;
+      batch = false;
+      for (let id of ["to", "amt", "memo", "many"]) $(id).value = "";
+      $("max").checked = false;
+      refresh();
+    }
+    function toggleBatch() {
+      if (!batch)
+        $("many").value =
+          ($("to").value || own) +
+          ", " +
+          ($("max").checked ? "!" : $("amt").value || "0.1") +
+          "\n" +
+          other +
+          ", 0.01";
+      batch = !batch;
+      refresh();
+    }
+    function switchComp() {
+      let next = $("comp").value;
+      if (
+        manual &&
+        !confirm(
+          `Switch to ${next} and clear your selection of ${count(manual.length)}? Your payment and fee settings will be kept.`,
+        )
+      ) {
+        $("comp").value = source;
+        return;
+      }
+      source = next;
+      manual = null;
+      refresh();
+    }
+    function recipients() {
+      let rows = batch
+        ? $("many")
+            .value.split("\n")
+            .filter((s) => s.trim())
+            .map((s) => s.split(","))
+        : [[$("to").value, $("max").checked ? "!" : $("amt").value]];
+      return rows.map(([a, v = "", ...extra]) => {
+        a = a.trim();
+        v = v.trim();
+        return {
+          addr: a,
+          self: a === own || wallet.some((c) => c.addr === a),
+          max: v === "!",
+          value:
+            v === "!"
+              ? 0
+              : /^\d{0,8}(\.\d{1,8})?$/.test(v) && !extra.length
+                ? Math.round(Number(v) * 1e8)
+                : NaN,
+        };
+      });
+    }
+    // Small, deterministic P2WPKH illustration. Never creates transaction data.
+    function estimate(ids, rate = +$("rate").value) {
+      let out = recipients(),
+        max = out.find((r) => r.max),
+        fixed = sum(out),
+        pool = ids === null ? eligible().sort((a, b) => b.value - a.value) : byId(ids),
+        inputs = [];
+      if (
+        !out.length ||
+        out.some((r) => !/^demo:[a-z0-9-]{1,26}$/.test(r.addr) || (!r.max && !(r.value >= 294))) ||
+        out.filter((r) => r.max).length > 1
+      )
+        return {
+          error:
+            "Use demo:name and at least 294 sat per payment. Only one recipient can receive the remainder.",
+        };
+      if (!(rate >= 1 && rate <= 300)) return { error: "Choose a fee rate from 1 to 300 sat/vB." };
+      let change = [],
+        fee = 0,
+        vb = 0,
+        remaining = 0,
+        requested = +$("split").value;
+      for (let c of pool) {
+        inputs.push(c);
+        let k = max ? 0 : requested;
+        for (;;) {
+          vb = 10.5 + 68 * inputs.length + 31 * (out.length + k);
+          fee = Math.ceil(vb * rate);
+          remaining = sum(inputs) - fixed - fee;
+          if (!k || remaining >= k * 400) break;
+          k--;
+        }
+        if (remaining < 0) continue;
+        if (max) {
+          max.value = remaining;
+          continue;
+        }
+        if (!k) fee += remaining;
+        change = Array.from({ length: k }, (_, i) => ({
+          addr: "demo:change-" + (i + 1),
+          value: Math.floor(remaining / k),
+        }));
+        if (k) {
+          change[0].value += remaining - sum(change);
+          if (k > 1) {
+            let delta = Math.floor(change[0].value * 0.22);
+            change[0].value -= delta;
+            change[k - 1].value += delta;
+          }
+        }
+        if (ids === null) break;
+      }
+      if (!inputs.length || remaining < 0 || (max && max.value < 294))
+        return {
+          error:
+            ids === null
+              ? "This compartment cannot cover the amount and fee."
+              : "Select more coins or reduce the payment. The selection cannot cover the amount and fee.",
+        };
+      return {
+        inputs,
+        out,
+        change,
+        fee,
+        vb: Math.ceil(vb),
+        max,
+        external: sum(out.filter((r) => !r.self)),
+        self: sum(out.filter((r) => r.self)),
+      };
+    }
+    const line = (a, b) => `<div class="line"><span>${a}</span><b>${b}</b></div>`,
+      dot = (c) => `<span class="dot ${c}"></span>${c}`;
+    function totals(t) {
+      return (
+        (t.self ? line("To yourself", fmt(t.self) + " BTC") : "") +
+        (t.external ? line("To others", fmt(t.external) + " BTC") : "") +
+        line("Network fee", sat(t.fee)) +
+        line("Change to " + source, fmt(sum(t.change)) + " BTC") +
+        `<hr><div class="eyebrow">Wallet balance decreases by</div><div class="big">${t.external ? fmt(t.external + t.fee) + " BTC" : sat(t.fee)}</div>`
+      );
+    }
+    function refresh() {
+      let t = estimate(manual),
+        coins = manual ? byId(manual) : t.inputs || [];
+      $("to").hidden = $("single").hidden = batch;
+      $("many").hidden = !batch;
+      $("mode").textContent = batch ? "Single recipient" : "Pay multiple…";
+      $("amt").disabled = $("max").checked;
+      $("check").textContent = batch
+        ? "One demo:address, BTC amount per line. Use ! for the remainder."
+        : $("to").value === own
+          ? "✓ Your own address · Default"
+          : "Try demo:coffee or demo:my-wallet";
+      $("check").className = $("to").value === own && !batch ? "good" : "";
+      $("available").textContent = fmt(sum(eligible())) + " BTC available in " + source;
+      $("choice").innerHTML =
+        `<div class="row"><b>${manual ? count(coins.length) + " selected" : "Automatic"}</b><button class="end" onclick="pick()">${manual ? "Edit" : "Choose"} coins…</button></div><small>${manual ? fmt(sum(coins)) + " BTC · All selected coins will be used." : `Gallium selects coins from ${source} only.`}</small>` +
+        (manual ? `<button class="link" onclick="apply(null)">Use automatic selection</button>` : "");
+      $("mixStatus").innerHTML =
+        manual && coins.some((c) => c.comp !== source)
+          ? `<div class="warn">Cross-compartment spending approved · Change to ${source}</div>`
+          : "";
+      $("adv").textContent =
+        ($("rbf").checked ? "Replaceable" : "RBF off") +
+        " · " +
+        $("split").value +
+        " change output" +
+        ($("split").value === "1" ? "" : "s");
+      $("rates").innerHTML = ["Slow", "Normal", "Fast", "Custom"]
+        .map((name, i) => {
+          let r = [2, 5, 11][i];
+          return `<button class="${preset === i ? "active" : ""}" aria-pressed="${preset === i}" onclick="preset=${i};if(preset<3)$('rate').value=${r || 0};refresh()">${name}<small>${r ? r + " sat/vB" : "Set rate"}</small></button>`;
+        })
+        .join("");
+      $("custom").hidden = preset !== 3;
+      let show = expanded || coins.length <= 3;
+      $("preview").innerHTML =
+        `<div class="row"><h2>Payment preview</h2><span class="tag end" style="align-self:start">Estimate</span></div>` +
+        (t.error
+          ? `<div class="error">${t.error}</div>`
+          : totals(t) +
+            `<small>${t.vb} vB · ${t.max ? "Max · " + fmt(t.max.value) + " BTC after fee" : t.change.length + " change outputs"}</small>`) +
+        `<hr><div class="row"><h3>${manual ? "Selected" : "Proposed"} inputs</h3><button class="link end" onclick="pick()">Edit selection…</button></div>` +
+        coins
+          .slice(0, show ? coins.length : 3)
+          .map(
+            (c) =>
+              `<div class="item"><div class="row"><b>${c.name}</b><span class="end mono">${fmt(c.value)}</span></div><small>${dot(c.comp)} · ${c.op}</small></div>`,
+          )
+          .join("") +
+        (coins.length > 3
+          ? `<button class="link" onclick="expanded=!expanded;refresh()">${show ? "Show fewer" : "Show all " + count(coins.length)}</button>`
+          : "") +
+        `<small>${manual ? "Only selected coins can fund this payment." : "Confirmed first, then largest first."}</small><button class="full primary actions" ${t.error ? "disabled" : ""} onclick="review()">Review transaction…</button>`;
+    }
+    $("form").addEventListener("input", (e) => {
+      if (e.target.id !== "comp") refresh();
+    });
+    function pick() {
+      draft = new Set(manual ?? estimate(null).inputs?.map((c) => c.id) ?? []);
+      $("all").checked = byId(draft).some((c) => c.comp !== source);
+      $("search").value = $("word").value = "";
+      $("allow").checked = false;
+      $("changeTo").textContent = source;
+      list();
+      $("picker").showModal();
+    }
+    function mark(ids, on) {
+      let focus = document.activeElement.getAttribute("aria-label");
+      for (let id of ids) on ? draft.add(id) : draft.delete(id);
+      $("word").value = "";
+      $("allow").checked = false;
+      list();
+      if (focus)
+        $("rows")
+          .querySelector(`[aria-label="${CSS.escape(focus)}"]`)
+          ?.focus({ preventScroll: true });
+    }
+    function list() {
+      let query = $("search").value.toLowerCase(),
+        group = $("group").checked,
+        shown = wallet
+          .filter(
+            (c) =>
+              ($("all").checked || c.comp === source) &&
+              (!$("hide").checked || !c.reason) &&
+              [c.name, c.addr, c.op, fmt(c.value)].join(" ").toLowerCase().includes(query),
+          )
+          .sort((a, b) => sortDir * (b.value - a.value));
+      visible = shown.filter((c) => !c.reason).map((c) => c.id);
+      $("scope").textContent = $("all").checked ? "All compartments" : source;
+      $("sort").textContent = sortDir === 1 ? "BTC ↓" : "BTC ↑";
+      function box(ids, name) {
+        return `<input type="checkbox" aria-label="${name}" ${!ids.length ? "disabled" : ids.every((i) => draft.has(i)) ? "checked" : ids.some((i) => draft.has(i)) ? "data-partial" : ""} onchange="mark([${ids}],this.checked)">`;
+      }
+      let rows = "";
+      for (let addr of new Set(shown.map((c) => c.addr))) {
+        let a = shown.filter((c) => c.addr === addr),
+          ok = a.filter((c) => !c.reason);
+        if (group)
+          rows += `<tr><td>${box(
+            ok.map((c) => c.id),
+            addr,
+          )}</td><td colspan="3"><b>${addr}</b> · ${count(ok.length)} available</td><td class="mono num">${fmt(sum(ok))}</td></tr>`;
+        for (let c of a)
+          rows += `<tr data-id="${c.id}"><td>${box(c.reason ? [] : [c.id], c.name)}</td><td>${group ? "↳ " : ""}${c.name}<small>${group ? "" : c.addr + " · "}${c.op}${c.reason ? " · " + c.reason : ""}</small></td><td>${dot(c.comp)}</td><td class="num">${c.conf}</td><td class="mono num">${fmt(c.value)}</td></tr>`;
+      }
+      $("rows").innerHTML =
+        rows ||
+        '<tr><td colspan="5">No matching coins. Try another search or show unavailable coins.</td></tr>';
+      document.querySelectorAll("[data-partial]").forEach((el) => (el.indeterminate = true));
+      if (!group) for (let c of shown) $("rows").append($("rows").querySelector(`[data-id="${c.id}"]`));
+      let t = estimate([...draft]),
+        coins = byId(draft),
+        hidden = coins.filter((c) => !visible.includes(c.id)).length;
+      $("estimate").innerHTML =
+        `<div class="stats card"><div>${count(draft.size)} selected ${hidden ? "· " + hidden + " hidden" : ""}<b>${fmt(sum(coins))} BTC</b></div>${t.error ? "" : `<div>Estimated fee<b>${sat(t.fee)}</b></div><div>Estimated change<b>${fmt(sum(t.change))} BTC</b></div>`}</div>` +
+        (t.error
+          ? ""
+          : `<small>Payment: ${fmt(sum(t.out))} BTC${t.max ? " · Remainder after fee: " + fmt(t.max.value) + " BTC" : ""}</small>`) +
+        (draft.size && t.error ? `<div class="warn">${t.error}</div>` : "");
+      $("mix").hidden = !coins.some((c) => c.comp !== source);
+      $("parts").innerHTML = ["Default", "Business"]
+        .map((k) => line(dot(k), fmt(sum(coins.filter((c) => c.comp === k))) + " BTC"))
+        .join("");
+      $("return").textContent = "Change returns to " + source + ".";
+      gate();
+    }
+    function gate() {
+      $("use").textContent = "Use " + count(draft.size);
+      $("use").disabled =
+        !draft.size ||
+        (!$("mix").hidden && (!$("allow").checked || $("word").value !== "MIX")) ||
+        ($("review").open && !!estimate([...draft]).error);
+    }
+    function apply(ids) {
+      manual = ids;
+      $("picker").close();
+      refresh();
+      if ($("review").open) {
+        if (estimate(ids).error) $("review").close();
+        else review();
+      }
+    }
+    // Static, locally generated QR assets encode only the fictional demo strings.
+    const codes = {
+      "demo:my-wallet":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRCAByuRhCY0yR9KqsXnEXp/WLqnr5WbFWwPY+j1LtUU20a0uh9oXumKpzdffVL7FnoBHpvfnN2dIAQg3ZWaoOPHoERkxKdg4RFgxyQFYlbkI0bk22IdJZhlQ6eQgGvX50Qr1einHEIu6uXG7mop46nvnOEqbZkqLKzwmsavca3z47El6DNzALJercR0LCpksOw3N6AxO/Psc+o2MDqvOu/2dKW0uAh/t3sx9jl3Nic9/z1U4e+OyZSAobxi5hALpicOAcGC/BwYhTmT1T5/DRP8XD3a0lTFeOI7sJH1cENFhRZQnC8VZV1AktZctNdF8J3PhPprFbmrUqdJnrXZCc/4sutKGqpJBeoJk2rRetaRRtU2ticNgSnJIr0LV1XFr12azOmgNGXAsU6okxz2N2ZDr2LdOWX4NGjddGBNL3dqFW44SGBR99QJGZXheicIU0frFuDeF4kVUr9FdMXlnTct/WWSeORTyYa+PFyukvPnfZb6nvd0NRJrGZ8Gvy7ItFbit7s4zZhveHaw25pwMAYaG/fq2S8Cr5aY9mxzrnrTNYUIvXRbEz+KcRf+Ouv2vYuU1wgdHMxI8cfEKyctef3689OVFi781D9R0V/vsqfPsZr2fRGvhNKBwVgWIV2kwNVfXctXBlx+DRGHXWIHMpbfRfw9Np6BRsVVI4YEhWvNhghKe16BzxtnmIVkviAXhUbzAAKN/KAp4nGeO8Xdjgu5NiJqNyI1onWq4BXlhjyTmQ2COYD3X5IlDdqdiivJZmJiRoFnZXolLdigkYTtiGKGGPEo2ZoZqDvmggWalWeaaLIZ5Anl9LYgjjfPFqaKMdKpgJ2l4mvjinndGmWehCPKJH2Jk+rMoY2s6KueTSM2Z5JReajcXmY3O+GhVoo5Kaqmmnopqqqquymqrrr4Ka6yyzkprrbbeiusNBQAAOw==",
+      "demo:coffee":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRCCXRiXzuSRBp80DNWm9UqXaqbM7/IKjo/FT3EWbi9zwhZ29MuAWeshOsacX+Enf8xehpzVHhBHIgfgwKMdn+PYowsgkpnZUGQdgWWWgqDFJ1hkZ4JWJKXpmWjZaiqqZGUrKOpvq2vbqGguKZauayyvrJklL6ZvgeUysOwqye2l8KqgMjHw4/dyrUG3cGox7d83pXSgsXd69XRc+uYm+TnzbDg9LyA0V3fx+rl+c7b1cLt++WuPoNfLnLuCHdMkUfmLmByIgiea+JaIIgWEejP+LOKpzWDEeJJDWSHY0+XANtoII+e0ZplIcO3sxNUasOa/lQJwWF/LcGc2ZyiCOVhIVAuxoi1hKWTBt6k/ewYbfAgm1KcFqTXJVKV71mEFrTK74aPYDBxInWWhmn04EarDrT7HiUMz8tXNuT7x7S9z959IMV6xhcwLOO3cw2FsA6xY9u5EgY2pJH7uteFng2cxxCXebvJIzX8/3bggNSjnt4hmn2xouq6O1TpleV8uQzfKw3L6ES27mp9jo47UwfyMWPhosXdC0jztOjjI37A4Jd1/+PDw7UWR/G0ONqj239+/cDY+HWh4u3+ma1bKd/TV6+63vxaeGfELvdNzYTejer89faSqQ5lxGAurW2019GVjgScbhV5xvmzD4oGjU2UbVhA42ZuFFznV3IIXs5Qeca8g18JdTJcJXmQMprhDfblItGF6CKVl3n4bQ0WhDjKiFFuIOPpqI44k4DMnihxjCgKR0RP7IW4sXKqlehnFBGRyPhVEpY405Aiilh0U2F2WDs2Up0kdljollZ0sqKKGXQFbZ35RaEmflembNmGYFy125p5vyjcTTjGuM6F9igg5Vn12K7nhooyT+ZKhgkn6Haaaabsppp55+Cmqooo5KaqmmnopqqqquymqrpBYAADs=",
+      "demo:salary":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIBCGXzCKpCU1+olTis0pVYqPXbVPrZXYBGOfErEBX1GDyhf2AG+QROscet571af7a31YGmDfEgOdwmKHGdZC4ZOjHODfosQiF4CjVV9h42ckpYvn16YaomSAqRjqG6TkJ2vC4kCr7WhpCe0qXCgkrGZAo6OsKTFk8DNuKrGrLSlp7fKt8uxtJHPxmPdo8qy29+qxrfOcNnbk8PW0+vpF7lE5I7a0unjxVXv+9KY8e/g4eCt8/bqb6EYy2zl4ldgX5OUyorw5DRRN7OaQ3MJqwiP/kFEo0iDDfRmcWePkzAq9kxWxhIKbUeLIlx3YyRQKEaavmSpU6TR50V3NMz4s3gcoM0q0KUhVblqZo6vQEVKTVlhk15rNG1YcCUSYlamMrRq4ZX2JjirXrWLE3aUCzCLft17cnhU5ke9Ai3Zw7/5T9Gjfv3FNj7Xp8afYuscI79uIMuQ0y2ByOr2Z02ZhwUSyMBYfV/JNzXbkLPWY9Cjg138M0Tc+LuZj0Y8cdI55uGRiV2hF4Z+NWrdtq35HAt2bN3blEb+OvG+odztJ28+BePVN/zrq0dJDJz22vHqQ38s3ZKactvxy6DPHAE5fHwX5f7rN+h860DjS54aDx5ufxo7/RUBCkdxlouNiH3nlkLYgCgOR9592A6n10XyzT6ddehtoRh5+BiGnYgYOhufaXfP3x1tVxg723B4saWDYZdhVSIGJ9a1244owt6vhiijjuU+N4AQlXIJHgdffbkAveFhmSYZAkGZPMUAcjba0tOd0vTnoB5S/McQcbiTzaGGaMo3XYpGy13Qjmama6GV+IPrYp2YdwKggljYqJ6d6YgUQnIZ8PwlBjhMX9+NSEhpo4op/3IMgmeFYyqhyCWBZ55IkmWHqppB6C2IaAZea3Y1Smnopqqqquymqrrr4Ka6yyzkprrbbeimuuuu7KKwsFAAA7",
+      "demo:exchange":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRCABSiJjCY0yR9KqsXnEThXW7jbktWqL2mdYSjqjD8vyQh1NOy9k9txQx98D+Uof9DfRN7hHOIQR6JEYYfjV6GaxyCH58Gh3eOm4R0Gp0diWaYbJVVgaF0plCgWZsGipdwr7BagKKis6i3qbacu3+fGZpNv6u2vsG4ucq1grfPyqzFrFSjuq3Aud3Zw1XK2ZrG0dvtoNvH01PC69duw95hxdCb8OXtwRzN3+Np/OHi+CD50+UvmIifPXKUNAaLhcnWNozhonewGpCbI3CaM8if/9CibEJYejBIcHPWp08JHOyQYkvwn852clIjjYVNGj+dIbTpsdXe4Uee+nup5CQwp1efPdziC8zjE1UbPgUzDwek3V6fRpxaYmS75sqXRZUK8LecqC+IwfM7IPzV5zezNlpKxnq9KFGVemymR5gVqsW8/vhmn72Aoe+Daw2Ix8ia5sSRgxY3IEfT6m6OUvVa8N1cJEazBnKs6FKYdOulE0QLhcVX9mXVmuQtiJXQ9F6dmo5rKHQ4NGAZr34tK/TwRv2zusZuC0hU/sOnx1l7A0qWNOHlFM6+rbr0ffrB0wTutAZU+OXJu7eLBX1/tTXq69et+0p86HL1krnM6kVRz0Rf4VgDD8Z5hpzr1AoGWKkfedUUV1Bx2DA+pVWV9IpWbVaA2WZuFyEG7oCYWnOdYfS+9pOFOJUX2Hnm4fehhigebtpWCA2M0lo4gp1lhcjDzqSKOE8Y31442z5aiiZxnGllt2QqYlVWsQtIjiiySKtSR9UUpX5IXi8cfiiVw++dpSqU2IpJfpZXYmggJeGcaUQK7VpYVxtinEnHhhiJCSesppJIxaGuhnoBcZmh+TirE3ZpCHhlcbSBo+6J4aYLKQIIN3KgoikZSuaSlxf9L4aaaiItpeqqquymqrrr4Ka6yyzkprrbbeimuuuu7Ka6++/hpAAQA7",
+      "demo:change-04":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRCABjKJyCY2SotTkYdkkPqtc5qjb3RqzQzEYOj1TzdqF86qWftuWtwILL+e9dXrIXgHIpmcAKDhx6JEYsYhX6LcIEbkx6dBo9UgYUNnAiWG4tkfGt4lZqlklloYamkmqugfKKue6Spoq6gZpKouWK9LrePr6O9w7OFYMEsy7O3vrDE07bIt8XHxdG9usuRwtnE2N/c1NrEh+BKu9Ls6Oy+79DI6e7E4fHi/taz8d/t7+5140awPH9fOTj+AzhfrUGStX7QKzdAbNMUL4wZMuef8QlSHCeK7bR44U+VmUBLKDxjsCF3qUsDJQnH0A/c0Ulu+mTZeudKbk4LNkzYI9g9oK2rAiwzNBXgJsauKSSKhzpj6lWtViTBycJiJVMyqipZZf/zlM+MBr2TAbT1L6WXEt2LYousJlKXQeWxV2rY7yuvRuQL9O/9ILTBiY4Jh66z2cVhcMMof4nG59u/dxUpNh6a5guo3nUKtS3SrO3JhyytKRSW6+mPfwDMCF2+50DIM2vLQdiyZOofvq2NiuuS42Glrr8d9Al+uc7Hm4aZXOb0LHO/1yn99IryfoO904acHetddgPdKxeRroYfbG2h62evKYv561TPQ7fQ1y7+/n5hxdCf3hN55o/g1mH4HKGVhbSOEFeGCE6YklU4HZ7dcJhhSYF19n/Gk4oUSrOdcccyK6dlt5IApBlmrFNXhei0olJ6ENauUX3HqfyfifftzJ5tuD2+mTGm8/vhgkhf+AhxKSminZinA+XugkThnxKOVtKe6IYn4uEonjihncyCCASc7IF5bx5ejlCRyOeORrOn5oInYeZijanGOK2WGAlaVZ55R33vkncGshRpN3Ne5ZFqJWnmlnVt0lBxp2fTo4aZCVTnkpVp5+Cmqooo5Kaqmmnopqqqquymqrrr4Ka6yyzkprCAUAADs=",
+      "demo:gift":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRBSVRObQiYxKAaSpNXlYZpvbZ/cKroLH0PIXOp6K01azQfvmxtnqEbxyp8sDd0r/8yeRp0d1dhHYgQgxqOeGtwei+MBI5+gHCbh35RiFpvlZN1coQtlpKFoKOsrXdhqSesSJharqGesaqWoqaru6y+pFe8trpzsLvLqISSxsZJkZjPwrqYAI64wL7dvKHGFtPIy8th0qPvEdvZntcU3Zq94Nb04Kjh1PKFtOndFe+8WWT8ozdvXc/UsTcNqyRAuVRevlMNm5hhv2MUBnr4HFBf8bLXRMgHHfx4EMH0402SwihpEnCYUzeM9luFwyM8KcJ62mRII6/cUk13NnyaABE+oMwpEiUhYslxZD6bRF0x4h8SVNt7AfVA5VG10FerGgUn5Zj34lqVUo17I1w2KFmhaFS7c2EX6dutZrtWMA744d13fvS7uCMzK1WjhtV7Un5EE8WO5S5KcC/b4Nc4hbCceQgXIWpBnwscfNfkmubOJaxMWkcR6+LHJ059Z4K9Zbzbbu4K2Nb0+SnXL2us0+QRLOOdMVxnFoj3/GuZxyczKdo3cjmResZdTIDSvP7fSmeL5/d4y/TLu8jvPag19fyt4o+t5BPWteXNtjffv6cpvppk9UdeTBFRqAPb0zoFDPMZcZbMAZtxtm9PDmQFy/RbigbRRqJNaGClE3IWMVdihidwgmxxN/uql4Gl0wWPjTR9ZJRaJ8JU53o3QCzueeN+C9ACN0D2YoQ5CqbZcfcQ5G2NqJOQpR43codpckg6UVZ+OMTWrjJI5dnrWdlVRiKSV3OFYJ5pU8QqiilsKFuNKPPbq445OPbEhnYVvqWaeYLaZp4oVtqnennV6+yeGS3qV4IKLprflagHMielOkjU7aY6Ur7MdimGVGBWqooo5Kaqmmnopqqqquymqrrr4Ka6yyzkprrbbSUAAAOw==",
+      "demo:reserve":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRBSVRAjyCV2OotTkQWrANqrc5rTLZQ7FACe4Sjqjr95se6uOpt8Urf19H1+0IP4kX8am5zYY4Cdx2JFoVghI9rhH97H44CgYSIhpKInIqYhHBZnJqAn4JBpiajV6SYq6xiqievTqWdsY2vqFK6cbC8dbmvvbB9pLfGn5C7tZWBx86psQvWwMhfosfNysSabM7b0Kvqt9LR0efGuO7DFrpO4qzUyp4f5NP169jY9hb4294N6wfKmsUSOIT+A+Wxv4BWSo4KDDiBAzTJxWEV25fv8ZIzn70zHTtzohK1wE6EBiSZSf4qhMJ8/lwWwyFW5MVvNju5zvYsIUyXMOz38+yw0NApIW0hgzl7Jo6lQF1B6Jhr7sSRGauGwMrIqb6k9ny244vWrsanDrJE9elQIVG5bsTq3b4BV19zRt3aLq8K6IW5WoPqzcTjbUuw7jT4Rf1UotObIS5IFC5QK72Uks2r2yJi+OlzlxZZKfJWt+yHnsVFLzELOsvNp0mLuCUzAjPXtwZBO3k+Zm7JZg3sVXcW8m/Hot8cans1oGu9Ij5sK1QStGfo5c3+qyjwduniNh7eJR2V3fXhqp+OXBDdtYP50877Z2zWt0b5E+3+zOY3fvNruffWVhNx+AgyX3FoEl4OdXgtC1F11oHNFlFGUDIpgfeMedNeCDhOFnnXEXdugYdemNdd94JcoHnGVckciegizuVhCFNn33oYoaHmajjjIyF1+EJiF2o4XO4RAXeqKh5uILSdKWGobDVQhhj8FteMOT5l2Fo3dCWtcaXEB2ySSI3cE4HYcJYtnfl2c6yN2aIx5ZppspCUmmhFAqyAGDbHkWZJQ8NnmnmDseiOZo0rEZQZFXKmcVS1zGaZt+W45JKQptpTmniZw+ZqBwnbJYXqmmnopqqqquymqrrr4Ka6yyzkprrbbeimuuuu6KQQEAOw==",
+      "demo:refund":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRBSVyOWhCY0CSNKqkTnEQrVWKbVr1XKTT3D1a46Ky2p2uomeXpwK89pCD+Upe/fZjdHnIRhBaAc4RxQXqLhwaEAIEbmR9wfZ6FCJGaDZdpk10rmFmLkpOnZ0p2fqRdpw6mrJuQkiCufKAPspt3u7u+hH9hsMWsdaPOuZzLuKLGtLG3s8OiwCnSqNbew87bsM3Cv8Tcysen2F+3GuO17d/v4cPdgtzm5Pr/1ei4/ufs8NkJo+dfz+MTOIqt/Aecj4FBSnymFDghMlrIOYzqK8Dv+TSgWUFXFCxwwjcz3MF1JjRY5vBCIk17IcxZgKX4ajKZMhzmnmTqaJs/Mgz2xBc/a4uDLIzIQllZL06bQEUqM8Rk5NyLTVNqqUNvZU5i2myaRdyfrTumyqt5QszcJDG7blWK4aDKGVWNNn07obQYqsp9frUkd3/+ZTK1jn3LWG834sbCIo1oxvV+5tS3Oyu69GL3OQTI4tO7ZA5YamPJoyuLR9MXrsnLjFucWxRddeMZswygd23bLIvfVyb7ophsfbvVm1buKMLIPRnGA43tVZD7teiH0udZiAkWMXftuGzcqOme8YDzz7D/T8SK8fevZxQBRF2y+Xvpx+faHeGSfx/99MUdANiFp4T9VH4E2wOedbWeZthVdcbvmHWXMPsmbdhNd9ZqB7wXVHHIUcNghhYxKGuKGD1fHH4njTnXAVUS42pp985UGXmkoXWrgiZzPqWGOLIPJ4H4ie0cjdfIkw6FKKfNmYYyGtgeXkgUJmuGOBVHo34pU3IllifFk+6WWU2uVH1G9QKRdmdPCpZ82aAJ7ZppmhdKgli5x5KBWeALKnpBB+fvfmj8UNip+Ye76wn55JKpQgnFaCJqZfCtIZIKXkWYrhgmNKiaCMkHWKaVSmnopqqqquymqrrr4Ka6yyzkprrbbeimuuuu7KKw8FAAA7",
+      "demo:client":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRBQZSICyCY2SotTkYbloPqtc56jb3XoV2iu4Oj1TxUyrQb3+EjHY99x8bA/pd1G98hfolvBHUfhxKCG4h2ekNwbYF5IYsQhZRiZpqIkoidYIgUnoGWfH6EcqBfogytYoSslhCcuZmZeVCuWKehrwaQr5SDk7GLtBfAsshnyZS9sLwmy57JxLnexb2yFt/Vrdyw2uLfvtuArMvJutqiwnzr4efB7/eG3eztsMP9xtq687L1q5abjeycMX79nBbQP7jTJYzxs2YxooNuAXJuAEi/98oG3UdkbdJo8eOBZcGFKjonHHWDrAyEXkR5IM4ShUF05NGpvFHOZMmY8nQYQ/wewUOpTePKTYgCg0GSTDU5dRW04cVHVSz6Y/0km8d3ErynJH7dmzePOkWXf/coYSGxEd1Y5tG9JcixAn1k4ZifoUC1Rp0FKCC3uV27ewwMRJDyc0qrJmzKV/r8KRWXKvP5h64Qmbe6HVSc6UPY8GbUH0ZpCVAb7ULBkt7MaEP989ofqx5YW2/9HI/UsxK7gzgBOGqtt38dnHUSfHXII04roQS4+9nS/u86+dlftjIX379O7QkZOj6TitX/TOcYRXLzxrXuu0sQd5T3y+/PiG8/P7P8qUdw+BdVZ7fAUoIF4D5oYCgg4pWKB9ADJVHnOmqWCedSNdpxNbdEGnXYSuaSWhWpGF+FVwi/E2XHUrsXeZhyk+OBOLq5WYmUHwbbhhhhXZlWCNPRr4o47+8Vijj1IB2R2Dkako43T1jYiilERGYuRuIr4FI5VRJjelk/qBeSWSVroo3oAV4kgidWA5Rp6JQjBJH2togogbnesRqKGcLSgp225wnmiVjWHZN1WWHJYVGlWJulmlZB+2+CZgdhpKV4BNXtobeA4KaFyXSmZKYZ1ddrrCp6BayOGo+70Ka6yyzkprrbbeimuuuu7Ka6++/gpssMIOSyyxBQAAOw==",
+      "demo:travel":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIRCCXRiXzuSRBp80DNWm9UqXaqbM7/IKjo/FT3EWbi9zwhZ0dizFwUb1yX8/fxDaA3hcHtmdxB2I4kWdGiBdo5xjgJQih6GZQycR4CCl5CcmAydgZ+fmBSeZp2RA6KYhKqrqpOoqowJr654qF66d2JMoZPCuc2fo4fGYMm8urfLq73Kv760wMjFzcfMy8/HobXY3tXerxTK29Cn2dDb7tW4UOqh7OXtthDt+efp6A/y3LjRa5fvPQCYxlaiClgfg0JVK4wd5ChAahSXxwUUPGff/c1v17SPEeRAf2GiqjsBHQGn7f/C0qs5KlNXoxQ3Koma8lMZx+eNLzWDPItC1CS+gp2lML0qRXkJrE9UqezJBPQ1QdJTUnw50jM1yFMlErVa42I5INCBajxa3iuqpEyy+ry7FNTyZsWxbq2ZJK7ZY7G3Zux6Hj8noFrHYqu3eFB//F61hfY8Zdo96Fmw8oNsqGLT/GzBey5swLPIsUXRpxxWQkC54mujqy6bAOtx3ELNdt6s0n0vzcTVrCR9tpY+c2nLV2Cp/C+7ZGDjMmSuccYTCP4Pt5ZBTXAxevvjQeze8pf4QGTV63j/OcxW4vyp7wWuifrws+KgTnTL3635vt6M8bf/pZB+Bo3a1Qni376bNOewk2Qh9BATL4m4CzmRVhg35JtpdrN6knIW4b6lSXO/JNmNyIqi3XIYrAKVcVdy2KqB2MK8oI2XAh2oiaCoJpKF6NJ/r3WntAUiikhSC+ZWSFSIKnZIZ85LigjilGSeSHVE5o2oVBsrgljd2wFdyOL/w4Hl1lKocjeoq9cxyRDwLEZGLuxbihllm+aOdXceWJ4Z4KdjbfnWRKU0hlheL5pZ72zdilh9ENmCZsIc4Z6KNhRvrnfwVWitVQ4Y1Kaqmmnopqqqquymqrrr4Ka6yyzkprrbbeimuuGBQAADs=",
+      "demo:change-1":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIhCCNiKXzCSBBp8zHtEnNSrNUJRTL/Y7CV6vYQD6Hihj2wq2AB+QU+scuwc+JDLneO7QVeKFXyHfwZzYokuhguJjgd2jRmCH5BBb1Nrl3lJm59DnGWYbGKWrqiUiqVtnGirkKidpZlap5GyqLuwbrREurewuatCvIW1rbVzxsvCusPAqZ/Ggb3ZzLfN073Xr67BvsPXvnC119iWyu7Uq4ropdkU4Mvw2Sfv6dFw5e3075ztq/SPyy+dPXAR87hIDUdYsV7x5DRQ7JAJswsM5ER/8BqW1skBHjx2UPLToDSM5DyHhpSr5KmbBlPpcna8lcGeHmQposdVqT6LPgNoU6jwUVx9OmzyCbtDBNEeYpVC5SUUR9Wo1eRY1JaWTtt1Vk1xlfDYbdN1ZGWaVpQQr1uvOnu6TQtBoNyGEeWJJyVcbFibQiupFzBWp7eZYtL7vS+hIsWnOmYZh5Dze9GZhoYqCOtV7teTD04nL1+MrMjLcmZ8l6QY82i5ryBo+iA5sWWpf0r72R3/J2DZgia9y+YfcurZux2WQXUXaenXq5mubyLPstqZm56sLBOWLvOH278+4tcktH7lqqecXrWwdpT/UydR7wncYpHjOo7Puih+/lz68fV5PtZpwJ+hFWIHvRlXDgf8op+J2D0EnI32YTvlYego9ZqAF5lVG44XyFwQWibcmRBV5b7nl4Qnb4raghDC6qSFyJL8zI4VD44YBjbBji+Bk3gsX1oI+nNeZZjY4BGR8jKSZW35CQORnhgHzdVuVanCVJI0z+LRmjWFJaKd9lPZZJ5ZjuUfellic619CVx2FoVZgRoRninDLaaQ+eJt6pAk6VrLXmCg2OKSegbtk43lK/5aloogw2WKSeYtZ5YKXpXVpVp55+Cmqooo5Kaqmmnopqqqquymqrrr4Ka6yyzrpCAQA7",
+      "demo:change-2":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIZCCXAATzySRBp0Yldei8UqXaqfWa7T654uiiGy4nR0VMe/JWxCtzUB1OpNwN+0if8/cQKJd3VmgxmJH41YSHZfiIeBgy53WweDmZlra0yTZpyacpOCoaGRCKWtpRCeUp0dc6lnlqB+pK2wi7Kmtmqkt5O/vLmNjbmUsGnBq75nDsrFr7AX30moD8LOwrDWx7yswbzcgZjSkJjksM6Z3s/pvdrVxu/Y4tnp7PfU63Hd88bZ3Abv9WAfJnDl+7gdWq2Pu20A9Cfb3cGNzA71rBev8D9VzUkNHeRocdHUU8GFAixYnLPjYIuUtNQn0aZY6jZpOjPJEsZSrLSZPnypw/gdYMCs9oEEJglqZA4xQF1KgmpgYB2FJnqqMnX2Cll5UbVxxfczUsW1IGWoI9FV4jezPty5lhscLsp/MtKa0si7lESfJeSr9I2aaMV/TwX7PbwBLu6mFtRaF1+z78pLjwZIZ0N5eQ3JiyY8aF57EbK5p05dIrjGnh6hlxa5dWG8JeLMJ1U858h0L+TPs15dhxWQlPulvwbwiyIx83vOU0xuKAw5UhNz0vzuQ+pYOkvoN4ctRLxUdnGjaq+a2py4dGLrZ9MKBuVYO1fYI+6N77wDvg1x8RfvAJCByA2MF3n2VV4aacXt8NNhuE2rD24HL5MUiecRI+haF8gNFw1nvKjQREiBRC5xkPJqbHDok/rOggiiKq2JZmwfnWXW41sijXbURhtlpgKXon43VAJmjjhitaBRGSPOIlpDoNHqnakDFFOcyUOuI4o0kwEtlklV1e+SV6pqETYHHmwXCXXfXxZuGWcWo54ps79XjhhgfWmdmTd1WnFIJE8vOnl4FCtyehHaJJ32hmXjbhnBYZaN+gDBZKVaaabsppp55+Cmqooo5Kaqmmnopqqqquymqrrr5qQQEAOw==",
+      "demo:change-3":
+        "data:image/gif;base64,R0lGODdhdAB0AIAAAAAAAP///ywAAAAAdAB0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g90AYbEovGIpCABiKXzyRxBp0Zl8kDNRkVaqvXY7EJJ4vFkGS6jpURMEfS+xLlted0zr+Thd32fs3f29xEoUZhxCJG4kTeVtpXQeGUg+fRI1ueINUiZORlQ6XTJNvS41lm6EBpq+rmoserKCeoJtpmKKnoLyYdLa7n7xRu8e/o7jFermyvMEGvLTAqpGW04+1xFTOdLfdysqmz8ihgu6zuqwFpsjtyBrZ5+rdwK7S1Nn10dKc9dXj/uxl8+e/HOaSN4TNwsQAsfvDOj79u2dooEdgMIzmAyjf8RHgKLKIgjQ5EOLUJEKDGEmmUI4SVc2RAWzH/zDs6s1+tmv53TTJbBpJMnupZBSfroEmQF0qQpljI94TTIIWxDp9a0YZWny6w9jbbgiq8qv64UX4BdJ/SgWK8sxhlLSTXjwJwVcYYkG1YuRgtuP8EV6MwvoZgv2cpdOxdt2Y2L99nVFzeXS6CN8xbEq9gyynt3z0JmN5mztcdEtQJWC/Vk4J+ZbQo20W21GM2Rm6rWq4X2aRWxcWfRbdqwzI+FWYbm+1rlyajH/ZDOqfC3a+EN3kqL7mV65ZLPd1zMfRj10eXgLw8F8l26efE90mdfD5KxTtnAjSeHfpN+a8mgCY/iDKoff8ENZN1E84UnIFnY7UUOdYgV2JF/qTmoHYR1bQebhPAVx+B5ZmnomIL3cYdhCR5htmFzOJzo4WdpjTdgc1uBCAOL7M1IoRA+ocjhVT2yNhE+ONoXoxqUCemje0gCqVyRL/7IY1E5Rugkj8LYuCFdiqlIIpYhHrmlj1fuGGCTItI05YLJdXhXQF55VlqJWiL35liI1Ugjey3GuScKbMb3JYJ8fljUndqlRNmBLkYJ4p/OAXhopKPJaUehkg466VOabsppp55+Cmqooo5Kaqmmnopqqqquymqrrr4K61MFAAA7",
+    };
+    function node(c, title, cls = "") {
+      return `<div class="item node ${cls}">${codes[c.addr] ? `<button aria-label="Enlarge QR for ${c.addr}" onclick="zoom('${c.addr}')"><img alt="" src="${codes[c.addr]}"></button>` : ""}<div><div class="row"><b>${title}</b><span class="mono end">${fmt(c.value)}</span></div><code>${c.addr}</code></div></div>`;
+    }
+    function zoom(addr) {
+      $("large").src = codes[addr];
+      $("address").textContent = addr;
+      $("qr").showModal();
+    }
+    function review() {
+      let t = estimate(manual);
+      if (t.error) return;
+      $("review").innerHTML =
+        `<div class="row"><h1 id="reviewTitle">Review ${t.external ? "payment" : "transfer to yourself"}</h1><span class="end tag">Foundation Passport</span></div><p>Check each amount and address. Click a QR code to enlarge it.</p><div class="stats card" style="margin-bottom:18px"><div>${t.self ? "To yourself" : "To recipients"}<b>${fmt(t.self || t.external)} BTC</b>${t.self && t.external ? `To others: ${fmt(t.external)} BTC` : ""}</div><div>Fee · ${t.vb} vB · ${$("rbf").checked ? "Replaceable" : "RBF off"}<b>${sat(t.fee)} · ${$("rate").value} sat/vB</b></div><div>Wallet balance decreases by<b>${t.external ? fmt(t.external + t.fee) + " BTC" : sat(t.fee)}</b></div></div><div class="row"><b>${count(t.inputs.length)} · ${manual ? "Manual" : "Automatic"}</b><button class="link" onclick="pick()">Edit selection…</button><span class="end sub">Change to ${source} · ${fmt(sum(t.change))} BTC</span></div>` +
+        (t.inputs.some((c) => c.comp !== source)
+          ? '<div class="warn">Cross-compartment spending · Check the source of each input.</div>'
+          : "") +
+        `<div class="flow" id="flow"><svg aria-hidden="true"></svg><div>${t.inputs.map((c) => node(c, c.name + " · " + c.comp)).join("")}</div><div>${t.out.map((c) => node(c, c.self ? "To yourself" : "Recipient", "recipient")).join("")}${t.change.map((c) => node(c, "Change · " + source)).join("")}<div class="item node fee"><div><b>Network fee</b><span style="float:right">${sat(t.fee)}</span></div></div></div></div><p class="break" id="label"></p><hr><div class="row"><span class="sub">Review on Gallium Signer, then scan with Passport.</span><button class="end" onclick="$('review').close()">Back</button><button class="primary" onclick="$('finish').showModal()">Continue to signer…</button></div>`;
+      $("label").textContent = $("memo").value ? "Local label: " + $("memo").value : "";
+      if (!$("review").open) $("review").showModal();
+      $("review").scrollTop = 0;
+      draw();
+    }
+    function draw() {
+      if (!$("review").open) return;
+      let f = $("flow"),
+        w = f.clientWidth,
+        h = f.clientHeight,
+        y = h / 2,
+        paths = "";
+      for (let [i, col] of [...f.querySelectorAll(":scope > div")].entries())
+        for (let n of col.children) {
+          let x = w * (i ? 0.59 : 0.41),
+            v = n.offsetTop + col.offsetTop + n.offsetHeight / 2;
+          paths += `<path d="M${x} ${v} C${w / 2} ${v} ${x} ${y} ${w / 2} ${y}" stroke="${n.classList.contains("fee") ? "#e6a465" : "#bdcde2"}" stroke-width="${n.classList.contains("fee") ? 3 : 10}" fill="none"/>`;
+        }
+      f.querySelector("svg").innerHTML = paths + `<circle cx="${w / 2}" cy="${y}" r="7" fill="#384f70"/>`;
+    }
+    window.addEventListener("resize", draw);
+    example(true);
+  </script>
+</html>

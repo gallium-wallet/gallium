@@ -554,6 +554,45 @@ fn unsure_payment_keeps_its_coins() {
         .expect("cancelled");
 }
 
+/// A confirmed payment of ours is reorganised out, and another spend of the
+/// same coin confirms: that one stands.
+#[test]
+fn reorganised_out_for_another() {
+    let (mut w, op, _) = funded();
+    let coins = || CoinChoice::Manual(vec![op]);
+    let ours = w.build(&pay(SOMEONE, Some(40_000), coins())).unwrap();
+    let theirs = w.build(&pay(SOMEONE, Some(30_000), coins())).unwrap();
+    let confirmed = TxStatus::Confirmed {
+        height: 8,
+        time: 80,
+    };
+    let tx = ours.psbt.unsigned_tx.clone();
+    let id = tx.compute_txid();
+    w.record_own(&tx, &ours.prevouts, 50);
+    w.apply(vec![ChainEvent::Status {
+        txid: id,
+        status: confirmed,
+    }]);
+    let other = theirs.psbt.unsigned_tx.clone();
+    let winner = other.compute_txid();
+    w.apply(vec![
+        ChainEvent::Tx {
+            tx: other,
+            parents: vec![],
+            status: confirmed,
+            seen: 80,
+        },
+        ChainEvent::Dropped { txid: id },
+    ]);
+    assert_eq!(w.tx(&id).unwrap().status, TxStatus::Mempool);
+    assert!(w.tx(&id).unwrap().conflicted && !w.tx(&winner).unwrap().conflicted);
+    let alerts: Vec<&str> = w.alerts().iter().map(|a| a.text.as_str()).collect();
+    assert!(
+        alerts.len() == 1 && alerts[0].contains("double-spent"),
+        "{alerts:?}"
+    );
+}
+
 /// Signed payments that never went out do not push the change further than
 /// a restored wallet looks.
 #[test]

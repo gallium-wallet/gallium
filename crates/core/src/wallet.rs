@@ -1446,9 +1446,13 @@ impl Wallet {
                 }
                 ChainEvent::Dropped { txid } => match self.txs.get_mut(&txid) {
                     Some(t) if t.ours => {
+                        // A confirmed one the server no longer lists was
+                        // reorganised out: it must not keep winning over
+                        // what spent its coins instead.
+                        t.status = TxStatus::Mempool;
                         // Gone because it lost a conflict: said by the
                         // conflict (an alert only if someone else won).
-                        if !t.server_dropped && t.status == TxStatus::Mempool && !t.conflicted {
+                        if !t.server_dropped && !t.conflicted {
                             t.server_dropped = true;
                             self.alert(
                                 format!(
@@ -1568,8 +1572,11 @@ impl Wallet {
         // Alerts older versions raised for our own replacements (or the
         // server's "left the mempool" that followed them) go away.
         self.alerts.retain(|a| {
-            !(a.txid.is_some_and(|t| replaced.contains_key(&t))
-                && (a.text.contains(" was replaced by ") || a.text.contains(" left the mempool")))
+            let ours = a.txid.is_some_and(|t| replaced.contains_key(&t));
+            // One that lost to someone else's is told as double-spent.
+            let lost = a.txid.is_some_and(|t| winners.contains_key(&t));
+            !(ours && a.text.contains(" was replaced by ")
+                || lost && a.text.contains(" left the mempool"))
         });
         let mut new_alerts = Vec::new();
         for (id, t) in self.txs.iter_mut() {

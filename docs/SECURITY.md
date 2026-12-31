@@ -48,6 +48,8 @@ None of them leaves Gallium below such a wallet:
 - **S29** lets a compromised app give a Coldcard wallet keys that are not
   the Coldcard's; a typical wallet, which reads the device itself, can do
   that with any hardware wallet.
+- **S30** weakens the signer's check that a Keycard is genuine, which a
+  wallet that does not check cards does not have at all.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -371,6 +373,31 @@ not a risk beyond that of a typical wallet.
   pages without comparing them with the device. A multisig gets a key the
   user does not hold; one such key alone cannot spend where two or more
   signatures are needed.
+
+### S30 — A Keycard of version 3 is not shown to be the card that takes the PIN (medium)
+
+- **In short**: Before asking for a Keycard's PIN, the signer checks that
+  the card is a genuine Keycard. On cards of version 3 that check is not
+  tied to the connection the PIN is then sent over. A counterfeit card, or
+  something hidden between the reader and the card, could pass the check by
+  asking a real Keycard to answer it, and then receive your PIN. It needs
+  that hardware at your reader. Version 4 cards are not affected.
+- **Source**: `crates/hw-keycard/src/card.rs` (`Card::genuine`,
+  `Card::open`, `Card::pin`, `Selected::parse`).
+- **Issue**: for applets 3.x the key of the secure channel is the one the
+  card gives in its answer to SELECT, which nothing signs. The genuineness
+  check is separate: IDENTIFY returns a certificate and a signature by the
+  certified key over the signer's random challenge alone, which does not
+  cover the channel key. Any genuine card can be asked to answer it. The
+  pairing password is the public standard one. On 4.x the certified key
+  signs the channel's keys, so the two are tied.
+- **Impact**: whoever can put a device between the reader and the card, or
+  a counterfeit in the card's place, learns the PIN, which then signs with
+  the real card if they have it. It can also answer with keys of its own,
+  so that a new wallet made from it pays the attacker; a Keycard has no
+  screen to compare addresses on. Signing for an existing wallet refuses a
+  card with another fingerprint. Read from the source and the applet's
+  protocol (`crates/hw-keycard/SOURCES.md`), not tried.
 
 ## Storage
 

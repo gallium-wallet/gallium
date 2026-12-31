@@ -47,6 +47,13 @@
 - **Reality**: the signer says it read the accounts from a Coldcard and then asks for each first address to be compared with the device. Only a user who does so sees that they differ. A file planted on a drive is taken the same way for a multisig key; there the signer says "from its file".
 - **Impact**: coins received by such a wallet belong to the attacker.
 
+### Threat 6 — A false Keycard or reader takes the PIN
+- **Underlying Issue**: `SECURITY.md` S30 (`crates/hw-keycard/src/card.rs`).
+- **Severity for Average User**: **Low**
+- **Scenario**: Someone who had access to the user's desk puts a counterfeit card in place of a version 3 Keycard, or hardware between the reader and the card.
+- **Reality**: the signer's genuineness check passes, as a real Keycard answers it elsewhere. The PIN typed on the signer goes to the attacker's device. It takes special hardware and physical access.
+- **Impact**: with the PIN and the card, the coins can be taken; a new wallet made from the counterfeit receives for the attacker.
+
 ---
 
 ## 2. Threat summary matrix
@@ -61,3 +68,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **Limits loosened in the signer's Settings** | `SECURITY.md` S20 | As for S19 | The policy no longer refuses a payment; the user's approval is still needed | **Low** |
 | **The signer's window worked by another program** | `SECURITY.md` S22 | Compromised app or malware under the user account, on Linux with X11 or on Windows | Password and seed words read, payments approved without the user | **High** |
 | **A Coldcard wallet with another's keys** | `SECURITY.md` S29 | Compromised app; for a multisig key also a file planted on a drive | Coins received go to the attacker, if the first addresses are not compared with the device | **Medium** |
+| **A false Keycard takes the PIN** | `SECURITY.md` S30 | Someone with physical access and special hardware, version 3 cards | PIN learnt; a new wallet may receive for the attacker | **Low** |

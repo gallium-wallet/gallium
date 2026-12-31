@@ -21,6 +21,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: A Keycard derives 10 steps, so the wizard does not take one for an imported key more than 8 deep. Keycard Shell, which signs with a Keycard put into it, is taken for any depth. What the Shell's firmware does with a deeper path has not been read or tried.
 - **Defensive Improvement**: Read the limit in the firmware, or try it on `make shell-sim`; if it is the card's, have `device_signs_below` know it.
 
+### C40 — A failed Coldcard file reread can leave the previous multisig key selected
+- **Source**: `crates/gui/src/app.rs` (`ms_dev_key`, `ms_from_card`, `ms_read_device`, `ms_refresh`, `ms_policy`, `wizard_finish`); `crates/gui/ui/wizards.slint` ("From its card", `ms-ready`).
+- **Found by**: Astra, checking C32 and C37 (2026-12-31).
+- **Finding**: Read a Coldcard key for a new multisig row, remove the card, then choose "From its card" again with no export available. The file search error replaces the status, but the old key stays in the row. Only a search that finds files reaches `ms_read_device`, which clears the key. With the other rows complete, Next stays enabled and the previous key goes into the descriptor sent to the signer.
+- **Defensive Improvement**: On a file search error, clear the previous key and use `MsRow::failed` as for a failed signer read. This preserves the optional check for an unread imported key. Test both a previously read row and an unread imported row.
+
 ## Process & Error Handling
 
 ### C6 — Worker results reach the current flow by kind, not by call

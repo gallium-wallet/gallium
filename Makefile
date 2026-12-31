@@ -64,6 +64,10 @@
 #   make fuzz [FUZZ=target] [FUZZ_SECONDS=60]
 #                         run one fuzz target (default: all) for FUZZ_SECONDS
 #                         each; crashes land in fuzz/artifacts/
+#   make review [BASE=<commit>] [REV=<commit>]
+#                         target/review/: what changed since BASE (default:
+#                         the last tag), which issues, which tests, and a
+#                         blank report on them (docs/reviews/README.md)
 #   make verify BUILD=<Gallium.app | Gallium-*.dmg | build folder> [AGAINST=…]
 #                         is it the same build as yours (default
 #                         dist/Gallium.app, or dist/<folder>)? Build the
@@ -111,7 +115,7 @@ SIGNER := $(APP)/Contents/Helpers/Gallium Signer.app/Contents/MacOS/gallium-sign
 
 .DEFAULT_GOAL := build
 .PHONY: build macos macos-wall macos-dmg version demo signer check linux linux-deb linux-rpm linux-snap linux-flatpak windows shots sim trezor-sim \
-        cktap-sim shell-sim keycard-sim coldcard-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums tag repro-check icons all shell
+        cktap-sim shell-sim keycard-sim coldcard-sim ledger-sim ledger-emulator ledger-emulator-stop fuzz site verify verify-release release-sums tag review repro-check icons all shell
 
 build: macos linux windows
 
@@ -207,6 +211,9 @@ release-sums:
 
 tag:
 	@sh $(B)/version.sh tag
+
+review:
+	@sh $(B)/review.sh "$(BASE)" "$(REV)"
 
 repro-check:
 	@sh $(B)/repro-check.sh $(REV)

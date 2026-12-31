@@ -103,6 +103,8 @@ Each runs in Docker with a fixed test seed; the drivers' answers are checked aga
 
 **Comparison while packing** (`packaging/build/test-known.sh`, run by `make check`): with made-up lists, `known.sh compare` passes when every file is as listed and prints a line for each; a changed file, one not in that part of the list, a missing one and a list for another commit stop it; `ANYWAY=1` goes on after a changed file and after a list for another commit; without a list, or without that part in it, it says so and goes on. `known.sh find`, which reads the list from the tag, is not tested, nor is the comparison of the Mac disk image or of the Windows folders.
 
+**Review packet** (`packaging/build/test-review.sh`, run by `make check`): in a small repository of its own, `review.sh` lists an issue removed, one changed, one added and one logged and removed since the tag, leaves an unchanged one out, names the changed source file and the Rust tests added, modified and removed, and refuses an unknown baseline.
+
 **Tagging a release** (`packaging/build/test-version.sh`, run by `make check`): in a small repository of its own, `version.sh tag` refuses while the website's items are not marked with the version, the README names another one, a list is missing or not committed, or something but `checksums/` changed after the build, and refuses to tag twice; otherwise the tag is on the commit with the lists, and `version.sh built` gives the commit before them. `version.sh set` changes the version and marks the website's items, without a commit; before a notarized disk image `version.sh clean` refuses uncommitted changes, and on a tagged version it changes nothing.
 
 ---

@@ -1402,6 +1402,16 @@ there, the build says that it is being prepared (a big download). In the
 container it raises the soft limit on open files to 65536, or to the hard
 limit if that is lower, as linking a program opens over a thousand files.
 
+**Review packet** (`make review [BASE=<commit>] [REV=<commit>]`,
+`packaging/build/review.sh`, on the host, git alone): for checking what
+changed since a baseline (default: the last tag) up to a commit (default:
+`HEAD`). `target/review/packet.md` has both hashes, the changed source files,
+the Rust tests added, modified and removed, the other test files changed,
+and the issues of `SECURITY.md`, `CODE.md` and `BITCOIN.md` removed, changed
+or added, with their text, also those logged and removed in between.
+`target/review/verify.md` is a blank report with one entry per such issue.
+Uncommitted changes are left out, and said to be.
+
 **Known checksums of a release** (`packaging/build/release-sums.sh`):
 `checksums/<version>-x86.sha256` and `checksums/<version>-arm.sha256`, one
 per kind of build machine, each with the manifests of all five builds

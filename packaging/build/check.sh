@@ -18,4 +18,4 @@ echo "== clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
 echo "== test";   cargo test --workspace --locked
                   # macOS's widgets are sized otherwise: the windows' tests with them too.
                   GALLIUM_STYLE=cupertino cargo test -p gallium-gui --locked
-echo "== build scripts"; sh packaging/build/test-known.sh; sh packaging/build/test-version.sh
+echo "== build scripts"; sh packaging/build/test-known.sh; sh packaging/build/test-version.sh; sh packaging/build/test-review.sh

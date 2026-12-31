@@ -176,11 +176,3 @@ Steps, each working by itself:
 On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
-
-## `make review` (agreed 2026-12-31)
-
-Astra's idea. A target that writes a packet for checking the fixes between a
-baseline and a commit: both hashes; the changed source files; the issues of
-`SECURITY.md`, `CODE.md` and `BITCOIN.md` removed or changed since the
-baseline; the tests added and modified; and a blank verification report with
-one entry per issue.

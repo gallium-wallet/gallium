@@ -8,6 +8,10 @@ written. `docs/audit/` holds the reviews from before these rules.
 To start an agent: "Read `docs/reviews/README.md`. You are `<name>`, the
 reviewer (or the checker) of `<commit range>`."
 
+`make review [BASE=<commit>]` writes `target/review/packet.md` (what changed,
+and which issues) and `verify.md` (a blank report). It is for checking fixes;
+it lists the known issues, so a first-round reviewer does not read it.
+
 ## Reviewer (finds)
 
 - Writes its own report and nothing else: no code, no other docs, no commits.
@@ -52,4 +56,5 @@ works are not facts until checked, either.
 Each fix comes with a test that failed before it, where one can be written.
 A fix to what the user sees is tested on what is shown, not only on the value
 behind it. Whoever fixes does not sign the fix off: another agent follows the
-finding's trigger against the fixed code, and says so in `check.md`.
+finding's trigger against the fixed code, and says so in `check.md`, filling
+in the `verify.md` that `make review` wrote.

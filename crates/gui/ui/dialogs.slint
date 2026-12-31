@@ -1,6 +1,8 @@
 // Secondary windows. Each is a real OS window.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Fact } from "connect.slint";
+import { Help, KeyCard, VaultIcons } from "vault.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
 import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, TableHeader, Dialog } from "widgets.slint";
 
@@ -821,19 +823,25 @@ export struct TestRow {
     key: string,
     state: int,
     status: string,
+    key-file: bool,
 }
 
 export component SigningTestDialog inherits Dialog {
     title: "Signing test";
     preferred-width: 640px;
-    preferred-height: 420px;
+    preferred-height: 640px;
     in property <string> wallet;
     // Opened right after the wallet was made.
     in property <bool> fresh;
     in property <[TestRow]> rows;
-    // Every device has passed.
-    in property <bool> passed;
+    // How many have passed, and a multisig's signatures needed (else 0).
+    in property <int> passed;
+    in property <int> threshold;
+    // One is a hardware wallet; one is a BitBox02.
+    in property <bool> devices;
+    in property <bool> bitbox;
     in property <bool> busy;
+    property <bool> done: root.passed == root.rows.length;
     callback test(int);
     callback dismiss();
     escaped => { root.dismiss(); }
@@ -841,44 +849,72 @@ export component SigningTestDialog inherits Dialog {
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s3;
-        SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
-        Text {
-            text: "This checks that each key can really sign for this wallet, before you send coins to it.";
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Each is asked to sign a made-up payment from this wallet's first address back to this same wallet. That coin does not exist, so the payment can never be sent and no money moves. Gallium Signer checks the signature and throws it away.";
-            wrap: word-wrap;
-        }
-        Text {
-            text: "A device with a screen shows it like a real payment, with no fee, once for each account: 0.00000001 BTC (the smallest amount there is) to yourself, or 0 if it shows only what leaves the wallet, as BitBox02 does. If it shows more, decline.";
-            wrap: word-wrap;
-        }
-        for r[i] in root.rows: HorizontalLayout {
-            spacing: Theme.s3;
-            Button {
-                text: (r.state == 0 ? "Test " : "Test again: ") + r.device;
-                enabled: !root.busy;
-                clicked => { root.test(i); }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: Theme.s3;
+                padding-right: Theme.s3;
+                SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
+                Text {
+                    text: "Check that each key can really sign for this wallet, before you send coins to it. It is a made-up payment: no money moves.";
+                    wrap: word-wrap;
+                }
+                Text {
+                    accessible-live-region: polite;
+                    text: (root.passed == 0 ? "None tested yet" : root.passed + " of " + root.rows.length + (root.rows.length == 1 ? " passed" : " passed, each by itself"))
+                        + (root.threshold > 0 ? " · " + root.threshold + (root.threshold == 1 ? " signature" : " signatures") + " needed to spend" : "");
+                    font-weight: 700;
+                    color: root.done ? Theme.positive : Theme.text;
+                }
+                for r[i] in root.rows: KeyCard {
+                    icon: r.key-file ? VaultIcons.file : VaultIcons.device;
+                    title: r.device;
+                    detail: r.key-file ? "Seed in a file of its own" : "Hardware wallet";
+                    fingerprint: r.key;
+                    note: r.status;
+                    note-color: r.state == 2 ? Theme.positive : r.state == 3 ? Theme.negative : Theme.warning;
+                    pill: r.state == 2 ? "✓ Passed" : r.state == 3 ? "Not passed" : "";
+                    pill-color: r.state == 2 ? Theme.positive : Theme.negative;
+                    Button {
+                        text: r.state == 0 || r.state == 1 ? "Test" : "Test again";
+                        accessible-label: self.text + " " + r.device;
+                        enabled: !root.busy;
+                        clicked => { root.test(i); }
+                    }
+                }
+                if root.devices: Text {
+                    text: "A device with a screen shows it like a real payment to yourself, with no fee, once for each account: 0.00000001 BTC, the smallest amount there is." + (root.bitbox ? " BitBox02 shows 0: only what leaves the wallet." : "") + " If it shows more, decline.";
+                    wrap: word-wrap;
+                }
+                Help {
+                    title: "How the test works";
+                    facts: [
+                        { key: "Payment", value: "From this wallet's first address back to this same wallet, of a coin that does not exist: it can never be sent." },
+                        { key: "Signature", value: "Gallium Signer checks it and throws it away." },
+                        { key: "Not tested", value: "That you can restore a key from its backup" + (root.threshold > 1 ? ", or that the keys sign one payment together." : ".") },
+                    ];
+                }
             }
-            Text {
-                text: r.status != "" ? r.status : "[" + r.key + "]";
-                color: r.state == 2 ? Theme.positive : r.state == 3 ? Theme.negative : Theme.muted;
-                wrap: word-wrap;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
         }
-        Rectangle { vertical-stretch: 1; }
-        Muted { text: "Any time later: Wallet → Signing test…"; }
         HorizontalLayout {
-            alignment: end;
+            spacing: Theme.s3;
+            Muted { text: "Any time later: Wallet → Signing test…"; vertical-alignment: center; horizontal-stretch: 1; }
             Button {
-                text: root.passed ? "Done" : root.fresh ? "Skip" : "Close";
+                text: root.done ? "Done" : root.fresh ? "Skip" : "Close";
+                primary: root.done;
                 clicked => { root.dismiss(); }
             }
         }
     }
+}
+
+// What came of a button, right below it.
+component Said inherits Text {
+    in property <bool> ok;
+    accessible-live-region: polite;
+    color: root.ok ? Theme.positive : Theme.negative;
+    wrap: word-wrap;
 }
 
 export component WalletInfoDialog inherits Dialog {
@@ -897,6 +933,10 @@ export component WalletInfoDialog inherits Dialog {
     in-out property <string> custom-path;
     in property <string> message;
     in property <bool> ok;
+    // The part whose button was pressed last: `message` is shown below it.
+    // 0 accounts, 1 seed words, 2 descriptor, 3 setup file, 4 backup text,
+    // 10.. a keychain.
+    property <int> at;
     // A multisig's descriptor (its backup), "" for other wallets.
     in property <string> descriptor;
     // The public keys in other wallets' forms (see `core::backup`).
@@ -940,13 +980,15 @@ export component WalletInfoDialog inherits Dialog {
                 spacing: Theme.s3;
                 Button {
                     text: "Show seed words on the signer…";
-                    clicked => { root.show-seed(); }
+                    clicked => { root.at = 1; root.show-seed(); }
                 }
                 Muted {
                     text: "They appear only on the signer's screen, one word at a time.";
                     vertical-alignment: center;
                 }
             }
+
+            if root.at == 1: Said { text: root.message; ok: root.ok; }
 
             if root.descriptor != "": VerticalLayout {
                 spacing: Theme.s2;
@@ -957,9 +999,10 @@ export component WalletInfoDialog inherits Dialog {
                     alignment: start;
                     Button {
                         text: "Copy descriptor";
-                        clicked => { root.copy-descriptor(); }
+                        clicked => { root.at = 2; root.copy-descriptor(); }
                     }
                 }
+                if root.at == 2: Said { text: root.message; ok: root.ok; }
                 Rectangle { height: Theme.s2; }
                 Text {
                     text: "Setup file for a hardware wallet's microSD (Passport, Coldcard, Keystone)";
@@ -982,13 +1025,14 @@ export component WalletInfoDialog inherits Dialog {
                     Button {
                         text: "Save setup file";
                         enabled: root.drives.length > 0;
-                        clicked => { root.save-setup(); }
+                        clicked => { root.at = 3; root.save-setup(); }
                     }
                     Button {
                         text: "Look again";
                         clicked => { root.refresh-drives(); }
                     }
                 }
+                if root.at == 3: Said { text: root.message; ok: root.ok; }
             }
 
             if root.backup != "": VerticalLayout {
@@ -1008,9 +1052,10 @@ export component WalletInfoDialog inherits Dialog {
                     alignment: start;
                     Button {
                         text: "Copy all";
-                        clicked => { root.copy-backup(); }
+                        clicked => { root.at = 4; root.copy-backup(); }
                     }
                 }
+                if root.at == 4: Said { text: root.message; ok: root.ok; }
             }
 
             Rectangle { height: Theme.s3; }
@@ -1033,9 +1078,10 @@ export component WalletInfoDialog inherits Dialog {
                     }
                     Button {
                         text: "Copy";
-                        clicked => { root.copy-keychain(i); }
+                        clicked => { root.at = 10 + i; root.copy-keychain(i); }
                     }
                 }
+                if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
                 if k.detail != "": Muted { text: k.detail; }
             }
 
@@ -1064,7 +1110,7 @@ export component WalletInfoDialog inherits Dialog {
                 }
                 Button {
                     text: "Add standard account";
-                    clicked => { root.add-standard(); }
+                    clicked => { root.at = 0; root.add-standard(); }
                 }
                 Rectangle { }
             }
@@ -1080,16 +1126,11 @@ export component WalletInfoDialog inherits Dialog {
                 }
                 Button {
                     text: "Add custom path";
-                    clicked => { root.add-custom(); }
+                    clicked => { root.at = 0; root.add-custom(); }
                 }
                 Rectangle { }
             }
-            Text {
-                accessible-live-region: polite;
-                text: root.message;
-                color: root.ok ? Theme.positive : Theme.negative;
-                wrap: word-wrap;
-            }
+            if root.at == 0: Said { text: root.message; ok: root.ok; }
         }
     }
 }
@@ -1170,7 +1211,7 @@ export component ImportKeysDialog inherits Dialog {
 export component WatchDialog inherits Dialog {
     title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
     preferred-width: 720px;
-    preferred-height: 520px;
+    preferred-height: 640px;
     in property <bool> create;
     in-out property <string> name;
     in property <[string]> networks;
@@ -1708,7 +1749,7 @@ export component AlertsDialog inherits Dialog {
     callback dismiss();
     escaped => { root.dismiss(); }
     preferred-width: 900px;
-    preferred-height: 520px;
+    preferred-height: 640px;
     min-width: 560px;
     min-height: 320px;
     // "All open wallets" first, then each wallet.

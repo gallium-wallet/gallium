@@ -34,9 +34,9 @@ export global Connect {
         }
         if d == 2 {
             return [
-                vault && bluetooth ? "Unlock it and plug it in with its USB cable. A Safe 7 can stay off the cable: Gallium Signer then offers Bluetooth." : "Plug it in with its USB cable, and unlock it.",
+                vault && bluetooth ? "Unlock it and plug it in with its USB cable. A Safe 7 can stay off the cable: Gallium Signer then offers Bluetooth." : bluetooth ? "Turn it on and unlock it. For USB, plug in its cable." : "Plug it in with its USB cable, and unlock it.",
                 "Close Trezor Suite if it is open: it keeps hold of the Trezor.",
-                "Press " + button + ", then follow Gallium Signer.",
+                !vault && bluetooth ? "Choose the connection below, then follow Gallium Signer." : "Press " + button + ", then follow Gallium Signer.",
             ];
         }
         if d == 3 {

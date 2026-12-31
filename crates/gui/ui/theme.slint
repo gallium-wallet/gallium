@@ -27,7 +27,8 @@ export global Theme {
     out property <color> text: Palette.foreground;
     // Data marks (the balance line).
     out property <color> accent: Palette.accent-background;
-    out property <color> muted: Palette.foreground.transparentize(0.45);
+    // At least 4.5:1 on the window, a card and the side rail.
+    out property <color> muted: Palette.foreground.transparentize(0.35);
     out property <color> faint: Palette.foreground.transparentize(0.7);
     out property <color> stripe: Palette.foreground.transparentize(0.965);
     out property <color> line: Palette.foreground.transparentize(0.88);

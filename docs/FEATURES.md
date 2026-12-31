@@ -57,7 +57,7 @@ SegWit.
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
   optional step for every wallet with keys on a hardware wallet, Passport,
   Keycard Shell and Coldcard Q included, and for a multisig's keys in key
-  files. Its window explains the test and has a button per device and key file; it
+  files. Its window explains the test, has a card with a button per device and key file, and counts those passed; it
   opens once after a wallet with a hardware wallet is made or imported (Skip closes it; the
   button says Done once all have passed; a new vault's key files are shown
   as passed, tested by the signer as it was made) and any time with Wallet → Signing test…. The signer comes up only when a button is
@@ -369,7 +369,7 @@ without it).
   by themselves. For a multisig: the descriptor or setup file, how many of
   the keys spend, and where each comes back from. Last, that labels,
   compartments and frozen coins are only in the wallet file.
-- **Information window** (Wallet): keychains as copyable keys, backups
+- **Information window** (Wallet; what a button did is said right below it): keychains as copyable keys, backups
   (see "Key storage").
 - **Menus**: macOS menubar (File, Wallet, View, Tools, Help) and the ☰
   app menu (Wallet, View, Tools submenus, Settings, Keyboard shortcuts,
@@ -751,7 +751,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
     fingerprint.
   - **Backup**: the name, then a card with "Save setup file" (to a mounted
     drive, as "Setup file on microSD" below) and "Copy descriptor", which
-    turns green once either is done; last, what restores the vault: the
+    turns green once it is saved to a file (copied is said apart: the
+    clipboard forgets); what Create does for this vault's devices; last, what restores the vault: the
     setup file, how many signing keys, and key by key. Neither is required
     for Create.
 

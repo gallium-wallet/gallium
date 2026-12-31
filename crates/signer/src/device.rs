@@ -3027,9 +3027,9 @@ private keys.",
             .collect();
         let mut pages = vec![text(
             "MULTISIG",
-            &format!("{} · {name}", p.size()),
+            &p.size(),
             &format!(
-                "{}\non {}\nkeys:\n{}",
+                "“{name}”\n{}\non {}\nkeys:\n{}",
                 p.script_type.label(),
                 chain.name(),
                 keys.join("\n")

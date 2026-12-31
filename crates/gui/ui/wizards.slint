@@ -11,7 +11,7 @@ import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, Text
 import { Theme } from "theme.slint";
 import { Badge, Cell, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
 import { Connect, Fact } from "connect.slint";
-import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons } from "vault.slint";
+import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons, Help } from "vault.slint";
 
 export struct WizOption {
     mark: string,
@@ -66,6 +66,8 @@ export struct MsKey {
     // An imported key that Tangem cannot sign with: not offered for it.
     not-tangem: bool,
     busy: bool,
+    // The last try failed or was declined: `status` says why.
+    failed: bool,
     // The key of this open wallet (its name).
     wallet: string,
 }
@@ -199,64 +201,6 @@ component SummaryRow inherits HorizontalLayout {
         wrap: word-wrap;
         horizontal-stretch: 1;
         font-family: root.mono ? Theme.mono : "";
-    }
-}
-
-// A heading that opens and closes what is under it.
-component Fold inherits Press {
-    in property <string> title;
-    in-out property <bool> open;
-    height: label.preferred-height + Theme.s2;
-    pressed => { root.open = !root.open; }
-    accessible-role: button;
-    accessible-label: root.title + (root.open ? ", open" : ", closed");
-    accessible-action-default => { root.pressed(); }
-    label := Text {
-        x: 2px;
-        width: self.preferred-width;
-        vertical-alignment: center;
-        accessible-role: none;
-        text: (root.open ? "▾ " : "▸ ") + root.title;
-        color: Theme.accent;
-    }
-    TouchArea {
-        // On the text: without it, centred.
-        x: 0;
-        width: label.x + label.width;
-        mouse-cursor: pointer;
-        clicked => { root.pressed(); }
-    }
-}
-
-// What few need, folded.
-component Help inherits VerticalLayout {
-    in property <string> title;
-    in property <[Fact]> facts;
-    private property <bool> open;
-    spacing: Theme.s2;
-    Fold {
-        title: root.title;
-        open <=> root.open;
-    }
-    if root.open: VerticalLayout {
-        spacing: Theme.s2;
-        for h in root.facts: HorizontalLayout {
-            spacing: Theme.s3;
-            Text {
-                width: 100px;
-                text: h.key;
-                font-weight: 700;
-                wrap: word-wrap;
-                vertical-alignment: top;
-            }
-            Text {
-                accessible-label: h.key + ": " + h.value;
-                text: h.value;
-                color: Theme.muted;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
-            }
-        }
     }
 }
 
@@ -426,7 +370,7 @@ global Starts {
     out property <[WizOption]> import-cards: [
         { mark: "abc", title: "Seed words", detail: "12 to 24 words (BIP39), or Shamir backup shares (SLIP-39, 20 or 33 words). Typed on Gallium Signer.", badge: "", enabled: true },
         { mark: "M", title: "Multisig vault", detail: "From another wallet (descriptor, setup file, BSMS) or key by key: seed words, hardware wallets, public keys.", badge: "", enabled: true },
-        { mark: "HW", title: "Hardware wallet", detail: "A BitBox02, Trezor, Ledger, Coldcard, Passport, Keycard Shell, Keycard, TAPSIGNER or Tangem: its accounts are found and watched; it signs.", badge: "", enabled: true },
+        { mark: "HW", title: "Hardware wallet", detail: "Connect your device to find its accounts. Its keys stay on it.", badge: "", enabled: true },
         { mark: "WIF", title: "Private keys", detail: "Single keys (WIF), e.g. from a paper wallet or another wallet's export.", badge: "", enabled: true },
         { mark: "xpub", title: "Watch-only", detail: "Extended public keys (xpub, ypub, zpub), descriptors or addresses: see balances, sign elsewhere.", badge: "", enabled: true },
         { mark: "→", title: "Sweep private keys", detail: "Move the coins of single keys (WIF), e.g. a paper wallet, to one of your open wallets. The keys are not kept.", badge: "", enabled: true },
@@ -501,7 +445,10 @@ export component WalletWizard inherits Dialog {
     in-out property <int> setup-drive;
     in property <string> setup-note;
     in property <bool> setup-ok: true;
-    in property <bool> setup-kept;
+    // 0 neither, 1 copied (the clipboard forgets), 2 saved to a file.
+    in property <int> setup-kept;
+    // What Create does, for the keys this vault has.
+    in property <string> ms-create-note;
     callback setup-look();
     callback setup-save();
     in-out property <int> new-words: 0;
@@ -536,6 +483,9 @@ export component WalletWizard inherits Dialog {
     in property <[MsKey]> ms-rows;
     in property <bool> ms-ready;
     in property <string> ms-status;
+    // The one key to see to next: the first without a key, else (their
+    // number) the first empty place.
+    in property <int> ms-next;
     in property <string> ms-descriptor;
     // None of the keys is here or on a device.
     in property <bool> ms-watch-only;
@@ -1012,7 +962,7 @@ export component WalletWizard inherits Dialog {
                                     }
                                 }
                                 if root.hw-device == i + 1 && root.untested[i + 1]: UntestedNote { device: Devices.names[i + 1]; }
-                                if root.hw-device == i + 1: FactBox { facts: Facts.device(i + 1); }
+                                if root.hw-device == i + 1: Help { title: "Supported features and requirements"; facts: Facts.device(i + 1); }
                             }
                         }
                         if !root.importing: Text {
@@ -1250,7 +1200,7 @@ export component WalletWizard inherits Dialog {
                                     }
                                 }
                             }
-                            Text { text: root.ms-added + " of " + root.ms-total + " added"; }
+                            Text { accessible-live-region: polite; text: root.ms-added + " of " + root.ms-total + " added"; }
                         }
                         if root.ms-rows.length > 0 && root.ms-rows[0].pasted: Text {
                             accessible-live-region: polite;
@@ -1274,12 +1224,13 @@ export component WalletWizard inherits Dialog {
                                 : k.place < 0 ? ""
                                 : k.pasted && k.source == 2 ? (k.status != "" ? k.status : "signs elsewhere, by Copy PSBT")
                                 : k.status;
-                            note-color: k.busy || (k.pasted && k.source == 2 && k.status != "") ? Theme.warning : k.ok && !k.unread && k.source != 2 ? Theme.positive : Theme.muted;
+                            fingerprint: k.pasted ? "" : k.fp;
+                            note-color: k.busy || k.failed || (k.pasted && k.source == 2 && k.status != "") ? Theme.warning : k.ok && !k.unread && k.source != 2 ? Theme.positive : Theme.muted;
                             pill: k.busy || !k.ok ? "" : k.unread ? "Not checked" : "✓ Added";
                             pill-color: k.unread ? Theme.warning : Theme.positive;
-                            next: !k.ok && !k.busy && (k.source != 2 || k.place < 0);
+                            next: i == root.ms-next && !k.busy;
                             if k.pasted && k.source == 2: Button {
-                                primary: k.place < 0;
+                                primary: i == root.ms-next;
                                 text: "Where is it?";
                                 accessible-label: "Where is key " + (i + 1) + "?";
                                 enabled: root.still;
@@ -1289,8 +1240,8 @@ export component WalletWizard inherits Dialog {
                                 }
                             }
                             if !k.busy && k.source != 2 && (!k.ok || k.unread): Button {
-                                text: k.source == 3 ? (k.unread ? "Check now" : "Read key") : k.wallet != "" ? "Use" : k.source == 4 ? "Unlock" : k.source == 0 ? "Make" : "Import";
-                                primary: true;
+                                text: k.failed && !k.unread ? "Try again" : k.source == 3 ? (k.unread ? "Check now" : "Read key") : k.wallet != "" ? "Use" : k.source == 4 ? "Unlock" : k.source == 0 ? "Make" : "Import";
+                                primary: i == root.ms-next;
                                 enabled: root.still;
                                 clicked => { root.ms-seed(i); }
                             }
@@ -1307,19 +1258,20 @@ export component WalletWizard inherits Dialog {
                         for n[j] in max(root.ms-total - root.ms-rows.length, 0): KeyCard {
                             icon: VaultIcons.key;
                             title: "Key " + (root.ms-rows.length + j + 1);
-                            detail: j == 0 ? "Choose where this key comes from." : "Waiting for a key";
-                            next: j == 0 && !root.ms-busy;
+                            detail: j == 0 && root.ms-next == root.ms-rows.length ? "Choose where this key comes from." : "Waiting for a key";
+                            next: j == 0 && root.ms-next == root.ms-rows.length;
                             empty: true;
                             Button {
                                 text: "+ Add key";
                                 accessible-label: "Add key " + (root.ms-rows.length + j + 1);
-                                primary: j == 0;
+                                primary: j == 0 && root.ms-next == root.ms-rows.length;
                                 enabled: root.still && !root.ms-busy;
                                 clicked => { root.ask(1); }
                             }
                         }
                         if root.ms-untested != "": UntestedNote { device: root.ms-untested; }
-                        Text {
+                        // Until then the count above says it.
+                        if root.ms-rows.length >= root.ms-total: Text {
                             accessible-live-region: polite;
                             text: root.ms-status;
                             color: root.ms-ready ? Theme.positive : Theme.muted;
@@ -1349,7 +1301,8 @@ export component WalletWizard inherits Dialog {
                                 : k.source == 4 ? "Key file"
                                 : k.source == 2 ? (k.pasted ? "Held elsewhere" : "Cosigner's public key")
                                 : k.source == 1 ? "Imported seed" : "New seed";
-                            detail: "Key " + (i + 1) + " · fingerprint " + k.fp;
+                            detail: "Key " + (i + 1);
+                            fingerprint: k.fp;
                             pill: k.unread ? "Not checked" : "";
                             pill-color: Theme.warning;
                         }
@@ -1728,7 +1681,7 @@ export component WalletWizard inherits Dialog {
                     // ---- finish
                     if root.page == 6 && !root.sweeping: VerticalLayout {
                         spacing: Theme.s2;
-                        SectionTitle { text: "Name it and keep what restores it"; }
+                        SectionTitle { text: root.multisig ? "Name and back up your vault" : "Name it and keep what restores it"; }
                         HorizontalLayout {
                             spacing: Theme.s3;
                             FieldLabel { text: "Wallet name"; width: 150px; }
@@ -1751,19 +1704,19 @@ export component WalletWizard inherits Dialog {
                         if root.multisig: Rectangle {
                             border-radius: 9px;
                             border-width: 2px;
-                            border-color: root.setup-kept ? Theme.positive : Theme.accent;
+                            border-color: root.setup-kept == 2 ? Theme.positive : Theme.accent;
                             background: Theme.card;
                             VerticalLayout {
                                 padding: Theme.s4;
                                 spacing: Theme.s3;
                                 Text {
-                                    text: (root.setup-kept ? "✓ " : "") + "Keep your vault's setup now";
-                                    color: root.setup-kept ? Theme.positive : Theme.text;
+                                    text: root.setup-kept == 2 ? "✓ Your vault's setup is saved" : root.setup-kept == 1 ? "Copied: now store it" : "Keep your vault's setup now";
+                                    color: root.setup-kept == 2 ? Theme.positive : Theme.text;
                                     font-size: Theme.font-large;
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "Without it, your keys alone cannot find the coins. It holds public keys only: it cannot spend, but whoever has it sees the vault's balance.";
+                                    text: "Without it, your keys alone cannot find the coins. Save it as a file, or copy the descriptor: both hold the same setup. It holds public keys only: it cannot spend, but whoever has it sees the vault's balance and history.";
                                     wrap: word-wrap;
                                 }
                                 HorizontalLayout {
@@ -1772,7 +1725,7 @@ export component WalletWizard inherits Dialog {
                                         text: "Save setup file";
                                         height: 40px;
                                         horizontal-stretch: 1;
-                                        primary: !root.setup-kept;
+                                        primary: root.setup-kept == 0;
                                         enabled: root.setup-drives.length > 0;
                                         clicked => { root.setup-save(); }
                                     }
@@ -1780,7 +1733,7 @@ export component WalletWizard inherits Dialog {
                                         text: "Copy descriptor";
                                         height: 40px;
                                         horizontal-stretch: 1;
-                                        primary: !root.setup-kept;
+                                        primary: root.setup-kept == 0;
                                         clicked => { root.copy-descriptor(); }
                                     }
                                 }
@@ -1794,7 +1747,7 @@ export component WalletWizard inherits Dialog {
                                         current-index <=> root.setup-drive;
                                     }
                                     if root.setup-drives.length == 0: Muted {
-                                        text: "To save a file, plug in a USB stick or memory card, then Look again.";
+                                        text: "No USB stick or memory card found. Gallium saves files only to those, to keep its hands off your computer's folders: plug one in and Look again, or copy the descriptor.";
                                         vertical-alignment: center;
                                     }
                                     Button {
@@ -1866,7 +1819,7 @@ export component WalletWizard inherits Dialog {
                         Note {
                             title: root.importing ? "When you click Import" : "When you click Create";
                             text: root.multisig
-                                ? "Gallium Signer shows the keys and the first address, then asks for a password for the wallet file. A BitBox02 or Ledger registers the multisig the first time it signs or shows an address: check the keys on its screen then. A Passport is shown the setup as QR codes to import (Import from QR), then the first address to verify."
+                                ? root.ms-create-note
                                 : root.source == 0 && root.seed-place == 1
                                 ? "Gallium Signer shows the account's first address, then asks for a password for the key file and one for the wallet file. It forgets its copy of the seed afterwards: the key file and your paper are the only copies."
                                 : root.source == 0
@@ -1891,8 +1844,8 @@ export component WalletWizard inherits Dialog {
                                 icon: VaultIcons.file;
                                 title: "Your vault setup file (descriptor)";
                                 detail: "Contains the spending rule and all " + root.keys + " public keys. Keep a private copy.";
-                                pill: root.setup-kept ? "✓ Saved or copied" : "Not saved yet";
-                                pill-color: root.setup-kept ? Theme.positive : Theme.warning;
+                                pill: root.setup-kept == 2 ? "✓ Saved to a file" : root.setup-kept == 1 ? "Copied, not saved" : "Not saved yet";
+                                pill-color: root.setup-kept == 2 ? Theme.positive : Theme.warning;
                             }
                             KeyCard {
                                 icon: VaultIcons.key;

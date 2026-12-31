@@ -112,6 +112,8 @@ struct MsRow {
     /// test, or signing, will tell whether it is the right one.
     unread: bool,
     status: String,
+    /// `status` says why the last try gave no key.
+    failed: bool,
     busy: bool,
     /// The key of one of the open wallets: a seed on the signer (1), in a
     /// key file (4) or on a hardware wallet (3).
@@ -185,11 +187,12 @@ impl MsRow {
     /// need not be read: it is as before.
     fn failed(&mut self, e: String) {
         self.busy = false;
+        self.failed = true;
         if self.unread {
             self.key = self.expected.clone();
             self.status = format!("Not checked ({e}). Optional: you can test it later too.");
         } else {
-            self.status = e;
+            self.status = format!("{}.", capital(e.trim_end_matches('.')));
         }
     }
 }
@@ -826,6 +829,8 @@ fn bad_signatures(inputs: &[usize]) -> String {
 /// A key the signing test can ask for: where it is, and its fingerprint.
 struct TestKey {
     name: String,
+    /// Its id (`core::types::DEVICES`), or its key file's.
+    device: String,
     fingerprint: String,
     key_file: bool,
 }
@@ -836,10 +841,11 @@ fn device_keys(w: &Wallet) -> Vec<TestKey> {
         let key_file = !gallium_core::types::is_hardware(d);
         TestKey {
             name: if key_file {
-                format!("key file [{fingerprint}]")
+                "Key file".to_string()
             } else {
                 gallium_core::types::device_name(d).to_string()
             },
+            device: d.to_string(),
             fingerprint,
             key_file,
         }
@@ -5171,9 +5177,15 @@ impl App {
     /// The signing test window for the current wallet, if a hardware
     /// wallet or a multisig's key file holds a key of it. `fresh`: the wallet was just made.
     fn open_signing_test(&mut self, fresh: bool) {
-        let Some((file, name, keys)) = self.session().map(|s| {
+        let Some((file, name, keys, threshold)) = self.session().map(|s| {
             let w = s.wallet.borrow();
-            (s.file.clone(), w.name.clone(), device_keys(&w))
+            let policy = w.keychains().iter().find_map(|k| k.policy());
+            (
+                s.file.clone(),
+                w.name.clone(),
+                device_keys(&w),
+                policy.map_or(0, |p| p.threshold),
+            )
         }) else {
             return;
         };
@@ -5187,6 +5199,9 @@ impl App {
         let d = SigningTestDialog::new().expect("dialog");
         d.set_wallet(name.into());
         d.set_fresh(fresh);
+        d.set_threshold(threshold as i32);
+        d.set_devices(keys.iter().any(|k| !k.key_file));
+        d.set_bitbox(keys.iter().any(|k| k.device == "bitbox02"));
         d.set_rows(vm(keys
             .into_iter()
             .map(|k| {
@@ -5201,9 +5216,11 @@ impl App {
                     } else {
                         "".into()
                     },
+                    key_file: k.key_file,
                 }
             })
             .collect()));
+        d.set_passed(d.get_rows().iter().filter(|r| r.state == 2).count() as i32);
         d.on_test(with_app!(self.me, |a, i: i32| a.run_signing_test(i as usize)));
         d.on_dismiss(with_app!(self.me, |a| {
             if let Some((_, d)) = a.signing_test.take() {
@@ -5263,7 +5280,7 @@ impl App {
                     },
                 );
             }
-            d.set_passed(rows.iter().all(|r| r.state == 2));
+            d.set_passed(rows.iter().filter(|r| r.state == 2).count() as i32);
         }
     }
 
@@ -5379,17 +5396,17 @@ impl App {
             (_, Err(e)) => (e, false),
             (Some(dir), Ok(p)) => saved_setup(setupfiles::save(dir, d.get_name().trim(), &p)),
         };
-        self.setup_kept(&text, ok);
+        self.setup_kept(&text, if ok { 2 } else { 0 });
     }
 
     /// What came of saving or copying the vault's setup, said beside it.
-    fn setup_kept(&self, text: &str, ok: bool) {
+    /// `kept`: 1 copied, 2 saved, 0 it failed.
+    fn setup_kept(&self, text: &str, kept: i32) {
         let Some(d) = &self.wizard else { return };
         d.set_setup_note(text.into());
-        d.set_setup_ok(ok);
-        if ok {
-            d.set_setup_kept(true);
-        }
+        d.set_setup_ok(kept > 0);
+        // A copy after saving does not undo it.
+        d.set_setup_kept(d.get_setup_kept().max(kept));
     }
 
     fn refresh_info(&self) {
@@ -5727,8 +5744,8 @@ impl App {
                 a.copy(&t);
                 a.set_note("Descriptor copied.");
                 a.setup_kept(
-                    "Copied. Now paste it somewhere you will keep it: the clipboard forgets.",
-                    true,
+                    "Paste it somewhere you will keep it: the clipboard forgets.",
+                    1,
                 );
             }
         }));
@@ -6696,6 +6713,7 @@ impl App {
             if let (Some(seed), false) = (r.seed, r.busy) {
                 r.key = None;
                 r.busy = true;
+                r.failed = false;
                 self.signer.call(
                     Request::SeedKey {
                         seed,
@@ -6949,6 +6967,7 @@ impl App {
         let old = r.seed.take();
         r.key = None;
         r.busy = true;
+        r.failed = false;
         r.status = String::new();
         if let Some(seed) = old {
             self.forget_seed(seed);
@@ -7055,7 +7074,7 @@ impl App {
             return;
         }
         r.unread = false;
-        r.status = format!("Read · {name} [{fp}]");
+        r.status = "Read from the device".into();
         r.key = Some(key);
         self.ms_refresh();
     }
@@ -7095,6 +7114,7 @@ impl App {
         let path = Self::ms_row_path(&d, r);
         r.key = None;
         r.busy = true;
+        r.failed = false;
         r.status = String::new();
         let id = MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize];
         let req = Request::DeviceKey {
@@ -7171,6 +7191,7 @@ impl App {
             let old = r.seed.take();
             r.key = None;
             r.busy = true;
+            r.failed = false;
             r.status = String::new();
             let req = Request::OpenKeyFile {
                 id: k.id.clone(),
@@ -7186,6 +7207,7 @@ impl App {
         let old = r.seed.take();
         r.key = None;
         r.busy = true;
+        r.failed = false;
         r.status = String::new();
         // An imported key's seed: as ticked beside it.
         if r.expected.is_some() {
@@ -7254,10 +7276,10 @@ impl App {
             return;
         }
         r.status = if r.source == 4 {
-            format!("Unlocked · key file [{fp}]")
+            "Unlocked".to_string()
         } else {
             format!(
-                "{} · seed [{fp}] on the signer",
+                "{} on the signer",
                 match (r.source, &r.wallet) {
                     (0, _) => "Made",
                     (_, Some(_)) => "Ready",
@@ -7464,6 +7486,7 @@ impl App {
                 unread: r.unread,
                 not_tangem: r.not_tangem(),
                 busy: r.busy,
+                failed: r.failed && !r.busy,
                 wallet: r
                     .wallet
                     .as_ref()
@@ -7474,6 +7497,8 @@ impl App {
             .collect();
         d.set_ms_rows(ModelRc::new(VecModel::from(rows)));
         d.set_keys(self.ms.len() as i32);
+        let next = self.ms.iter().position(|r| r.key.is_none());
+        d.set_ms_next(next.unwrap_or(self.ms.len()) as i32);
         d.set_ms_added(self.ms.iter().filter(|r| r.key.is_some()).count() as i32);
         // The threshold is about the keys the vault is to have.
         let n = d.get_ms_total();
@@ -7515,11 +7540,19 @@ impl App {
                 "{seeds} seeds on this signer go in one wallet file under one password: fine for trying, but for savings keep the keys on different devices, or each in a key file of its own."
             )));
         }
-        for name in self.ms_shared_keys() {
+        let shared: Vec<String> = self
+            .ms_shared_keys()
+            .iter()
+            .map(|n| format!("“{n}”"))
+            .collect();
+        if !shared.is_empty() {
             warnings.push(SharedString::from(format!(
-                "“{name}” uses one of these keys too: once coins are spent, anyone can see that the two belong together. Give this vault its own number (Advanced → Vault number)."
+                "{} {} a key of this vault too. Once coins are spent, others may be able to tell that they belong together. To avoid it, go back and give this vault its own number (Advanced options → Vault number): the keys are then read again.",
+                shared.join(" and "),
+                if shared.len() == 1 { "uses" } else { "use" }
             )));
         }
+        d.set_ms_create_note(self.ms_create_note().into());
         match self.ms_policy(&d) {
             Ok(p) => {
                 let here = self.ms.iter().filter(in_file).count();
@@ -7551,7 +7584,7 @@ impl App {
                 // Another vault than the one saved or copied: not kept yet.
                 let descriptor = p.descriptor();
                 if d.get_ms_descriptor() != descriptor.as_str() {
-                    d.set_setup_kept(false);
+                    d.set_setup_kept(0);
                     d.set_setup_note("".into());
                 }
                 d.set_ms_descriptor(descriptor.into());
@@ -7570,6 +7603,43 @@ impl App {
             }
         }
         d.set_ms_warnings(vm(warnings));
+    }
+
+    /// What the signer and the devices of this vault do on Create.
+    fn ms_create_note(&self) -> String {
+        let named = |want: fn(&str) -> bool| -> String {
+            let mut names: Vec<&str> = Vec::new();
+            for (i, id) in (0..).zip(MS_DEVICES) {
+                if want(id) && self.ms.iter().any(|r| r.source == 3 && r.device == i) {
+                    names.push(gallium_core::types::device_name(id));
+                }
+            }
+            names.join(" and ")
+        };
+        let new_file = |r: &MsRow| r.own_file && r.seed.is_some() && matches!(r.source, 0 | 1);
+        let mut t = format!(
+            "Gallium Signer shows the {} keys and the first receiving address: check them. Then choose a password for {}the wallet file.",
+            self.ms.len(),
+            if self.ms.iter().any(new_file) {
+                "each new key file and for "
+            } else {
+                ""
+            }
+        );
+        let qr = named(|d| matches!(d, "passport" | "keycard-shell" | "coldcard-q"));
+        if !qr.is_empty() {
+            t += &format!(" It shows the setup as QR codes for {qr} to import.");
+        }
+        let later = named(|d| matches!(d, "bitbox02" | "ledger" | "coldcard"));
+        if !later.is_empty() {
+            t += &format!(
+                " {later}: asked to keep the multisig the first time it signs or shows an address. Check the keys on its screen then."
+            );
+        }
+        if self.ms.iter().any(|r| r.source == 3) {
+            t += " After that you can test the signing keys, before receiving coins.";
+        }
+        t
     }
 
     /// The open multisig wallets that have a key added here (not an imported
@@ -9259,7 +9329,7 @@ impl App {
                 });
                 self.ms[0].key = Some(a);
                 self.ms[0].seed = Some(0);
-                self.ms[0].status = "Made · seed [73c5da0a] on the signer".into();
+                self.ms[0].status = "Made on the signer".into();
                 self.ms.push(MsRow {
                     source: 3,
                     device: 1,
@@ -9273,7 +9343,7 @@ impl App {
                 self.ms_text(2, &c);
                 if matches!(name, "new-ms-review" | "new-ms-finish" | "new-ms-restore") {
                     self.ms[1].busy = false;
-                    self.ms[1].status = format!("Read · Trezor [{}]", &b[1..9]);
+                    self.ms[1].status = "Read from the device".into();
                     self.ms[1].key = Some(b);
                 }
                 self.ms_refresh();
@@ -9282,7 +9352,7 @@ impl App {
                     r.seed = None;
                 }
                 if name == "new-ms-restore" {
-                    self.setup_kept("Copied.", true);
+                    self.setup_kept("Saved KEYS/Family vault.txt: public keys only.", 2);
                 }
                 if name == "new-ms-edit" {
                     d.set_ms_edit(0);
@@ -9406,7 +9476,7 @@ impl App {
                     own_file: true,
                     key: Some(a),
                     seed: Some(0),
-                    status: "Made · seed [73c5da0a] on the signer".into(),
+                    status: "Made on the signer".into(),
                     ..Default::default()
                 });
                 self.ms.push(MsRow {
@@ -9746,8 +9816,18 @@ impl App {
             key: key.into(),
             state,
             status: status.into(),
+            key_file: device == "Key file",
         };
+        d.set_threshold(2);
+        d.set_devices(true);
+        d.set_passed(2);
         d.set_rows(vm(vec![
+            row(
+                "Key file",
+                "28645006",
+                2,
+                "Tested by the signer when the vault was made.",
+            ),
             row("Tangem", "73c5da0a", 2, "It can sign for this wallet."),
             row("Passport", "b8688df1", 0, ""),
         ]));
@@ -9945,7 +10025,7 @@ mod load_tests {
             ..Default::default()
         };
         r.no_export("no file".into());
-        assert!(r.key.is_none() && r.status == "no file");
+        assert!(r.key.is_none() && r.status == "No file.");
         // An imported one, never read: taken as said, as before.
         let mut r = MsRow::on_device(key, 8);
         r.expected = Some(key.into());

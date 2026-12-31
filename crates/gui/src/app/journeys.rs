@@ -338,4 +338,50 @@ fn vault_takes_the_keys_its_rule_says() {
     assert_eq!(d.get_ms_added(), 2);
     let places: Vec<i32> = d.get_ms_rows().iter().map(|r| r.place).collect();
     assert_eq!(places, [3, 0]);
+    // Create is explained for this vault's own devices.
+    let note = d.get_ms_create_note();
+    assert!(
+        !note.contains("Passport") && !note.contains("BitBox02"),
+        "{note}"
+    );
+    d.invoke_ms_place(0, 2);
+    d.invoke_ms_place(1, 4);
+    let note = d.get_ms_create_note();
+    assert!(
+        note.contains("QR codes for Passport") && note.contains("BitBox02: asked"),
+        "{note}"
+    );
+
+    // Reading a key is declined: that key is the next step, not the empty
+    // place after it, and it says what happened.
+    j.app.borrow_mut().ms.truncate(1);
+    {
+        let mut a = j.app.borrow_mut();
+        a.ms[0] = MsRow {
+            source: 3,
+            busy: true,
+            ..Default::default()
+        };
+        a.ms[0].failed("rejected on the signer".into());
+        a.ms_refresh();
+    }
+    let row = d.get_ms_rows().row_data(0).unwrap();
+    assert!(row.failed && !row.ok);
+    assert_eq!(row.status, "Rejected on the signer.");
+    assert_eq!((d.get_ms_next(), d.get_ms_added()), (0, 0));
+    d.invoke_ms_remove(0);
+    d.invoke_ms_add_key(keys[0].as_str().into());
+    assert_eq!(d.get_ms_next(), 1);
+    d.invoke_ms_add_key(keys[1].as_str().into());
+
+    // Copied is not saved, and a copy does not undo a saved file. Another
+    // vault is not the one that was kept.
+    d.invoke_copy_descriptor();
+    assert_eq!(d.get_setup_kept(), 1);
+    j.app.borrow().setup_kept("", 2);
+    d.invoke_copy_descriptor();
+    assert_eq!(d.get_setup_kept(), 2);
+    d.set_threshold(1);
+    j.app.borrow_mut().ms_refresh();
+    assert_eq!(d.get_setup_kept(), 0);
 }

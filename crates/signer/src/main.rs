@@ -513,8 +513,8 @@ pub fn scenarios() -> Vec<(&'static str, i32, Vec<Page>)> {
             1,
             vec![
                 Page {
-                    big: "2 of 3 · Family vault".into(),
-                    body: "Multisig (P2WSH)\non Mainnet\nkeys:\n73c5da0a here\nb8688df1 here\n28645006 elsewhere".into(),
+                    big: "2 of 3".into(),
+                    body: "“Family vault”\nMultisig (P2WSH)\non Mainnet\nkeys:\n73c5da0a here\nb8688df1 here\n28645006 elsewhere".into(),
                     ..page(0, "MULTISIG")
                 },
                 Page {

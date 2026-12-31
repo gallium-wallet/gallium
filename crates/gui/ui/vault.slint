@@ -4,6 +4,7 @@
 // docs/reviews/2026-12-31/multisig-proposal.html.
 import { Theme } from "theme.slint";
 import { Muted, Press } from "widgets.slint";
+import { Fact } from "connect.slint";
 
 export global VaultIcons {
     out property <string> vault: "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M2 8h2M2 16h2M12 8a4 4 0 1 0 .01 0M12 6v3M12 15v3M6 12h3M15 12h3";
@@ -161,6 +162,8 @@ export component KeyCard inherits Rectangle {
     in property <string> icon;
     in property <string> title;
     in property <string> detail;
+    // After the detail, in the letters fingerprints are compared in.
+    in property <string> fingerprint;
     // How it stands, in its colour ("": nothing to say).
     in property <string> note;
     in property <color> note-color: Theme.muted;
@@ -170,12 +173,12 @@ export component KeyCard inherits Rectangle {
     // The next one to add.
     in property <bool> next;
     in property <bool> empty;
-    min-height: 62px;
+    min-height: max(62px, card.preferred-height);
     border-radius: 9px;
     border-width: root.next ? 2px : 1px;
     border-color: root.next ? Theme.accent.transparentize(0.4) : Theme.line;
     background: root.next ? Theme.accent.transparentize(0.95) : root.empty ? transparent : Theme.card;
-    HorizontalLayout {
+    card := HorizontalLayout {
         padding: Theme.s3;
         spacing: Theme.s3;
         VerticalLayout {
@@ -191,7 +194,13 @@ export component KeyCard inherits Rectangle {
                 font-weight: 600;
                 overflow: elide;
             }
-            Muted { text: root.detail; }
+            if root.fingerprint == "": Muted { text: root.detail; }
+            if root.fingerprint != "": HorizontalLayout {
+                alignment: start;
+                spacing: Theme.s1;
+                Muted { text: root.detail + " · fingerprint"; vertical-alignment: center; wrap: no-wrap; }
+                Text { text: root.fingerprint; font-family: Theme.mono; font-size: Theme.font-small; vertical-alignment: center; }
+            }
             if root.note != "": Text {
                 accessible-live-region: polite;
                 text: root.note;
@@ -311,6 +320,64 @@ export component Sheet inherits Rectangle {
                 wrap: word-wrap;
             }
             @children
+        }
+    }
+}
+
+// A heading that opens and closes what is under it.
+export component Fold inherits Press {
+    in property <string> title;
+    in-out property <bool> open;
+    height: label.preferred-height + Theme.s2;
+    pressed => { root.open = !root.open; }
+    accessible-role: button;
+    accessible-label: root.title + (root.open ? ", open" : ", closed");
+    accessible-action-default => { root.pressed(); }
+    label := Text {
+        x: 2px;
+        width: self.preferred-width;
+        vertical-alignment: center;
+        accessible-role: none;
+        text: (root.open ? "▾ " : "▸ ") + root.title;
+        color: Theme.accent;
+    }
+    TouchArea {
+        // On the text: without it, centred.
+        x: 0;
+        width: label.x + label.width;
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+    }
+}
+
+// What few need, folded.
+export component Help inherits VerticalLayout {
+    in property <string> title;
+    in property <[Fact]> facts;
+    private property <bool> open;
+    spacing: Theme.s2;
+    Fold {
+        title: root.title;
+        open <=> root.open;
+    }
+    if root.open: VerticalLayout {
+        spacing: Theme.s2;
+        for h in root.facts: HorizontalLayout {
+            spacing: Theme.s3;
+            Text {
+                width: 100px;
+                text: h.key;
+                font-weight: 700;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
+            Text {
+                accessible-label: h.key + ": " + h.value;
+                text: h.value;
+                color: Theme.muted;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
         }
     }
 }

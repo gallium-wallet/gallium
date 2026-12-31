@@ -775,6 +775,80 @@ fn devices_are_listed_untested_last() {
     }
 }
 
+/// The Information window answers a button right below it, not at the end
+/// of the window.
+#[test]
+fn information_answers_beside_the_button() {
+    i_slint_backend_testing::init_no_event_loop();
+    let d = WalletInfoDialog::new().unwrap();
+    d.window().set_size(PhysicalSize::new(1240, 3000));
+    d.set_has_seed(true);
+    d.set_descriptor("wsh(…)".into());
+    d.set_backup("keys".into());
+    d.set_drives(names(&["CARD"]));
+    d.set_keychains(vm(vec![Default::default(), Default::default()]));
+    d.set_message("It worked.".into());
+    d.show().unwrap();
+    for (name, nth) in [
+        ("Show seed words on the signer…", 0),
+        ("Copy descriptor", 0),
+        ("Save setup file", 0),
+        ("Copy all", 0),
+        ("Copy", 1),
+        ("Add custom path", 0),
+    ] {
+        let button = ElementHandle::find_by_accessible_label(&d, name)
+            .nth(nth)
+            .expect(name);
+        button.invoke_accessible_default_action();
+        let said: Vec<_> = ElementHandle::find_by_accessible_label(&d, "It worked.").collect();
+        assert_eq!(said.len(), 1, "{name}");
+        let below = button.absolute_position().y + button.size().height;
+        let gap = said[0].absolute_position().y - below;
+        assert!((0.0..40.0).contains(&gap), "{name}: {gap} below");
+    }
+}
+
+/// The signing test says how far it is, and closes with Done only once
+/// every key has passed.
+#[test]
+fn signing_test_counts_what_passed() {
+    i_slint_backend_testing::init_no_event_loop();
+    let d = SigningTestDialog::new().unwrap();
+    d.window().set_size(PhysicalSize::new(1240, 2400));
+    d.set_fresh(true);
+    d.set_threshold(2);
+    d.set_rows(vm((0..3)
+        .map(|i| TestRow {
+            device: format!("Key {i}").into(),
+            ..Default::default()
+        })
+        .collect()));
+    d.show().unwrap();
+    for (passed, said, button) in [
+        (0, "None tested yet · 2 signatures needed to spend", "Skip"),
+        (
+            2,
+            "2 of 3 passed, each by itself · 2 signatures needed to spend",
+            "Skip",
+        ),
+        (
+            3,
+            "3 of 3 passed, each by itself · 2 signatures needed to spend",
+            "Done",
+        ),
+    ] {
+        d.set_passed(passed);
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(&d, said).count(),
+            1,
+            "{said}"
+        );
+        control(&d, AccessibleRole::Button, button);
+    }
+    control(&d, AccessibleRole::Button, "Test Key 1");
+}
+
 #[test]
 fn dialog_controls_have_names() {
     i_slint_backend_testing::init_no_event_loop();

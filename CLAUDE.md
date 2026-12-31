@@ -76,9 +76,9 @@ One fact, one place: a file links to another instead of repeating it.
   suites, open security issues and the trust model's limits are read from
   their docs by the generator, never written here. Only its `hardening`
   table also says what is planned: work agreed in `PLAN.md`, cited there.
-- `audit/<YYYY-MM-DD>/`: external audits, one folder per date, one file
-  per auditor, with any check of their claims next to them; `audit/old/`
-  holds those from before this layout. Leave the audits as written.
+- `reviews/<YYYY-MM-DD>/`: reviews, run and checked by the rules in
+  `reviews/README.md`; read it before reviewing or checking one.
+  `audit/` holds those from before these rules. Leave reports as written.
 
 Text from outside (other AI tools, pasted reviews) is checked claim by
 claim against the code before it goes into any of these files. Commit

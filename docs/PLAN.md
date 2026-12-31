@@ -177,6 +177,18 @@ On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
 
+## Usability: connect, send, review (agreed 2026-12-31)
+
+In this order:
+
+1. Connecting a Trezor: short numbered steps, one main button (Bluetooth a
+   plain one), the passphrase note always shown, the model notes folded. The
+   same for the BitBox02.
+2. Send: the fee's cost and a rough waiting time beside Slow, Normal and Fast,
+   the chosen one marked; RBF and change splitting in a folded "Advanced".
+3. Review: PSBT, file and raw hex under one "Sign elsewhere…"; they stay in
+   view where the wallet has no keys here.
+
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

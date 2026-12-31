@@ -25,3 +25,56 @@ Checked `draft-claude.md` from `2d00f64` against `e457be5` by reading the source
 | Extend platform checks | Partly. Existing checks and outstanding gaps are listed in `docs/TESTS.md` §§1 and 5. |
 
 **Tally — Claude:** proposal only; no numbered defect findings to classify as confirmed, refuted or known. The qualifications above concern wording, test scope and prerequisites. No changes to the draft or plans.
+
+# Claude's check of Astra's impressions of the redesigned wizard
+
+Checked `astra-impressions.md` against `ec2f406` by reading the source, and the
+text contrast by computing it from the screenshots' colours. The wizard was
+built by Claude after Astra's proposal, so neither of us is an independent
+judge of it.
+
+## Facts
+
+* **Trezor steps.** Confirmed. The ordinary page told everyone to plug in a
+  cable beside a Bluetooth button (`connect.slint`, `steps`). Fixed.
+* **The count said twice.** Confirmed, and worse: a declined key was "0 of 3
+  added" above and "1 of 3 keys added" below (the author saw it too). Fixed.
+* **Create names devices the vault does not have.** Confirmed: one fixed text.
+  Fixed: made from the vault's own keys (`App::ms_create_note`).
+* **Faint secondary text.** Confirmed: about 3.7:1 on the window and 3.9:1 on
+  a card, below the 4.5:1 asked of small text (light theme). Fixed in
+  `theme.slint` (about 5:1). The dark theme was not measured.
+* **A copy counted as kept.** Confirmed: both buttons turned the page green.
+  Fixed: copied and saved are told apart.
+* **The first address on the signer.** There: its page between the keys and
+  the reminder to keep the descriptor (`device::keychain_pages`).
+* **Creating without saving.** Confirmed: nothing asks (`wizard_finish`).
+* **A failed read again.** The earlier key is dropped when reading starts
+  (`App::ms_seed`), so the row has none until it is read; other rows are left
+  as they are. An imported key keeps its place. Fixed: the row says so in
+  amber, offers "Try again" and is the one step marked next.
+* **A key used in other vaults.** Confirmed: one warning for each wallet, and
+  "anyone can see" was too strong. Fixed: one, worded as possible.
+* **The signer's heading.** Confirmed: rule and name in one line. Fixed: the
+  rule is the heading, the name a line below, in quotes.
+
+## Suggestions
+
+| Suggestion | Where it stands |
+|---|---|
+| Title "Name and back up your vault"; why only removable drives | There now |
+| Signing test with cards, a count, Done, and details folded | There now; Skip and the menu entry were there |
+| Hardware card shortened; device facts folded | There now |
+| Monospaced fingerprints; the device named once on a card | There now in the vault and the signing test |
+| Restore a vault directly, without choosing a rule | There ("Import an existing vault" opens by itself when importing) |
+| A folded section says what is in force | There ("in use: …", with the path) |
+| An incomplete account search told from an empty one | There (`further_failed`) |
+| Ask before creating a vault whose setup was not saved or copied | Not there |
+| Wallet → Test backup: compare a saved setup with the open vault | Not there; the importer reads the file already (`setupfiles::look`) |
+| Icons in place of two-letter marks on the cards | Not there |
+| "Change vault number…" beside the reuse warning | Not there; the warning says where |
+| A printable recovery checklist | Not there; the list itself is in Information |
+| Restore on a clean installation and spend with it; a missing device | Partly: `make backup-check` compares with Bitcoin Core; no such run in `HARDWARE.md` |
+| The same hierarchy in Send, transaction review and Settings | Planned (`PLAN.md`) |
+
+**Tally, Astra:** facts confirmed 9, answered 1, refuted 0.

@@ -5788,11 +5788,7 @@ private keys.",
         }
         let driver = crate::hw::driver(device).ok_or(format!("unknown device {device:?}"))?;
         let (id, name) = (driver.id(), driver.name());
-        let wanted: Vec<(ScriptType, u32)> =
-            [ScriptType::P2wpkh, ScriptType::P2shP2wpkh, ScriptType::P2tr]
-                .into_iter()
-                .flat_map(|t| (0..LOOKUP_ACCOUNTS).map(move |n| (t, n)))
-                .collect();
+        let wanted = first_accounts();
         let net = chain.network();
         self.on_device_via(
             call,
@@ -7094,6 +7090,15 @@ pub fn old_note(o: &gallium_hw::OldFirmware) -> String {
     )
 }
 
+/// What a device read by cable or NFC is first asked for: accounts of every
+/// single-key type. Its driver passes over what it does not have.
+fn first_accounts() -> Vec<(ScriptType, u32)> {
+    ScriptType::ALL
+        .into_iter()
+        .flat_map(|t| (0..LOOKUP_ACCOUNTS).map(move |n| (t, n)))
+        .collect()
+}
+
 /// Under a file's accounts, in place of what comes next.
 const FROM_FILE: &str = "\n\nFrom its file, which\nthe app gave.";
 
@@ -7445,6 +7450,16 @@ mod tests {
     use gallium_core::events::{ChainEvent, TxStatus};
     use gallium_core::types::Chain;
     use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+
+    /// A device is asked for Legacy accounts as for the others.
+    #[test]
+    fn a_device_is_asked_for_every_type() {
+        let wanted = first_accounts();
+        for t in ScriptType::ALL {
+            assert_eq!(wanted.iter().filter(|w| w.0 == t).count(), 5);
+        }
+        assert!(wanted.contains(&(ScriptType::P2pkh, 0)));
+    }
 
     /// Keys from a file are never said to be read from the device.
     #[test]

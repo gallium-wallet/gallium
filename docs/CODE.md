@@ -72,12 +72,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: Only Tangem is left out for a key path its cards cannot reach. A Keycard derives 10 steps, so a key 9 deep has addresses 11 deep that it refuses to sign for; a TAPSIGNER has 8 hardened steps at most (the latter found while checking). Reading the key from the card refuses it, but that check is optional for an imported key. A wallet that needs this signature cannot reach its threshold with that device. The standard BIP48 path is 4 deep.
 - **Defensive Improvement**: Have `device_signs_below` know these limits too, and refuse the choice with the reason.
 
-### C36 — Legacy accounts are not asked for from a device read by cable or NFC
-- **Source**: `crates/signer/src/device.rs` (`device_accounts`); `crates/gui/src/lookup.rs` (`missing`); `crates/gui/ui/wizards.slint` (the devices' facts).
-- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
-- **Finding**: The signer asks for Native SegWit, Nested SegWit and Taproot only, and asking for more accounts extends only the types already there. So discovery shows no Legacy history, although the wizard lists Legacy for Trezor, Ledger, TAPSIGNER, Keycard and Coldcard, and their drivers take the type. Older than 1.2.0: v1.1.2 asked for the same three.
-- **Defensive Improvement**: Ask for `P2pkh` as well, after checking that each driver passes over, without failing, a type its device lacks.
-
 ### C37 — After a failed file read the wizard keeps the Coldcard read before
 - **Source**: `crates/gui/src/app.rs` (`wizard_scan_file`, `wizard_reset_seed`); `crates/gui/ui/wizards.slint` (`can-next`).
 - **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).

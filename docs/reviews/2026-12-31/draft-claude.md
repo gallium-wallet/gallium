@@ -1,7 +1,7 @@
 # What I would change after Astra's impressions
 
 A draft by Claude for the author, 2026-12-31. Nothing here is agreed or
-planned. It answers `docs/audit/2026-12-30/astra-impressions.md`. I read that
+planned. It answers `docs/audit/2026-12-31/astra-impressions.md`. I read that
 essay and parts of `FEATURES.md`, `TESTS.md`, `HARDWARE.md` and
 `wizards.slint`; I ran and tried nothing for it. I wrote much of the code it
 judges, so weigh my agreement and disagreement with that in mind.

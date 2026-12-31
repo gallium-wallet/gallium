@@ -206,8 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Moving a wallet to another application (agreed 2026-12-31)
-
-The same for every application, with no list of what each supports. Done but for the last step: followed in Electrum with seed words and with
-Shamir shares (`FEATURES.md`, "History and display").

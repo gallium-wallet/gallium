@@ -13,6 +13,14 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ---
 
+## Wizard
+
+### C39 — The depth limit of a Keycard is not applied to Keycard Shell
+- **Source**: `crates/core/src/multisig.rs` (`device_signs_below`); `crates/hw-keycard/src/card.rs` (`MAX_STEPS`).
+- **Found by**: Claude, fixing C35 (2026-12-31).
+- **Finding**: A Keycard derives 10 steps, so the wizard does not take one for an imported key more than 8 deep. Keycard Shell, which signs with a Keycard put into it, is taken for any depth. What the Shell's firmware does with a deeper path has not been read or tried.
+- **Defensive Improvement**: Read the limit in the firmware, or try it on `make shell-sim`; if it is the card's, have `device_signs_below` know it.
+
 ## Process & Error Handling
 
 ### C6 — Worker results reach the current flow by kind, not by call

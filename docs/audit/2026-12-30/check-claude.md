@@ -38,3 +38,15 @@ Its follow-up on S29-S31: what it confirmed matches the code. Its note that
 the signer's own Settings turns a switch on without ✓ is right; S31 is
 reworded. It did not assess the attacks, so S30's (the relay on a version 3
 Keycard) still rests on Claude's reading alone.
+
+# Check of `astra-2.md` (Claude, 2026-12-31)
+
+- **C40** holds, by reading the code (`ms_from_card`: a failed file search
+  sets only the status; the row keeps its key); not run. It is left over
+  from the C32 fix.
+- **C41** holds, by reading the code (`wizards.slint`: no `k.status` on a
+  row of source 2); not run. It is a fault of the C35 fix, whose test reads
+  the Rust string only. `FEATURES.md` said the row gives the reason;
+  corrected.
+- The assessments of the fourteen issues and the test counts it reports
+  were not checked again.

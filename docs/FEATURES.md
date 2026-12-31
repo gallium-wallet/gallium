@@ -728,7 +728,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   "Check now" reads it, else the signing test or the first signature
   tells. Tangem is offered only for a key its cards can sign with; a
   Keycard or TAPSIGNER picked for a key too deep for it to sign with is not
-  taken, and the row says so. With no
+  taken. With no
   key here the vault can be made too; the last page says that it only
   watches.
 - **Import from a drive** (`gui/src/setupfiles.rs`): "From a file…" beside the pasted

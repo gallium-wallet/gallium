@@ -6035,7 +6035,12 @@ impl App {
             }
             return;
         }
-        self.found = lookup::found(accounts);
+        let export = d.get_source() == 2 && (self.wiz_files || Self::exports_by_qr(&d));
+        self.found = if export {
+            lookup::exported(accounts)
+        } else {
+            lookup::found(accounts)
+        };
         self.start_lookup(&d, chain);
     }
 

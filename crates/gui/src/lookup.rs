@@ -48,6 +48,9 @@ pub struct Found {
     pub checked: bool,
     /// A single private key: its number in the list and public key.
     pub single: Option<(usize, bitcoin::PublicKey)>,
+    /// From a device's export, which holds what its user chose there:
+    /// looked up and shown whatever the accounts before it have.
+    pub exported: bool,
 }
 
 impl Found {
@@ -55,9 +58,10 @@ impl Found {
         matches!(self.look, Look::Done { txs, .. } if txs > 0)
     }
 
-    /// Shown in the list: account 0 of every type, others once used.
+    /// Shown in the list: account 0 of every type and every exported one,
+    /// others once used.
     fn shown(&self) -> bool {
-        self.key.account == 0 || self.used()
+        self.key.account == 0 || self.exported || self.used()
     }
 
     /// The address of a single key in this script type.
@@ -104,10 +108,21 @@ pub fn found(keys: Vec<AccountKey>) -> Vec<Found> {
                 },
                 checked: false,
                 single: None,
+                exported: false,
                 key,
             })
         })
         .collect()
+}
+
+/// [`found`] for the accounts of a device's export (a file, a QR code).
+pub fn exported(keys: Vec<AccountKey>) -> Vec<Found> {
+    let mut out = found(keys);
+    for f in &mut out {
+        f.exported = true;
+        f.look = Look::Pending;
+    }
+    out
 }
 
 /// How many accounts of a type are asked for at once when the ones so far
@@ -184,6 +199,7 @@ pub fn add(
             look: if next { Look::Pending } else { Look::Skipped },
             checked: false,
             single: None,
+            exported: false,
             key,
         });
     }
@@ -241,6 +257,7 @@ pub fn found_keys(keys: &[HeldKey]) -> Vec<Found> {
                 look: Look::Pending,
                 checked: false,
                 single: Some((i, pk)),
+                exported: false,
             });
         }
     }
@@ -305,11 +322,17 @@ pub fn default_ticks(found: &mut [Found]) {
     }
     let any = found.iter().any(Found::used);
     let only = found.len() == 1;
+    // With nothing used: the first Native SegWit account there is.
+    let first = found
+        .iter()
+        .filter(|f| f.script == ScriptType::P2wpkh)
+        .map(|f| f.key.account)
+        .min();
     for f in found.iter_mut() {
         f.checked = if any {
             f.used()
         } else {
-            only || (f.script == ScriptType::P2wpkh && f.key.account == 0)
+            only || (f.script == ScriptType::P2wpkh && Some(f.key.account) == first)
         };
     }
 }
@@ -598,6 +621,19 @@ mod tests {
             fingerprint: "73c5da0a".into(),
             old_mpk: None,
         }
+    }
+
+    /// An export's accounts are all looked up, shown and can be ticked;
+    /// a seed's later ones wait for the ones before them.
+    #[test]
+    fn every_exported_account_shows() {
+        let only_one = || vec![key("segwit", 1), key("nested", 1)];
+        let seed = found(only_one());
+        assert!(seed.iter().all(|f| !f.shown() && f.look == Look::Skipped));
+        let mut file = exported(only_one());
+        assert!(file.iter().all(|f| f.shown() && f.look == Look::Pending));
+        default_ticks(&mut file);
+        assert_eq!([file[0].checked, file[1].checked], [true, false]);
     }
 
     #[test]

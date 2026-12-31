@@ -66,12 +66,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: For a multisig key from "Coldcard (USB, file)" the app sends every export file it finds on the drives, and the signer then never asks the device. An old file left on a stick, without the account asked for, ends with "no key for m/… in it: export that account number too", with the Coldcard connected by USB; one of another Coldcard or passphrase gives its key instead (see also `SECURITY.md` S29).
 - **Defensive Improvement**: Ask which is meant, as the single-key wizard does with its two buttons, and send `exports` only when the file is chosen.
 
-### C34 — An account from an export is neither shown nor ticked unless the ones before it have history
-- **Source**: `crates/gui/src/lookup.rs` (`found`, `missing`, `run`, `Found::shown`); `crates/gui/src/app.rs` (`wizard_scan_more`).
-- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
-- **Finding**: Only account 0 of each type is looked up at first, a later one only after the one before it has history, and the list shows account 0 and used accounts. That suits a seed, but an export holds what the user chose on the device: with account 1 alone, the signer says two accounts were read and the list is empty, whatever they hold. With accounts 0 and 1, an unused account 0 hides account 1. Both the file and the QR exports go this way, and the text under "for more accounts" asks for exactly such an export. No key or coin changes; the wallet cannot be made with those accounts.
-- **Defensive Improvement**: Look up, and show, every account an export holds. A device read by cable must stay as it is, as it returns five of each type.
-
 ### C35 — A multisig takes an imported key too deep for a Keycard or TAPSIGNER to sign with
 - **Source**: `crates/core/src/multisig.rs` (`device_signs_below`); `crates/gui/src/app.rs` (`ms_place`, `not_tangem`); `crates/hw-keycard/src/card.rs` (`MAX_STEPS`); `crates/hw-cktap/src/card.rs` (`MAX_PATH`).
 - **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).

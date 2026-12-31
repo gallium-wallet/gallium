@@ -78,7 +78,9 @@ SegWit.
   signer for five more (`ReadAccounts`) and looks those up, up to number
   99, and says so if it stops there or cannot go on. A USB, Bluetooth or
   NFC device is read again for them at the click of a button, and must be
-  the same wallet; a QR device has to export them. The button is there
+  the same wallet; a QR device has to export them. Every
+  account of a device's export (a Coldcard's file, a QR code) is looked up
+  and listed, whether or not the ones before it have history. The button is there
   after every lookup, for seeds too: it looks up the next five of each
   type and those left out before, whether or not the ones before them
   have history. Another path can be added as typed: the

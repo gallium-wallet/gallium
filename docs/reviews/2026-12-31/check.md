@@ -1,0 +1,27 @@
+# Astra’s check of Claude’s draft
+
+Checked `draft-claude.md` from `2d00f64` against `e457be5` by reading the source, build targets and recorded test and device runs. No tests, restores or device sessions run. This is a response to a proposal. I wrote the earlier impressions Claude discusses, so our agreement is not independent evidence.
+
+## Facts
+
+* **Wizard (lines 19–39).** Confirmed. The advanced sections already exist. Folding retains their values. The new wallet summary shows the path for a standard seed. A custom path takes precedence on screen, so “Advanced: account 3” alone could mislead someone who also entered a path. Show the effective path in that case. The custom path backup warning is inside the fold (`crates/gui/ui/wizards.slint:747–751,831–866,1392–1439,1961`; `crates/gui/src/app.rs:6393–6414`). Keep the warning visible while the override applies.
+* **Recovery evidence (lines 11–15, 45–54).** I could not establish that nobody has done these restores. I found no complete record by wallet type. Restoring a saved snapshot (`crates/core/src/tests.rs:1589–1591`) answers a different question from rebuilding after losing the installation. `crates/core/src/backup.rs:114–187` exports public information. Core can independently check receive and change addresses and recognize payments. If the original Gallium wallet signs, the test says nothing about whether the backup can restore spending access. Require a fresh signer restored solely from the listed materials for that claim. Old Electrum has no descriptor here; individual keys and watched addresses are omitted from the descriptor export. Give these separate checks.
+* **Regtest (lines 50–61).** Core types include Regtest at index 3 (`crates/core/src/types.rs:8–30`). The wallet wizard offers three networks and clamps the index to 0–2 (`crates/gui/ui/wizards.slint:478`, `crates/gui/src/app.rs:5733–5735`). A library test can construct a regtest wallet directly. A test driving creation through the wizard needs a test-specific way to select that network. Adding an Electrum server alone will not do it.
+* **Review window (lines 65–68).** The tests can create `ReviewDialog` and exercise it (`crates/gui/src/a11y.rs:305,543,647–648,707`). The gap for C38 is driving the application from a live review through opening the file window and broadcasting or closing the wallet, then checking both windows. I could not establish why no such test was written.
+* **Devices (lines 73–77).** The six named integrations match `crates/core/src/types.rs:296–299` and the untested list in `docs/HARDWARE.md`. Record how addresses were compared. Keycard and TAPSIGNER lack screens (`types.rs:287–290`); mark on-device display unavailable and distinguish any independent comparison.
+* **Operating systems (lines 81–83).** `docs/TESTS.md` §5 items 14, 15 and 17 document the stated gaps. They give no comparative likelihood of losing funds. Treat the ordering as Claude’s judgment.
+
+## Suggestions and current coverage
+
+| Suggestion | Where it stands at `e457be5` |
+|---|---|
+| Keep local advanced controls | There. The existing folds handle both contexts (`wizards.slint:831–835,1392–1395`). I withdraw my earlier suggestion to add another checkbox. |
+| Show active changes when folded; expose the multisig passphrase choice | Partly. The final path is visible; the fold labels are static. The passphrase control is inside the multisig fold. Its wording should retain the scope of `App::ms_seed` (`app.rs:6964–6987`): seeds made or entered here. |
+| Finish with a recovery checklist | Partly. `wizards.slint:1961–1998` summarizes the wallet and describes separate key files. Distinguish alternative recovery routes. For a 2-of-3 wallet, explain that the descriptor or equivalent setup information identifies all three keys, and spending needs two usable signers. A watch-only restore promises monitoring. State which passphrases are needed without displaying their contents. |
+| Restore from backup alone, including in another wallet | Partly. Snapshot tests and manual file transfers (`docs/TESTS.md`, 2026-12-29) cover pieces. Record the starting material, expected history, change and a spend from the restored wallet for each spending route. |
+| Check descriptors with Core; exercise payment failures through Electrum | No such build target found in `Makefile`. `crates/chain/src/electrum.rs:1973–2045` already tests against a simulated server. Keep descriptor interoperability and independent recovery as separate results. |
+| Drive the app with a simulated signer | Partly. Existing window tests above cover individual controls. A useful first case is C38: cancellation, successful broadcast and closing the wallet should each dismiss both windows. |
+| Use a common physical-device checklist | Partly. `docs/HARDWARE.md` records individual runs. Record each step separately so a successful spend never implies a restore or a retry was tried. |
+| Extend platform checks | Partly. Existing checks and outstanding gaps are listed in `docs/TESTS.md` §§1 and 5. |
+
+**Tally — Claude:** proposal only; no numbered defect findings to classify as confirmed, refuted or known. The qualifications above concern wording, test scope and prerequisites. No changes to the draft or plans.

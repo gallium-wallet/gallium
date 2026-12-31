@@ -63,6 +63,8 @@ export component SendTab inherits VerticalLayout {
                 }
                 CheckBox {
                     text: "Max";
+                    // Not stretched: a checkbox takes clicks on all its width.
+                    horizontal-stretch: 0;
                     enabled: !WalletUi.send-pay-many;
                     checked <=> WalletUi.send-max;
                     toggled => { WalletUi.send-changed(); }

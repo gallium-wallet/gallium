@@ -60,14 +60,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: A successful broadcast and closing the reviewed wallet drop the review without closing the "Save to a drive" window. Its buttons then do nothing.
 - **Defensive Improvement**: Call `close_tx_file` in both places.
 
-## Send
-
-### C33 — On macOS a click beside "Max" ticks it
-- **Source**: `crates/gui/ui/send.slint` (the "Max" `CheckBox`); `crates/gui/src/a11y.rs` (`send_checkboxes_are_as_wide_as_they_look`); `crates/gui/build.rs` (the style follows the system); `packaging/build/check.sh`.
-- **Found by**: Gemini (the test failing with the Cupertino style, `docs/audit/2026-12-30/gemini.md`); the cause, Claude while checking it.
-- **Finding**: With the Cupertino style, which macOS builds use, the "Max" checkbox takes the space it shares with the empty rectangle after it: it is 265 px wide in the test's window, against 54 px with the Fluent style. A checkbox takes clicks on all its width, so a click in the empty space beside "Max" sets "send everything". The amount field and the signer's review then show it. The test catches this, but the tests are built in a Linux container, with Fluent. It is older than 1.2.0 (`send.slint` is as in v1.1.2). Measured in that container with `GALLIUM_STYLE=cupertino`, not on a Mac.
-- **Defensive Improvement**: Give the checkbox `horizontal-stretch: 0` (tried: 44 px with Cupertino, 54 with Fluent, the test passes with both), and run this test with both styles.
-
 ## Building Transactions
 
 ### C29 — Final scripts in a signed answer are not held to `SIGHASH_ALL`

@@ -422,6 +422,31 @@ export component PickCard inherits Rectangle {
     }
 }
 
+/// A boxed note: information, or a warning in its colour.
+export component Note inherits Rectangle {
+    in property <string> text;
+    in property <string> title;
+    in property <color> tint: Theme.accent;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.tint.transparentize(0.5);
+    background: root.tint.transparentize(0.92);
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s1;
+        if root.title != "": Text {
+            text: root.title;
+            font-weight: 700;
+            color: root.tint;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+        }
+    }
+}
+
 // A heading that opens and closes what is under it.
 export component Fold inherits Press {
     in property <string> title;

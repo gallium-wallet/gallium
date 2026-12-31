@@ -11,7 +11,7 @@ import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox, Text
 import { Theme } from "theme.slint";
 import { Badge, Cell, FieldLabel, Muted, Press, SectionTitle, Dialog } from "widgets.slint";
 import { Connect, Fact } from "connect.slint";
-import { KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons, Help, Icon } from "vault.slint";
+import { Note, KeyCard, Rail, Sheet, SourceRow, Steps, VaultIcons, Help, Icon } from "vault.slint";
 
 // `icon` (of `VaultIcons`), or a few letters: `mark`.
 export struct WizOption {
@@ -156,31 +156,6 @@ component OptionCard inherits Rectangle {
                 tint: Theme.header;
                 text-color: Theme.muted;
             }
-        }
-    }
-}
-
-/// A boxed note: information, or a warning in its colour.
-component Note inherits Rectangle {
-    in property <string> text;
-    in property <string> title;
-    in property <color> tint: Theme.accent;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.tint.transparentize(0.5);
-    background: root.tint.transparentize(0.92);
-    VerticalLayout {
-        padding: Theme.s3;
-        spacing: Theme.s1;
-        if root.title != "": Text {
-            text: root.title;
-            font-weight: 700;
-            color: root.tint;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.text;
-            wrap: word-wrap;
         }
     }
 }

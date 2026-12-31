@@ -172,10 +172,10 @@ pub fn sign_elsewhere(device: Option<&str>, seed: bool) -> String {
             )
         }
         Some(_) => format!(
-            "Other wallets cannot open a key file. Enter what it was made from: {KINDS}, with the passphrase if you set one."
+            "Gallium key files use Gallium's own format. To restore this key elsewhere you need what it was made from: {KINDS}, with the passphrase if you set one. Check that the other wallet takes that kind. Keep the key file until you have signed there."
         ),
         None if seed => format!(
-            "Enter its backup there: {KINDS}, with the passphrase if you set one. Choose the kind it is: the wrong kind gives another key. Shamir shares are only where you wrote them down; Gallium cannot show them."
+            "Enter its backup there: {KINDS}, with the passphrase if you set one. Check that the other wallet takes that kind, and choose it there: the wrong kind gives another key. Shamir shares are only where you wrote them down; Gallium cannot show them."
         ),
         None => {
             "Whoever has it signs with it: with its words, or on the device that holds it.".into()

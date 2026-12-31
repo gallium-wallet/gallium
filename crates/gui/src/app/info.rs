@@ -377,57 +377,90 @@ fn pay_keys(w: &Wallet) -> Vec<KeyRow> {
     }]
 }
 
-/// What comes before those keys, and what to mind.
-fn pay_texts(w: &Wallet) -> (String, String) {
-    let Some(p) = w.keychains().iter().find_map(|k| k.policy()) else {
-        return (
-            "You can. Make a new wallet there, but with the key itself in place of its public key:"
-                .into(),
-            "Words typed into another wallet are on that computer too: whoever controls it can spend your bitcoin."
-                .into(),
-        );
-    };
-    let (m, n) = (p.threshold, p.keys.len());
-    let need = if m == n {
-        format!("all {n} keys must be able to sign")
-    } else {
-        format!("any {m} of the {n} keys must be able to sign")
-    };
-    let mind = if m > 1 {
-        format!(
-            "Do not put the words of {m} keys into one computer: whoever controls it could then spend alone, and the vault would protect nothing."
-        )
-    } else {
-        "Words typed into another wallet are on that computer too: whoever controls it can spend your bitcoin.".into()
-    };
-    (
-        format!(
-            "You can: {need}. Make the vault there as above, but give those keys themselves in place of their public keys. The others stay public keys."
-        ),
-        mind,
-    )
+/// What is said around those keys.
+struct PayTexts {
+    intro: String,
+    mind_title: &'static str,
+    mind: String,
+    last: String,
 }
 
-/// The types and paths another wallet may ask for.
-fn pay_places(w: &Wallet) -> Vec<Field> {
+fn pay_texts(w: &Wallet) -> PayTexts {
+    const OFFLINE: &str = "Keep a hardware wallet's recovery words offline: never type them into a computer. Connect the device itself, if the other wallet supports it.";
+    const WORDS: &str = "Words typed into another wallet are on that computer too: whoever controls it can spend your bitcoin.";
     let Some(p) = w.keychains().iter().find_map(|k| k.policy()) else {
-        return accounts(w)
-            .iter()
-            .map(|(t, p)| field(t.label(), full_path(p)))
-            .collect();
+        let device = w.hardware().is_some() && w.key_file().is_none();
+        return PayTexts {
+            intro: format!(
+                "After the steps above the other wallet only watches. To pay from it, make a wallet there {}.",
+                if device {
+                    "with the device connected, instead of from its public key"
+                } else {
+                    "from the backup of your key, instead of from its public key"
+                }
+            ),
+            mind_title: if device {
+                "Keep your recovery words offline"
+            } else {
+                "Your words will be on that computer"
+            },
+            mind: if device { OFFLINE } else { WORDS }.into(),
+            last: "Compare the addresses, balance and transaction history in the other wallet. Make sure you can sign a transaction there before removing Gallium.\nKeep your original backups.".into(),
+        };
     };
-    let paths: Vec<String> = p.keys.iter().map(|k| full_path(&k.path)).collect();
-    let path = if paths.iter().all(|x| *x == paths[0]) {
-        paths[0].clone()
-    } else {
-        let each: Vec<String> = paths
-            .iter()
-            .zip(1..)
-            .map(|(p, n)| format!("key {n} {p}"))
-            .collect();
-        each.join(", ")
+    let (m, n) = (p.threshold, p.keys.len());
+    let mut mind = match m {
+        1 => WORDS.to_string(),
+        2 => "Never enter the recovery words of two signing keys on the same computer: whoever controls it could spend your bitcoin.".into(),
+        _ => format!(
+            "Never enter the recovery words of two signing keys on the same computer: whoever controls it has both, and {m} are enough to spend from this vault."
+        ),
     };
-    vec![field(multisig_type(p.script_type), path)]
+    if w.key_devices.values().any(|d| is_hardware(d)) {
+        mind = format!("{mind}\n{OFFLINE}");
+    }
+    PayTexts {
+        intro: format!(
+            "This vault requires {m} signature{}. Its setup has all {n} public keys, and after the steps above the other wallet only watches. To pay from it, you need a way to sign there with {}.",
+            if m == 1 { "" } else { "s" },
+            if m == n {
+                format!("all {n} keys")
+            } else {
+                format!("at least {m} of them; the others can stay public keys")
+            }
+        ),
+        mind_title: "Keep your signing keys separate",
+        mind,
+        last: format!(
+            "Compare the addresses, balance and transaction history in the other wallet. Make sure you can complete a transaction with {} signing keys.\nKeep your vault setup and signing-key backups.",
+            if m == n {
+                format!("all {n} of your")
+            } else {
+                format!("at least {m} of your {n}")
+            }
+        ),
+    }
+}
+
+/// The type of a vault ("": of other wallets, in the rows), and the paths
+/// another wallet may ask for.
+fn pay_places(w: &Wallet) -> (&'static str, Vec<Field>) {
+    match w.keychains().iter().find_map(|k| k.policy()) {
+        Some(p) => (
+            multisig_type(p.script_type),
+            key_rows(w, p)
+                .iter()
+                .map(|r| field(&r.name, r.path.clone()))
+                .collect(),
+        ),
+        None => (
+            "",
+            accounts(w)
+                .iter()
+                .map(|(t, p)| field(t.label(), full_path(p)))
+                .collect(),
+        ),
+    }
 }
 
 fn counts(k: &Keychain) -> String {
@@ -559,11 +592,15 @@ fn show_export(d: &WalletInfoDialog, w: &Wallet, i: i32) {
     d.set_export_gives(e.gives.as_str().into());
     d.set_export_file(e.setup_file);
     let keys = if e.pays { pay_keys(w) } else { Vec::new() };
-    let (intro, mind) = pay_texts(w);
-    d.set_pay_intro(intro.into());
-    d.set_pay_mind(mind.into());
+    let said = pay_texts(w);
+    d.set_pay_intro(said.intro.into());
+    d.set_pay_mind_title(said.mind_title.into());
+    d.set_pay_mind(said.mind.into());
+    d.set_pay_last(said.last.into());
     d.set_pay_keys(vm(keys));
-    d.set_pay_places(vm(pay_places(w)));
+    let (kind, places) = pay_places(w);
+    d.set_pay_type(kind.into());
+    d.set_pay_places(vm(places));
     d.set_export_addresses(vm(compared(w, e)));
     d.set_export_qr_at(-1);
     d.set_export_at(i);
@@ -643,7 +680,15 @@ impl App {
             a.info_copy("Copied.", |d| lines(d.get_own_accounts()));
         }));
         d.on_copy_places(with_app!(self.me, |a| {
-            a.info_copy("Copied.", |d| lines(d.get_pay_places()));
+            a.info_copy("Copied.", |d| {
+                let kind = d.get_pay_type();
+                let rows = lines(d.get_pay_places())?;
+                Some(if kind.is_empty() {
+                    rows
+                } else {
+                    format!("{kind}\n{rows}").into()
+                })
+            });
         }));
         d.on_show_seed(with_app!(self.me, |a| {
             if a.wallet_call(
@@ -1078,27 +1123,31 @@ mod tests {
         );
         assert!(rows[1].keep.contains("add your Tangem itself"));
         assert!(rows[2].keep.starts_with("Whoever has it"));
-        let (intro, mind) = pay_texts(&w);
-        assert!(intro.contains("any 2 of the 3 keys"), "{intro}");
-        assert!(mind.contains("the words of 2 keys"), "{mind}");
-        let places = pay_places(&w);
-        assert_eq!(places.len(), 1);
-        assert_eq!(places[0].key, "Native SegWit (P2WSH)");
-        assert_eq!(
-            places[0].value,
-            "key 1 m/48'/0'/0'/2', key 2 m/87'/0'/0', key 3 m/48'/0'/0'/2'"
+        let said = pay_texts(&w);
+        assert!(said.intro.contains("requires 2 signatures") && said.intro.contains("at least 2"));
+        assert!(
+            said.mind.contains("could spend your bitcoin")
+                && said.mind.contains("hardware wallet's")
         );
+        assert!(said.last.contains("at least 2 of your 3 signing keys"));
+        let (kind, places) = pay_places(&w);
+        assert_eq!(kind, "Native SegWit (P2WSH)");
+        let of = |i: usize| (places[i].key.as_str(), places[i].value.as_str());
+        assert_eq!(of(0), ("Key 1 · Trezor", "m/48'/0'/0'/2'"));
+        assert_eq!(of(1), ("Key 2 · Tangem", "m/87'/0'/0'"));
         // A key file's: the words, not the file.
         let fp = rows[1].key.to_string();
         w.key_devices.insert(fp, format!("{KEY_FILE_PREFIX}x"));
-        assert!(pay_keys(&w)[1].keep.contains("cannot open a key file"));
+        assert!(pay_keys(&w)[1].keep.contains("Gallium's own format"));
 
+        assert!(pay_texts(&example_device()).mind.contains("offline"));
         let device = pay_keys(&example_device());
         assert!(device.len() == 1 && device[0].keep.contains("add your Passport itself"));
         let (seed, _) = Wallet::demo(Chain::Mainnet);
         let rows = pay_keys(&seed);
         assert!(rows.len() == 1 && rows[0].keep.contains("Shamir (SLIP39)"));
-        assert_eq!(pay_places(&seed).len(), accounts(&seed).len());
+        assert_eq!(pay_places(&seed).1.len(), accounts(&seed).len());
+        assert!(pay_texts(&seed).last.contains("sign a transaction there"));
         assert!(pay_keys(&Wallet::watch_only("w", Chain::Mainnet)).is_empty());
     }
 

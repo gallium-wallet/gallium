@@ -206,16 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Paying from another wallet, last touches (agreed 2027-01-01)
-
-From `reviews/2027-01-01/astra-impressions-6.md`, for the folded part of the
-export page:
-
-1. The warning to keep a vault's signing keys apart, and a hardware wallet's
-   words offline, before the keys' cards.
-2. A clearer opening: how many must sign, what the other wallet needs.
-3. A key file's card: Gallium's own format, keep it until recovery is
-   verified; check that the other wallet takes the kind of backup.
-4. The paths one row per key, with the key's name.
-5. At the very end "Before removing Gallium", in the author's words.

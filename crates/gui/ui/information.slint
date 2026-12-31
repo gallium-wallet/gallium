@@ -3,7 +3,7 @@
 import { Button, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CheckRow, FieldRow, Said } from "dialogs.slint";
-import { Fold, KeyCard, PickCard, Steps, VaultIcons } from "vault.slint";
+import { Fold, KeyCard, Note, PickCard, Steps, VaultIcons } from "vault.slint";
 import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, KeychainInfo } from "types.slint";
 import { Dialog, FieldLabel, LinkText, Muted, SectionTitle } from "widgets.slint";
@@ -197,7 +197,10 @@ export component WalletInfoDialog inherits Dialog {
     // ([]: not offered), and the types and paths it may ask for.
     in property <[KeyRow]> pay-keys;
     in property <string> pay-intro;
+    in property <string> pay-mind-title;
     in property <string> pay-mind;
+    in property <string> pay-type;
+    in property <string> pay-last;
     in property <[Field]> pay-places;
     in-out property <bool> pay-open;
     callback copy-places();
@@ -719,17 +722,17 @@ export component WalletInfoDialog inherits Dialog {
                                 text: root.pay-intro;
                                 wrap: word-wrap;
                             }
+                            Note {
+                                tint: Theme.warning;
+                                title: root.pay-mind-title;
+                                text: root.pay-mind;
+                            }
                             for k in root.pay-keys: KeyCard {
                                 icon: k.key-file ? VaultIcons.file : k.hw > 0 ? VaultIcons.hw(k.hw) : k.key != "" ? VaultIcons.person : VaultIcons.key;
                                 title: k.name;
                                 detail: k.key != "" ? "Signing key" : "";
                                 fingerprint: k.key;
                                 note: k.keep;
-                            }
-                            Text {
-                                text: root.pay-mind;
-                                font-weight: 600;
-                                wrap: word-wrap;
                             }
                             if root.has-seed: HorizontalLayout {
                                 alignment: start;
@@ -746,10 +749,34 @@ export component WalletInfoDialog inherits Dialog {
                                     text: "If the other wallet asks for a type and path";
                                     font-weight: 600;
                                 }
-                                for f in root.pay-places: KeyCard {
-                                    icon: VaultIcons.key;
-                                    title: f.key;
-                                    detail: f.value;
+                                Rectangle {
+                                    border-radius: 9px;
+                                    border-width: 1px;
+                                    border-color: Theme.line;
+                                    background: Theme.card;
+                                    VerticalLayout {
+                                        padding: Theme.s3;
+                                        spacing: Theme.s2;
+                                        if root.pay-type != "": Text {
+                                            text: root.pay-type;
+                                            font-weight: 600;
+                                        }
+                                        for f in root.pay-places: HorizontalLayout {
+                                            spacing: Theme.s3;
+                                            Text {
+                                                text: f.key;
+                                                width: 240px;
+                                                color: Theme.muted;
+                                                wrap: word-wrap;
+                                            }
+                                            Text {
+                                                text: f.value;
+                                                font-family: Theme.mono;
+                                                horizontal-stretch: 1;
+                                                wrap: char-wrap;
+                                            }
+                                        }
+                                    }
                                 }
                                 HorizontalLayout {
                                     alignment: start;
@@ -760,9 +787,10 @@ export component WalletInfoDialog inherits Dialog {
                                 }
                                 if root.at == 6: Said { text: root.message; ok: root.ok; }
                             }
-                            Text {
-                                text: "Then compare the addresses above before you receive anything there.";
-                                wrap: word-wrap;
+                            Gap { }
+                            Note {
+                                title: "Before removing Gallium";
+                                text: root.pay-last;
                             }
                         }
                     }

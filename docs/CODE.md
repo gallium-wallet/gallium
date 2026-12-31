@@ -89,3 +89,10 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: Claude (2026-12-29).
 - **Finding**: What `cargo fuzz run` ends with is dropped (`|| true`); only inputs left in `artifacts/<target>/` make the script fail. A target that does not compile, or cannot start, prints its error and `make fuzz` still ends with 0.
 - **Defensive Improvement**: Build the target first (`cargo fuzz build`), outside of `|| true`, so that `set -e` stops there.
+
+### C33 — Test for checkbox click width fails under macOS Cupertino style
+- **Source**: `crates/gui/src/a11y.rs` (`send_checkboxes_are_as_wide_as_they_look`).
+- **Found by**: Gemini, auditing v1.1.2..v1.2.0 (2026-12-31).
+- **Finding**: `send_checkboxes_are_as_wide_as_they_look` tests that clicking beside each checkbox of the send panel does not toggle it, calculating the click x-coordinate as `at.x + 40.0 + 13.0 * label.len()`. For "Max" (`label.len() == 3`), this clicks at offset 79.0 px. In Slint's Cupertino style (the default build on macOS), the CheckBox widget's width is larger than 79 px, so the click lands inside the widget and toggles it, causing `cargo test` to fail on macOS unless `GALLIUM_STYLE=fluent` is set.
+- **Defensive Improvement**: Click at `at.x + size.width + 10.0` to ensure the click is beside the widget regardless of style or font metrics.
+

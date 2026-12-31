@@ -557,6 +557,9 @@ pub struct HeldDevice {
     /// Read from an emulator (the Ledger emulator in demo mode): its
     /// wallet is a demo wallet, never a real one.
     pub emulator: bool,
+    /// Read from the device's export files, which the app gave: nothing
+    /// shows they are the device's but comparing its addresses.
+    pub from_file: bool,
 }
 
 impl HeldSeed {
@@ -765,6 +768,7 @@ impl HeldSeed {
                 id: id.to_string(),
                 accounts,
                 emulator,
+                from_file: false,
             }),
             key_file: None,
             wallet: None,

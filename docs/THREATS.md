@@ -44,7 +44,7 @@
 - **Underlying Issue**: `SECURITY.md` S29 (`crates/signer/src/device.rs`).
 - **Severity for Average User**: **Medium**
 - **Scenario**: A user adds their Coldcard as a new wallet while the app is compromised. The app gives the signer a file of keys of its own.
-- **Reality**: the signer says it read the accounts from a Coldcard and then asks for each first address to be compared with the device. Only a user who does so sees that they differ. A file planted on a drive is taken the same way for a multisig key; there the signer says "from its file".
+- **Reality**: the signer says the keys came from a file the app gave, and asks for each first address to be compared with the device. Only a user who does so sees that they differ. A file planted on a drive is taken the same way for a multisig key; there the signer says "from its file".
 - **Impact**: coins received by such a wallet belong to the attacker.
 
 ### Threat 6 — A false Keycard or reader takes the PIN

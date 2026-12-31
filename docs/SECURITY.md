@@ -369,36 +369,30 @@ not a risk beyond that of a typical wallet.
 
 ## Hardware wallets
 
-### S29 — The app can give the signer a Coldcard's keys as a file, and the signer says it read them from the Coldcard (medium)
+### S29 — A Coldcard's keys can come from the app as a file, and only comparing addresses shows whose they are (medium)
 
 - **In short**: A Coldcard's public keys can be read from a file on its
   memory card. The app, the part with the internet, reads that file and
   passes its text to the signer. If someone took over the app, it could
-  pass keys of its own, and the signer would say "Read accounts from
-  Coldcard", even if your Coldcard is plugged in by cable. Money sent to
-  such a wallet would go to the attacker. Before making a wallet the
-  signer asks you to compare each first address with the Coldcard: that
+  pass keys of its own. The signer says that they came from a file the app
+  gave, and asks you to compare each first address with the Coldcard: that
   comparison is what protects you.
-- **Source**: `crates/signer/src/device.rs` (`Request::DeviceAccounts` and
-  `DeviceKey` with `exports`, `export_accounts`, `export_key`,
-  `device_read`, `read_page`, `create_from_seed`);
-  `crates/hw-qr/src/ur.rs` (`export_accounts`);
-  `crates/gui/src/app.rs` (`wizard_scan_file`, `ms_seed`);
-  `crates/gui/src/setupfiles.rs` (`coldcard_exports`).
+- **Source**: `crates/signer/src/device.rs` (`export_accounts`,
+  `export_key`, `device_intro`); `crates/hw-qr/src/ur.rs`
+  (`export_accounts`); `crates/gui/src/setupfiles.rs`
+  (`coldcard_exports`).
 - **Issue**: the signer takes `exports` from the app for any Coldcard
-  request, whatever the user chose, and cannot tell where the text came
-  from. It checks that the files are of one fingerprint and that the paths
-  are account paths, nothing that ties the keys to a device. For accounts
-  its result page reads "Read N accounts from Coldcard [fingerprint]",
-  without a word of a file; for a multisig key it says "from its file".
-  The app also takes such a file from any plugged drive by itself when a
-  multisig key is read from "Coldcard (USB, file)", so whoever can put a
-  file on a drive chooses that key.
+  request and cannot tell where the text came from. It checks that the
+  files are of one fingerprint and that the paths are account paths,
+  nothing that ties the keys to a device. The app also takes such a file
+  from any plugged drive by itself when a multisig key is read from
+  "Coldcard (USB, file)", so whoever can put a file on a drive chooses
+  that key.
 - **Impact**: with a compromised app, a wallet made as "Coldcard" whose
-  addresses pay the attacker, if the user confirms the signer's address
-  pages without comparing them with the device. A multisig gets a key the
-  user does not hold; one such key alone cannot spend where two or more
-  signatures are needed.
+  addresses pay the attacker, if the user confirms the signer's pages
+  without comparing the addresses with the device. A multisig gets a key
+  the user does not hold; one such key alone cannot spend where two or
+  more signatures are needed.
 
 ### S30 — A Keycard of version 3 is not shown to be the card that takes the PIN (medium)
 

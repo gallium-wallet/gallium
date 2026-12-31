@@ -1226,7 +1226,8 @@ by NFC.
   account number, all of one wallet (`gui/src/setupfiles.rs`; at most 64 KB
   each and 20 of them). The app finds them and the signer reads them; each
   account's first address is shown on the signer to compare, as for every
-  device's new wallet. A multisig's key is taken from such a file if one is
+  device's new wallet, and the signer says that the keys came from a file
+  the app gave. A multisig's key is taken from such a file if one is
   there, else over USB. Transactions: "Sending", "Files on a drive".
   Messages, addresses on its screen and the signing test need USB; a
   multisig is given to it with the setup file ("Multisig").

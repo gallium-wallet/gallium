@@ -3380,15 +3380,17 @@ private keys.",
             let n = w.keychains().len();
             let qr = gallium_hw_qr::profile(&dev.id);
             let dev = gallium_core::types::device_name(&dev.id).to_string();
+            let from_file = held.device.as_ref().is_some_and(|d| d.from_file);
             let mut pages = vec![text(
                 "NEW WALLET",
                 &name,
-                &format!(
-                    "Signs on {dev} [{}]\non {}, {n} account{}.\n\n{} each first address\nwith {dev} next.",
-                    held.fingerprint,
+                &device_intro(
+                    &dev,
+                    &held.fingerprint,
                     held.chain.name(),
-                    if n == 1 { "" } else { "s" },
-                    if qr.is_some() { "Scan" } else { "Compare" },
+                    n,
+                    qr.is_some(),
+                    from_file,
                 ),
             )];
             pages.extend(keychain_pages(&w, 0, "ACCOUNT", qr));
@@ -5833,7 +5835,12 @@ private keys.",
         let name = exporting(device)?;
         let accounts = gallium_hw_qr::ur::export_accounts(files, chain.network())
             .map_err(|e| format!("{name}'s export file: {e}"))?;
-        self.device_read(call, device, &name, accounts, chain, "", None);
+        self.device_read(call, device, &name, accounts, chain, FROM_FILE, None);
+        if let Some((_, h)) = self.held.last_mut()
+            && let Some(dev) = h.device.as_mut()
+        {
+            dev.from_file = true;
+        }
         Ok(())
     }
 
@@ -7087,6 +7094,24 @@ pub fn old_note(o: &gallium_hw::OldFirmware) -> String {
     )
 }
 
+/// Under a file's accounts, in place of what comes next.
+const FROM_FILE: &str = "\n\nFrom its file, which\nthe app gave.";
+
+/// The first page of a wallet that signs on `dev`: what to do with its
+/// addresses. Keys from a file are not said to be the device's.
+fn device_intro(dev: &str, fp: &str, chain: &str, n: usize, qr: bool, from_file: bool) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    if from_file {
+        return format!(
+            "{n} account{s} on {chain}\nfrom a file of [{fp}],\ngiven by the app.\n\nCompare each address\nwith {dev}."
+        );
+    }
+    let how = if qr { "Scan" } else { "Compare" };
+    format!(
+        "Signs on {dev} [{fp}]\non {chain}, {n} account{s}.\n\n{how} each first address\nwith {dev} next."
+    )
+}
+
 /// A device's `n` accounts are in; `note` ([`old_note`]) in place of what
 /// comes next, as both do not fit.
 pub fn read_page(n: usize, name: &str, fp: &str, note: &str) -> Page {
@@ -7420,6 +7445,21 @@ mod tests {
     use gallium_core::events::{ChainEvent, TxStatus};
     use gallium_core::types::Chain;
     use gallium_core::wallet::{DEFAULT_COMPARTMENT, Wallet};
+
+    /// Keys from a file are never said to be read from the device.
+    #[test]
+    fn a_file_is_named_as_one() {
+        let file = device_intro("Coldcard", "0f056943", "mainnet", 2, false, true);
+        assert!(file.contains("from a file") && file.contains("by the app"));
+        assert!(!file.contains("Signs on"));
+        let device = device_intro("Coldcard", "0f056943", "mainnet", 2, false, false);
+        assert!(device.contains("Signs on Coldcard") && !device.contains("file"));
+        assert!(
+            read_page(2, "Coldcard", "0f056943", FROM_FILE)
+                .body
+                .contains("its file")
+        );
+    }
 
     /// A multisig key from export files: the one asked for, or none.
     #[test]

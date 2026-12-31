@@ -807,11 +807,11 @@ fn information_answers_beside_the_button() {
         (true, 1, "Copy descriptor", 0),
         (true, 1, "Save setup file", 0),
         (false, 3, "Copy all", 0),
-        (false, 2, "Copy", 1),
+        (false, 2, "Copy, ", 1),
         (true, 2, "Copy key", 1),
         (true, 2, "Copy descriptor", 0),
         (false, 2, "Add custom path", 0),
-        (true, 5, "Copy", 0),
+        (true, 5, "Copy, ", 0),
         (true, 5, "Copy address", 1),
     ] {
         d.set_descriptor(if multisig { "wsh(…)" } else { "" }.into());

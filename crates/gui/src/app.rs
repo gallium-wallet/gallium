@@ -5045,7 +5045,10 @@ impl App {
         d.set_wallet(name.into());
         d.set_fresh(fresh);
         d.set_threshold(threshold as i32);
-        d.set_devices(keys.iter().any(|k| !k.key_file));
+        d.set_screens(
+            keys.iter()
+                .any(|k| gallium_core::types::has_screen(&k.device)),
+        );
         d.set_bitbox(keys.iter().any(|k| k.device == "bitbox02"));
         d.set_rows(vm(keys
             .into_iter()
@@ -9611,7 +9614,7 @@ impl App {
             hw: hw_number(&device.to_lowercase()),
         };
         d.set_threshold(2);
-        d.set_devices(true);
+        d.set_screens(true);
         d.set_passed(2);
         d.set_rows(vm(vec![
             row(

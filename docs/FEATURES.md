@@ -57,7 +57,7 @@ SegWit.
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
   optional step for every wallet with keys on a hardware wallet, Passport,
   Keycard Shell and Coldcard Q included, and for a multisig's keys in key
-  files. Its window explains the test, has a card with a button per device and key file, and counts those passed; it
+  files. Its window explains the test, lists what a device with a screen should show and when to decline, has a card with a button per device and key file, and counts those passed; it
   opens once after a wallet with a hardware wallet is made or imported (Skip closes it; the
   button says Done once all have passed; a new vault's key files are shown
   as passed, tested by the signer as it was made) and any time with Wallet → Signing test…. The signer comes up only when a button is
@@ -408,20 +408,25 @@ without it).
     file without a password. Then what was checked, and how many keys were
     tested beside how many must sign.
   - Backup: for a multisig its setup to save, copy or test with the last
-    comparison, then a card for each key with what to keep; for others the
-    seed words and what restores the wallet; then the records only the wallet
-    file has.
-  - Accounts: the public keys to copy; a multisig's with each key's path and
-    fingerprint, and its descriptor folded. "Add account" where the wallet
-    has a seed of its own.
+    comparison, how many keys may be lost, and a card for each key with what
+    to keep; for a wallet on one device or key file that key's card and each
+    account's type and path to copy; for others the seed words and what
+    restores the wallet. Then the records only the wallet file has.
+  - Accounts: a card for each account or key with its path and fingerprint,
+    and a button to copy it; extended public keys and a multisig's descriptor
+    are folded. "Add account" where the wallet has a seed of its own.
   - Export to other wallets: Sparrow, Electrum (not for Taproot) and Bitcoin
-    Core; for a multisig also Specter, Nunchuk, Coldcard, Passport and
-    Keystone. Each opens its steps and just what it takes (`backup::exports`),
-    then the first three receiving and two change addresses, with a QR code,
-    to compare there. All formats in one text are folded (see "Key storage").
-  - Details: server, its status, whether the connection is encrypted and goes
-    through a proxy; the file's encryption, where the private keys are and
-    what the signer does with them; gap limit and auto-freeze.
+    Core; for a multisig also Specter and Nunchuk, and to register it on them
+    Coldcard, Passport and Keystone. Each says what using the wallet there
+    gives and that spending takes more, then its steps and just what it takes
+    (`backup::exports`), marking what was copied. Below, the first three
+    receiving and two change addresses with a QR code to compare; an address
+    pasted from the other wallet is found among those known here, with its
+    number. All formats in one text are folded (see "Key storage").
+  - Details: the server, its status, protocol and checked headers, whether
+    the connection is encrypted and goes through a proxy; the file's
+    encryption, where each private key is and what the signer does with
+    them; gap limit and auto-freeze.
 - **What was checked** (`core::checks`; Information, for a wallet with a key
   on a hardware wallet or a multisig's in a key file): for each such key the
   day (UTC) it last passed the signing test, or its device last gave exactly

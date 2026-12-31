@@ -2,7 +2,7 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Fact } from "connect.slint";
-import { Fold, Help, KeyCard, VaultIcons } from "vault.slint";
+import { Facts, Fold, Help, KeyCard, VaultIcons } from "vault.slint";
 import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
 import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, SumBar, TableHeader, Dialog } from "widgets.slint";
@@ -871,8 +871,8 @@ export component SigningTestDialog inherits Dialog {
     // How many have passed, and a multisig's signatures needed (else 0).
     in property <int> passed;
     in property <int> threshold;
-    // One is a hardware wallet; one is a BitBox02.
-    in property <bool> devices;
+    // One has a screen to approve on; one is a BitBox02.
+    in property <bool> screens;
     in property <bool> bitbox;
     in property <bool> busy;
     property <bool> done: root.passed == root.rows.length;
@@ -889,7 +889,12 @@ export component SigningTestDialog inherits Dialog {
                 alignment: start;
                 spacing: Theme.s3;
                 padding-right: Theme.s3;
-                SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test your signing keys? (optional)" : "Test the signing keys of “" + root.wallet + "” (optional)"; }
+                SectionTitle { 
+                    text: (root.fresh ? "“" + root.wallet + "” is ready. " : "")
+                        + (root.rows.length == 1 ? "Test your " + root.rows[0].device + " signing key" : root.fresh ? "Test your signing keys" : "Test the signing keys of “" + root.wallet + "”")
+                        + (root.fresh ? "? (optional)" : " (optional)");
+                    wrap: word-wrap;
+                }
                 Text {
                     text: "Check that your signing keys work with this wallet. The test uses a simulated payment: no bitcoin moves.";
                     wrap: word-wrap;
@@ -900,6 +905,33 @@ export component SigningTestDialog inherits Dialog {
                         + (root.threshold > 0 ? " · " + root.threshold + (root.threshold == 1 ? " signature" : " signatures") + " needed to spend" : "");
                     font-weight: 700;
                     color: root.done ? Theme.positive : Theme.text;
+                }
+                if root.screens: Rectangle {
+                    border-radius: 9px;
+                    border-width: 1px;
+                    border-color: Theme.accent.transparentize(0.4);
+                    background: Theme.accent.transparentize(0.95);
+                    VerticalLayout {
+                        padding: Theme.s3;
+                        spacing: Theme.s2;
+                        Text {
+                            text: "What to expect on " + (root.rows.length == 1 ? "your " + root.rows[0].device : "a device with a screen");
+                            font-weight: 700;
+                        }
+                        Facts {
+                            tint: Theme.text;
+                            facts: [
+                                { key: "Payment", value: "Like a real one, to yourself" },
+                                { key: "Amount", value: "0.00000001 BTC (1 sat)" + (root.bitbox ? "; a BitBox02 shows 0, only what leaves the wallet" : "") },
+                                { key: "Network fee", value: "0" },
+                                { key: "Requests", value: root.threshold > 0 ? "One" : "One for each account" },
+                            ];
+                        }
+                        Text {
+                            text: "Decline if it shows more.";
+                            font-weight: 700;
+                        }
+                    }
                 }
                 for r[i] in root.rows: KeyCard {
                     icon: r.key-file ? VaultIcons.file : VaultIcons.hw(r.hw);
@@ -917,15 +949,11 @@ export component SigningTestDialog inherits Dialog {
                         clicked => { root.test(i); }
                     }
                 }
-                if root.devices: Text {
-                    text: "A device with a screen shows it like a real payment to yourself, with no fee, once for each account: 0.00000001 BTC, the smallest amount there is." + (root.bitbox ? " BitBox02 shows 0: only what leaves the wallet." : "") + " If it shows more, decline.";
-                    wrap: word-wrap;
-                }
                 Help {
                     title: "How the test works";
                     facts: [
-                        { key: "Payment", value: "From this wallet's first address back to this same wallet, of a coin that does not exist: it can never be sent." },
-                        { key: "Signature", value: "Gallium Signer checks it and throws it away." },
+                        { key: "Payment", value: "A simulated payment back to this wallet, of a coin that does not exist. It can never be sent." },
+                        { key: "Signature", value: "Gallium Signer checks the signature and throws it away." },
                         { key: "Not tested", value: "That you can restore a key from its backup" + (root.threshold > 1 ? ", or that the keys sign one payment together." : ".") },
                     ];
                 }

@@ -244,6 +244,10 @@ pub fn run(dir: &str) {
             app.borrow_mut().shot_info_page(page as i32);
             save(w, (880, 720), &dir.join(format!("info-{name}.png")));
         }
+        for (page, name) in [(11, "backup"), (12, "accounts"), (15, "electrum")] {
+            app.borrow_mut().shot_info_page(page);
+            save(w, (880, 720), &dir.join(format!("info-device-{name}.png")));
+        }
     }
     if let Some(w) = ws.get(before + 1) {
         save(w, (680, 460), &dir.join("message.png"));

@@ -115,6 +115,8 @@ pub struct Export {
     pub name: &'static str,
     /// What it takes, in a line.
     pub takes: &'static str,
+    /// What using it there gives, and what it does not.
+    pub gives: String,
     pub steps: Vec<String>,
     /// To copy: what it is, and the text.
     pub values: Vec<(String, String)>,
@@ -162,6 +164,10 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
             out.push(Export {
                 name,
                 takes,
+                gives: format!(
+                    "This makes a watch-only wallet in {name}: it shows your balance and history. \
+                     To spend from there, a way to sign has to be set up there by itself."
+                ),
                 steps,
                 keychains: values.iter().map(|v| v.0).collect(),
                 values: values.into_iter().map(|v| (v.1, v.2)).collect(),
@@ -184,7 +190,7 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
         .collect();
     add(
         "Sparrow Wallet",
-        "An output descriptor",
+        "Output descriptor",
         vec![
             format!("In Sparrow, make a new wallet and give it the descriptor below.{each}"),
             COMPARE.into(),
@@ -193,7 +199,7 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
     );
     add(
         "Electrum",
-        "A master public key",
+        "Master public key",
         vec![
             format!("In Electrum, make a new Standard wallet and choose “Use a master key”.{each}"),
             "Paste the key below.".into(),
@@ -203,7 +209,7 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
     );
     add(
         "Bitcoin Core",
-        "Its importdescriptors command",
+        "importdescriptors command",
         core_steps(),
         descriptors
             .into_iter()
@@ -234,6 +240,17 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
     let export = |name, takes, steps, values, setup_file| Export {
         name,
         takes,
+        gives: if setup_file {
+            format!(
+                "This tells the {name} your vault's rule and public keys, so that it can check \
+                 what it is asked to sign. It moves no private key."
+            )
+        } else {
+            format!(
+                "This gives {name} the public side of your vault: it shows your balance and \
+                 history. Spending still takes the signing keys."
+            )
+        },
         steps,
         values,
         setup_file,
@@ -253,13 +270,13 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
             "Compare an address below with the one your device shows.".into(),
         ]
     };
-    const DESCRIPTOR: &str = "An output descriptor";
-    const FILE: &str = "The setup file, to register the vault on it";
+    const DESCRIPTOR: &str = "Output descriptor";
+    const FILE: &str = "Register the vault using a setup file";
     vec![
         export("Sparrow Wallet", DESCRIPTOR, paste("Sparrow"), descriptor(), false),
         export(
             "Electrum",
-            "Each key by itself, and the spending rule",
+            "Cosigner public keys and spending rule",
             vec![
                 format!(
                     "In Electrum, make a new Multi-signature wallet: {} cosigners, {} signatures.",
@@ -277,7 +294,7 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
         ),
         export(
             "Bitcoin Core",
-            "Its importdescriptors command",
+            "importdescriptors command",
             core_steps(),
             vec![("Command".into(), core_import(&p.descriptor()))],
             false,

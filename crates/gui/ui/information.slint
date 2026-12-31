@@ -24,6 +24,20 @@ export struct ExportTo {
     name: string,
     takes: string,
     hw: int,
+    device: bool,
+    // Above the first of its kind ("": not that one).
+    heading: string,
+}
+
+// A public key or command to copy into another wallet.
+export struct ExportValue {
+    name: string,
+    // Of a multisig's key.
+    key: string,
+    value: string,
+    key-file: bool,
+    hw: int,
+    copied: bool,
 }
 
 export struct ExportAddress {
@@ -68,6 +82,31 @@ component Key inherits Text {
     font-family: Theme.mono;
     font-size: Theme.font-small;
     wrap: char-wrap;
+}
+
+component AccountCard inherits VerticalLayout {
+    in property <KeychainInfo> info;
+    in property <string> icon;
+    callback copy();
+    private property <bool> open;
+    spacing: Theme.s1;
+    KeyCard {
+        icon: root.icon;
+        title: root.info.name;
+        detail: root.info.path != "" ? "Path " + root.info.path : root.info.detail;
+        fingerprint: root.info.key;
+        note: root.info.path != "" ? root.info.detail : "";
+        value: root.info.path == "" || root.open ? root.info.origin : "";
+        Button {
+            text: root.info.path != "" ? "Copy key" : "Copy";
+            accessible-label: self.text + ", " + root.info.name;
+            clicked => { root.copy(); }
+        }
+    }
+    if root.info.path != "": Fold {
+        title: "Extended public key";
+        open <=> root.open;
+    }
 }
 
 component Gap inherits Rectangle {
@@ -115,6 +154,13 @@ export component WalletInfoDialog inherits Dialog {
     in property <[KeychainInfo]> keychains;
     callback copy-keychain(int);
     in property <string> restore;
+    // A wallet on one device or key file: that key, and its accounts.
+    in property <[KeyRow]> own-key;
+    in property <[Field]> own-accounts;
+    in property <string> own-note;
+    callback copy-accounts();
+    // How many of a multisig's keys may be lost.
+    in property <string> spare;
     // What is only in the wallet file.
     in property <string> records;
     in property <bool> has-seed;
@@ -139,7 +185,8 @@ export component WalletInfoDialog inherits Dialog {
     in property <[ExportTo]> exports;
     in-out property <int> export-at: -1;
     in property <[string]> export-steps;
-    in property <[Field]> export-values;
+    in property <string> export-gives;
+    in property <[ExportValue]> export-values;
     in property <bool> export-file;
     in property <[ExportAddress]> export-addresses;
     private property <bool> change-open;
@@ -149,6 +196,10 @@ export component WalletInfoDialog inherits Dialog {
     callback copy-export(int);
     callback copy-address(int);
     callback show-qr(int);
+    // An address pasted from the other wallet, and whether it is this one's.
+    callback check-address(string);
+    in-out property <string> check-note;
+    in property <bool> check-ok;
     // The public keys in every form at once (see `core::backup`).
     in property <string> backup;
     private property <bool> backup-open;
@@ -163,7 +214,7 @@ export component WalletInfoDialog inherits Dialog {
     in property <bool> ok;
     // The part whose button was pressed last: `message` is shown below it.
     // 0 accounts, 1 seed words, 2 descriptor, 3 setup file, 4 all formats,
-    // 10.. a key, 1000.. an exported value, 2000.. an exported address.
+    // 5 types and paths, 10.. a key, 1000.. an exported value, 2000.. an exported address.
     property <int> at;
 
     HorizontalLayout {
@@ -268,7 +319,7 @@ export component WalletInfoDialog inherits Dialog {
                         spacing: Theme.s2;
                         SectionTitle { text: "1. Recreate your vault"; }
                         Text {
-                            text: "Keep the setup file or the descriptor: the spending rule and every public key. Backups of the keys alone do not bring a multisig back. It cannot spend, but whoever has it sees your balance and history.";
+                            text: "Keep the setup file or the descriptor: the spending rule and every public key. Backups of the signing keys alone may not be enough to bring the vault back. The setup cannot spend, but whoever has it sees your balance and history.";
                             wrap: word-wrap;
                         }
                         SaveSetup {
@@ -295,7 +346,7 @@ export component WalletInfoDialog inherits Dialog {
                         Gap { }
                         SectionTitle { text: "2. Recover the signing keys"; }
                         Text {
-                            text: root.rule + ".";
+                            text: root.rule + ". " + root.spare;
                             wrap: word-wrap;
                         }
                         for k in root.keys: KeyCard {
@@ -325,6 +376,34 @@ export component WalletInfoDialog inherits Dialog {
                         if root.at == 1: Said { text: root.message; ok: root.ok; }
                         Gap { }
                     }
+                    if root.own-key.length > 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "1. Recover the signing key"; }
+                        for k in root.own-key: KeyCard {
+                            icon: k.key-file ? VaultIcons.file : VaultIcons.hw(k.hw);
+                            title: k.name;
+                            detail: "Signing key";
+                            fingerprint: k.key;
+                            note: k.keep;
+                        }
+                        Gap { }
+                        SectionTitle { text: "2. Know where the coins are"; }
+                        Muted { text: "The type and path of each account. Another wallet may ask for them."; }
+                        for f in root.own-accounts: FieldRow { field: f; key-width: 220px; }
+                        if root.own-note != "": Text {
+                            text: root.own-note;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Copy types and paths";
+                                clicked => { root.at = 5; root.copy-accounts(); }
+                            }
+                        }
+                        if root.at == 5: Said { text: root.message; ok: root.ok; }
+                        Gap { }
+                    }
                     if root.restore != "": VerticalLayout {
                         spacing: Theme.s2;
                         SectionTitle { text: "To restore this wallet you need"; }
@@ -334,7 +413,7 @@ export component WalletInfoDialog inherits Dialog {
                         }
                         Gap { }
                     }
-                    SectionTitle { text: (root.descriptor != "" ? "3. " : "") + "Keep your wallet records"; }
+                    SectionTitle { text: (root.descriptor != "" || root.own-key.length > 0 ? "3. " : "") + "Keep your wallet records"; }
                     Text {
                         text: root.records;
                         wrap: word-wrap;
@@ -345,7 +424,7 @@ export component WalletInfoDialog inherits Dialog {
                     PageTitle { text: "Accounts"; }
                     if root.descriptor != "": VerticalLayout {
                         spacing: Theme.s2;
-                        Muted { text: "Public keys cannot spend. Whoever has the descriptor sees the vault's balance and history; a single key of it can give some of it away too."; }
+                        Muted { text: "Public keys cannot spend. Whoever has the whole descriptor sees your vault's balance and history. One cosigner's key by itself may also give something away."; }
                         SectionTitle { text: "Multisig " + root.rule; }
                         Text {
                             text: root.kind;
@@ -383,32 +462,15 @@ export component WalletInfoDialog inherits Dialog {
                     }
                     if root.descriptor == "": VerticalLayout {
                         spacing: Theme.s2;
-                        Muted { text: "Its public keys and addresses. They cannot spend, but whoever has a public key sees its balance and history."; }
+                        Muted { text: "Public keys cannot spend, but whoever has an account's extended public key sees its whole balance and history. A single key or address shows only its own."; }
                         for k[i] in root.keychains: VerticalLayout {
                             spacing: Theme.s1;
-                            padding-bottom: Theme.s2;
-                            HorizontalLayout {
-                                spacing: Theme.s2;
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    spacing: Theme.s1;
-                                    Text {
-                                        text: k.name;
-                                        font-weight: 600;
-                                    }
-                                    Key { text: k.origin; }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Button {
-                                        text: "Copy";
-                                        clicked => { root.at = 10 + i; root.copy-keychain(i); }
-                                    }
-                                }
+                            AccountCard {
+                                info: k;
+                                icon: root.own-key.length == 0 ? VaultIcons.key : root.own-key[0].key-file ? VaultIcons.file : VaultIcons.hw(root.own-key[0].hw);
+                                copy => { root.at = 10 + i; root.copy-keychain(i); }
                             }
                             if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
-                            if k.detail != "": Muted { text: k.detail; }
                         }
                     }
                     if root.can-add: VerticalLayout {
@@ -468,19 +530,30 @@ export component WalletInfoDialog inherits Dialog {
                         spacing: Theme.s2;
                         SectionTitle { text: "Where do you want to use this wallet?"; }
                         Muted { text: "These are public keys: they cannot spend, but whoever has them sees your balance and history."; }
-                        for e[i] in root.exports: PickCard {
-                            icon: e.hw > 0 ? VaultIcons.hw(e.hw) : VaultIcons.wallet;
-                            title: e.name;
-                            detail: e.takes;
-                            clicked => {
-                                root.change-open = false;
-                                root.at = -1;
-                                root.choose-export(i);
+                        for e[i] in root.exports: VerticalLayout {
+                            spacing: Theme.s2;
+                            if e.heading != "": Text {
+                                text: e.heading;
+                                color: Theme.muted;
+                                font-weight: 600;
+                                height: self.preferred-height + Theme.s3;
+                                vertical-alignment: bottom;
+                            }
+                            PickCard {
+                                icon: e.hw > 0 ? VaultIcons.hw(e.hw) : e.device ? VaultIcons.device : VaultIcons.wallet;
+                                title: e.name;
+                                detail: e.takes;
+                                clicked => {
+                                    root.change-open = false;
+                                    root.check-note = "";
+                                    root.at = -1;
+                                    root.choose-export(i);
+                                }
                             }
                         }
                         Gap { }
                         Fold {
-                            title: "All formats in one text";
+                            title: "All export formats";
                             open <=> root.backup-open;
                         }
                     }
@@ -512,6 +585,12 @@ export component WalletInfoDialog inherits Dialog {
                     }
                     PageTitle { text: root.exports[root.export-at].name; }
                     if root.rule != "": Muted { text: "Multisig " + root.rule + "."; }
+                    Text {
+                        text: root.export-gives;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Gap { }
                     Steps { steps: root.export-steps; }
                     if root.export-file: SaveSetup {
                         drives: root.drives;
@@ -522,24 +601,16 @@ export component WalletInfoDialog inherits Dialog {
                     }
                     for v[i] in root.export-values: VerticalLayout {
                         spacing: Theme.s1;
-                        padding-top: Theme.s2;
-                        HorizontalLayout {
-                            spacing: Theme.s3;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: Theme.s1;
-                                Text {
-                                    text: v.key;
-                                    font-weight: 600;
-                                }
-                                Key { text: v.value; }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: "Copy";
-                                    clicked => { root.at = 1000 + i; root.copy-export(i); }
-                                }
+                        KeyCard {
+                            icon: v.key-file ? VaultIcons.file : v.hw > 0 ? VaultIcons.hw(v.hw) : v.key != "" ? VaultIcons.person : VaultIcons.key;
+                            title: v.name;
+                            detail: v.key != "" ? "Cosigner" : "";
+                            fingerprint: v.key;
+                            value: v.value;
+                            Button {
+                                text: v.copied ? "Copy again" : "Copy";
+                                accessible-label: self.text + ", " + v.name;
+                                clicked => { root.at = 1000 + i; root.copy-export(i); }
                             }
                         }
                         if root.at == 1000 + i: Said { text: root.message; ok: root.ok; }
@@ -548,7 +619,12 @@ export component WalletInfoDialog inherits Dialog {
                     Gap { }
                     SectionTitle { text: "Compare the addresses"; }
                     Text {
-                        text: "The first ones of this wallet. If the other shows the same at the same places, it has the right keys. That does not show that it found every payment, or that it can sign.";
+                        text: "Look for these first addresses there, at the same account and number. The next unused address may be another. Matching addresses mean the setup is right. They do not show that every payment was found, or that signing works.";
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "If any address differs, do not receive bitcoin there until you know why.";
+                        font-weight: 600;
                         wrap: word-wrap;
                     }
                     for a[i] in root.export-addresses: VerticalLayout {
@@ -602,9 +678,32 @@ export component WalletInfoDialog inherits Dialog {
                         }
                     }
                     Fold {
-                        title: "Change addresses";
+                        title: "Compare change addresses too";
                         open <=> root.change-open;
                     }
+                    Gap { }
+                    Text {
+                        text: "Check an address copied from there";
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        pasted := LineEdit {
+                            accessible-label: "Address from the other wallet";
+                            placeholder-text: "Paste it here";
+                            font-family: Theme.mono;
+                            horizontal-stretch: 1;
+                            edited => { root.check-note = ""; }
+                            accepted(t) => { root.check-address(t); }
+                        }
+                        Button {
+                            text: "Check";
+                            enabled: pasted.text != "";
+                            clicked => { root.check-address(pasted.text); }
+                        }
+                    }
+                    if root.check-note != "": Said { text: root.check-note; ok: root.check-ok; }
+                    Muted { text: "This compares text on this computer. To be sure an address is yours, have the signer or your device show it (Addresses)."; }
                 }
                 if root.page == 4: VerticalLayout {
                     spacing: Theme.s2;

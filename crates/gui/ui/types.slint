@@ -186,6 +186,10 @@ export struct SignStep {
 // (origin, key, address or descriptor: selectable), and a note.
 export struct KeychainInfo {
     name: string,
+    // An account's: where it is in its seed ("": a single key or address).
+    path: string,
+    key: string,
+    // The public key with its origin, or an address.
     origin: string,
     detail: string,
 }

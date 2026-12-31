@@ -198,6 +198,8 @@ export component KeyCard inherits Rectangle {
     // How it stands, in its colour ("": nothing to say).
     in property <string> note;
     in property <color> note-color: Theme.muted;
+    // A public key, whole, over as many lines as it takes.
+    in property <string> value;
     // The pill at its right ("": none).
     in property <string> pill;
     in property <color> pill-color: Theme.positive;
@@ -225,7 +227,7 @@ export component KeyCard inherits Rectangle {
                 font-weight: 600;
                 overflow: elide;
             }
-            if root.fingerprint == "": Muted { text: root.detail; }
+            if root.fingerprint == "" && root.detail != "": Muted { text: root.detail; }
             if root.fingerprint != "": HorizontalLayout {
                 alignment: start;
                 spacing: Theme.s1;
@@ -237,6 +239,12 @@ export component KeyCard inherits Rectangle {
                 text: root.note;
                 color: root.note-color;
                 wrap: word-wrap;
+            }
+            if root.value != "": Text {
+                text: root.value;
+                font-family: Theme.mono;
+                font-size: Theme.font-small;
+                wrap: char-wrap;
             }
         }
         if root.pill != "": VerticalLayout {
@@ -437,6 +445,29 @@ export component Fold inherits Press {
     }
 }
 
+export component Facts inherits VerticalLayout {
+    in property <[Fact]> facts;
+    in property <color> tint: Theme.muted;
+    spacing: Theme.s2;
+    for h in root.facts: HorizontalLayout {
+        spacing: Theme.s3;
+        Text {
+            width: 100px;
+            text: h.key;
+            font-weight: 700;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+        Text {
+            accessible-label: h.key + ": " + h.value;
+            text: h.value;
+            color: root.tint;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
 // What few need, folded.
 export component Help inherits VerticalLayout {
     in property <string> title;
@@ -447,24 +478,5 @@ export component Help inherits VerticalLayout {
         title: root.title;
         open <=> root.open;
     }
-    if root.open: VerticalLayout {
-        spacing: Theme.s2;
-        for h in root.facts: HorizontalLayout {
-            spacing: Theme.s3;
-            Text {
-                width: 100px;
-                text: h.key;
-                font-weight: 700;
-                wrap: word-wrap;
-                vertical-alignment: top;
-            }
-            Text {
-                accessible-label: h.key + ": " + h.value;
-                text: h.value;
-                color: Theme.muted;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
-            }
-        }
-    }
+    if root.open: Facts { facts: root.facts; }
 }

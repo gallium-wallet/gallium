@@ -79,26 +79,36 @@ pub fn single(
         .iter()
         .any(|o| matches!(o, Origin::Words(w, _) if w.contains("Electrum")));
     if !accounts.is_empty() {
-        let shown = |p: &DerivationPath| format!("m/{}", p.to_string().trim_start_matches("m/"));
         let list: Vec<String> = accounts
             .iter()
             .map(|(t, p)| format!("{} at {}", t.label(), shown(p)))
             .collect();
         out.push(format!("Where the coins are: {}.", list.join("; ")));
-        let unusual: Vec<String> = accounts
-            .iter()
-            .filter(|(t, p)| !electrum && !usual(*t, p, coin))
-            .map(|(_, p)| shown(p))
-            .collect();
-        if !unusual.is_empty() {
-            out.push(format!(
-                "Other wallets may not look at {} by themselves: write that down too.",
-                unusual.join(" or ")
-            ));
+        if !electrum {
+            out.extend(unusual(accounts, coin));
         }
     }
     out.push(ONLY_HERE.into());
     out
+}
+
+fn shown(p: &DerivationPath) -> String {
+    format!("m/{}", p.to_string().trim_start_matches("m/"))
+}
+
+/// A warning about the accounts other wallets do not find by themselves.
+pub fn unusual(accounts: &[(ScriptType, DerivationPath)], coin: u32) -> Option<String> {
+    let paths: Vec<String> = accounts
+        .iter()
+        .filter(|(t, p)| !usual(*t, p, coin))
+        .map(|(_, p)| shown(p))
+        .collect();
+    (!paths.is_empty()).then(|| {
+        format!(
+            "Other wallets may not look at {} by themselves: write that down too.",
+            paths.join(" or ")
+        )
+    })
 }
 
 /// Whether `path` is the first account of its type, where every wallet looks.
@@ -133,11 +143,11 @@ pub fn key_backup(device: Option<&str>) -> String {
         Some(d) if is_hardware(d) => {
             let name = device_name(d);
             let passphrase = if has_screen(d) {
-                ", and the passphrase if you use one"
+                " The passphrase too, if you use one: the backup does not hold it."
             } else {
                 ""
             };
-            format!("Your {name}, or the backup made when it was set up{passphrase}.")
+            format!("Your {name}, or the backup made when it was set up.{passphrase}")
         }
         Some(_) => {
             "The key file and its password; or the seed words (and passphrase, if any) it was made from."

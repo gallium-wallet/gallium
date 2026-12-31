@@ -66,6 +66,14 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: For a multisig key from "Coldcard (USB, file)" the app sends every export file it finds on the drives, and the signer then never asks the device. An old file left on a stick, without the account asked for, ends with "no key for m/… in it: export that account number too", with the Coldcard connected by USB; one of another Coldcard or passphrase gives its key instead (see also `SECURITY.md` S29).
 - **Defensive Improvement**: Ask which is meant, as the single-key wizard does with its two buttons, and send `exports` only when the file is chosen.
 
+## Send
+
+### C33 — On macOS a click beside "Max" ticks it
+- **Source**: `crates/gui/ui/send.slint` (the "Max" `CheckBox`); `crates/gui/src/a11y.rs` (`send_checkboxes_are_as_wide_as_they_look`); `crates/gui/build.rs` (the style follows the system); `packaging/build/check.sh`.
+- **Found by**: Gemini (the test failing with the Cupertino style, `docs/audit/2026-12-30/gemini.md`); the cause, Claude while checking it.
+- **Finding**: With the Cupertino style, which macOS builds use, the "Max" checkbox takes the space it shares with the empty rectangle after it: it is 265 px wide in the test's window, against 54 px with the Fluent style. A checkbox takes clicks on all its width, so a click in the empty space beside "Max" sets "send everything". The amount field and the signer's review then show it. The test catches this, but the tests are built in a Linux container, with Fluent. It is older than 1.2.0 (`send.slint` is as in v1.1.2). Measured in that container with `GALLIUM_STYLE=cupertino`, not on a Mac.
+- **Defensive Improvement**: Give the checkbox `horizontal-stretch: 0` (tried: 44 px with Cupertino, 54 with Fluent, the test passes with both), and run this test with both styles.
+
 ## Building Transactions
 
 ### C29 — Final scripts in a signed answer are not held to `SIGHASH_ALL`
@@ -89,10 +97,3 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: Claude (2026-12-29).
 - **Finding**: What `cargo fuzz run` ends with is dropped (`|| true`); only inputs left in `artifacts/<target>/` make the script fail. A target that does not compile, or cannot start, prints its error and `make fuzz` still ends with 0.
 - **Defensive Improvement**: Build the target first (`cargo fuzz build`), outside of `|| true`, so that `set -e` stops there.
-
-### C33 — Test for checkbox click width fails under macOS Cupertino style
-- **Source**: `crates/gui/src/a11y.rs` (`send_checkboxes_are_as_wide_as_they_look`).
-- **Found by**: Gemini, auditing v1.1.2..v1.2.0 (2026-12-31).
-- **Finding**: `send_checkboxes_are_as_wide_as_they_look` tests that clicking beside each checkbox of the send panel does not toggle it, calculating the click x-coordinate as `at.x + 40.0 + 13.0 * label.len()`. For "Max" (`label.len() == 3`), this clicks at offset 79.0 px. In Slint's Cupertino style (the default build on macOS), the CheckBox widget's width is larger than 79 px, so the click lands inside the widget and toggles it, causing `cargo test` to fail on macOS unless `GALLIUM_STYLE=fluent` is set.
-- **Defensive Improvement**: Click at `at.x + size.width + 10.0` to ensure the click is beside the widget regardless of style or font metrics.
-

@@ -418,11 +418,17 @@ without it).
   - Export to other wallets: Sparrow, Electrum (not for Taproot) and Bitcoin
     Core; for a multisig also Specter and Nunchuk, and to register it on them
     Coldcard, Passport and Keystone. Each says what using the wallet there
-    gives and that spending takes more, then its steps and just what it takes
+    gives and that it cannot pay, then its steps and just what it takes
     (`backup::exports`), marking what was copied. Below, the first three
     receiving and two change addresses with a QR code to compare; an address
     pasted from the other wallet is found among those known here, with its
-    number. All formats in one text are folded (see "Key storage").
+    number. For the applications but Bitcoin Core (it takes no seed words) a
+    folded part at the end says how to pay from there too: what each key
+    needs (words or Shamir shares, what a key file was made from, the
+    hardware wallet itself added there, or whoever else has it), a warning
+    not to put enough of a vault's keys into one computer, the seed words on
+    the signer, and the types and paths to copy. All formats in one text are
+    folded (see "Key storage").
   - Details: the server, its status, protocol and checked headers, whether
     the connection is encrypted and goes through a proxy; the file's
     encryption, where each private key is and what the signer does with

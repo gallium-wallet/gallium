@@ -929,12 +929,7 @@ fn check_rows(w: &Wallet) -> Vec<CheckRow> {
             let fp = k.fingerprint.to_string();
             if !tested.iter().any(|t| t.fingerprint == fp) {
                 rows.push(CheckRow {
-                    name: if w.has_seed() {
-                        "Seed in the wallet file, or held elsewhere"
-                    } else {
-                        "Held elsewhere"
-                    }
-                    .into(),
+                    name: info::untold(w).into(),
                     key: fp.into(),
                     note: "Not tested from here.".into(),
                     state: 3,
@@ -942,6 +937,23 @@ fn check_rows(w: &Wallet) -> Vec<CheckRow> {
                 });
             }
         }
+    }
+    // A vault's: numbered as everywhere.
+    for p in w.keychains().iter().filter_map(|k| k.policy()) {
+        for r in &mut rows {
+            let at = p
+                .keys
+                .iter()
+                .position(|k| r.key == k.fingerprint.to_string());
+            if let Some(i) = at {
+                r.name = format!("Key {} · {}", i + 1, r.name).into();
+            }
+        }
+        rows.sort_by_key(|r| {
+            p.keys
+                .iter()
+                .position(|k| r.key == k.fingerprint.to_string())
+        });
     }
     rows
 }

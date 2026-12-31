@@ -122,6 +122,8 @@ pub struct Export {
     pub values: Vec<(String, String)>,
     /// It takes the multisig's setup file.
     pub setup_file: bool,
+    /// A wallet that takes seed words or devices, so that it can pay too.
+    pub pays: bool,
     /// The keychains it covers.
     pub keychains: Vec<KeychainId>,
 }
@@ -165,9 +167,11 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
                 name,
                 takes,
                 gives: format!(
-                    "This makes a watch-only wallet in {name}: it shows your balance and history. \
-                     To spend from there, a way to sign has to be set up there by itself."
+                    "This makes a watch-only wallet in {name}: it shows your balance and history, \
+                     but cannot pay.{}",
+                    how_to_pay(name)
                 ),
+                pays: name != CORE,
                 steps,
                 keychains: values.iter().map(|v| v.0).collect(),
                 values: values.into_iter().map(|v| (v.1, v.2)).collect(),
@@ -208,7 +212,7 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
         keys,
     );
     add(
-        "Bitcoin Core",
+        CORE,
         "importdescriptors command",
         core_steps(),
         descriptors
@@ -217,6 +221,17 @@ pub fn exports(w: &Wallet) -> Vec<Export> {
             .collect(),
     );
     out
+}
+
+const CORE: &str = "Bitcoin Core";
+
+/// Core's wallet imports descriptors, never seed words.
+fn how_to_pay(name: &str) -> &'static str {
+    if name == CORE {
+        " Bitcoin Core takes no seed words: to pay, use Gallium or another wallet."
+    } else {
+        " How to pay from there too is at the end of this page."
+    }
 }
 
 const COMPARE: &str = "Compare the addresses below with the ones shown there.";
@@ -248,9 +263,11 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
         } else {
             format!(
                 "This gives {name} the public side of your vault: it shows your balance and \
-                 history. Spending still takes the signing keys."
+                 history, but cannot pay.{}",
+                how_to_pay(name)
             )
         },
+        pays: !setup_file && name != CORE,
         steps,
         values,
         setup_file,
@@ -283,7 +300,7 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
                     p.keys.len(),
                     p.threshold
                 ),
-                "For each cosigner choose “Use a master key” and paste one key below, in any order.".into(),
+                "Paste one key below for each cosigner, in any order: the first under “Use a master key”, the others under “Enter cosigner key”.".into(),
                 COMPARE.into(),
             ],
             p.keys
@@ -293,7 +310,7 @@ fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
             false,
         ),
         export(
-            "Bitcoin Core",
+            CORE,
             "importdescriptors command",
             core_steps(),
             vec![("Command".into(), core_import(&p.descriptor()))],
@@ -470,6 +487,8 @@ mod tests {
                 assert_eq!(json[0]["desc"], p.descriptor());
             }
             assert_eq!(e.setup_file, e.values.is_empty(), "{}", e.name);
+            assert_eq!(e.pays, !e.setup_file && e.name != CORE, "{}", e.name);
+            assert_eq!(e.pays, e.gives.contains("How to pay"), "{}", e.name);
             match e.name {
                 "Electrum" => assert!(e.values.len() == 2 && e.values[0].1.starts_with("Zpub")),
                 _ => assert!(e.values.iter().all(|v| v.1.contains(&p.descriptor()))),

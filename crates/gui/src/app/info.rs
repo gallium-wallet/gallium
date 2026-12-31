@@ -314,17 +314,17 @@ fn multisig_type(t: ScriptType) -> &'static str {
 fn key_rows(w: &Wallet, p: &Policy) -> Vec<KeyRow> {
     p.keys
         .iter()
-        .map(|k| {
+        .zip(1..)
+        .map(|(k, n)| {
             let key = k.fingerprint.to_string();
             let device = w.key_devices.get(&key).map(String::as_str);
+            let whose = match device {
+                Some(d) if is_hardware(d) => device_name(d),
+                Some(_) => "Key file",
+                None => untold(w),
+            };
             KeyRow {
-                name: match device {
-                    Some(d) if is_hardware(d) => device_name(d),
-                    Some(_) => "Key file",
-                    None if w.has_seed() => "Seed in the wallet file, or held elsewhere",
-                    None => "Held elsewhere",
-                }
-                .into(),
+                name: format!("Key {n} · {whose}").into(),
                 path: full_path(&k.path).into(),
                 keep: restore::key_backup(device).into(),
                 key_file: device.is_some_and(|d| !is_hardware(d)),
@@ -333,6 +333,101 @@ fn key_rows(w: &Wallet, p: &Policy) -> Vec<KeyRow> {
             }
         })
         .collect()
+}
+
+/// Where a vault's key is that no device or key file gave.
+pub(super) fn untold(w: &Wallet) -> &'static str {
+    if w.has_seed() {
+        "in this wallet file, or held elsewhere"
+    } else {
+        "held elsewhere"
+    }
+}
+
+/// What each key needs to sign in another wallet (as `keep`); none for a
+/// wallet that has no key to bring.
+fn pay_keys(w: &Wallet) -> Vec<KeyRow> {
+    if let Some(p) = w.keychains().iter().find_map(|k| k.policy()) {
+        let mut rows = key_rows(w, p);
+        for r in &mut rows {
+            let device = w.key_devices.get(r.key.as_str()).map(String::as_str);
+            r.keep = restore::sign_elsewhere(device, w.has_seed()).into();
+            if device.is_none() && w.has_seed() {
+                r.keep = format!(
+                    "If it is yours: {} If someone else has it, they sign with it.",
+                    r.keep
+                )
+                .into();
+            }
+        }
+        return rows;
+    }
+    if let Some(mut k) = own_key(w) {
+        let device = w.hardware().filter(|_| !k.key_file);
+        k.keep = restore::sign_elsewhere(Some(device.unwrap_or(KEY_FILE_PREFIX)), false).into();
+        return vec![k];
+    }
+    if !w.has_seed() {
+        return Vec::new();
+    }
+    vec![KeyRow {
+        name: "Your seed".into(),
+        keep: restore::sign_elsewhere(None, true).into(),
+        ..Default::default()
+    }]
+}
+
+/// What comes before those keys, and what to mind.
+fn pay_texts(w: &Wallet) -> (String, String) {
+    let Some(p) = w.keychains().iter().find_map(|k| k.policy()) else {
+        return (
+            "You can. Make a new wallet there, but with the key itself in place of its public key:"
+                .into(),
+            "Words typed into another wallet are on that computer too: whoever controls it can spend your bitcoin."
+                .into(),
+        );
+    };
+    let (m, n) = (p.threshold, p.keys.len());
+    let need = if m == n {
+        format!("all {n} keys must be able to sign")
+    } else {
+        format!("any {m} of the {n} keys must be able to sign")
+    };
+    let mind = if m > 1 {
+        format!(
+            "Do not put the words of {m} keys into one computer: whoever controls it could then spend alone, and the vault would protect nothing."
+        )
+    } else {
+        "Words typed into another wallet are on that computer too: whoever controls it can spend your bitcoin.".into()
+    };
+    (
+        format!(
+            "You can: {need}. Make the vault there as above, but give those keys themselves in place of their public keys. The others stay public keys."
+        ),
+        mind,
+    )
+}
+
+/// The types and paths another wallet may ask for.
+fn pay_places(w: &Wallet) -> Vec<Field> {
+    let Some(p) = w.keychains().iter().find_map(|k| k.policy()) else {
+        return accounts(w)
+            .iter()
+            .map(|(t, p)| field(t.label(), full_path(p)))
+            .collect();
+    };
+    let paths: Vec<String> = p.keys.iter().map(|k| full_path(&k.path)).collect();
+    let path = if paths.iter().all(|x| *x == paths[0]) {
+        paths[0].clone()
+    } else {
+        let each: Vec<String> = paths
+            .iter()
+            .zip(1..)
+            .map(|(p, n)| format!("key {n} {p}"))
+            .collect();
+        each.join(", ")
+    };
+    vec![field(multisig_type(p.script_type), path)]
 }
 
 fn counts(k: &Keychain) -> String {
@@ -463,6 +558,12 @@ fn show_export(d: &WalletInfoDialog, w: &Wallet, i: i32) {
         .collect()));
     d.set_export_gives(e.gives.as_str().into());
     d.set_export_file(e.setup_file);
+    let keys = if e.pays { pay_keys(w) } else { Vec::new() };
+    let (intro, mind) = pay_texts(w);
+    d.set_pay_intro(intro.into());
+    d.set_pay_mind(mind.into());
+    d.set_pay_keys(vm(keys));
+    d.set_pay_places(vm(pay_places(w)));
     d.set_export_addresses(vm(compared(w, e)));
     d.set_export_qr_at(-1);
     d.set_export_at(i);
@@ -531,15 +632,18 @@ impl App {
                 d.set_check_ok(ok);
             }
         }));
+        let lines = |rows: slint::ModelRc<Field>| -> Option<SharedString> {
+            let all: Vec<String> = rows
+                .iter()
+                .map(|f| format!("{}: {}", f.key, f.value))
+                .collect();
+            Some(all.join("\n").into())
+        };
         d.on_copy_accounts(with_app!(self.me, |a| {
-            a.info_copy("Copied.", |d| {
-                let all: Vec<String> = d
-                    .get_own_accounts()
-                    .iter()
-                    .map(|f| format!("{}: {}", f.key, f.value))
-                    .collect();
-                Some(all.join("\n").into())
-            });
+            a.info_copy("Copied.", |d| lines(d.get_own_accounts()));
+        }));
+        d.on_copy_places(with_app!(self.me, |a| {
+            a.info_copy("Copied.", |d| lines(d.get_pay_places()));
         }));
         d.on_show_seed(with_app!(self.me, |a| {
             if a.wallet_call(
@@ -817,7 +921,7 @@ impl App {
     #[cfg(feature = "screenshot")]
     pub fn shot_info_page(&self, page: i32) {
         let Some(d) = &self.info else { return };
-        // From 10 on a Passport's.
+        // 7: Electrum's again, with how to pay from there. From 10 on a Passport's.
         let (w, page) = match page {
             10.. => (example_device(), page - 10),
             _ => (example_vault(), page),
@@ -826,11 +930,12 @@ impl App {
         self.fill_info(d, &w, "family-vault-1a2b3c.gallium", false, server);
         d.set_drives(vm(vec!["NO NAME".into()]));
         let export = match page {
-            5 => 1,
+            5 | 7 => 1,
             6 => 5,
             _ => -1,
         };
         d.set_check_note("".into());
+        d.set_pay_open(page == 7);
         show_export(d, &w, export);
         d.set_page(if export < 0 { page } else { 3 });
     }
@@ -946,7 +1051,13 @@ mod tests {
         assert!(tested_text(&w, p).starts_with("1 of 3 signing keys tested"));
         assert_eq!(p.vault_number(), Some(0));
         let rows = key_rows(&w, p);
-        let path = |name: &str| rows.iter().find(|r| r.name == name).unwrap().path.clone();
+        let path = |name: &str| {
+            rows.iter()
+                .find(|r| r.name.ends_with(name))
+                .unwrap()
+                .path
+                .clone()
+        };
         assert_eq!(path("Trezor"), "m/48'/0'/0'/2'");
         assert_eq!(path("Tangem"), "m/87'/0'/0'");
         let two = Policy::new(2, p.keys[..2].to_vec(), p.script_type, w.network()).unwrap();
@@ -954,6 +1065,41 @@ mod tests {
         assert!(spare_text(&two).contains("if any key is lost"));
         assert!(spare_text(p).contains("1 can be lost"));
         assert!(tested_text(&w, p).ends_with("Fewer than that are tested."));
+    }
+
+    /// Paying elsewhere: what each key needs there, by where it is, and
+    /// nothing said of a key a wallet does not have.
+    #[test]
+    fn to_pay_from_another_wallet() {
+        let mut w = example_vault();
+        let rows = pay_keys(&w);
+        assert!(
+            rows[0].name == "Key 1 · Trezor" && rows[0].keep.contains("add your Trezor itself")
+        );
+        assert!(rows[1].keep.contains("add your Tangem itself"));
+        assert!(rows[2].keep.starts_with("Whoever has it"));
+        let (intro, mind) = pay_texts(&w);
+        assert!(intro.contains("any 2 of the 3 keys"), "{intro}");
+        assert!(mind.contains("the words of 2 keys"), "{mind}");
+        let places = pay_places(&w);
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].key, "Native SegWit (P2WSH)");
+        assert_eq!(
+            places[0].value,
+            "key 1 m/48'/0'/0'/2', key 2 m/87'/0'/0', key 3 m/48'/0'/0'/2'"
+        );
+        // A key file's: the words, not the file.
+        let fp = rows[1].key.to_string();
+        w.key_devices.insert(fp, format!("{KEY_FILE_PREFIX}x"));
+        assert!(pay_keys(&w)[1].keep.contains("cannot open a key file"));
+
+        let device = pay_keys(&example_device());
+        assert!(device.len() == 1 && device[0].keep.contains("add your Passport itself"));
+        let (seed, _) = Wallet::demo(Chain::Mainnet);
+        let rows = pay_keys(&seed);
+        assert!(rows.len() == 1 && rows[0].keep.contains("Shamir (SLIP39)"));
+        assert_eq!(pay_places(&seed).len(), accounts(&seed).len());
+        assert!(pay_keys(&Wallet::watch_only("w", Chain::Mainnet)).is_empty());
     }
 
     /// The addresses to compare are the wallet's own, in their order.

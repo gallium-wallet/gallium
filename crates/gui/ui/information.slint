@@ -77,13 +77,6 @@ component SaveSetup inherits VerticalLayout {
     Muted { text: root.drives.length == 0 ? "To save a file, plug in a USB stick or memory card, then Look again." : "A .txt file at the top of the drive; an existing file is never replaced."; }
 }
 
-// A key or descriptor, whole, over as many lines as it takes.
-component Key inherits Text {
-    font-family: Theme.mono;
-    font-size: Theme.font-small;
-    wrap: char-wrap;
-}
-
 component AccountCard inherits VerticalLayout {
     in property <KeychainInfo> info;
     in property <string> icon;
@@ -200,6 +193,14 @@ export component WalletInfoDialog inherits Dialog {
     callback check-address(string);
     in-out property <string> check-note;
     in property <bool> check-ok;
+    // How to pay from the other wallet too: what each key needs there
+    // ([]: not offered), and the types and paths it may ask for.
+    in property <[KeyRow]> pay-keys;
+    in property <string> pay-intro;
+    in property <string> pay-mind;
+    in property <[Field]> pay-places;
+    in-out property <bool> pay-open;
+    callback copy-places();
     // The public keys in every form at once (see `core::backup`).
     in property <string> backup;
     private property <bool> backup-open;
@@ -214,7 +215,7 @@ export component WalletInfoDialog inherits Dialog {
     in property <bool> ok;
     // The part whose button was pressed last: `message` is shown below it.
     // 0 accounts, 1 seed words, 2 descriptor, 3 setup file, 4 all formats,
-    // 5 types and paths, 10.. a key, 1000.. an exported value, 2000.. an exported address.
+    // 5 types and paths, 6 those for the other wallet, 7 seed words for it, 10.. a key, 1000.. an exported value, 2000.. an exported address.
     property <int> at;
 
     HorizontalLayout {
@@ -389,7 +390,11 @@ export component WalletInfoDialog inherits Dialog {
                         Gap { }
                         SectionTitle { text: "2. Know where the coins are"; }
                         Muted { text: "The type and path of each account. Another wallet may ask for them."; }
-                        for f in root.own-accounts: FieldRow { field: f; key-width: 220px; }
+                        for f in root.own-accounts: KeyCard {
+                            icon: VaultIcons.key;
+                            title: f.key;
+                            detail: f.value;
+                        }
                         if root.own-note != "": Text {
                             text: root.own-note;
                             wrap: word-wrap;
@@ -445,20 +450,21 @@ export component WalletInfoDialog inherits Dialog {
                             if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
                         }
                         Muted { text: root.derived; }
-                        HorizontalLayout {
-                            alignment: space-between;
-                            Fold {
-                                title: "Output descriptor";
-                                open <=> root.descriptor-open;
-                                min-width: 240px;
-                            }
+                        KeyCard {
+                            icon: VaultIcons.vault;
+                            title: "Output descriptor";
+                            detail: "The whole vault in one line: its rule and every public key.";
+                            value: root.descriptor-open ? root.descriptor : "";
                             Button {
                                 text: "Copy descriptor";
                                 clicked => { root.at = 2; root.copy-descriptor(); }
                             }
                         }
                         if root.at == 2: Said { text: root.message; ok: root.ok; }
-                        if root.descriptor-open: Key { text: root.descriptor; }
+                        Fold {
+                            title: "Show the descriptor";
+                            open <=> root.descriptor-open;
+                        }
                     }
                     if root.descriptor == "": VerticalLayout {
                         spacing: Theme.s2;
@@ -630,31 +636,23 @@ export component WalletInfoDialog inherits Dialog {
                     // Hidden change addresses take no room.
                     VerticalLayout {
                         for a[i] in root.export-addresses: VerticalLayout {
-                            if !a.change || root.change-open: HorizontalLayout {
+                            if !a.change || root.change-open: VerticalLayout {
                                 padding-bottom: Theme.s2;
-                                spacing: Theme.s3;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    Muted { text: a.name; }
-                                    Key { text: a.address; }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    HorizontalLayout {
-                                        spacing: Theme.s2;
-                                        Button {
-                                            text: "Copy address";
-                                            clicked => { root.at = 2000 + i; root.copy-address(i); }
-                                        }
-                                        Button {
-                                            text: root.export-qr-at == i ? "Hide QR" : "Show QR";
-                                            clicked => {
-                                                if root.export-qr-at == i {
-                                                    root.export-qr-at = -1;
-                                                } else {
-                                                    root.show-qr(i);
-                                                }
+                                KeyCard {
+                                    icon: a.change ? VaultIcons.change : VaultIcons.receive;
+                                    title: a.name;
+                                    value: a.address;
+                                    Button {
+                                        text: "Copy address";
+                                        clicked => { root.at = 2000 + i; root.copy-address(i); }
+                                    }
+                                    Button {
+                                        text: root.export-qr-at == i ? "Hide QR" : "Show QR";
+                                        clicked => {
+                                            if root.export-qr-at == i {
+                                                root.export-qr-at = -1;
+                                            } else {
+                                                root.show-qr(i);
                                             }
                                         }
                                     }
@@ -708,6 +706,66 @@ export component WalletInfoDialog inherits Dialog {
                     }
                     if root.check-note != "": Said { text: root.check-note; ok: root.check-ok; }
                     Muted { text: "This compares text on this computer. To be sure an address is yours, have the signer or your device show it (Addresses)."; }
+                    if root.pay-keys.length > 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        Gap { }
+                        Fold {
+                            title: "Want to pay from the other wallet too?";
+                            open <=> root.pay-open;
+                        }
+                        if root.pay-open: VerticalLayout {
+                            spacing: Theme.s2;
+                            Text {
+                                text: root.pay-intro;
+                                wrap: word-wrap;
+                            }
+                            for k in root.pay-keys: KeyCard {
+                                icon: k.key-file ? VaultIcons.file : k.hw > 0 ? VaultIcons.hw(k.hw) : k.key != "" ? VaultIcons.person : VaultIcons.key;
+                                title: k.name;
+                                detail: k.key != "" ? "Signing key" : "";
+                                fingerprint: k.key;
+                                note: k.keep;
+                            }
+                            Text {
+                                text: root.pay-mind;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+                            if root.has-seed: HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Show seed words on the signer…";
+                                    clicked => { root.at = 7; root.show-seed(); }
+                                }
+                            }
+                            if root.has-seed && root.at == 7: Said { text: root.message; ok: root.ok; }
+                            if root.pay-places.length > 0: VerticalLayout {
+                                spacing: Theme.s2;
+                                Gap { }
+                                Text {
+                                    text: "If the other wallet asks for a type and path";
+                                    font-weight: 600;
+                                }
+                                for f in root.pay-places: KeyCard {
+                                    icon: VaultIcons.key;
+                                    title: f.key;
+                                    detail: f.value;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    Button {
+                                        text: "Copy types and paths";
+                                        clicked => { root.at = 6; root.copy-places(); }
+                                    }
+                                }
+                                if root.at == 6: Said { text: root.message; ok: root.ok; }
+                            }
+                            Text {
+                                text: "Then compare the addresses above before you receive anything there.";
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
                 }
                 if root.page == 4: VerticalLayout {
                     spacing: Theme.s2;

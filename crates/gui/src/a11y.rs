@@ -799,6 +799,9 @@ fn information_answers_beside_the_button() {
     d.set_export_addresses(vm(vec![Default::default(), Default::default()]));
     d.set_keys(vm(vec![Default::default(), Default::default()]));
     d.set_drives(names(&["CARD"]));
+    d.set_pay_keys(vm(vec![Default::default()]));
+    d.set_pay_places(vm(vec![Default::default()]));
+    d.set_pay_open(true);
     d.set_keychains(vm(vec![Default::default(), Default::default()]));
     d.set_message("It worked.".into());
     d.show().unwrap();
@@ -813,6 +816,8 @@ fn information_answers_beside_the_button() {
         (false, 2, "Add custom path", 0),
         (true, 5, "Copy, ", 0),
         (true, 5, "Copy address", 1),
+        (true, 5, "Copy types and paths", 0),
+        (true, 5, "Show seed words on the signer…", 0),
     ] {
         d.set_descriptor(if multisig { "wsh(…)" } else { "" }.into());
         d.set_exports(vm(vec![Default::default(); usize::from(page == 5)]));
@@ -969,6 +974,9 @@ fn dialog_controls_have_names() {
             w.set_export_values(vm(vec![Default::default()]));
             w.set_export_addresses(vm(vec![Default::default()]));
             w.set_keys(vm(vec![Default::default()]));
+            w.set_pay_keys(vm(vec![Default::default()]));
+            w.set_pay_places(vm(vec![Default::default()]));
+            w.set_pay_open(true);
             w.set_can_add(true);
             w.set_has_seed(true);
             w.set_descriptor("wsh(…)".into());

@@ -209,17 +209,5 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 ## Moving a wallet to another application (agreed 2026-12-31)
 
-The same for every application, with no list of what each supports:
-
-1. Upfront, on the list and on each application's page: this exports public
-   keys only; the other wallet shows balance and addresses but cannot pay.
-   A hardware wallet's page still says it registers the vault.
-2. Folded at the bottom, "Want to pay from the other wallet too?": what
-   each of the wallet's keys needs there (seed words or Shamir shares, a
-   key file's words, a hardware wallet connected there, someone else's
-   key), a button for the words on the signer, the script type and path
-   with a copy button, comparing the addresses, and for a vault the
-   warning about enough keys on one computer.
-3. A vault's keys named Key 1, Key 2, Key 3; the Electrum steps as Electrum
-   words them for the first key and for the others.
-4. Followed in Electrum with seed words and with Shamir shares.
+The same for every application, with no list of what each supports. Done but for the last step: followed in Electrum with seed words and with
+Shamir shares (`FEATURES.md`, "History and display").

@@ -237,12 +237,15 @@ pub fn run(dir: &str) {
             "details",
             "export-electrum",
             "export-coldcard",
+            "export-pay",
         ]
         .into_iter()
         .enumerate()
         {
             app.borrow_mut().shot_info_page(page as i32);
-            save(w, (880, 720), &dir.join(format!("info-{name}.png")));
+            // How to pay from there comes last on its page.
+            let height = if name == "export-pay" { 1720 } else { 720 };
+            save(w, (880, height), &dir.join(format!("info-{name}.png")));
         }
         for (page, name) in [(11, "backup"), (12, "accounts"), (15, "electrum")] {
             app.borrow_mut().shot_info_page(page);

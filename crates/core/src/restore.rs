@@ -160,6 +160,29 @@ pub fn key_backup(device: Option<&str>) -> String {
     }
 }
 
+/// What makes the key on `device` (none: not known) sign in another
+/// wallet; `seed`: this wallet's file has one.
+pub fn sign_elsewhere(device: Option<&str>, seed: bool) -> String {
+    const KINDS: &str = "BIP39 words, Shamir (SLIP39) shares or Electrum's own words";
+    match device {
+        Some(d) if is_hardware(d) => {
+            let name = device_name(d);
+            format!(
+                "The export has only its public key. To sign, add your {name} itself there, if that wallet works with it. If not, keep paying from Gallium."
+            )
+        }
+        Some(_) => format!(
+            "Other wallets cannot open a key file. Enter what it was made from: {KINDS}, with the passphrase if you set one."
+        ),
+        None if seed => format!(
+            "Enter its backup there: {KINDS}, with the passphrase if you set one. Choose the kind it is: the wrong kind gives another key. Shamir shares are only where you wrote them down; Gallium cannot show them."
+        ),
+        None => {
+            "Whoever has it signs with it: with its words, or on the device that holds it.".into()
+        }
+    }
+}
+
 /// The list for a wallet as it stands.
 pub fn of_wallet(w: &Wallet) -> Vec<String> {
     if let Some(p) = w.keychains().iter().find_map(|k| k.policy()) {

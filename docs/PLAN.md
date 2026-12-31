@@ -190,8 +190,10 @@ In this order:
 ## Multisig dialog (agreed 2026-12-31)
 
 Built from `reviews/2026-12-31/multisig-proposal.html`: the spending rule
-first, then a row for each key, a review, and a backup step. Nothing the
-wizard does today is lost.
+first, then a row for each key, a review, and a backup step. The design is
+followed as drawn, side rail included; where the demo only stands in for a
+screen (a device, a file, import, script type and account), it holds what the
+wizard does today, so nothing is lost.
 
 ## Recovery and whole journeys (agreed 2026-12-31)
 

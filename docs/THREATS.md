@@ -54,6 +54,13 @@
 - **Reality**: the signer's genuineness check passes, as a real Keycard answers it elsewhere. The PIN typed on the signer goes to the attacker's device. It takes special hardware and physical access.
 - **Impact**: with the PIN and the card, the coins can be taken; a new wallet made from the counterfeit receives for the attacker.
 
+### Threat 7 — A blind user is locked out of the signer
+- **Underlying Issue**: `SECURITY.md` S31 (`crates/signer/src/device.rs`).
+- **Severity for Average User**: **Low**
+- **Scenario**: On Linux a user works the signer with a screen reader. A compromised app turns the signer's "Screen reader" switch off.
+- **Reality**: nothing is asked. From its next start the signer offers no text, and the page that would turn the switch on again cannot be read.
+- **Impact**: no coins are lost; the signer cannot be used without help.
+
 ---
 
 ## 2. Threat summary matrix
@@ -69,3 +76,4 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **The signer's window worked by another program** | `SECURITY.md` S22 | Compromised app or malware under the user account, on Linux with X11 or on Windows | Password and seed words read, payments approved without the user | **High** |
 | **A Coldcard wallet with another's keys** | `SECURITY.md` S29 | Compromised app; for a multisig key also a file planted on a drive | Coins received go to the attacker, if the first addresses are not compared with the device | **Medium** |
 | **A false Keycard takes the PIN** | `SECURITY.md` S30 | Someone with physical access and special hardware, version 3 cards | PIN learnt; a new wallet may receive for the attacker | **Low** |
+| **The signer made unreadable to a screen reader** | `SECURITY.md` S31 | Compromised app, Linux | The signer cannot be used by someone who needs the screen reader | **Low** |

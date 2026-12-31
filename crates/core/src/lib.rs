@@ -5,6 +5,7 @@ pub mod backup;
 pub mod builder;
 pub mod bump;
 pub mod checks;
+pub mod custody;
 pub mod device;
 pub mod electrum;
 pub mod events;

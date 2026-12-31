@@ -6,7 +6,7 @@
 use bitcoin::NetworkKind;
 use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 
-use crate::keys::KeychainKind;
+use crate::keys::{KeychainId, KeychainKind};
 use crate::multisig::Policy;
 use crate::types::ScriptType;
 use crate::wallet::Wallet;
@@ -107,6 +107,187 @@ impl Policy {
         }
         out
     }
+}
+
+/// A wallet or device to use this wallet with, and what it takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Export {
+    pub name: &'static str,
+    /// What it takes, in a line.
+    pub takes: &'static str,
+    pub steps: Vec<String>,
+    /// To copy: what it is, and the text.
+    pub values: Vec<(String, String)>,
+    /// It takes the multisig's setup file.
+    pub setup_file: bool,
+    /// The keychains it covers.
+    pub keychains: Vec<KeychainId>,
+}
+
+/// Where this wallet's public keys can go; none for single keys and
+/// addresses, which are their own backup.
+pub fn exports(w: &Wallet) -> Vec<Export> {
+    // Each with the descriptor and what Electrum takes, if there is one.
+    let mut accounts = Vec::new();
+    let mut policy = None;
+    for k in w.keychains() {
+        match &k.kind {
+            KeychainKind::Account {
+                xpub,
+                path,
+                master_fingerprint,
+                script_type,
+            } => accounts.push((
+                k.id,
+                k.name.clone(),
+                account_descriptor(*master_fingerprint, path, xpub, *script_type),
+                (*script_type != ScriptType::P2tr).then(|| slip132(xpub, *script_type)),
+            )),
+            KeychainKind::ElectrumOld { mpk } => {
+                accounts.push((k.id, k.name.clone(), None, Some(mpk.to_hex())));
+            }
+            KeychainKind::Multisig(p) => {
+                policy.get_or_insert((k.id, p));
+            }
+            KeychainKind::Imported { .. } | KeychainKind::Watched { .. } => {}
+        }
+    }
+    if let Some((id, p)) = policy {
+        return multisig_exports(id, p);
+    }
+    let several = accounts.len() > 1;
+    let mut out = Vec::new();
+    let mut add = |name, takes, steps: Vec<String>, values: Vec<(KeychainId, String, String)>| {
+        if !values.is_empty() {
+            out.push(Export {
+                name,
+                takes,
+                steps,
+                keychains: values.iter().map(|v| v.0).collect(),
+                values: values.into_iter().map(|v| (v.1, v.2)).collect(),
+                setup_file: false,
+            });
+        }
+    };
+    let each = if several {
+        " Each account is a wallet of its own there."
+    } else {
+        ""
+    };
+    let descriptors: Vec<_> = accounts
+        .iter()
+        .filter_map(|a| Some((a.0, a.1.clone(), a.2.clone()?)))
+        .collect();
+    let keys = accounts
+        .iter()
+        .filter_map(|a| Some((a.0, a.1.clone(), a.3.clone()?)))
+        .collect();
+    add(
+        "Sparrow Wallet",
+        "An output descriptor",
+        vec![
+            format!("In Sparrow, make a new wallet and give it the descriptor below.{each}"),
+            COMPARE.into(),
+        ],
+        descriptors.clone(),
+    );
+    add(
+        "Electrum",
+        "A master public key",
+        vec![
+            format!("In Electrum, make a new Standard wallet and choose “Use a master key”.{each}"),
+            "Paste the key below.".into(),
+            COMPARE.into(),
+        ],
+        keys,
+    );
+    add(
+        "Bitcoin Core",
+        "Its importdescriptors command",
+        core_steps(),
+        descriptors
+            .into_iter()
+            .map(|(id, n, d)| (id, n, core_import(&d)))
+            .collect(),
+    );
+    out
+}
+
+const COMPARE: &str = "Compare the addresses below with the ones shown there.";
+
+fn core_steps() -> Vec<String> {
+    vec![
+        "Make a blank wallet without private keys: createwallet \"name\" true true.".into(),
+        "Run the command below for that wallet. It looks through the whole blockchain, which takes long; a pruned node may not be able to.".into(),
+        COMPARE.into(),
+    ]
+}
+
+/// The command `make backup-check` runs, with a range as long as Core's own.
+fn core_import(descriptor: &str) -> String {
+    format!(
+        "importdescriptors '[{{\"desc\": \"{descriptor}\", \"timestamp\": 0, \"range\": [0, 999]}}]'"
+    )
+}
+
+fn multisig_exports(id: KeychainId, p: &Policy) -> Vec<Export> {
+    let export = |name, takes, steps, values, setup_file| Export {
+        name,
+        takes,
+        steps,
+        values,
+        setup_file,
+        keychains: vec![id],
+    };
+    let descriptor = || vec![("Output descriptor".to_string(), p.descriptor())];
+    let paste = |name: &str| {
+        vec![
+            format!("In {name}, make or import a wallet from the descriptor below."),
+            COMPARE.into(),
+        ]
+    };
+    let file = |name: &str| {
+        vec![
+            "Save the setup file to a memory card.".to_string(),
+            format!("Import it as a multisig on your {name}, and compare its keys and rule there."),
+            "Compare an address below with the one your device shows.".into(),
+        ]
+    };
+    const DESCRIPTOR: &str = "An output descriptor";
+    const FILE: &str = "The setup file, to register the vault on it";
+    vec![
+        export("Sparrow Wallet", DESCRIPTOR, paste("Sparrow"), descriptor(), false),
+        export(
+            "Electrum",
+            "Each key by itself, and the spending rule",
+            vec![
+                format!(
+                    "In Electrum, make a new Multi-signature wallet: {} cosigners, {} signatures.",
+                    p.keys.len(),
+                    p.threshold
+                ),
+                "For each cosigner choose “Use a master key” and paste one key below, in any order.".into(),
+                COMPARE.into(),
+            ],
+            p.keys
+                .iter()
+                .map(|k| (k.fingerprint.to_string(), slip132(&k.xpub, p.script_type)))
+                .collect(),
+            false,
+        ),
+        export(
+            "Bitcoin Core",
+            "Its importdescriptors command",
+            core_steps(),
+            vec![("Command".into(), core_import(&p.descriptor()))],
+            false,
+        ),
+        export("Specter", DESCRIPTOR, paste("Specter"), descriptor(), false),
+        export("Nunchuk", DESCRIPTOR, paste("Nunchuk"), descriptor(), false),
+        export("Coldcard", FILE, file("Coldcard"), Vec::new(), true),
+        export("Passport", FILE, file("Passport"), Vec::new(), true),
+        export("Keystone", FILE, file("Keystone"), Vec::new(), true),
+    ]
 }
 
 /// Everything another wallet needs to watch this one (and, with the seed
@@ -210,6 +391,36 @@ mod tests {
         assert!(text.contains("/<0;1>/*)#"));
     }
 
+    /// Every destination takes what the text of all formats says; Electrum
+    /// is not offered for Taproot.
+    #[test]
+    fn exports_by_destination() {
+        let (mut w, secrets) =
+            Wallet::from_mnemonic("t", Chain::Mainnet, ABANDON, "", &[]).unwrap();
+        w.add_account(ScriptType::P2tr, 0, &secrets).unwrap();
+        let names = |w: &Wallet| exports(w).iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(names(&w), ["Sparrow Wallet", "Bitcoin Core"]);
+        w.add_account(ScriptType::P2wpkh, 0, &secrets).unwrap();
+        assert_eq!(names(&w), ["Sparrow Wallet", "Electrum", "Bitcoin Core"]);
+        let all = backup_text(&w);
+        for e in exports(&w) {
+            assert_eq!(e.keychains.len(), e.values.len(), "{}", e.name);
+            for (_, v) in &e.values {
+                let v = v.split('"').find(|p| p.contains('(')).unwrap_or(v);
+                assert!(all.contains(v), "{}: {v}", e.name);
+            }
+        }
+        let electrum = &exports(&w)[1];
+        assert_eq!(electrum.values.len(), 1);
+        let first = w.first_addresses(electrum.keychains[0], false, 3);
+        // BIP84's test vectors.
+        assert_eq!(first[0], "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+        assert_eq!(first[1], "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g");
+        assert_eq!(first.len(), 3);
+        let change = w.first_addresses(electrum.keychains[0], true, 1);
+        assert_eq!(change, ["bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el"]);
+    }
+
     #[test]
     fn setup_file_reads_back() {
         let secp = bitcoin::secp256k1::Secp256k1::new();
@@ -230,6 +441,23 @@ mod tests {
         })
         .collect();
         let p = Policy::new(2, keys, ScriptType::P2wshMulti, bitcoin::Network::Bitcoin).unwrap();
+        for e in multisig_exports(0, &p) {
+            if e.name == "Bitcoin Core" {
+                // One quoted argument, whole JSON in it.
+                let parts: Vec<&str> = e.values[0].1.split('\'').collect();
+                assert_eq!(
+                    (parts[0], parts[2], parts.len()),
+                    ("importdescriptors ", "", 3)
+                );
+                let json: serde_json::Value = serde_json::from_str(parts[1]).unwrap();
+                assert_eq!(json[0]["desc"], p.descriptor());
+            }
+            assert_eq!(e.setup_file, e.values.is_empty(), "{}", e.name);
+            match e.name {
+                "Electrum" => assert!(e.values.len() == 2 && e.values[0].1.starts_with("Zpub")),
+                _ => assert!(e.values.iter().all(|v| v.1.contains(&p.descriptor()))),
+            }
+        }
         let file = p.setup_file("A very long vault name indeed");
         assert!(file.contains("Name: A very long vault na\n"));
         assert!(file.contains("\nDerivation: m/48'/0'/0'/2'\n"));

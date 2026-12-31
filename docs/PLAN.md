@@ -177,20 +177,6 @@ On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
 
-## Wallet Information, second round (agreed 2026-12-31)
-
-From `reviews/2026-12-31/astra-impressions-4.md`.
-
-1. Overview: the spending rule and vault number, what an unencrypted file
-   gives away for this very wallet (the signer's page too), a password button,
-   how many keys were tested and how many must sign.
-2. Backup in three parts: recreate the wallet, recover its keys, keep its
-   records.
-3. Accounts: the rule, each key with its path, the descriptor folded.
-4. "Export to other wallets": choose where to, get what that wallet needs,
-   then compare the first addresses.
-5. Details: connection, protection (where the keys really are), policy.
-
 ## The vault's design across the app (agreed 2026-12-31)
 
 The multisig vault's concepts (side rail, cards, one dialog per choice) in

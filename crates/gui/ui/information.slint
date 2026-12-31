@@ -1,0 +1,624 @@
+// The wallet's Information window: what it is, what was checked, how it is
+// backed up, its public keys, where they can go, and the technical details.
+import { Button, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CheckRow, FieldRow, Said } from "dialogs.slint";
+import { Fold, KeyCard, PickCard, Steps, VaultIcons } from "vault.slint";
+import { NavItem, PageTitle, Sidebar } from "sections.slint";
+import { Field, KeychainInfo } from "types.slint";
+import { Dialog, FieldLabel, LinkText, Muted, SectionTitle } from "widgets.slint";
+
+// A multisig's key: which it is, where it comes from in its seed, what to
+// keep so that it comes back.
+export struct KeyRow {
+    name: string,
+    key: string,
+    path: string,
+    keep: string,
+    key-file: bool,
+    hw: int,
+}
+
+// Another wallet or device this wallet can be used with.
+export struct ExportTo {
+    name: string,
+    takes: string,
+    hw: int,
+}
+
+export struct ExportAddress {
+    name: string,
+    address: string,
+    change: bool,
+}
+
+// A drive (a memory card) and what saves the multisig's setup file to it.
+component SaveSetup inherits VerticalLayout {
+    in property <[string]> drives;
+    in-out property <int> drive;
+    callback save();
+    callback look();
+    spacing: Theme.s2;
+    HorizontalLayout {
+        spacing: Theme.s2;
+        if root.drives.length > 0: ComboBox {
+            accessible-label: "Drive";
+            width: 200px;
+            model: root.drives;
+            current-index <=> root.drive;
+        }
+        Button {
+            text: "Save setup file";
+            primary: root.drives.length > 0;
+            enabled: root.drives.length > 0;
+            clicked => { root.save(); }
+        }
+        Button {
+            text: "Look again";
+            clicked => { root.look(); }
+        }
+        Rectangle { }
+    }
+    @children
+    Muted { text: root.drives.length == 0 ? "To save a file, plug in a USB stick or memory card, then Look again." : "A .txt file at the top of the drive; an existing file is never replaced."; }
+}
+
+// A key or descriptor, whole, over as many lines as it takes.
+component Key inherits Text {
+    font-family: Theme.mono;
+    font-size: Theme.font-small;
+    wrap: char-wrap;
+}
+
+component Gap inherits Rectangle {
+    height: Theme.s3;
+}
+
+export component WalletInfoDialog inherits Dialog {
+    in property <string> window-title: "Wallet information";
+    title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 880px;
+    preferred-height: 660px;
+    min-width: 720px;
+    min-height: 440px;
+    // 0 Overview, 1 Backup, 2 Accounts, 3 Export to other wallets, 4 Details.
+    in-out property <int> page;
+
+    // Overview.
+    in property <[Field]> fields;
+    in property <bool> encrypted;
+    // What the file gives whoever finds it, by the keys in it.
+    in property <string> file-risk;
+    callback password();
+    // What was checked of its keys ([]: none can be tested from here), how
+    // many passed and must sign ("": one key), and a multisig's saved setup.
+    in property <[CheckRow]> checks;
+    in property <string> checks-line;
+    in property <string> backup-note;
+    in property <bool> backup-matched;
+    callback signing-test();
+    callback test-backup();
+
+    // A multisig: its rule, type, keys and descriptor ("": another wallet).
+    in property <string> rule;
+    in property <string> kind;
+    in property <string> derived;
+    in property <[KeyRow]> keys;
+    in property <string> descriptor;
+    private property <bool> descriptor-open;
+    callback copy-key(int);
+    callback copy-descriptor();
+
+    // Other wallets: their keys, and what brings them back.
+    in property <[KeychainInfo]> keychains;
+    callback copy-keychain(int);
+    in property <string> restore;
+    // What is only in the wallet file.
+    in property <string> records;
+    in property <bool> has-seed;
+    callback show-seed();
+    // Mounted drives (a microSD card) to save the multisig setup file to.
+    in property <[string]> drives;
+    in-out property <int> drive: 0;
+    callback refresh-drives();
+    callback save-setup();
+
+    // Accounts can be derived from a seed of its own.
+    in property <bool> can-add;
+    in property <[string]> types;
+    in-out property <int> acct-type: 0;
+    in-out property <int> acct-number: 1;
+    in-out property <string> custom-path;
+    callback add-standard();
+    callback add-custom();
+
+    // Where its public keys can go, and for the one chosen (-1: none yet)
+    // what to do there, what to copy, and the addresses it should show.
+    in property <[ExportTo]> exports;
+    in-out property <int> export-at: -1;
+    in property <[string]> export-steps;
+    in property <[Field]> export-values;
+    in property <bool> export-file;
+    in property <[ExportAddress]> export-addresses;
+    private property <bool> change-open;
+    in-out property <int> export-qr-at: -1;
+    in property <image> export-qr;
+    callback choose-export(int);
+    callback copy-export(int);
+    callback copy-address(int);
+    callback show-qr(int);
+    // The public keys in every form at once (see `core::backup`).
+    in property <string> backup;
+    private property <bool> backup-open;
+    callback copy-backup();
+
+    // Details.
+    in property <[Field]> connection;
+    in property <[Field]> protection;
+    in property <[Field]> policy;
+
+    in property <string> message;
+    in property <bool> ok;
+    // The part whose button was pressed last: `message` is shown below it.
+    // 0 accounts, 1 seed words, 2 descriptor, 3 setup file, 4 all formats,
+    // 10.. a key, 1000.. an exported value, 2000.. an exported address.
+    property <int> at;
+
+    HorizontalLayout {
+        Sidebar {
+            title: "Wallet";
+            for n[i] in [
+                { name: "Overview", icon: VaultIcons.wallet },
+                { name: "Backup", icon: VaultIcons.file },
+                { name: "Accounts", icon: VaultIcons.key },
+                { name: "Export to other wallets", icon: VaultIcons.sweep },
+                { name: "Details", icon: VaultIcons.words },
+            ]: NavItem {
+                text: n.name;
+                icon: n.icon;
+                active: root.page == i;
+                clicked => {
+                    root.page = i;
+                    root.export-at = -1;
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: Theme.s6;
+                padding-top: Theme.s4;
+                spacing: Theme.s2;
+                alignment: start;
+                if root.page == 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Overview"; }
+                    for f in root.fields: FieldRow { field: f; key-width: 100px; }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel {
+                            text: "File encryption";
+                            width: 100px;
+                        }
+                        Text {
+                            text: root.encrypted ? "On: the password is asked for when the wallet is opened" : "Not encrypted";
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+                        Button {
+                            text: root.encrypted ? "Change password…" : "Set password…";
+                            clicked => { root.password(); }
+                        }
+                    }
+                    if !root.encrypted: HorizontalLayout {
+                        padding-left: 100px + Theme.s3;
+                        Muted { text: root.file-risk; }
+                    }
+                    if root.checks.length > 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        Gap { }
+                        SectionTitle { text: "What was checked"; }
+                        if root.checks-line != "": Text {
+                            text: root.checks-line;
+                            wrap: word-wrap;
+                        }
+                        for c in root.checks: KeyCard {
+                            icon: c.key-file ? VaultIcons.file : c.hw > 0 ? VaultIcons.hw(c.hw) : VaultIcons.person;
+                            title: c.name;
+                            detail: "Signing key";
+                            fingerprint: c.key;
+                            note: c.note;
+                            pill: ["Not tested", "Key matched", "✓ Signing tested", ""][c.state];
+                            pill-color: c.state == 2 ? Theme.positive : c.state == 1 ? Theme.accent : Theme.warning;
+                        }
+                        if root.descriptor != "": KeyCard {
+                            icon: VaultIcons.vault;
+                            title: "Saved setup";
+                            detail: "The spending rule and every public key";
+                            note: root.backup-note;
+                            pill: root.backup-matched ? "✓ Matched" : "Not checked";
+                            pill-color: root.backup-matched ? Theme.positive : Theme.warning;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: "Signing test…";
+                                clicked => { root.signing-test(); }
+                            }
+                            if root.descriptor != "": Button {
+                                text: "Test backup…";
+                                clicked => { root.test-backup(); }
+                            }
+                        }
+                        Muted { text: "What passed then may fail today: a device can break, a file can be lost. The backups of the keys are not tested here."; }
+                    }
+                }
+                if root.page == 1: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Backup"; }
+                    if root.descriptor != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "1. Recreate your vault"; }
+                        Text {
+                            text: "Keep the setup file or the descriptor: the spending rule and every public key. Backups of the keys alone do not bring a multisig back. It cannot spend, but whoever has it sees your balance and history.";
+                            wrap: word-wrap;
+                        }
+                        SaveSetup {
+                            drives: root.drives;
+                            drive <=> root.drive;
+                            save => { root.at = 3; root.save-setup(); }
+                            look => { root.refresh-drives(); }
+                            if root.at == 3: Said { text: root.message; ok: root.ok; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s2;
+                            Button {
+                                text: "Copy descriptor";
+                                clicked => { root.at = 2; root.copy-descriptor(); }
+                            }
+                            Button {
+                                text: "Test backup…";
+                                clicked => { root.test-backup(); }
+                            }
+                        }
+                        if root.at == 2: Said { text: root.message; ok: root.ok; }
+                        Muted { text: root.backup-note + (root.backup-matched ? " Another copy needs its own test." : ""); }
+                        Gap { }
+                        SectionTitle { text: "2. Recover the signing keys"; }
+                        Text {
+                            text: root.rule + ".";
+                            wrap: word-wrap;
+                        }
+                        for k in root.keys: KeyCard {
+                            icon: k.key-file ? VaultIcons.file : k.hw > 0 ? VaultIcons.hw(k.hw) : VaultIcons.person;
+                            title: k.name;
+                            detail: "Signing key";
+                            fingerprint: k.key;
+                            note: k.keep;
+                        }
+                        Gap { }
+                    }
+                    if root.has-seed: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Seed words"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.s3;
+                            Button {
+                                text: "Show seed words on the signer…";
+                                clicked => { root.at = 1; root.show-seed(); }
+                            }
+                            Muted {
+                                text: "They appear only on the signer's screen, one word at a time.";
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.at == 1: Said { text: root.message; ok: root.ok; }
+                        Gap { }
+                    }
+                    if root.restore != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "To restore this wallet you need"; }
+                        Text {
+                            text: root.restore;
+                            wrap: word-wrap;
+                        }
+                        Gap { }
+                    }
+                    SectionTitle { text: (root.descriptor != "" ? "3. " : "") + "Keep your wallet records"; }
+                    Text {
+                        text: root.records;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.page == 2: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Accounts"; }
+                    if root.descriptor != "": VerticalLayout {
+                        spacing: Theme.s2;
+                        Muted { text: "Public keys cannot spend. Whoever has the descriptor sees the vault's balance and history; a single key of it can give some of it away too."; }
+                        SectionTitle { text: "Multisig " + root.rule; }
+                        Text {
+                            text: root.kind;
+                            wrap: word-wrap;
+                        }
+                        for k[i] in root.keys: VerticalLayout {
+                            spacing: Theme.s1;
+                            KeyCard {
+                                icon: k.key-file ? VaultIcons.file : k.hw > 0 ? VaultIcons.hw(k.hw) : VaultIcons.person;
+                                title: k.name;
+                                detail: "Path " + k.path;
+                                fingerprint: k.key;
+                                Button {
+                                    text: "Copy key";
+                                    clicked => { root.at = 10 + i; root.copy-key(i); }
+                                }
+                            }
+                            if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
+                        }
+                        Muted { text: root.derived; }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Fold {
+                                title: "Output descriptor";
+                                open <=> root.descriptor-open;
+                                min-width: 240px;
+                            }
+                            Button {
+                                text: "Copy descriptor";
+                                clicked => { root.at = 2; root.copy-descriptor(); }
+                            }
+                        }
+                        if root.at == 2: Said { text: root.message; ok: root.ok; }
+                        if root.descriptor-open: Key { text: root.descriptor; }
+                    }
+                    if root.descriptor == "": VerticalLayout {
+                        spacing: Theme.s2;
+                        Muted { text: "Its public keys and addresses. They cannot spend, but whoever has a public key sees its balance and history."; }
+                        for k[i] in root.keychains: VerticalLayout {
+                            spacing: Theme.s1;
+                            padding-bottom: Theme.s2;
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: Theme.s1;
+                                    Text {
+                                        text: k.name;
+                                        font-weight: 600;
+                                    }
+                                    Key { text: k.origin; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: "Copy";
+                                        clicked => { root.at = 10 + i; root.copy-keychain(i); }
+                                    }
+                                }
+                            }
+                            if root.at == 10 + i: Said { text: root.message; ok: root.ok; }
+                            if k.detail != "": Muted { text: k.detail; }
+                        }
+                    }
+                    if root.can-add: VerticalLayout {
+                        spacing: Theme.s2;
+                        Gap { }
+                        SectionTitle { text: "Add account"; }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Type"; }
+                            ComboBox {
+                                accessible-label: "Type";
+                                width: 260px;
+                                model: root.types;
+                                current-index <=> root.acct-type;
+                            }
+                            Rectangle { }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Account"; }
+                            SpinBox {
+                                accessible-label: "Account";
+                                width: 120px;
+                                minimum: 0;
+                                maximum: 1000;
+                                value <=> root.acct-number;
+                            }
+                            Button {
+                                text: "Add standard account";
+                                clicked => { root.at = 0; root.add-standard(); }
+                            }
+                            Rectangle { }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.s2;
+                            FieldLabel { text: "Custom path"; }
+                            LineEdit {
+                                accessible-label: "Custom path";
+                                width: 260px;
+                                placeholder-text: "m/84'/0'/7'";
+                                text <=> root.custom-path;
+                                font-family: Theme.mono;
+                            }
+                            Button {
+                                text: "Add custom path";
+                                clicked => { root.at = 0; root.add-custom(); }
+                            }
+                            Rectangle { }
+                        }
+                        if root.at == 0: Said { text: root.message; ok: root.ok; }
+                    }
+                }
+                if root.page == 3 && root.export-at < 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Export to other wallets"; }
+                    if root.exports.length > 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        SectionTitle { text: "Where do you want to use this wallet?"; }
+                        Muted { text: "These are public keys: they cannot spend, but whoever has them sees your balance and history."; }
+                        for e[i] in root.exports: PickCard {
+                            icon: e.hw > 0 ? VaultIcons.hw(e.hw) : VaultIcons.wallet;
+                            title: e.name;
+                            detail: e.takes;
+                            clicked => {
+                                root.change-open = false;
+                                root.at = -1;
+                                root.choose-export(i);
+                            }
+                        }
+                        Gap { }
+                        Fold {
+                            title: "All formats in one text";
+                            open <=> root.backup-open;
+                        }
+                    }
+                    if root.backup-open || root.exports.length == 0: VerticalLayout {
+                        spacing: Theme.s2;
+                        TextEdit {
+                            accessible-label: "All formats";
+                            height: 300px;
+                            text: root.backup;
+                            read-only: true;
+                            wrap: char-wrap;
+                            font-family: Theme.mono;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Copy all";
+                                clicked => { root.at = 4; root.copy-backup(); }
+                            }
+                        }
+                        if root.at == 4: Said { text: root.message; ok: root.ok; }
+                    }
+                }
+                if root.page == 3 && root.export-at >= 0: VerticalLayout {
+                    spacing: Theme.s2;
+                    LinkText {
+                        text: "‹ All destinations";
+                        clicked => { root.export-at = -1; }
+                    }
+                    PageTitle { text: root.exports[root.export-at].name; }
+                    if root.rule != "": Muted { text: "Multisig " + root.rule + "."; }
+                    Steps { steps: root.export-steps; }
+                    if root.export-file: SaveSetup {
+                        drives: root.drives;
+                        drive <=> root.drive;
+                        save => { root.at = 3; root.save-setup(); }
+                        look => { root.refresh-drives(); }
+                        if root.at == 3: Said { text: root.message; ok: root.ok; }
+                    }
+                    for v[i] in root.export-values: VerticalLayout {
+                        spacing: Theme.s1;
+                        padding-top: Theme.s2;
+                        HorizontalLayout {
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: Theme.s1;
+                                Text {
+                                    text: v.key;
+                                    font-weight: 600;
+                                }
+                                Key { text: v.value; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: "Copy";
+                                    clicked => { root.at = 1000 + i; root.copy-export(i); }
+                                }
+                            }
+                        }
+                        if root.at == 1000 + i: Said { text: root.message; ok: root.ok; }
+                    }
+                    Muted { text: "Public keys only. Whoever has them sees your balance and history."; }
+                    Gap { }
+                    SectionTitle { text: "Compare the addresses"; }
+                    Text {
+                        text: "The first ones of this wallet. If the other shows the same at the same places, it has the right keys. That does not show that it found every payment, or that it can sign.";
+                        wrap: word-wrap;
+                    }
+                    for a[i] in root.export-addresses: VerticalLayout {
+                        if !a.change || root.change-open: HorizontalLayout {
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Muted { text: a.name; }
+                                Key { text: a.address; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: Theme.s2;
+                                    Button {
+                                        text: "Copy address";
+                                        clicked => { root.at = 2000 + i; root.copy-address(i); }
+                                    }
+                                    Button {
+                                        text: root.export-qr-at == i ? "Hide QR" : "Show QR";
+                                        clicked => {
+                                            if root.export-qr-at == i {
+                                                root.export-qr-at = -1;
+                                            } else {
+                                                root.show-qr(i);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.at == 2000 + i && (!a.change || root.change-open): Said { text: root.message; ok: root.ok; }
+                        if root.export-qr-at == i && (!a.change || root.change-open): HorizontalLayout {
+                            alignment: start;
+                            padding-top: Theme.s2;
+                            padding-bottom: Theme.s2;
+                            Rectangle {
+                                width: 240px;
+                                height: 240px;
+                                background: white;
+                                Image {
+                                    accessible-role: image;
+                                    accessible-label: "QR code of " + a.address;
+                                    width: 208px;
+                                    height: 208px;
+                                    source: root.export-qr;
+                                    image-rendering: pixelated;
+                                }
+                            }
+                        }
+                    }
+                    Fold {
+                        title: "Change addresses";
+                        open <=> root.change-open;
+                    }
+                }
+                if root.page == 4: VerticalLayout {
+                    spacing: Theme.s2;
+                    PageTitle { text: "Details"; }
+                    SectionTitle { text: "Connection"; }
+                    for f in root.connection: FieldRow { field: f; key-width: 140px; }
+                    Gap { }
+                    SectionTitle { text: "Protection"; }
+                    for f in root.protection: FieldRow { field: f; key-width: 140px; }
+                    Gap { }
+                    SectionTitle { text: "Rules of this wallet"; }
+                    for f in root.policy: FieldRow { field: f; key-width: 140px; }
+                }
+            }
+        }
+    }
+}

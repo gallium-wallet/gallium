@@ -14,6 +14,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use bitcoin::Psbt;
+use gallium_core::custody::FileKeys;
 use gallium_core::keys::AddrPath;
 use gallium_core::policy::{self, Approval, ApprovalKind, Violation};
 use gallium_core::types::{Chain, ScriptType};
@@ -814,6 +815,19 @@ pub struct Device {
     next_seed: SeedId,
     /// Steps an animated QR code on the screen (stopped by `show`).
     anim: RefCell<Option<slint::Timer>>,
+}
+
+/// What a wallet file without a password gives its finder.
+fn file_warning(keys: FileKeys) -> &'static str {
+    match keys {
+        FileKeys::Enough => "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway.",
+        FileKeys::Some { .. } => {
+            "Anyone who gets the file\nhas the signing keys in it.\n✓ to continue anyway."
+        }
+        FileKeys::None => {
+            "Anyone who gets the file\nsees your addresses\nand balances.\n✓ to continue anyway."
+        }
+    }
 }
 
 impl Device {
@@ -3767,84 +3781,104 @@ private keys.",
             call,
             password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
-                let watch = matches!(kind, NewKind::Watch { .. })
-                    || matches!(&kind, NewKind::Built { secrets, .. } if secrets.is_empty());
+                let warning = file_warning(match &kind {
+                    NewKind::Watch { .. } => FileKeys::None,
+                    NewKind::Built { secrets, .. } if secrets.is_empty() => FileKeys::None,
+                    NewKind::Built { wallet, .. } => FileKeys::of(wallet),
+                    NewKind::Demo | NewKind::Seed { .. } => FileKeys::Enough,
+                });
                 let body = format!("Repeat the password for\n{name}");
-                d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
-                if pw1 != pw2 {
-                    return d.new_password(call, name, dust, kind, Some("the passwords differ"));
-                }
-                let go = move |d: &mut Device, call: u64| {
-                    let (dir, kdf) = (d.wallets.dir().to_path_buf(), d.wallets.kdf());
-                    d.work(
-                        call,
-                        "Creating the wallet\nand deriving its keys…",
-                        move || {
-                            let pw = (!pw1.is_empty()).then_some(pw1.as_str());
-                            match kind {
-                                NewKind::Demo => {
-                                    wallets::create(&dir, kdf, &name, dust, pw).map(|w| (w, Vec::new()))
-                                }
-                                NewKind::Seed {
-                                    chain,
-                                    secrets,
-                                    accounts,
-                                    seed,
-                                } => wallets::create_from_seed(
-                                    &dir, kdf, &name, chain, &secrets.open()?, &accounts, dust, pw,
-                                )
-                                .map(|w| (w, vec![seed])),
-                                NewKind::Watch {
-                                    chain,
-                                    items,
-                                    default_type,
-                                } => wallets::create_watch_only(
-                                    &dir,
-                                    kdf,
-                                    &name,
-                                    chain,
-                                    &items,
-                                    default_type,
-                                    dust,
-                                    pw,
-                                )
-                                .map(|w| (w, Vec::new())),
-                                NewKind::Built {
-                                    wallet,
-                                    secrets,
-                                    seeds,
-                                    key_files,
-                                } => wallets::write_with_key_files(
-                                    &dir, kdf, *wallet, &secrets.open()?, &key_files, dust, pw,
-                                )
-                                .map(|w| (w, seeds)),
-                            }
-                        },
-                        |d, call, r| match r {
-                            Ok((w, seeds)) => {
-                                // The seeds are in the wallet now.
-                                d.held.retain(|(id, _)| !seeds.contains(id));
-                                d.opened(call, w, "Created")
-                            }
-                            Err(e) => d.finish(call, failed(e), None),
-                        },
-                    );
-                };
-                if pw2.is_empty() {
-                    let p = warn(text(
-                        "NO PASSWORD",
-                        "Not encrypted",
-                        if watch {
-                            "Anyone who gets the file\nsees your addresses\nand balances.\n✓ to continue anyway."
+                d.ask_password(
+                    call,
+                    password("REPEAT", &body, None),
+                    move |d, call, pw2| {
+                        if pw1 != pw2 {
+                            return d.new_password(
+                                call,
+                                name,
+                                dust,
+                                kind,
+                                Some("the passwords differ"),
+                            );
+                        }
+                        let go = move |d: &mut Device, call: u64| {
+                            let (dir, kdf) = (d.wallets.dir().to_path_buf(), d.wallets.kdf());
+                            d.work(
+                                call,
+                                "Creating the wallet\nand deriving its keys…",
+                                move || {
+                                    let pw = (!pw1.is_empty()).then_some(pw1.as_str());
+                                    match kind {
+                                        NewKind::Demo => {
+                                            wallets::create(&dir, kdf, &name, dust, pw)
+                                                .map(|w| (w, Vec::new()))
+                                        }
+                                        NewKind::Seed {
+                                            chain,
+                                            secrets,
+                                            accounts,
+                                            seed,
+                                        } => wallets::create_from_seed(
+                                            &dir,
+                                            kdf,
+                                            &name,
+                                            chain,
+                                            &secrets.open()?,
+                                            &accounts,
+                                            dust,
+                                            pw,
+                                        )
+                                        .map(|w| (w, vec![seed])),
+                                        NewKind::Watch {
+                                            chain,
+                                            items,
+                                            default_type,
+                                        } => wallets::create_watch_only(
+                                            &dir,
+                                            kdf,
+                                            &name,
+                                            chain,
+                                            &items,
+                                            default_type,
+                                            dust,
+                                            pw,
+                                        )
+                                        .map(|w| (w, Vec::new())),
+                                        NewKind::Built {
+                                            wallet,
+                                            secrets,
+                                            seeds,
+                                            key_files,
+                                        } => wallets::write_with_key_files(
+                                            &dir,
+                                            kdf,
+                                            *wallet,
+                                            &secrets.open()?,
+                                            &key_files,
+                                            dust,
+                                            pw,
+                                        )
+                                        .map(|w| (w, seeds)),
+                                    }
+                                },
+                                |d, call, r| match r {
+                                    Ok((w, seeds)) => {
+                                        // The seeds are in the wallet now.
+                                        d.held.retain(|(id, _)| !seeds.contains(id));
+                                        d.opened(call, w, "Created")
+                                    }
+                                    Err(e) => d.finish(call, failed(e), None),
+                                },
+                            );
+                        };
+                        if pw2.is_empty() {
+                            let p = warn(text("NO PASSWORD", "Not encrypted", warning));
+                            d.pages(call, vec![p], go);
                         } else {
-                            "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway."
-                        },
-                    ));
-                    d.pages(call, vec![p], go);
-                } else {
-                    go(d, call);
-                }
-            });
+                            go(d, call);
+                        }
+                    },
+                );
             },
         );
     }
@@ -4423,35 +4457,39 @@ private keys.",
             .get(wallet)
             .map(|w| w.name().to_string())
             .unwrap_or_default();
+        // Not known: the worst is said.
+        let keys = self.wallets.get(wallet).and_then(|w| w.wallet());
+        let warning = file_warning(keys.map_or(FileKeys::Enough, |w| FileKeys::of(&w)));
         let body = format!("New password for\n{name}\nEmpty: no encryption");
         self.ask_password(
             call,
             password("NEW PASSWORD", &body, error),
             move |d, call, pw1| {
                 let body = format!("Repeat the new password for\n{name}");
-                d.ask_password(call, password("REPEAT", &body, None), move |d, call, pw2| {
-                if pw1 != pw2 {
-                    return d.set_password(call, wallet, Some("the passwords differ"));
-                }
-                let go = move |d: &mut Device, call: u64| {
-                    let r = d.unlocked(call, wallet, "Unlock to re-encrypt", move |d, call| {
-                        d.rekey(call, wallet, pw1)
-                    });
-                    if let Err(e) = r {
-                        d.finish(call, failed(e), None);
-                    }
-                };
-                if pw2.is_empty() {
-                    let p = warn(text(
-                        "NO PASSWORD",
-                        "Remove encryption?",
-                        "Anyone who gets the file\ncan spend the coins.\n✓ to continue anyway.",
-                    ));
-                    d.pages(call, vec![p], go);
-                } else {
-                    go(d, call);
-                }
-            });
+                d.ask_password(
+                    call,
+                    password("REPEAT", &body, None),
+                    move |d, call, pw2| {
+                        if pw1 != pw2 {
+                            return d.set_password(call, wallet, Some("the passwords differ"));
+                        }
+                        let go = move |d: &mut Device, call: u64| {
+                            let r =
+                                d.unlocked(call, wallet, "Unlock to re-encrypt", move |d, call| {
+                                    d.rekey(call, wallet, pw1)
+                                });
+                            if let Err(e) = r {
+                                d.finish(call, failed(e), None);
+                            }
+                        };
+                        if pw2.is_empty() {
+                            let p = warn(text("NO PASSWORD", "Remove encryption?", warning));
+                            d.pages(call, vec![p], go);
+                        } else {
+                            go(d, call);
+                        }
+                    },
+                );
             },
         );
     }

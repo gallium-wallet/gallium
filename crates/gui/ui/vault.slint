@@ -355,6 +355,62 @@ export component Sheet inherits Rectangle {
     }
 }
 
+// A choice that opens the next page.
+export component PickCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> detail;
+    callback clicked();
+    min-height: max(56px, card.preferred-height);
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent : Theme.line;
+    background: Theme.card;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 9px;
+        pressed => { root.clicked(); }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    card := HorizontalLayout {
+        padding: Theme.s2;
+        padding-left: Theme.s3;
+        padding-right: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Tile { icon: root.icon; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                accessible-role: none;
+                text: root.title;
+                font-weight: 600;
+            }
+            Muted {
+                accessible-role: none;
+                text: root.detail;
+            }
+        }
+        Text {
+            accessible-role: none;
+            text: "›";
+            color: Theme.muted;
+            font-size: Theme.font-title;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // A heading that opens and closes what is under it.
 export component Fold inherits Press {
     in property <string> title;

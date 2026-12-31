@@ -229,9 +229,17 @@ pub fn run(dir: &str) {
     app.borrow_mut().shot_dialogs();
     let ws = windows.borrow();
     if let Some(w) = ws.get(before) {
-        for (page, name) in ["overview", "backup", "accounts", "other", "details"]
-            .into_iter()
-            .enumerate()
+        for (page, name) in [
+            "overview",
+            "backup",
+            "accounts",
+            "export",
+            "details",
+            "export-electrum",
+            "export-coldcard",
+        ]
+        .into_iter()
+        .enumerate()
         {
             app.borrow_mut().shot_info_page(page as i32);
             save(w, (880, 720), &dir.join(format!("info-{name}.png")));

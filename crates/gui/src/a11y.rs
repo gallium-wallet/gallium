@@ -794,21 +794,30 @@ fn information_answers_beside_the_button() {
     d.window().set_size(PhysicalSize::new(1240, 3000));
     d.set_has_seed(true);
     d.set_can_add(true);
-    d.set_descriptor("wsh(…)".into());
     d.set_backup("keys".into());
+    d.set_export_values(vm(vec![Default::default(), Default::default()]));
+    d.set_export_addresses(vm(vec![Default::default(), Default::default()]));
+    d.set_keys(vm(vec![Default::default(), Default::default()]));
     d.set_drives(names(&["CARD"]));
     d.set_keychains(vm(vec![Default::default(), Default::default()]));
     d.set_message("It worked.".into());
     d.show().unwrap();
-    for (page, name, nth) in [
-        (1, "Show seed words on the signer…", 0),
-        (1, "Copy descriptor", 0),
-        (1, "Save setup file", 0),
-        (3, "Copy all", 0),
-        (2, "Copy", 1),
-        (2, "Add custom path", 0),
+    for (multisig, page, name, nth) in [
+        (false, 1, "Show seed words on the signer…", 0),
+        (true, 1, "Copy descriptor", 0),
+        (true, 1, "Save setup file", 0),
+        (false, 3, "Copy all", 0),
+        (false, 2, "Copy", 1),
+        (true, 2, "Copy key", 1),
+        (true, 2, "Copy descriptor", 0),
+        (false, 2, "Add custom path", 0),
+        (true, 5, "Copy", 0),
+        (true, 5, "Copy address", 1),
     ] {
-        d.set_page(page);
+        d.set_descriptor(if multisig { "wsh(…)" } else { "" }.into());
+        d.set_exports(vm(vec![Default::default(); usize::from(page == 5)]));
+        d.set_export_at(if page == 5 { 0 } else { -1 });
+        d.set_page(page.min(3));
         let button = ElementHandle::find_by_accessible_label(&d, name)
             .nth(nth)
             .expect(name);
@@ -948,9 +957,18 @@ fn dialog_controls_have_names() {
     });
     dialog!(SigningTestDialog, |w| w
         .set_rows(vm(vec![Default::default()])));
-    for page in 0..5 {
+    // The last one a destination chosen, on the export page.
+    for page in 0..6 {
         dialog!(WalletInfoDialog, |w| {
-            w.set_page(page);
+            w.set_page(if page == 5 { 3 } else { page });
+            w.set_export_at(if page == 5 { 0 } else { -1 });
+            w.set_exports(vm(vec![crate::ExportTo {
+                name: "Electrum".into(),
+                ..Default::default()
+            }]));
+            w.set_export_values(vm(vec![Default::default()]));
+            w.set_export_addresses(vm(vec![Default::default()]));
+            w.set_keys(vm(vec![Default::default()]));
             w.set_can_add(true);
             w.set_has_seed(true);
             w.set_descriptor("wsh(…)".into());

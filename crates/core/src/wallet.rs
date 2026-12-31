@@ -937,6 +937,17 @@ impl Wallet {
             .find(|&id| !self.addrs[id].revealed && self.addrs[id].tx_count == 0)
     }
 
+    /// The first `n` addresses of a chain, used or not.
+    pub fn first_addresses(&self, kc: KeychainId, change: bool, n: usize) -> Vec<String> {
+        self.chains
+            .get(&(kc, change))
+            .into_iter()
+            .flatten()
+            .take(n)
+            .map(|&id| self.addrs[id].address.to_string())
+            .collect()
+    }
+
     /// How many receive addresses in a row are unused right before the next
     /// one. From [`RESTORE_GAP`] on, a wallet restored from the seed does
     /// not look that far by itself (BIP44).

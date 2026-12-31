@@ -289,6 +289,29 @@ impl Policy {
         format!("{} of {}", self.threshold, self.keys.len())
     }
 
+    /// The vault number (the account of BIP48 or BIP87) where every key's
+    /// path has the same one.
+    pub fn vault_number(&self) -> Option<u32> {
+        let number = |path: &DerivationPath| {
+            let steps: Vec<u32> = path
+                .into_iter()
+                .map(|c| match c {
+                    ChildNumber::Hardened { index } => Some(*index),
+                    ChildNumber::Normal { .. } => None,
+                })
+                .collect::<Option<_>>()?;
+            match steps[..] {
+                [48, _, n, _] | [87, _, n] => Some(n),
+                _ => None,
+            }
+        };
+        let first = number(&self.keys.first()?.path)?;
+        self.keys
+            .iter()
+            .all(|k| number(&k.path) == Some(first))
+            .then_some(first)
+    }
+
     /// How `backup`, a saved setup, differs from this multisig, in plain
     /// words; empty when it brings back the same one. The order of the
     /// keys does not matter: the script sorts them.

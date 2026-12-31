@@ -397,13 +397,31 @@ without it).
   by themselves. For a multisig: the descriptor or setup file, how many of
   the keys spend, and where each comes back from. Last, that labels,
   compartments and frozen coins are only in the wallet file.
-- **Information window** (Wallet; what a button did is said right below
-  it), a sidebar of five pages. Overview: name, network, kind, file,
-  whether it has a password, and what was checked. Backup: a multisig's
-  setup to save, copy or test, the seed words, what restores the wallet.
-  Accounts: the public keys to copy, and "Add account" where the wallet has
-  a seed of its own. Other wallets: the keys in their forms (see "Key
-  storage"). Details: server, encryption, gap limit, auto-freeze.
+- **Information window** (Wallet; `gui/src/app/info.rs`; what a button did is
+  said right below it), a sidebar of five pages. What they say of the keys
+  comes from the wallet itself (`core::custody`, `core::restore`).
+  - Overview: name, network, type, a multisig's spending rule and its vault
+    number (where every key's path has the same), file, and encryption with
+    a button to set the password. Without one it says what the file gives
+    whoever finds it: enough to spend, some of a vault's signing keys, or
+    only a look at the wallet. The signer says the same before it writes a
+    file without a password. Then what was checked, and how many keys were
+    tested beside how many must sign.
+  - Backup: for a multisig its setup to save, copy or test with the last
+    comparison, then a card for each key with what to keep; for others the
+    seed words and what restores the wallet; then the records only the wallet
+    file has.
+  - Accounts: the public keys to copy; a multisig's with each key's path and
+    fingerprint, and its descriptor folded. "Add account" where the wallet
+    has a seed of its own.
+  - Export to other wallets: Sparrow, Electrum (not for Taproot) and Bitcoin
+    Core; for a multisig also Specter, Nunchuk, Coldcard, Passport and
+    Keystone. Each opens its steps and just what it takes (`backup::exports`),
+    then the first three receiving and two change addresses, with a QR code,
+    to compare there. All formats in one text are folded (see "Key storage").
+  - Details: server, its status, whether the connection is encrypted and goes
+    through a proxy; the file's encryption, where the private keys are and
+    what the signer does with them; gap limit and auto-freeze.
 - **What was checked** (`core::checks`; Information, for a wallet with a key
   on a hardware wallet or a multisig's in a key file): for each such key the
   day (UTC) it last passed the signing test, or its device last gave exactly

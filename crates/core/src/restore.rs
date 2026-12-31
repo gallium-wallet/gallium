@@ -5,7 +5,7 @@
 use bitcoin::bip32::{ChildNumber, DerivationPath};
 
 use crate::keys::KeychainKind;
-use crate::types::{ScriptType, device_name, has_screen};
+use crate::types::{ScriptType, device_name, has_screen, is_hardware};
 use crate::wallet::Wallet;
 
 /// Where a single-key wallet's keys come back from.
@@ -28,7 +28,7 @@ const PASSPHRASE: &str =
 const MAYBE_PASSPHRASE: &str = "If you set a passphrase (“25th word”), that too: without it the words open another, empty wallet.";
 /// Begins a line that belongs under the one before it.
 pub const UNDER: &str = "\t";
-const ONLY_HERE: &str =
+pub const ONLY_HERE: &str =
     "Labels, compartments and frozen coins are only in the wallet file: back it up to keep them.";
 
 /// The list for a single-key wallet (or one of keys and addresses):
@@ -120,6 +120,34 @@ pub fn multisig(threshold: usize, keys: &[String]) -> Vec<String> {
     out.extend(keys.iter().map(|k| format!("{UNDER}{k}")));
     out.push(ONLY_HERE.into());
     out
+}
+
+/// What to keep so that the key on `device` (none: not known) comes back.
+pub fn key_backup(device: Option<&str>) -> String {
+    match device {
+        // Its cards back each other up; words only if chosen at setup.
+        Some("tangem") => {
+            "Your Tangem card or another card of its set; or its recovery words, if it was set up with any."
+                .into()
+        }
+        Some(d) if is_hardware(d) => {
+            let name = device_name(d);
+            let passphrase = if has_screen(d) {
+                ", and the passphrase if you use one"
+            } else {
+                ""
+            };
+            format!("Your {name}, or the backup made when it was set up{passphrase}.")
+        }
+        Some(_) => {
+            "The key file and its password; or the seed words (and passphrase, if any) it was made from."
+                .into()
+        }
+        None => {
+            "Its seed words (and passphrase, if any), or the device or key file that holds it. If someone else has it, they keep its backup."
+                .into()
+        }
+    }
 }
 
 /// The list for a wallet as it stands.
@@ -218,6 +246,11 @@ mod tests {
         assert!(!card.contains("passphrase"));
         let watched = single(&[Origin::Watched], &[], 0).join("\n");
         assert!(watched.contains("not spending"));
+        assert!(key_backup(Some("tangem")).contains("if it was set up with any"));
+        assert!(key_backup(Some("trezor")).contains("passphrase"));
+        assert!(!key_backup(Some("tapsigner")).contains("passphrase"));
+        assert!(key_backup(Some("keyfile:ab")).starts_with("The key file"));
+        assert!(key_backup(None).contains("someone else"));
         let keys = ["a".to_string(), "b".into(), "c".into()];
         let vault = multisig(2, &keys).join("\n");
         assert!(vault.contains("all 3 keys") && vault.contains("any 2 of the 3"));

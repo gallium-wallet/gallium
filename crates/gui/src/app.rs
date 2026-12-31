@@ -32,11 +32,11 @@ use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, CheckRow,
-    Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, KeychainInfo, MainWindow,
-    MenuEntry, MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog,
-    ServerRow, SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow,
-    TestBackupDialog, TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab,
-    WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    Choice, CompRow, CosignDialog, Field, FlowCard, ImportKeysDialog, MainWindow, MenuEntry,
+    MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
+    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestBackupDialog,
+    TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
+    WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -424,6 +424,7 @@ macro_rules! escape_hides {
 }
 
 mod certs;
+mod info;
 mod send;
 
 /// Per-wallet state of the main window's forms, filters and selections:
@@ -5257,96 +5258,6 @@ impl App {
         }
     }
 
-    fn open_info(&mut self) {
-        if self.session().is_none() {
-            return;
-        }
-        let d = WalletInfoDialog::new().expect("dialog");
-        escape_hides!(d);
-        d.set_types(vm(ScriptType::ALL
-            .iter()
-            .map(|t| SharedString::from(t.label()))
-            .collect()));
-        d.on_copy_descriptor(with_app!(self.me, |a| {
-            if let Some(t) = a.info.as_ref().map(|d| d.get_descriptor().to_string()) {
-                a.copy(&t);
-                a.info_message("Descriptor copied.", true);
-            }
-        }));
-        d.on_copy_keychain(with_app!(self.me, |a, i: i32| {
-            let t = a
-                .info
-                .as_ref()
-                .and_then(|d| d.get_keychains().row_data(i as usize))
-                .map(|k| k.origin.to_string());
-            if let Some(t) = t {
-                a.copy(&t);
-                a.info_message("Copied.", true);
-            }
-        }));
-        d.on_copy_backup(with_app!(self.me, |a| {
-            if let Some(t) = a.info.as_ref().map(|d| d.get_backup().to_string()) {
-                a.copy(&t);
-                a.info_message("Copied: public keys only.", true);
-            }
-        }));
-        d.on_show_seed(with_app!(self.me, |a| {
-            if a.wallet_call(
-                a.active,
-                move |wallet| Request::ShowSeed { wallet },
-                |_| Purpose::Seed,
-            ) {
-                a.info_message("The seed words are on the signer's screen.", true);
-            }
-        }));
-        d.on_signing_test(with_app!(self.me, |a| a.open_signing_test(false)));
-        d.on_test_backup(with_app!(self.me, |a| a.open_test_backup()));
-        d.on_add_standard(with_app!(self.me, |a| a.info_add(false)));
-        d.on_add_custom(with_app!(self.me, |a| a.info_add(true)));
-        d.on_refresh_drives(with_app!(self.me, |a| a.info_drives()));
-        d.on_save_setup(with_app!(self.me, |a| a.info_save_setup()));
-        let _ = d.show();
-        self.info = Some(d);
-        self.refresh_info();
-        self.info_drives();
-    }
-
-    /// The drives to save a setup file to: mounted ones but the
-    /// system's own disk.
-    fn info_drives(&mut self) {
-        self.info_drives = setupfiles::drives();
-        if let Some(d) = &self.info {
-            d.set_drives(vm(self
-                .info_drives
-                .iter()
-                .map(|p| {
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| p.display().to_string())
-                        .into()
-                })
-                .collect()));
-            d.set_drive(0);
-        }
-    }
-
-    /// Writes the wallet's multisig setup file to the chosen drive.
-    fn info_save_setup(&mut self) {
-        let Some(d) = &self.info else { return };
-        let Some(dir) = self.info_drives.get(d.get_drive().max(0) as usize).cloned() else {
-            return self.info_message("Choose a drive first.", false);
-        };
-        let Some((name, policy)) = self.session().and_then(|s| {
-            let w = s.wallet.borrow();
-            let p = w.keychains().iter().find_map(|k| k.policy().cloned())?;
-            Some((w.name.clone(), p))
-        }) else {
-            return self.info_message("This wallet is not a multisig.", false);
-        };
-        let (text, ok) = saved_setup(setupfiles::save(&dir, &name, &policy));
-        self.info_message(&text, ok);
-    }
-
     /// The drives the wizard can save the vault's setup file to.
     fn setup_look(&mut self) {
         self.setup_drives = setupfiles::drives();
@@ -5382,168 +5293,6 @@ impl App {
         d.set_setup_ok(kept > 0);
         // A copy after saving does not undo it.
         d.set_setup_kept(d.get_setup_kept().max(kept));
-    }
-
-    fn refresh_info(&self) {
-        let (Some(d), Some(s)) = (&self.info, self.session()) else {
-            return;
-        };
-        let w = s.wallet.borrow();
-        let device_kind: String;
-        d.set_window_title(format!("Wallet information — {}", w.name).into());
-        d.set_fields(vm(vec![
-            field("Name", w.name.clone()),
-            field("Network", w.chain.name()),
-            field(
-                "Kind",
-                if w.demo {
-                    "demo · BIP39 seed + imported keys"
-                } else if w.keychains().iter().any(|k| k.is_multisig()) {
-                    let devices: Vec<String> =
-                        key_devices(&w).into_iter().map(|(_, l)| l).collect();
-                    device_kind = match (w.is_watch_only(), devices.is_empty()) {
-                        (true, true) => "multisig · every key elsewhere".into(),
-                        (false, true) => "multisig · some keys on the signer".into(),
-                        (true, false) => format!("multisig · keys on {}", devices.join(", ")),
-                        (false, false) => {
-                            format!("multisig · keys on the signer and {}", devices.join(", "))
-                        }
-                    };
-                    &device_kind
-                } else if w.key_file().is_some() {
-                    "seed · in a key file of its own"
-                } else if let Some(dev) = w.hardware() {
-                    device_kind = format!(
-                        "hardware wallet · signs on {}",
-                        gallium_core::types::device_name(dev)
-                    );
-                    &device_kind
-                } else if w.is_watch_only() {
-                    "watch-only · no keys"
-                } else if w.has_seed() {
-                    "seed"
-                } else {
-                    "private keys"
-                },
-            ),
-            field(
-                "File",
-                if s.file.is_empty() {
-                    "(not saved)".to_string()
-                } else {
-                    s.file.clone()
-                },
-            ),
-            field(
-                "Password",
-                if s.encrypted {
-                    "set: asked for when the wallet is opened"
-                } else {
-                    "none: anyone with the file can spend (Wallet → Password…)"
-                },
-            ),
-        ]));
-        d.set_details(vm(vec![
-            field("Server", s.client.description()),
-            field(
-                "Encryption",
-                if s.encrypted {
-                    "Argon2id (256 MiB, 3 passes) + XChaCha20-Poly1305"
-                } else {
-                    "none"
-                },
-            ),
-            field(
-                "Keys",
-                "only in Gallium Signer, which opens and saves the file; \
-                 this app never sees them (unlocked there until the wallet is closed)",
-            ),
-            field("Gap limit", w.gap_limit.to_string()),
-            field("Auto-freeze below", fmt::sats(w.dust_threshold.to_sat())),
-        ]));
-        d.set_keychains(vm(w
-            .keychains()
-            .iter()
-            .map(|k| {
-                let derived = if k.is_account() {
-                    format!(
-                        "{} receive / {} change addresses derived",
-                        k.derived[0], k.derived[1]
-                    )
-                } else {
-                    String::new()
-                };
-                match k.policy() {
-                    // The descriptor is the multisig's backup.
-                    Some(p) => KeychainInfo {
-                        name: k.name.as_str().into(),
-                        origin: p.descriptor().into(),
-                        detail: format!("{derived} · keep the descriptor with the seeds").into(),
-                    },
-                    None => {
-                        use gallium_core::keys::KeychainKind as K;
-                        let origin = match &k.kind {
-                            K::Account {
-                                xpub,
-                                path,
-                                master_fingerprint,
-                                ..
-                            } => gallium_core::multisig::MultiKey {
-                                fingerprint: *master_fingerprint,
-                                path: path.clone(),
-                                xpub: *xpub,
-                            }
-                            .expr(),
-                            K::Imported { pubkey, .. } => pubkey.to_string(),
-                            K::Watched { address } => fmt::shown(address.to_string()),
-                            K::Multisig(_) => k.origin(),
-                            K::ElectrumOld { mpk } => {
-                                format!("legacy Electrum 1.x master public key {}", mpk.to_hex())
-                            }
-                        };
-                        let detail = match &k.kind {
-                            K::Imported { .. } => "public key".to_string(),
-                            K::ElectrumOld { .. } => format!(
-                                "{derived} · legacy: an old Electrum seed (1.x), uncompressed keys, not BIP32"
-                            ),
-                            K::Watched { .. } => "watched address: no key".to_string(),
-                            _ => derived,
-                        };
-                        KeychainInfo {
-                            name: k.name.as_str().into(),
-                            origin: origin.into(),
-                            detail: detail.into(),
-                        }
-                    }
-                }
-            })
-            .collect()));
-        d.set_has_seed(w.has_seed());
-        let multisig = w.keychains().iter().any(|k| k.is_multisig());
-        d.set_can_add(!multisig && (w.has_seed() || w.key_file().is_some()));
-        d.set_checks(vm(check_rows(&w)));
-        let backup = w.checked(Check::Backup);
-        d.set_backup_matched(backup.is_some());
-        d.set_backup_note(
-            match backup {
-                Some(t) => format!(
-                    "Compared with this vault on {}: the same.",
-                    fmt::full_day(t)
-                ),
-                None => "Not compared with this vault yet.".into(),
-            }
-            .into(),
-        );
-        d.set_backup(fmt::shown(gallium_core::backup::backup_text(&w)).into());
-        d.set_restore(restore_text(&gallium_core::restore::of_wallet(&w)).into());
-        d.set_descriptor(
-            w.keychains()
-                .iter()
-                .filter_map(|k| k.policy().map(|p| p.descriptor()))
-                .collect::<Vec<_>>()
-                .join("\n")
-                .into(),
-        );
     }
 
     /// Asks the signer for a new account's xpub.
@@ -9141,39 +8890,6 @@ impl App {
         ]);
     }
 
-    /// A page of the Information window, as for a vault with some checks.
-    pub fn shot_info_page(&mut self, page: i32) {
-        let Some(d) = &self.info else { return };
-        d.set_page(page);
-        let row = |name: &str, key: &str, state, hw, note: &str| CheckRow {
-            name: name.into(),
-            key: key.into(),
-            note: note.into(),
-            state,
-            key_file: false,
-            hw,
-        };
-        d.set_checks(vm(vec![
-            row(
-                "Trezor",
-                "73c5da0a",
-                2,
-                2,
-                "Passed the signing test on 31 Dec 2026.",
-            ),
-            row(
-                "Tangem",
-                "28645006",
-                1,
-                4,
-                "Gave this vault's public key on 31 Dec 2026. No signing test yet.",
-            ),
-            row("Held elsewhere", "b8688df1", 3, 0, "Not tested from here."),
-        ]));
-        d.set_backup_matched(true);
-        d.set_backup_note("Compared with this vault on 31 Dec 2026: the same.".into());
-    }
-
     pub fn shot_settings_page(&mut self, page: i32) {
         if let Some(d) = &self.settings_dialog {
             d.set_page(page);
@@ -9879,11 +9595,6 @@ impl App {
 
     pub fn shot_dialogs(&mut self) {
         self.open_info();
-        // As for a multisig, with a microSD card in.
-        if let Some(d) = &self.info {
-            d.set_descriptor("wsh(sortedmulti(2,[73c5da0a/48'/0'/0'/2']xpub…/<0;1>/*,…))".into());
-            d.set_drives(vm(vec!["NO NAME".into()]));
-        }
         self.open_message(None);
         self.open_import();
         self.menu("about");

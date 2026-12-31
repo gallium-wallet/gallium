@@ -6,7 +6,9 @@ findings. One folder per date, `<YYYY-MM-DD>/`: one report per reviewer
 written. `docs/audit/` holds the reviews from before these rules.
 
 There are two kinds: reviews of code, which find faults, and impressions
-(below), which say what living with Gallium would be like.
+(below), which say what living with Gallium would be like. A proposal (a draft
+of changes) is checked as impressions are: its facts, and where each
+suggestion stands.
 
 To start an agent: "Read `docs/reviews/README.md`. You are `<name>`, the
 reviewer (or the checker) of `<commit range>`."

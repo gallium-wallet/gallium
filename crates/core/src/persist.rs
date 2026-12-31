@@ -798,9 +798,12 @@ impl Wallet {
 
     /// This wallet's transactions with their status, so a chain client
     /// starting on a reopened wallet fetches only what is new.
+    /// Those no server has said it has (`server_dropped`) are left out: the
+    /// client reports only changes, and must report them when it sees them.
     pub fn known_txs(&self) -> Vec<(Transaction, TxStatus)> {
         self.txs
             .values()
+            .filter(|t| !t.server_dropped)
             .map(|t| (t.tx.clone(), t.status))
             .collect()
     }

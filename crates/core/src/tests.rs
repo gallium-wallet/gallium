@@ -514,6 +514,8 @@ fn unsure_payment_keeps_its_coins() {
     w.record_unsure(&tx, &d.prevouts, 50);
     assert!(w.summary(&txid).unwrap().server_dropped);
     assert!(w.utxo(&op).is_none(), "coin kept for it");
+    // Not "known" to a client after a restart: it reports it once it sees it.
+    assert!(w.known_txs().iter().all(|(t, _)| t.compute_txid() != txid));
     assert!(w.bump_options(&txid).replace);
     w.apply(vec![ChainEvent::Tx {
         tx: tx.clone(),

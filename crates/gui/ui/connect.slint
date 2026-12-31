@@ -17,12 +17,13 @@ export global Connect {
     pure public function by-reader(d: int) -> bool {
         return d == 4 || d == 6 || d == 8;
     }
-    pure public function link(d: int) -> string {
-        return root.by-camera(d) ? "QR codes, by camera" : root.by-reader(d) ? "Card on an NFC reader" : d == 9 ? "USB cable or memory card" : "USB cable";
+    pure public function link(d: int, bluetooth: bool) -> string {
+        return d == 2 && bluetooth ? "USB cable, or Bluetooth (Safe 7)" : root.by-camera(d) ? "QR codes, by camera" : root.by-reader(d) ? "Card on an NFC reader" : d == 9 ? "USB cable or memory card" : "USB cable";
     }
     // `button`: the one that starts it; `test`: a test network; `vault`: a
-    // multisig's key is read, not the accounts.
-    pure public function steps(d: int, button: string, test: bool, vault: bool) -> [string] {
+    // multisig's key is read, not the accounts (the signer then asks whether a
+    // Trezor comes by cable or, where there is `bluetooth`, without).
+    pure public function steps(d: int, button: string, test: bool, vault: bool, bluetooth: bool) -> [string] {
         if d == 1 {
             return [
                 "Plug it in with its USB cable.",
@@ -33,7 +34,7 @@ export global Connect {
         }
         if d == 2 {
             return [
-                "Plug it in with its USB cable, and unlock it.",
+                vault && bluetooth ? "Unlock it and plug it in with its USB cable. A Safe 7 can stay off the cable: Gallium Signer then offers Bluetooth." : "Plug it in with its USB cable, and unlock it.",
                 "Close Trezor Suite if it is open: it keeps hold of the Trezor.",
                 "Press " + button + ", then follow Gallium Signer.",
             ];

@@ -650,7 +650,7 @@ fn wizard_controls_have_names() {
         // The vault's dialogs: each source, each kind of key, import.
         w.set_choice(1);
         w.set_position(2);
-        for dialog in 1..=4 {
+        for dialog in 1..=6 {
             for n in 0..6 {
                 w.set_ms_pick(n);
                 w.set_ms_edit(n);
@@ -720,27 +720,39 @@ fn devices_are_listed_untested_last() {
         w.set_choice(i as i32 + 2);
         assert_eq!((w.get_source(), w.get_device()), (2, i as i32 + 1));
     }
-    // A multisig's key.
+    // A multisig's key: picked from the same list, then connected.
     w.set_choice(1);
     w.set_position(2);
+    w.set_ms_pick(3);
     for (i, d) in devices.iter().enumerate() {
-        w.set_ms_rows(vm(vec![MsKey {
-            source: 3,
-            device: i as i32,
-            ..Default::default()
-        }]));
-        w.set_ms_edit(0);
-        w.set_ms_dialog(3);
-        let list = ElementQuery::from_root(&w)
-            .match_descendants()
-            .match_accessible_role(AccessibleRole::Combobox)
-            .find_all()
-            .into_iter()
-            .find(|e| e.accessible_label().as_deref() == Some("Device for key 1"))
-            .expect("the list");
-        let value = list.accessible_value().unwrap_or_default();
-        let name = value.split(" (").next().unwrap();
-        assert_eq!(name, device_name(d));
+        w.set_ms_dialog(2);
+        let shown = cards();
+        assert_eq!(shown.len(), devices.len());
+        assert!(same(&shown[i], d), "{d}: {shown:?}");
+        control(&w, AccessibleRole::RadioButton, &shown[i]).invoke_accessible_default_action();
+        assert_eq!((w.get_ms_dialog(), w.get_ms_pick_device()), (5, i as i32));
+    }
+    // An imported one's: the same devices between "not here" and the rest.
+    w.set_ms_rows(vm(vec![MsKey {
+        pasted: true,
+        not_tangem: true,
+        ..Default::default()
+    }]));
+    w.set_ms_edit(0);
+    w.set_ms_dialog(6);
+    let placed = std::rc::Rc::new(std::cell::Cell::new(-1));
+    let p = placed.clone();
+    w.on_ms_place(move |_, place| p.set(place));
+    let shown = cards();
+    assert_eq!(shown.len(), devices.len() + 3);
+    for (i, d) in devices.iter().enumerate() {
+        assert!(same(&shown[i + 1], d), "{d}: {shown:?}");
+        w.set_ms_dialog(6);
+        placed.set(-1);
+        control(&w, AccessibleRole::RadioButton, &shown[i + 1]).invoke_accessible_default_action();
+        // Not Tangem, for a key its cards cannot sign with.
+        let want = if *d == "tangem" { -1 } else { i as i32 + 2 };
+        assert_eq!(placed.get(), want, "{d}");
     }
     // An existing one's accounts.
     w.set_ms_dialog(0);

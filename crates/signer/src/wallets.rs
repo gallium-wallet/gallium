@@ -1539,6 +1539,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    /// A multisig key in a key file: its signing test needs that file
+    /// unlocked, and only its own key passes.
+    #[test]
+    fn a_vaults_key_file_signs() {
+        let base = tmp();
+        let dir = base.join("wallets");
+        let ws = Wallets::new(dir.clone(), KdfParams::TEST);
+        let seed = |w: &str| {
+            HeldSeed::new(&bip39::Mnemonic::parse(w).unwrap(), "", Chain::Testnet4).unwrap()
+        };
+        let a = seed(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        );
+        let b = seed("legal winner thank year wave sausage worth useful legal winner thank yellow");
+        let keys = [&a, &b].map(|h| h.key_at("48'/1'/0'/2'").unwrap());
+        let desc = format!("wsh(sortedmulti(2,{}/<0;1>/*))", keys.join("/<0;1>/*,"));
+        let (mut w, _) = multisig_wallet("Vault", Chain::Testnet4, &desc, &[]).unwrap();
+        let pending = crate::keyfiles::PendingKeyFile::new(
+            Chain::Testnet4,
+            &a.fingerprint,
+            "Vault",
+            a.sealed().unwrap(),
+            zeroize::Zeroizing::new("kpw".into()),
+        )
+        .unwrap();
+        w.key_devices
+            .insert(a.fingerprint.clone(), pending.device());
+        let none = Secrets::empty();
+        let ow =
+            write_with_key_files(&dir, ws.kdf(), w, &none, &[pending], 546, Some("pw")).unwrap();
+        let (path, file) = (ow.path.clone(), ow.file.clone());
+        drop(ow);
+        let mut back = open(&path, &file, Some("pw"), ws.kdf()).unwrap();
+        let w = back.wallet().unwrap();
+        let id = gallium_core::types::key_file_id(&w.key_devices[&a.fingerprint])
+            .unwrap()
+            .to_string();
+        assert!(back.key_file_secrets(&id).is_none());
+        let (_, f) = crate::keyfiles::find(&ws.key_dirs(), &id).unwrap();
+        let s = crate::keyfiles::unlock(&f, "kpw").unwrap();
+        back.keep_key_file(&id, &s).unwrap();
+        let s = back.key_file_secrets(&id).unwrap().unwrap();
+        crate::device::test_here(&w, Some(&a.fingerprint), &s).unwrap();
+        assert!(crate::device::test_here(&w, Some(&b.fingerprint), &s).is_err());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /// Electrum's standard and segwit seeds (its test vectors): the one
     /// account Electrum gives each, its first addresses, and the type
     /// kept with the words in the wallet file.

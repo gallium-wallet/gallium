@@ -205,14 +205,6 @@ restoring; recovery given the prominence it deserves. By area:
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
 
-### The multisig vault, after the author's first run
-
-- Hardware wallets picked from a list of cards as on the wizard's first page,
-  narrower, not from a dropdown; a Trezor there not called "USB" where it can
-  be Bluetooth.
-- The Backup step saves the descriptor to a file.
-- The signing test covers the vault's key files too, not only its devices.
-
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

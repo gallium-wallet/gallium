@@ -819,17 +819,34 @@ fn bad_signatures(inputs: &[usize]) -> String {
     )
 }
 
-/// The hardware wallets holding keys of `w`: name, fingerprint.
-fn device_keys(w: &Wallet) -> Vec<(String, String)> {
-    let name = |d: &str| gallium_core::types::device_name(d).to_string();
+/// A key the signing test can ask for: where it is, and its fingerprint.
+struct TestKey {
+    name: String,
+    fingerprint: String,
+    key_file: bool,
+}
+
+/// The wallet's keys on hardware wallets, and a multisig's in key files.
+fn device_keys(w: &Wallet) -> Vec<TestKey> {
+    let key = |d: &str, fingerprint: String| {
+        let key_file = !gallium_core::types::is_hardware(d);
+        TestKey {
+            name: if key_file {
+                format!("key file [{fingerprint}]")
+            } else {
+                gallium_core::types::device_name(d).to_string()
+            },
+            fingerprint,
+            key_file,
+        }
+    };
     if let Some(d) = w.hardware() {
         let fp = w.device_accounts().first().map(|a| a.fingerprint);
-        return fp.map(|f| (name(d), f.to_string())).into_iter().collect();
+        return fp.map(|f| key(d, f.to_string())).into_iter().collect();
     }
     w.key_devices
         .iter()
-        .filter(|(_, d)| gallium_core::types::is_hardware(d))
-        .map(|(fp, d)| (name(d), fp.clone()))
+        .map(|(fp, d)| key(d, fp.clone()))
         .collect()
 }
 
@@ -853,6 +870,14 @@ fn sign_button(label: &str) -> String {
         format!("Sign with {label}")
     } else {
         format!("Sign on {label}")
+    }
+}
+
+/// What to say of a setup file saved or not.
+fn saved_setup(r: std::io::Result<std::path::PathBuf>) -> (String, bool) {
+    match r {
+        Ok(p) => (format!("Saved {}: public keys only.", p.display()), true),
+        Err(e) => (format!("Not saved: {e}"), false),
     }
 }
 
@@ -916,6 +941,8 @@ pub struct App {
     signing_test: Option<(String, SigningTestDialog)>,
     /// The drives the Information window offers for the setup file.
     info_drives: Vec<std::path::PathBuf>,
+    /// The same, as the wizard lists them.
+    setup_drives: Vec<std::path::PathBuf>,
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
     wizard: Option<WalletWizard>,
@@ -1160,6 +1187,7 @@ pub fn start(
             info: None,
             signing_test: None,
             info_drives: Vec::new(),
+            setup_drives: Vec::new(),
             tx_file: None,
             tx_drives: Vec::new(),
             import: None,
@@ -5114,7 +5142,7 @@ impl App {
     }
 
     /// The signing test window for the current wallet, if a hardware
-    /// wallet holds a key of it. `fresh`: the wallet was just made.
+    /// wallet or a multisig's key file holds a key of it. `fresh`: the wallet was just made.
     fn open_signing_test(&mut self, fresh: bool) {
         let Some((file, name, keys)) = self.session().map(|s| {
             let w = s.wallet.borrow();
@@ -5122,7 +5150,8 @@ impl App {
         }) else {
             return;
         };
-        if keys.is_empty() {
+        // Of a new vault's key files alone there is nothing left to test.
+        if keys.is_empty() || (fresh && keys.iter().all(|k| k.key_file)) {
             return;
         }
         if let Some((_, d)) = self.signing_test.take() {
@@ -5133,11 +5162,19 @@ impl App {
         d.set_fresh(fresh);
         d.set_rows(vm(keys
             .into_iter()
-            .map(|(device, key)| TestRow {
-                device: device.into(),
-                key: key.into(),
-                state: 0,
-                status: "".into(),
+            .map(|k| {
+                // The signer makes no vault whose key files do not sign.
+                let done = fresh && k.key_file;
+                TestRow {
+                    device: k.name.into(),
+                    key: k.fingerprint.into(),
+                    state: if done { 2 } else { 0 },
+                    status: if done {
+                        "Tested by the signer when the vault was made.".into()
+                    } else {
+                        "".into()
+                    },
+                }
             })
             .collect()));
         d.on_test(with_app!(self.me, |a, i: i32| a.run_signing_test(i as usize)));
@@ -5274,9 +5311,7 @@ impl App {
         }
     }
 
-    /// Writes the wallet's multisig setup file (`Policy::setup_file`) to
-    /// the chosen drive's top folder as `<name>.txt` (`<name> 2.txt` and
-    /// so on if taken; never over a file).
+    /// Writes the wallet's multisig setup file to the chosen drive.
     fn info_save_setup(&mut self) {
         let Some(d) = &self.info else { return };
         let Some(dir) = self.info_drives.get(d.get_drive().max(0) as usize).cloned() else {
@@ -5289,48 +5324,44 @@ impl App {
         }) else {
             return self.info_message("This wallet is not a multisig.", false);
         };
-        let text = policy.setup_file(&name);
-        let base: String = name
-            .chars()
-            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
-            .take(40)
-            .collect::<String>()
-            .trim()
-            .trim_start_matches('.')
-            .to_string();
-        let base = if base.is_empty() {
-            "Gallium multisig".to_string()
-        } else {
-            base
-        };
-        let mut r = Err(std::io::Error::other("no free file name"));
-        for n in 1..100 {
-            let file = if n == 1 {
-                format!("{base}.txt")
-            } else {
-                format!("{base} {n}.txt")
-            };
-            let path = dir.join(&file);
-            r = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .and_then(|mut f| {
-                    use std::io::Write;
-                    f.write_all(text.as_bytes())?;
-                    f.sync_all()
-                })
-                .map(|()| path);
-            if !matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
-                break;
-            }
+        let (text, ok) = saved_setup(setupfiles::save(&dir, &name, &policy));
+        self.info_message(&text, ok);
+    }
+
+    /// The drives the wizard can save the vault's setup file to.
+    fn setup_look(&mut self) {
+        self.setup_drives = setupfiles::drives();
+        if let Some(d) = &self.wizard {
+            d.set_setup_drives(vm(self
+                .setup_drives
+                .iter()
+                .map(|p| setupfiles::name(p).into())
+                .collect()));
+            d.set_setup_drive(0);
         }
-        match r {
-            Ok(path) => self.info_message(
-                &format!("Saved {}: public keys only.", path.display()),
-                true,
-            ),
-            Err(e) => self.info_message(&format!("Not saved: {e}"), false),
+    }
+
+    /// The same file for the vault the wizard is about to make.
+    fn setup_save(&mut self) {
+        let Some(d) = &self.wizard else { return };
+        let dir = usize::try_from(d.get_setup_drive())
+            .ok()
+            .and_then(|i| self.setup_drives.get(i));
+        let (text, ok) = match (dir, self.ms_policy(d)) {
+            (None, _) => ("Choose a drive first.".into(), false),
+            (_, Err(e)) => (e, false),
+            (Some(dir), Ok(p)) => saved_setup(setupfiles::save(dir, d.get_name().trim(), &p)),
+        };
+        self.setup_kept(&text, ok);
+    }
+
+    /// What came of saving or copying the vault's setup, said beside it.
+    fn setup_kept(&self, text: &str, ok: bool) {
+        let Some(d) = &self.wizard else { return };
+        d.set_setup_note(text.into());
+        d.set_setup_ok(ok);
+        if ok {
+            d.set_setup_kept(true);
         }
     }
 
@@ -5668,8 +5699,14 @@ impl App {
             {
                 a.copy(&t);
                 a.set_note("Descriptor copied.");
+                a.setup_kept(
+                    "Copied. Now paste it somewhere you will keep it: the clipboard forgets.",
+                    true,
+                );
             }
         }));
+        d.on_setup_look(with_app!(self.me, |a| a.setup_look()));
+        d.on_setup_save(with_app!(self.me, |a| a.setup_save()));
         d.on_finish(with_app!(self.me, |a| a.wizard_finish()));
         d.on_dismiss(with_app!(self.me, |a| a.close_wizard()));
         let me = self.me.clone();
@@ -7308,7 +7345,7 @@ impl App {
                 self.ms_refresh();
                 d.set_ms_status(
                     format!(
-                        "{} · all keys imported. Edit each key to say which device holds it.",
+                        "{} · all keys imported. Say where each key you hold is.",
                         d.get_ms_status()
                     )
                     .into(),
@@ -7485,7 +7522,13 @@ impl App {
                 }
                 d.set_ms_watch_only(elsewhere == p.keys.len());
                 d.set_ms_ready(true);
-                d.set_ms_descriptor(p.descriptor().into());
+                // Another vault than the one saved or copied: not kept yet.
+                let descriptor = p.descriptor();
+                if d.get_ms_descriptor() != descriptor.as_str() {
+                    d.set_setup_kept(false);
+                    d.set_setup_note("".into());
+                }
+                d.set_ms_descriptor(descriptor.into());
                 d.set_ms_status(format!("Keys: {}", parts.join(", ")).into());
             }
             Err(e) => {
@@ -9003,7 +9046,7 @@ impl App {
 
     /// Screenshots of the wizard: (file, importing, first-page card,
     /// step position).
-    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 49] = [
+    pub const WIZARD_SHOTS: [(&'static str, bool, i32, i32); 53] = [
         ("import-hw-details", true, 2, 1),
         ("import-keys-details", true, 3, 1),
         ("import-watch-details", true, 4, 1),
@@ -9053,6 +9096,10 @@ impl App {
         ("import-electrum-hex", true, 0, 1),
         ("import-electrum-accounts", true, 0, 3),
         ("new-3-electrum", false, 0, 2),
+        ("new-ms-devices", false, 1, 2),
+        ("new-ms-connect", false, 1, 2),
+        ("import-ms-where", true, 1, 2),
+        ("new-ms-restore", false, 1, 4),
     ];
 
     /// Key files as the signer would list them, for screenshots.
@@ -9160,7 +9207,14 @@ impl App {
             "import-brain" => d.set_brain_understood(true),
             "new-ms-add" => d.set_ms_dialog(1),
             "new-ms-seed" => d.set_ms_dialog(2),
-            "new-ms-keys" | "new-ms-edit" | "new-ms-review" | "new-ms-finish" => {
+            "new-ms-devices" | "new-ms-connect" => {
+                d.set_bluetooth(true);
+                d.set_ms_pick(3);
+                d.set_ms_pick_device(1);
+                d.set_ms_dialog(if name == "new-ms-devices" { 2 } else { 5 });
+            }
+            "new-ms-keys" | "new-ms-edit" | "new-ms-review" | "new-ms-finish"
+            | "new-ms-restore" => {
                 d.set_name("Family vault".into());
                 let d = d.clone_strong();
                 self.ms_changed();
@@ -9191,7 +9245,7 @@ impl App {
                     ..Default::default()
                 });
                 self.ms_text(2, &c);
-                if name == "new-ms-review" || name == "new-ms-finish" {
+                if matches!(name, "new-ms-review" | "new-ms-finish" | "new-ms-restore") {
                     self.ms[1].busy = false;
                     self.ms[1].status = format!("Read · Trezor [{}]", &b[1..9]);
                     self.ms[1].key = Some(b);
@@ -9201,13 +9255,16 @@ impl App {
                 for r in &mut self.ms {
                     r.seed = None;
                 }
+                if name == "new-ms-restore" {
+                    self.setup_kept("Copied.", true);
+                }
                 if name == "new-ms-edit" {
                     d.set_ms_edit(0);
                     d.set_ms_dialog(3);
                 }
             }
-            "import-ms-keys" => {
-                let _ = d;
+            "import-ms-keys" | "import-ms-where" => {
+                let d = d.clone_strong();
                 let keys: String = [
                     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
                     "legal winner thank year wave sausage worth useful legal winner thank yellow",
@@ -9226,6 +9283,10 @@ impl App {
                 self.ms_paste(&file);
                 self.ms_place(0, 3);
                 self.ms_place(1, 1);
+                if name == "import-ms-where" {
+                    d.set_ms_edit(2);
+                    d.set_ms_dialog(6);
+                }
             }
             "import-ms-file" | "import-ms-no-file" => {
                 let keys: Vec<String> = [

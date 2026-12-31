@@ -376,8 +376,8 @@ pub enum Request {
     WalletSeed {
         wallet: WalletId,
     },
-    /// *Device*: an open wallet's hardware wallet (`key`: the one holding
-    /// this multisig key, by fingerprint) signs for made-up coins at the
+    /// *Device*: an open wallet's hardware wallet (`key`: the one, or the
+    /// key file, holding this multisig key, by fingerprint) signs for made-up coins at the
     /// wallet's first addresses; the signer checks the signatures and
     /// answers [`Response::SigningTested`]. They stay on the signer.
     TestSigning {

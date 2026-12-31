@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bitcoin::Network;
-use gallium_core::multisig::{self, Imported};
+use gallium_core::multisig::{self, Imported, Policy};
 
 /// Longest file read: 15 keys take about 3 KB.
 const MAX_SIZE: u64 = 64 * 1024;
@@ -205,6 +205,47 @@ impl SetupFile {
     }
 }
 
+/// Writes a multisig's setup file ([`Policy::setup_file`]) to the top of
+/// `dir` as `<name>.txt`, or `<name> 2.txt` and so on if that is taken:
+/// never over a file.
+pub fn save(dir: &Path, name: &str, policy: &Policy) -> std::io::Result<PathBuf> {
+    let base: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+        .take(40)
+        .collect::<String>()
+        .trim()
+        .trim_start_matches('.')
+        .to_string();
+    let base = if base.is_empty() {
+        "Gallium multisig".to_string()
+    } else {
+        base
+    };
+    for n in 1..100 {
+        let path = dir.join(if n == 1 {
+            format!("{base}.txt")
+        } else {
+            format!("{base} {n}.txt")
+        });
+        let made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path);
+        match made {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+            Ok(mut f) => {
+                use std::io::Write;
+                f.write_all(policy.setup_file(name).as_bytes())?;
+                f.sync_all()?;
+                return Ok(path);
+            }
+        }
+    }
+    Err(std::io::Error::other("no free file name"))
+}
+
 /// What to say below the drive picked (none: no drive was found).
 pub fn note(drive: Option<&SetupDrive>) -> String {
     let Some(d) = drive else {
@@ -235,7 +276,6 @@ pub fn note(drive: Option<&SetupDrive>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gallium_core::multisig::Policy;
 
     const FILE: &str = "# Gallium multisig setup file\nName: Family\nPolicy: 2 of 2\nFormat: P2WSH\n\nDerivation: m/48'/0'/0'/2'\n";
 
@@ -254,6 +294,31 @@ mod tests {
             .unwrap()
             .policy;
         (text, p)
+    }
+
+    /// A saved setup file reads back as the same vault, and never replaces
+    /// a file.
+    #[test]
+    fn a_saved_setup_file_reads_back() {
+        let dir = std::env::temp_dir().join(format!("gallium-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let policy = setup().1;
+        let first = save(&dir, "Family/vault", &policy).unwrap();
+        assert_eq!(first, dir.join("Familyvault.txt"));
+        std::fs::write(&first, "kept").unwrap();
+        let second = save(&dir, "Family/vault", &policy).unwrap();
+        assert_eq!(second, dir.join("Familyvault 2.txt"));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "kept");
+        let text = std::fs::read_to_string(&second).unwrap();
+        let back = multisig::parse_import(&text, Network::Bitcoin).unwrap();
+        assert_eq!(back.policy, policy);
+        assert_eq!(
+            save(&dir, "../..", &policy).unwrap(),
+            dir.join("Gallium multisig.txt")
+        );
+        assert!(save(&dir.join("GONE"), "x", &policy).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Only one wallet's export files are taken, each once.

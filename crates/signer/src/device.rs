@@ -6339,7 +6339,7 @@ private keys.",
     // -------------------------------------------------------- USB devices
 
     /// The signing test (`gallium_hw::proof`) of an open wallet's
-    /// device, or of the one holding multisig key `key`: it signs for
+    /// device, or of the one (or the key file) holding multisig key `key`: it signs for
     /// made-up coins at the first addresses, and only whether that
     /// worked goes to the app.
     fn test_signing(
@@ -6349,6 +6349,31 @@ private keys.",
         key: Option<String>,
     ) -> Result<(), String> {
         let w = self.wallets.get(wallet)?.wallet()?;
+        if let Some(fp) = &key
+            && let Some(id) = w
+                .key_devices
+                .get(fp)
+                .and_then(|d| gallium_core::types::key_file_id(d))
+        {
+            let (id, fp) = (id.to_string(), fp.clone());
+            self.bring_to_front();
+            let intro = test_page("key file", &fp);
+            self.pages(call, vec![intro], move |d, call| {
+                let file = id.clone();
+                d.key_file_unlocked(
+                    call,
+                    wallet,
+                    file,
+                    Some(fp.clone()),
+                    "Unlock to test".into(),
+                    Box::new(move |d, call| match d.test_key_file(wallet, &id, &fp) {
+                        Ok(()) => d.test_passed(call, "The key file", ""),
+                        Err(e) => d.finish(call, failed(e), None),
+                    }),
+                );
+            });
+            return Ok(());
+        }
         let dev = match &key {
             Some(fp) => w.key_devices.get(fp).map(String::as_str),
             None => w.hardware(),
@@ -6398,6 +6423,14 @@ private keys.",
             )
         });
         Ok(())
+    }
+
+    /// Whether unlocked key file `id` signs as multisig key `fp`.
+    fn test_key_file(&self, wallet: WalletId, id: &str, fp: &str) -> Result<(), String> {
+        let secrets = self.signing_secrets(wallet, Some(id))?;
+        let w = self.wallets.get(wallet)?.wallet()?;
+        let proofs = gallium_hw::proof::Proof::all(&w, fingerprint(Some(fp))?, true)?;
+        gallium_hw::proof::with_secrets(&proofs, &secrets)
     }
 
     fn test_passed(&mut self, call: u64, name: &str, note: &str) {

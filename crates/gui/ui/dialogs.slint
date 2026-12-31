@@ -814,7 +814,7 @@ export component MessageDialog inherits Dialog {
     }
 }
 
-// A device in the signing test window. `state`: 0 not tested, 1 on the
+// A device or key file in the signing test window. `state`: 0 not tested, 1 on the
 // signer now, 2 passed, 3 not passed.
 export struct TestRow {
     device: string,
@@ -843,11 +843,11 @@ export component SigningTestDialog inherits Dialog {
         spacing: Theme.s3;
         SectionTitle { text: root.fresh ? "“" + root.wallet + "” is ready. Test it? (optional)" : "Test “" + root.wallet + "” (optional)"; }
         Text {
-            text: "This checks that your hardware wallet can really spend from this wallet, before you send coins to it.";
+            text: "This checks that each key can really sign for this wallet, before you send coins to it.";
             wrap: word-wrap;
         }
         Text {
-            text: "It is asked to sign a made-up payment from this wallet's first address back to this same wallet. That coin does not exist, so the payment can never be sent and no money moves. Gallium Signer checks the signature and throws it away.";
+            text: "Each is asked to sign a made-up payment from this wallet's first address back to this same wallet. That coin does not exist, so the payment can never be sent and no money moves. Gallium Signer checks the signature and throws it away.";
             wrap: word-wrap;
         }
         Text {

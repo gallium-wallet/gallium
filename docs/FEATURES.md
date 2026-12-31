@@ -56,9 +56,11 @@ SegWit.
 
 - **Signing test** (pipe 25, `TestSigning`; `gallium_hw::proof`): an
   optional step for every wallet with keys on a hardware wallet, Passport,
-  Keycard Shell and Coldcard Q included. Its window explains the test and has a button per device; it
-  opens once after such a wallet is made or imported (Skip closes it; the
-  button says Done once every device has passed) and any time with Wallet → Signing test…. The signer comes up only when a button is
+  Keycard Shell and Coldcard Q included, and for a multisig's keys in key
+  files. Its window explains the test and has a button per device and key file; it
+  opens once after a wallet with a hardware wallet is made or imported (Skip closes it; the
+  button says Done once all have passed; a new vault's key files are shown
+  as passed, tested by the signer as it was made) and any time with Wallet → Signing test…. The signer comes up only when a button is
   clicked: the device signs a transaction that spends a made-up coin at
   the wallet's first address (each account's; the multisig's) back to the
   wallet, a PSBT as in a real send, by the same driver call (Passport,
@@ -66,7 +68,8 @@ SegWit.
   checks the signature against the address's key and tells the app only
   whether it passed. The coin is 1 sat (0.00000001 BTC), paid back
   whole, with no fee. A device with a screen signs once per account, a
-  card for all accounts at once. Keys on the signer itself (seeds,
+  card for all accounts at once. For a key file the signer asks for its
+  password, signs and checks by itself. Keys on the signer itself (seeds,
   private keys, each of a multisig's seeds) are tested without asking
   when the wallet is made or an account is added; if that fails, nothing
   is made.
@@ -735,12 +738,17 @@ Gallium runs as two processes, and a third that only does Bluetooth
     key file, a cosigner's public key (`[fp/path]xpub`), a new seed or typed
     seed words (both on the signer, BIP48 m/48'/coin'/account'/script',
     `SeedKey`; each with its length, passphrase and whether it goes in its
-    own key file). "Edit" changes a key, reads it again, copies it or takes it
+    own key file). The hardware wallets are a list of cards as on the first
+    page; the next dialog says how to connect the one picked and reads its
+    key. An imported vault's keys have "Where is it?", with the same list. "Edit" changes a key, reads it again, copies it or takes it
     out of the vault.
   - **Review**: the rule, the network and address type, and each key's
     fingerprint.
-  - **Backup**: the name, the descriptor, what restores the vault, and
-    Create.
+  - **Backup**: the name, then a card with "Save setup file" (to a mounted
+    drive, as "Setup file on microSD" below) and "Copy descriptor", which
+    turns green once either is done; last, what restores the vault: the
+    setup file, how many signing keys, and key by key. Neither is required
+    for Create.
 
   Refused: two keys with one fingerprint. Warned: m = n, 1 of n, several
   signer seeds in one file, a key that another open multisig has too (give
@@ -821,7 +829,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
 - **On Coldcard Q** (QR): the same, with its own menu steps and BBQr codes;
   the key comes from its Generic JSON export, for account 0 unless another
   is chosen there. At most 15 keys.
-- **Setup file on microSD** (Information, multisig wallets): the drives
+- **Setup file on microSD** (Information, multisig wallets; also the
+  wizard's Backup step; `setupfiles::save`): the drives
   mounted now (`gallium_harden::drives`, the system's own disk left out;
   "Look again" after inserting a card) in a list, and "Save setup file"
   writes `Policy::setup_file` as `<wallet name>.txt` (letters, digits,

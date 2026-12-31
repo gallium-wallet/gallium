@@ -188,9 +188,12 @@ pub fn run(dir: &str) {
         let before = windows.borrow().len();
         app.borrow_mut().shot_wizard(i);
         if let Some(w) = windows.borrow().get(before) {
-            // The rows of an imported vault are long: shown whole.
+            // The rows of an imported vault, and the page a vault ends on, are
+            // long: shown whole.
             let size = if *name == "import-ms-keys" {
                 (920, 800)
+            } else if *name == "new-ms-restore" {
+                (920, 1150)
             } else {
                 (920, 600)
             };

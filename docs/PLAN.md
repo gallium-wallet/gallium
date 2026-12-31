@@ -177,6 +177,18 @@ On Linux with X11 the signer says clearly that other programs can see and
 work its window (`SECURITY.md` S22), and recommends Wayland. A warning
 only: nothing is refused.
 
+## Wallet Information, last round (agreed 2026-12-31)
+
+From `reviews/2026-12-31/astra-impressions-5.md`.
+
+1. Signing test: what to expect on the device, in view beside the action.
+2. The same key card on every page: a single device's Backup and Accounts,
+   Electrum's cosigners. How many keys may be lost, on Backup.
+3. Export: applications and hardware wallets apart; what the other wallet can
+   do said before the steps; what to do where an address differs; checking an
+   address copied from the other wallet; what was copied.
+4. Details: a row for each key and each part of the connection.
+
 ## The vault's design across the app (agreed 2026-12-31)
 
 The multisig vault's concepts (side rail, cards, one dialog per choice) in

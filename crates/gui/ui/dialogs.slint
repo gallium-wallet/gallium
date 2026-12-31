@@ -1211,7 +1211,7 @@ export component ImportKeysDialog inherits Dialog {
 export component WatchDialog inherits Dialog {
     title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
     preferred-width: 720px;
-    preferred-height: 640px;
+    preferred-height: 520px;
     in property <bool> create;
     in-out property <string> name;
     in property <[string]> networks;
@@ -1749,7 +1749,7 @@ export component AlertsDialog inherits Dialog {
     callback dismiss();
     escaped => { root.dismiss(); }
     preferred-width: 900px;
-    preferred-height: 640px;
+    preferred-height: 520px;
     min-width: 560px;
     min-height: 320px;
     // "All open wallets" first, then each wallet.

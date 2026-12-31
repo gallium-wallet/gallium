@@ -188,10 +188,6 @@ devices. In this order (4 before 3: agreed the same day):
 2. Done: a folded "Advanced" says what is in force (`FEATURES.md`).
 3. A test harness that drives the whole app with a made-up signer, first from a
    live review with the file window open: cancel, broadcast, close the wallet.
-4. Backups checked from outside, with Bitcoin Core on regtest in Docker (no
-   download of the chain): Core derives the same addresses from the backup
-   text; a new signer restored only from the listed materials spends.
-   Core must never fetch the real chain: regtest only (`-regtest -connect=0
-   -listen=0 -dnsseed=0`), in a container without a network.
+4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Payments that go wrong, on regtest with an Electrum server: replaced,
    dropped, reorganised, a broadcast never answered and then a restart.

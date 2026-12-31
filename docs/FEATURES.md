@@ -1429,6 +1429,10 @@ or added, with their text, also those logged and removed in between.
 `target/review/verify.md` is a blank report with one entry per such issue.
 Uncommitted changes are left out, and said to be.
 
+**Backup check** (`make backup-check`): Gallium's backup text and restore
+list tried against Bitcoin Core on regtest, in a container without a network
+(`TESTS.md` §1).
+
 **Known checksums of a release** (`packaging/build/release-sums.sh`):
 `checksums/<version>-x86.sha256` and `checksums/<version>-arm.sha256`, one
 per kind of build machine, each with the manifests of all five builds

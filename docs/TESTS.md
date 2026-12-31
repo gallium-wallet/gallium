@@ -52,6 +52,8 @@ Real-hardware runs reported by people are in `HARDWARE.md`.
 
 ---
 
+**Backups against Bitcoin Core** (`make backup-check`: `packaging/build/backup-check.sh`, `crates/core/examples/backup_check.rs`; not part of `make check`): Bitcoin Core 32.1 (pinned by checksum, `packaging/core-regtest/Dockerfile`) on regtest, in a container with no network. For native segwit with and without a passphrase, nested segwit, legacy, taproot and a 2 of 3 vault (native and nested): Core takes the descriptors of the backup text, derives the same first 10 receive and change addresses and sees a payment to each; then a wallet made again from only the words, the passphrase and the paths the restore list names (a vault: its descriptor and two seeds' words) sees the coins, signs with `core::device::sign`, and Core accepts the payment of all of it. With a passphrase, the words alone give another wallet. Not covered: Electrum seeds (old ones have no descriptor), private keys, watched addresses, hardware wallets, the signer and app themselves, an Electrum server.
+
 ## 2. Hardware simulators and emulators
 
 Each runs in Docker with a fixed test seed; the drivers' answers are checked against keys worked out from the same seed.

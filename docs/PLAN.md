@@ -209,13 +209,17 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 ## Moving a wallet to another application (agreed 2026-12-31)
 
-The export page reads as if everything moves and Electrum is usable
-afterwards; what it gives is watch-only. For a wallet with software keys
-(a multisig with one of them, too), Electrum first:
+The same for every application, with no list of what each supports:
 
-1. Say first what works there after the export and what does not (paying).
-2. Say that moving a wallet that can sign is possible, and how, step by
-   step: for each key what to enter there (a software key's seed words,
-   shown on the signer; the public key of any other), with the script type
-   and path of this wallet.
-3. The steps as Electrum words them, tried in Electrum.
+1. Upfront, on the list and on each application's page: this exports public
+   keys only; the other wallet shows balance and addresses but cannot pay.
+   A hardware wallet's page still says it registers the vault.
+2. Folded at the bottom, "Want to pay from the other wallet too?": what
+   each of the wallet's keys needs there (seed words or Shamir shares, a
+   key file's words, a hardware wallet connected there, someone else's
+   key), a button for the words on the signer, the script type and path
+   with a copy button, comparing the addresses, and for a vault the
+   warning about enough keys on one computer.
+3. A vault's keys named Key 1, Key 2, Key 3; the Electrum steps as Electrum
+   words them for the first key and for the others.
+4. Followed in Electrum with seed words and with Shamir shares.

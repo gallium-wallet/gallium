@@ -326,6 +326,25 @@ fn every_sweep_offered_ends_in_the_sweep() {
     assert!(!w.get_sweeping());
 }
 
+/// Every hardware wallet must be read before Next goes past connecting it.
+#[test]
+fn next_waits_for_each_device() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.set_importing(true);
+    w.set_choice(2);
+    assert_eq!(w.get_source(), 2);
+    for device in 1..=crate::app::MS_DEVICES.len() as i32 {
+        w.set_hw_device(device);
+        w.set_position(2);
+        w.set_seed_ok(false);
+        let next = control(&w, AccessibleRole::Button, "Next");
+        assert_eq!(next.accessible_enabled(), Some(false), "device {device}");
+        w.set_seed_ok(true);
+        assert_eq!(next.accessible_enabled(), Some(true), "device {device}");
+    }
+}
+
 /// The empty space beside a checkbox of the Send panel is not the
 /// checkbox: a click there must not tick it.
 #[test]

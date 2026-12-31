@@ -46,7 +46,7 @@ export struct MsKey {
     source: int,
     device: int,
     // Imported (descriptor, setup file): where it is, `place` (0
-    // elsewhere, 1 seed words here, 2.. a hardware wallet, 9 a key
+    // elsewhere, 1 seed words here, 2.. a hardware wallet, last a key
     // file here), and its fingerprint.
     pasted: bool,
     place: int,
@@ -660,6 +660,8 @@ export component WalletWizard inherits Dialog {
     callback ms-text(int, string);
     callback ms-seed(int);
     callback ms-device(int, int);
+    // A Coldcard's key from its export file, not over USB.
+    callback ms-from-card(int);
     callback ms-add(int);
     // One of `ms-wallets`, the open wallets that can give a key.
     in property <[string]> ms-wallets;
@@ -748,7 +750,7 @@ export component WalletWizard inherits Dialog {
         : "m/" + Kinds.purpose[root.kind] + "'/" + root.coin + "/" + root.account + "'";
     property <string> path: root.custom-path != "" ? root.custom-path : root.standard-path;
     // Devices whose accounts the signer reads so far.
-    property <bool> device-reads: root.device >= 1 && root.device <= 9;
+    property <bool> device-reads: root.device >= 1 && root.device <= Devices.hardware.length;
     property <bool> can-next: root.page == 2
         ? (root.source == 4 ? root.items != "" : root.source == 5 ? root.brain-understood && root.wallets.length > 0 : root.source == 7 || root.source == 8 ? root.wallets.length > 0 : true)
         : root.page == 1 ? root.path-ok
@@ -1197,6 +1199,15 @@ export component WalletWizard inherits Dialog {
                                 text: k.source == 3 ? (k.unread ? "Check now" : k.ok ? "Read again" : "Read key") : k.wallet != "" ? (k.ok ? "Again" : "Use") : k.source == 4 ? (k.ok ? "Again" : "Unlock") : k.ok ? "Again" : k.source == 0 ? "Make" : "Import";
                                 enabled: !k.busy;
                                 clicked => { root.ms-seed(i); }
+                            }
+                        }
+                        // Coldcard is entry 8 of the devices.
+                        if k.source == 3 && k.device == 8: VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: "From its card";
+                                enabled: !k.busy;
+                                clicked => { root.ms-from-card(i); }
                             }
                         }
                         if k.source != 2: Text {

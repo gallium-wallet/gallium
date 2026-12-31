@@ -44,7 +44,7 @@
 - **Underlying Issue**: `SECURITY.md` S29 (`crates/signer/src/device.rs`).
 - **Severity for Average User**: **Medium**
 - **Scenario**: A user adds their Coldcard as a new wallet while the app is compromised. The app gives the signer a file of keys of its own.
-- **Reality**: the signer says the keys came from a file the app gave, and asks for each first address to be compared with the device. Only a user who does so sees that they differ. A file planted on a drive is taken the same way for a multisig key; there the signer says "from its file".
+- **Reality**: the signer says the keys came from a file the app gave, and asks for each first address to be compared with the device. Only a user who does so sees that they differ. For a multisig key the signer says "from its file".
 - **Impact**: coins received by such a wallet belong to the attacker.
 
 ### Threat 6 — A false Keycard or reader takes the PIN
@@ -74,6 +74,6 @@ Risk levels rate the loss of the app/signer separation. At worst each threat lea
 | **Seed words read off the signer's window** | `SECURITY.md` S19 | Compromised app or malware under the user account (macOS: one allowed to use accessibility) | Seed words or exported keys read while they are shown or typed | **Medium** |
 | **Limits loosened in the signer's Settings** | `SECURITY.md` S20 | As for S19 | The policy no longer refuses a payment; the user's approval is still needed | **Low** |
 | **The signer's window worked by another program** | `SECURITY.md` S22 | Compromised app or malware under the user account, on Linux with X11 or on Windows | Password and seed words read, payments approved without the user | **High** |
-| **A Coldcard wallet with another's keys** | `SECURITY.md` S29 | Compromised app; for a multisig key also a file planted on a drive | Coins received go to the attacker, if the first addresses are not compared with the device | **Medium** |
+| **A Coldcard wallet with another's keys** | `SECURITY.md` S29 | Compromised app | Coins received go to the attacker, if the first addresses are not compared with the device | **Medium** |
 | **A false Keycard takes the PIN** | `SECURITY.md` S30 | Someone with physical access and special hardware, version 3 cards | PIN learnt; a new wallet may receive for the attacker | **Low** |
 | **The signer made unreadable to a screen reader** | `SECURITY.md` S31 | Compromised app, Linux | The signer cannot be used by someone who needs the screen reader | **Low** |

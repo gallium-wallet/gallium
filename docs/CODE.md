@@ -48,35 +48,11 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Wizard
 
-### C30 — A multisig key set to "Key file here" is shown as "Coldcard Q (QR)"
-- **Source**: `crates/gui/src/app.rs` (`ms_refresh`'s rows: `4 => 11`; `ms_place`: `12`); `crates/gui/ui/wizards.slint` ("Where key … is").
-- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
-- **Finding**: With ten devices in the list, "Key file here" is entry 12, which is what `ms_place` takes, but the row built from it reports `place` 11, the entry of the Coldcard Q. After "Key file here" is picked for an imported key, the list shows "Coldcard Q (QR)", while the row asks for a key file. The number was right with six devices.
-- **Defensive Improvement**: Derive both numbers from `MS_DEVICES.len()` (`2 + len` for the key file), and test that each entry picked is the one shown.
-
-### C31 — The wizard's Next does not wait for a Coldcard Q to be read
-- **Source**: `crates/gui/ui/wizards.slint` (`device-reads`, `can-next`); `crates/gui/src/app.rs` (`wizard_finish`).
-- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
-- **Finding**: `device-reads` is true for devices 1 to 9; the Coldcard Q is 10. For it `can-next` is true on the connect page with nothing scanned, and on the accounts page with no account or while looking them up. Read without the device, the last step only says "The signer has nothing for this yet: go back a step."
-- **Defensive Improvement**: Make `device-reads` `root.device >= 1` up to the number of devices, taken from the list itself.
-
-### C32 — A Coldcard's export file on any drive takes the place of the plugged-in Coldcard
-- **Source**: `crates/gui/src/app.rs` (`ms_seed`); `crates/signer/src/device.rs` (`Request::DeviceKey` with `exports`, `export_key`).
-- **Found by**: Claude, auditing v1.1.2..v1.2.0 (2026-12-31).
-- **Finding**: For a multisig key from "Coldcard (USB, file)" the app sends every export file it finds on the drives, and the signer then never asks the device. An old file left on a stick, without the account asked for, ends with "no key for m/… in it: export that account number too", with the Coldcard connected by USB; one of another Coldcard or passphrase gives its key instead (see also `SECURITY.md` S29).
-- **Defensive Improvement**: Ask which is meant, as the single-key wizard does with its two buttons, and send `exports` only when the file is chosen.
-
 ### C35 — A multisig takes an imported key too deep for a Keycard or TAPSIGNER to sign with
 - **Source**: `crates/core/src/multisig.rs` (`device_signs_below`); `crates/gui/src/app.rs` (`ms_place`, `not_tangem`); `crates/hw-keycard/src/card.rs` (`MAX_STEPS`); `crates/hw-cktap/src/card.rs` (`MAX_PATH`).
 - **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
 - **Finding**: Only Tangem is left out for a key path its cards cannot reach. A Keycard derives 10 steps, so a key 9 deep has addresses 11 deep that it refuses to sign for; a TAPSIGNER has 8 hardened steps at most (the latter found while checking). Reading the key from the card refuses it, but that check is optional for an imported key. A wallet that needs this signature cannot reach its threshold with that device. The standard BIP48 path is 4 deep.
 - **Defensive Improvement**: Have `device_signs_below` know these limits too, and refuse the choice with the reason.
-
-### C37 — After a failed file read the wizard keeps the Coldcard read before
-- **Source**: `crates/gui/src/app.rs` (`wizard_scan_file`, `wizard_reset_seed`); `crates/gui/ui/wizards.slint` (`can-next`).
-- **Found by**: Astra (`docs/audit/2026-12-30/astra.md`); checked by Claude against the code (2026-12-31).
-- **Finding**: A successful read sets `seed_ok`. If "Read its file from a memory card" then finds no export, or those of several wallets, only the status line changes: Next stays enabled and leads to the earlier device's accounts. The signer still shows that fingerprint and its addresses before the wallet is made.
-- **Defensive Improvement**: Drop what was read and clear `seed_ok` before looking for files, as `wizard_scan_device` does.
 
 ### C38 — The transaction file window stays open when its review is gone
 - **Source**: `crates/gui/src/app.rs` (`review_broadcast`, `close_session`, `close_tx_file`).

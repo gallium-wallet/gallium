@@ -384,10 +384,7 @@ not a risk beyond that of a typical wallet.
 - **Issue**: the signer takes `exports` from the app for any Coldcard
   request and cannot tell where the text came from. It checks that the
   files are of one fingerprint and that the paths are account paths,
-  nothing that ties the keys to a device. The app also takes such a file
-  from any plugged drive by itself when a multisig key is read from
-  "Coldcard (USB, file)", so whoever can put a file on a drive chooses
-  that key.
+  nothing that ties the keys to a device.
 - **Impact**: with a compromised app, a wallet made as "Coldcard" whose
   addresses pay the attacker, if the user confirms the signer's pages
   without comparing the addresses with the device. A multisig gets a key

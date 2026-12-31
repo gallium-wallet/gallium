@@ -58,6 +58,10 @@ fn backend_of(demo: bool) -> &'static str {
 /// cannot be used): the text says why.
 struct NoServer(&'static str);
 
+/// "Key file here" in the list of where an imported key is: after its two
+/// first entries and the hardware wallets.
+const KEY_FILE_PLACE: i32 = MS_DEVICES.len() as i32 + 2;
+
 impl ChainSource for NoServer {
     fn description(&self) -> String {
         self.0.into()
@@ -110,6 +114,17 @@ struct MsRow {
 }
 
 impl MsRow {
+    /// An imported key's entry in the list of where it is
+    /// ([`App::ms_place`] takes the same).
+    fn place(&self) -> i32 {
+        match self.source {
+            1 => 1,
+            3 => 2 + self.device,
+            4 => KEY_FILE_PLACE,
+            _ => 0,
+        }
+    }
+
     /// The imported key `expected`, said to be on hardware wallet `device`
     /// ([`MS_DEVICES`]): taken at the user's word.
     fn on_device(expected: &str, device: i32) -> Self {
@@ -5566,6 +5581,7 @@ impl App {
         }));
         d.on_ms_text(with_app!(self.me, |a, i: i32, t: SharedString| a.ms_text(i, &t)));
         d.on_ms_seed(with_app!(self.me, |a, i: i32| a.ms_seed(i)));
+        d.on_ms_from_card(with_app!(self.me, |a, i: i32| a.ms_from_card(i)));
         d.on_ms_device(with_app!(self.me, |a, i: i32, v: i32| a.ms_device(i, v)));
         d.on_ms_own_file(with_app!(self.me, |a, i: i32, v: bool| a.ms_own_file(i, v)));
         d.on_ms_file(with_app!(self.me, |a, i: i32, v: i32| a.ms_file(i, v)));
@@ -5813,7 +5829,10 @@ impl App {
         match setupfiles::coldcard_exports(&setupfiles::drives()) {
             Ok(files) => self.wizard_scan_device(None, files),
             Err(e) => {
+                // Nothing read before is left to go on with.
+                self.wizard_reset_seed();
                 if let Some(d) = &self.wizard {
+                    d.set_seed_ok(false);
                     d.set_seed_status(e.into());
                 }
             }
@@ -6516,7 +6535,7 @@ impl App {
                 status: format!("Import the seed of [{fp}] to sign here"),
                 ..Default::default()
             },
-            12 => MsRow {
+            KEY_FILE_PLACE => MsRow {
                 source: 4,
                 file: file.map_or(-1, |f| f as i32),
                 status: match file {
@@ -6527,7 +6546,7 @@ impl App {
                 },
                 ..Default::default()
             },
-            2..=11 => MsRow::on_device(&expected, v - 2),
+            2..KEY_FILE_PLACE => MsRow::on_device(&expected, v - 2),
             _ => MsRow {
                 source: 2,
                 text: expected.clone(),
@@ -6808,6 +6827,52 @@ impl App {
         self.ms_refresh();
     }
 
+    /// Asks the signer for row `row`'s key from its hardware wallet:
+    /// `exports`, the device's files, in place of the device.
+    fn ms_read_device(&mut self, row: usize, chain: Chain, exports: Vec<String>) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let Some(r) = self.ms.get_mut(row) else {
+            return;
+        };
+        let device = r.device;
+        let path = Self::ms_row_path(&d, r);
+        r.key = None;
+        r.busy = true;
+        r.status = String::new();
+        let id = MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize];
+        let req = Request::DeviceKey {
+            exports,
+            device: id.into(),
+            network: chain.name().into(),
+            path,
+        };
+        self.signer.call(req, Purpose::MsDevKey { row, device });
+        self.ms_refresh();
+    }
+
+    /// Key `i`, a Coldcard's, from the export file on its memory card.
+    fn ms_from_card(&mut self, i: i32) {
+        let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
+            return;
+        };
+        let row = i as usize;
+        let Some(r) = self.ms.get_mut(row) else {
+            return;
+        };
+        if r.busy || r.source != 3 {
+            return;
+        }
+        match setupfiles::coldcard_exports(&setupfiles::drives()) {
+            Ok(files) => self.ms_read_device(row, Self::wizard_chain(&d), files),
+            Err(e) => {
+                r.status = e;
+                self.ms_refresh();
+            }
+        }
+    }
+
     /// Makes or enters the seed of key `i` on the signer.
     fn ms_seed(&mut self, i: i32) {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
@@ -6822,28 +6887,7 @@ impl App {
         }
         let chain = Self::wizard_chain(&d);
         if r.source == 3 {
-            let device = r.device;
-            let path = Self::ms_row_path(&d, r);
-            r.key = None;
-            r.busy = true;
-            r.status = String::new();
-            let id = MS_DEVICES[device.clamp(0, MS_DEVICES.len() as i32 - 1) as usize];
-            // A Coldcard's, from its memory card if its export is there.
-            let exports = match id {
-                "coldcard" => {
-                    setupfiles::coldcard_exports(&setupfiles::drives()).unwrap_or_default()
-                }
-                _ => Vec::new(),
-            };
-            let req = Request::DeviceKey {
-                exports,
-                device: id.into(),
-                network: chain.name().into(),
-                path,
-            };
-            self.signer.call(req, Purpose::MsDevKey { row, device });
-            self.ms_refresh();
-            return;
+            return self.ms_read_device(row, chain, Vec::new());
         }
         if r.wallet.is_some() {
             return self.ms_wallet_seed(row, chain);
@@ -7150,12 +7194,7 @@ impl App {
                 source: r.source,
                 device: r.device,
                 pasted: r.expected.is_some(),
-                place: match r.source {
-                    1 => 1,
-                    3 => 2 + r.device,
-                    4 => 11,
-                    _ => 0,
-                },
+                place: r.place(),
                 own_file: r.own_file,
                 file: r.file,
                 fp: r
@@ -9493,7 +9532,7 @@ mod flow_tests {
 mod load_tests {
     use bitcoin::hashes::Hash as _;
 
-    use super::{Chain, MsRow, SatscardRead, Unit};
+    use super::{Chain, KEY_FILE_PLACE, MS_DEVICES, MsRow, SatscardRead, Unit};
 
     #[test]
     fn fee_choices() {
@@ -9567,6 +9606,16 @@ mod load_tests {
             r.expected = Some(k.to_string());
             r
         };
+        // Each entry of the list is shown where it was picked.
+        for d in 0..MS_DEVICES.len() as i32 {
+            assert_eq!(on(&trezor, d).place(), 2 + d);
+        }
+        let file = MsRow {
+            source: 4,
+            ..Default::default()
+        };
+        assert_eq!(file.place(), KEY_FILE_PLACE);
+        assert_eq!(KEY_FILE_PLACE, 12);
         // Tangem is offered only for a key its cards can sign with.
         assert!(on(&trezor, 1).not_tangem() && !on(&tangem, 5).not_tangem());
         // Not read: taken as said, also after a check was cancelled.

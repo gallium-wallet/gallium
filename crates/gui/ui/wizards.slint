@@ -832,7 +832,8 @@ export component WalletWizard inherits Dialog {
                         }
                     }
                     CheckBox {
-                        text: "Advanced: account number and derivation path";
+                        // Folded, what was changed still applies: said.
+                        text: "Advanced: account number and derivation path" + (!root.advanced && (root.account != 0 || root.custom-path != "") ? " (in use: " + root.path + ")" : "");
                         checked <=> root.advanced;
                     }
                     if root.advanced: VerticalLayout {
@@ -862,11 +863,11 @@ export component WalletWizard inherits Dialog {
                                 font-family: Theme.mono;
                             }
                         }
-                        if root.path-ok && root.custom-path != "" && root.custom-path != root.standard-path: Note {
-                            tint: Theme.warning;
-                            title: "Non-standard path";
-                            text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
-                        }
+                    }
+                    if root.path-ok && root.custom-path != "" && root.custom-path != root.standard-path: Note {
+                        tint: Theme.warning;
+                        title: "Non-standard path";
+                        text: "Other wallets will not find these coins on their own when restoring from the seed. Write the path down with the seed words: " + root.custom-path;
                     }
                     if !root.path-ok: Note {
                         tint: Theme.negative;
@@ -1307,6 +1308,15 @@ export component WalletWizard inherits Dialog {
                         }
                         Rectangle { }
                     }
+                    HorizontalLayout {
+                        spacing: Theme.s3;
+                        FieldLabel { text: "Passphrase"; width: 120px; }
+                        CheckBox {
+                            text: "Seeds made or imported here use a passphrase (\"25th word\")";
+                            checked <=> root.passphrase;
+                        }
+                        Rectangle { }
+                    }
                     Muted { text: "New and imported seeds are kept by Gallium Signer: in the wallet file, or each in a key file of its own with its own password (it can then live apart, say on a USB stick in a folder named “Gallium Keys”). A key file already made here can be a key too, and so can an open wallet: its seed or hardware wallet gives a separate key, and the wallet stays as it is. A cosigner's public key (xpub) is a key someone else (or another wallet) holds: only its public half goes into this vault, so its owner signs on their side and nothing secret ever passes through here."; }
                     HorizontalLayout {
                         spacing: Theme.s3;
@@ -1392,7 +1402,7 @@ export component WalletWizard inherits Dialog {
                     }
                     Muted { text: "From other wallets: a descriptor (Sparrow, Specter, Nunchuk, Bitcoin Core), a multisig setup file (Coldcard, Passport, Keystone) or a BSMS record. Copy its text and paste it, or pick the .txt file from a USB stick or memory card. It holds public keys only, no seed."; }
                     CheckBox {
-                        text: "Advanced options";
+                        text: "Advanced options" + (!root.advanced && (root.account != 0 || root.ms-script != 0) ? " (in use: " + root.ms-key-path + ")" : "");
                         checked <=> root.advanced;
                     }
                     if root.advanced: VerticalLayout {
@@ -1429,15 +1439,6 @@ export component WalletWizard inherits Dialog {
                                 horizontal-stretch: 1;
                                 wrap: word-wrap;
                             }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.s3;
-                            FieldLabel { text: "Passphrase"; width: 120px; }
-                            CheckBox {
-                                text: "Seeds made or imported here use a passphrase (\"25th word\")";
-                                checked <=> root.passphrase;
-                            }
-                            Rectangle { }
                         }
                     }
                     Text {

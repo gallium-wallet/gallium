@@ -185,8 +185,7 @@ single-seed native segwit wallet, with and without a passphrase, and Trezor
 devices. In this order:
 
 1. Done: "To restore this wallet you need" (`FEATURES.md`).
-2. A folded "Advanced" says the path in use and keeps the custom-path warning
-   shown; the multisig passphrase box comes out of the fold.
+2. Done: a folded "Advanced" says what is in force (`FEATURES.md`).
 3. A test harness that drives the whole app with a made-up signer, first from a
    live review with the file window open: cancel, broadcast, close the wallet.
 4. Backups checked from outside, with Bitcoin Core on regtest in Docker (no

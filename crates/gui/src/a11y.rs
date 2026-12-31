@@ -387,6 +387,49 @@ fn what_restores_the_wallet_is_shown() {
     shown(ElementHandle::find_by_accessible_label(&w, list).count());
 }
 
+/// A folded "Advanced" that holds a changed value says the path in use,
+/// the warning about a custom path stays, and a vault's passphrase box is
+/// not folded away.
+#[test]
+fn folded_advanced_says_what_is_in_force() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = WalletWizard::new().unwrap();
+    w.show().unwrap();
+    w.window().set_size(PhysicalSize::new(1240, 2400));
+    let go = |page| {
+        let at = (0..8).find(|p| {
+            w.set_position(*p);
+            w.get_page() == page
+        });
+        assert!(at.is_some(), "no page {page}");
+    };
+    let count = |label: &str| ElementHandle::find_by_accessible_label(&w, label).count();
+    let fold = "Advanced: account number and derivation path";
+    go(1);
+    control(&w, AccessibleRole::Checkbox, fold);
+    w.set_account(3);
+    let used = format!("{fold} (in use: m/84'/0'/3')");
+    control(&w, AccessibleRole::Checkbox, &used);
+    assert_eq!(count("Non-standard path"), 0);
+    w.set_custom_path("m/84'/0'/7'/0'".into());
+    let used = format!("{fold} (in use: m/84'/0'/7'/0')");
+    control(&w, AccessibleRole::Checkbox, &used);
+    assert_eq!(count("Non-standard path"), 1);
+    w.set_choice(1);
+    w.set_account(2);
+    go(3);
+    control(
+        &w,
+        AccessibleRole::Checkbox,
+        "Advanced options (in use: m/48'/0'/2'/2')",
+    );
+    control(
+        &w,
+        AccessibleRole::Checkbox,
+        "Seeds made or imported here use a passphrase (\"25th word\")",
+    );
+}
+
 /// The empty space beside a checkbox of the Send panel is not the
 /// checkbox: a click there must not tick it.
 #[test]

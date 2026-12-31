@@ -336,6 +336,12 @@ without it).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and
   addresses.
+- **Advanced options** in the wizard (a new wallet's account number and
+  derivation path; a multisig's address type and vault number) are folded.
+  A folded one that holds a changed value says the path in use, and the
+  warning about a path other wallets will not look at stays shown. A
+  multisig's passphrase box is beside the buttons that add its seeds, not
+  folded.
 - **To restore this wallet you need** (`core::restore`): the wizard's last
   page and the Information window list what brings the wallet back where this
   computer is lost, naming things to keep and never a secret: the seed words

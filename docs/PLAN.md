@@ -206,3 +206,16 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
+
+## Moving a wallet to another application (agreed 2026-12-31)
+
+The export page reads as if everything moves and Electrum is usable
+afterwards; what it gives is watch-only. For a wallet with software keys
+(a multisig with one of them, too), Electrum first:
+
+1. Say first what works there after the export and what does not (paying).
+2. Say that moving a wallet that can sign is possible, and how, step by
+   step: for each key what to enter there (a software key's seed words,
+   shown on the signer; the public key of any other), with the script type
+   and path of this wallet.
+3. The steps as Electrum words them, tried in Electrum.

@@ -1235,8 +1235,9 @@ impl Device {
                 | Request::DeviceKey { .. }
                 | Request::WalletSeed { .. }
                 | Request::TestSigning { .. }
-                | Request::SetSwitch { on: true, .. }
-        ) || matches!(&call.req, Request::ReadAccounts { seed, .. }
+        ) || matches!(&call.req, Request::SetSwitch { id, on }
+            if switch_needs_yes(id, *on))
+            || matches!(&call.req, Request::ReadAccounts { seed, .. }
             if self.held_seed(*seed).is_ok_and(|h| h.device.is_some()));
         let is_lock = matches!(call.req, Request::LockWallet { .. });
         if device_call {
@@ -3997,18 +3998,19 @@ private keys.",
         let Some((id, name)) = crate::hw::switches().into_iter().find(|(i, _)| *i == id) else {
             return Err("no such device or feature".into());
         };
-        if !on {
+        if !switch_needs_yes(id, on) && !on {
             crate::hw::set_on(id, false)?;
             crate::settings::refresh();
             self.reply(call, switches());
             return Ok(());
         }
-        if !crate::hw::is_off(id) {
+        // Already so.
+        if on != crate::hw::is_off(id) {
             self.reply(call, switches());
             return Ok(());
         }
         // Only something to see: nothing to agree to.
-        if id == crate::hw::BLUETOOTH_WINDOW {
+        if !switch_needs_yes(id, on) {
             let res = match crate::hw::set_on(id, true) {
                 Ok(()) => {
                     crate::settings::refresh();
@@ -4022,16 +4024,18 @@ private keys.",
         let reader = id == crate::hw::SCREEN_READER;
         let page = Page {
             big: name.into(),
-            body: if reader {
+            body: if reader && !on {
+                "Turn off?\nAsked by the app.\nNo screen reader can\nread this signer then.\nFrom its next start."
+            } else if reader {
                 "Turn on?\nAsked by the app.\nOther programs can then\nread this signer too.\nFrom its next start."
             } else {
                 "Turn on?\nAsked by the app.\nIts code then runs\nwhen it is used."
             }
             .into(),
-            ..page(TEXT, "TURN ON?")
+            ..page(TEXT, if on { "TURN ON?" } else { "TURN OFF?" })
         };
         self.pages(call, vec![page], move |d, call| {
-            match crate::hw::set_on(id, true) {
+            match crate::hw::set_on(id, on) {
                 Ok(()) => {
                     crate::settings::refresh();
                     d.finish(
@@ -4040,7 +4044,8 @@ private keys.",
                         Some(result(
                             true,
                             &if reader {
-                                format!("{name}:\non from the signer's\nnext start.")
+                                let state = if on { "on" } else { "off" };
+                                format!("{name}:\n{state} from the signer's\nnext start.")
                             } else {
                                 format!("{name}\nis on.")
                             },
@@ -7074,6 +7079,18 @@ pub fn same_code_page(device: &str, code: &str) -> Page {
     )
 }
 
+/// Whether the app's request to set switch `id` waits for ✓ on the signer:
+/// turning on anything but the Bluetooth window (only something to see), and
+/// turning off the screen reader, which takes the signer away from whoever
+/// reads it with one. Other switches go off at once.
+fn switch_needs_yes(id: &str, on: bool) -> bool {
+    if on {
+        id != crate::hw::BLUETOOTH_WINDOW
+    } else {
+        id == crate::hw::SCREEN_READER
+    }
+}
+
 /// A card's PIN, with the tries it has `left` before it blocks itself, if
 /// known; `again` after a wrong one.
 pub fn pin_page(name: &str, left: Option<u8>, again: bool, unproven: bool) -> Page {
@@ -7716,5 +7733,25 @@ mod tests {
         assert_eq!(btc(12_000_000), "0.12 000 000");
         assert_eq!(btc(1), "0.00 000 001");
         assert_eq!(btc(2_100_000_000_000_000), "21000000.00 000 000");
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    #[test]
+    fn what_the_app_cannot_do_alone() {
+        use super::switch_needs_yes;
+        use crate::hw::{BLUETOOTH_WINDOW, SCREEN_READER};
+        for (id, on, yes) in [
+            ("trezor", true, true),
+            ("trezor", false, false),
+            ("camera", false, false),
+            (BLUETOOTH_WINDOW, true, false),
+            (BLUETOOTH_WINDOW, false, false),
+            (SCREEN_READER, true, true),
+            (SCREEN_READER, false, true),
+        ] {
+            assert_eq!(switch_needs_yes(id, on), yes, "{id} {on}");
+        }
     }
 }

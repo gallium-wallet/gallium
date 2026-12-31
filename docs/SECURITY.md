@@ -51,9 +51,6 @@ None of them leaves Gallium below such a wallet:
 - **S30**, only for who accepts version 3 Keycards, weakens the signer's
   check that a Keycard is genuine, which a wallet that does not check cards
   does not have at all.
-- **S31** lets a compromised app make the signer unreadable to a screen
-  reader; a compromised typical wallet can do what it likes with its own
-  window.
 
 The severities measure how much of the separation an issue takes away,
 not a risk beyond that of a typical wallet.
@@ -344,29 +341,6 @@ not a risk beyond that of a typical wallet.
   for itself: a payment from any wallet that is open or has no password. The
   signer's sandbox does not matter for this. Limits set in the signer hold
   until they are changed the same way (S20).
-
-### S31 — Linux: the app can turn the signer's screen reader off without being asked (low)
-
-- **In short**: On Linux, whether screen readers may read the signer is a
-  switch the app can turn off by itself. For someone who depends on a
-  screen reader, a bad program could make the signer unreadable from its
-  next start, and the switch can then only be turned on again on that
-  signer, which the screen reader can no longer read.
-- **Where**:
-  - Linux: **not protected**
-  - macOS, Windows: **protected** (there is no such switch)
-- **Source**: `crates/signer/src/device.rs` (`set_switch`: turning any
-  switch off is done at once); `crates/signer/src/hw.rs` (`SCREEN_READER`,
-  `switches`); `crates/signer/src/main.rs` (`screen_readers`).
-- **Issue**: `Request::SetSwitch` with the id `screen-reader` and off needs
-  no ✓ on the signer, like the switches of devices; unlike them it takes
-  away the user's means of reading the signer's own pages. To turn it on
-  again, the app's request needs ✓ on a signer page, and the switch in the
-  signer's own Settings (`settings.rs`, `device_on`, no ✓) is on a window
-  of the signer; neither can then be read by the screen reader.
-- **Impact**: a compromised app can leave a blind user unable to use the
-  signer until the setting is restored by someone who can see, or in its
-  file. Only service is degraded.
 
 ## Hardware wallets
 

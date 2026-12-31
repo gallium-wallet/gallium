@@ -7968,7 +7968,8 @@ impl App {
         d.set_switches(ModelRc::new(VecModel::from(rows)));
     }
 
-    /// Off applies at once; on is confirmed on the signer.
+    /// Off applies at once; on is confirmed on the signer, and so is the
+    /// screen reader off.
     fn set_switch(&mut self, i: i32, on: bool) {
         let Some(id) = usize::try_from(i).ok().and_then(|i| self.switch_ids.get(i)) else {
             return;
@@ -7976,7 +7977,7 @@ impl App {
         if let Some(d) = &self.settings_dialog {
             d.set_ok(true);
             d.set_message(
-                if on {
+                if on || id == "screen-reader" {
                     "Confirm it on Gallium Signer…"
                 } else {
                     ""

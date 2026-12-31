@@ -623,8 +623,8 @@ Gallium runs as two processes, and a third that only does Bluetooth
   the self-check tries D-Bus ("Desktop services"). Yes, or no answer: as
   before. Those who have a security phrase already are not asked. The
   switch "Screen reader" in Settings → Devices, the app's and the signer's,
-  changes it, from the signer's next start; the app turning it on takes ✓ on
-  the signer. If the card reader service is installed, or its folder made
+  changes it, from the signer's next start; the app turning it on or off takes
+  ✓ on the signer. If the card reader service is installed, or its folder made
   anew, while the signer runs, the signer has to start again to reach it.
 - **Emergency stop** (macOS, `on_flood`): after three seconds in a row with
   more than 10 000 messages to the system a second the signer ends itself,
@@ -835,7 +835,8 @@ Emulator suites for BitBox02, Trezor, Ledger, Coldcard, Coinkite's cards, Keycar
   The app shows them as the signer has them, and a change made on the
   signer shows there at once (pipe 17); turning one off there
   applies at once, turning one on waits for ✓ on the signer ("TURN ON?
-  Asked by the app"; ✕ leaves it off). The app's Devices page also opens
+  Asked by the app"; ✕ leaves it off). The app turning the screen reader off
+  waits for ✓ too. The app's Devices page also opens
   the signer's Settings window, which comes to the front (pipe 15). A device's driver is then never made (a
   running one is dropped, session and all); choosing it in the wizard,
   signing a transaction or message with it, showing an address or adding

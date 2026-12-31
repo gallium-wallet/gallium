@@ -49,7 +49,7 @@ export struct MsKey {
     source: int,
     device: int,
     // Imported (descriptor, setup file): where it is, `place` (0
-    // elsewhere, 1 seed words here, 2.. a hardware wallet, last a key
+    // elsewhere, -1 not said yet, 1 seed words here, 2.. a hardware wallet, last a key
     // file here), and its fingerprint.
     pasted: bool,
     place: int,
@@ -488,6 +488,8 @@ export component WalletWizard inherits Dialog {
     // Why the last import was not taken ("": it was).
     in property <string> ms-import-error;
     property <bool> still: root.ms-dialog == 0;
+    // Where an imported key is said to be, in its dialog (-1: not said).
+    in-out property <int> ms-where: -1;
     // The key whose device is chosen anew (-1: a new key's).
     property <int> ms-change: -1;
     // By `MsKey.device`: without how they connect (a Trezor both ways).
@@ -769,9 +771,9 @@ export component WalletWizard inherits Dialog {
         }
     }
 
-    function place-picked(place: int) {
-        root.ms-dialog = 0;
-        root.ms-place(root.ms-edit, place);
+    function ask-where() {
+        root.ms-where = root.ms-rows[root.ms-edit].place;
+        root.ask(6);
     }
 
     function next() {
@@ -1252,7 +1254,7 @@ export component WalletWizard inherits Dialog {
                         }
                         if root.ms-rows.length > 0 && root.ms-rows[0].pasted: Text {
                             accessible-live-region: polite;
-                            text: "Which device holds each key? The import does not say. Say where each key you hold is, or Gallium cannot sign with that key. You do not need to connect the devices for this.";
+                            text: "Which device holds each key? The file does not say. Choose a device for every key, or “Not here” if it is signed with elsewhere. You do not need to connect the devices for this.";
                             wrap: word-wrap;
                         }
                         for k[i] in root.ms-rows: KeyCard {
@@ -1263,25 +1265,27 @@ export component WalletWizard inherits Dialog {
                                 : k.source == 4 ? "Key file"
                                 : k.source == 2 ? "Cosigner's public key"
                                 : k.source == 1 ? "Imported seed" : "New seed";
-                            detail: "Key " + (i + 1) + " · " + (k.pasted ? root.ms-places[k.place]
+                            detail: "Key " + (i + 1) + " · " + (k.pasted ? (k.place < 0 ? "Which device holds it?" : root.ms-places[k.place])
                                 : k.source == 3 ? "Hardware wallet"
                                 : k.source == 4 ? "Key file"
                                 : k.source == 2 ? "Someone else signs with it"
                                 : k.own-file ? "Seed in its own key file" : "Seed in the wallet file");
                             note: k.busy ? (k.source == 3 ? "Continue on the signer and the device…" : "Continue on the signer…")
+                                : k.place < 0 ? ""
                                 : k.pasted && k.source == 2 ? (k.status != "" ? k.status : "signs elsewhere, by Copy PSBT")
                                 : k.status;
                             note-color: k.busy || (k.pasted && k.source == 2 && k.status != "") ? Theme.warning : k.ok && !k.unread && k.source != 2 ? Theme.positive : Theme.muted;
                             pill: k.busy || !k.ok ? "" : k.unread ? "Not checked" : "✓ Added";
                             pill-color: k.unread ? Theme.warning : Theme.positive;
-                            next: !k.ok && !k.busy && k.source != 2;
+                            next: !k.ok && !k.busy && (k.source != 2 || k.place < 0);
                             if k.pasted && k.source == 2: Button {
+                                primary: k.place < 0;
                                 text: "Where is it?";
                                 accessible-label: "Where is key " + (i + 1) + "?";
                                 enabled: root.still;
                                 clicked => {
                                     root.ms-edit = i;
-                                    root.ask(6);
+                                    root.ask-where();
                                 }
                             }
                             if !k.busy && k.source != 2 && (!k.ok || k.unread): Button {
@@ -1290,7 +1294,7 @@ export component WalletWizard inherits Dialog {
                                 enabled: root.still;
                                 clicked => { root.ms-seed(i); }
                             }
-                            Button {
+                            if k.place >= 0: Button {
                                 text: "Edit";
                                 accessible-label: "Edit key " + (i + 1);
                                 enabled: root.still && !k.busy;
@@ -2049,7 +2053,7 @@ export component WalletWizard inherits Dialog {
             icon: VaultIcons.device;
             title: "Hardware wallet";
             detail: "Read a public key from your device.";
-            picked => { root.ms-pick = 3; root.ms-change = -1; root.ask(2); }
+            picked => { root.ms-pick = 3; root.ms-pick-device = -1; root.ms-change = -1; root.ask(2); }
         }
         SourceRow {
             icon: VaultIcons.wallet;
@@ -2109,10 +2113,7 @@ export component WalletWizard inherits Dialog {
                     option: d;
                     selected: root.ms-pick-device == i;
                     untested: root.untested[i + 1];
-                    picked => {
-                        root.ms-pick-device = i;
-                        root.ask(5);
-                    }
+                    picked => { root.ms-pick-device = i; }
                 }
             }
         }
@@ -2186,6 +2187,12 @@ export component WalletWizard inherits Dialog {
                 clicked => { root.ask(root.ms-pick == 3 && root.ms-change >= 0 ? 3 : 1); }
             }
             Rectangle { }
+            if root.ms-pick == 3: Button {
+                text: "Next";
+                primary: true;
+                enabled: root.ms-pick-device >= 0;
+                clicked => { root.ask(5); }
+            }
             if root.ms-pick != 3: Button {
                 text: root.ms-pick == 0 ? "Make" : root.ms-pick == 1 ? "Import" : root.ms-pick == 4 ? "Unlock" : "Add key";
                 primary: true;
@@ -2224,7 +2231,7 @@ export component WalletWizard inherits Dialog {
                     Button {
                         text: "Choose where it is…";
                         enabled: !k.busy;
-                        clicked => { root.ask(6); }
+                        clicked => { root.ask-where(); }
                     }
                 }
                 if k.source == 1: CheckBox {
@@ -2353,35 +2360,45 @@ export component WalletWizard inherits Dialog {
                 alignment: start;
                 OptionCard {
                     option: { mark: "–", title: root.ms-places[0], detail: "It signs elsewhere, by Copy PSBT.", badge: "", enabled: true };
-                    selected: root.ms-rows[root.ms-edit].place == 0;
-                    picked => { root.place-picked(0); }
+                    selected: root.ms-where == 0;
+                    picked => { root.ms-where = 0; }
                 }
                 for d[i] in Devices.hardware: OptionCard {
                     badge: i == 1 && root.bluetooth ? "USB, Bluetooth" : d.badge;
                     // Tangem (4) signs only with keys its cards can derive.
                     property <bool> cannot: i == 3 && root.ms-rows[root.ms-edit].not-tangem;
                     option: { mark: d.mark, title: d.title, detail: cannot ? "Its cards cannot sign with this key." : d.detail, badge: d.badge, enabled: !cannot };
-                    selected: root.ms-rows[root.ms-edit].place == i + 2;
+                    selected: root.ms-where == i + 2;
                     untested: root.untested[i + 1];
-                    picked => { root.place-picked(i + 2); }
+                    picked => { root.ms-where = i + 2; }
                 }
                 OptionCard {
                     option: { mark: "KF", title: root.ms-places[12], detail: "Its seed is in a key file on this computer or a drive.", badge: "", enabled: true };
-                    selected: root.ms-rows[root.ms-edit].place == 12;
-                    picked => { root.place-picked(12); }
+                    selected: root.ms-where == 12;
+                    picked => { root.ms-where = 12; }
                 }
                 OptionCard {
                     option: { mark: "abc", title: root.ms-places[1], detail: "Its seed words are typed on Gallium Signer.", badge: "", enabled: true };
-                    selected: root.ms-rows[root.ms-edit].place == 1;
-                    picked => { root.place-picked(1); }
+                    selected: root.ms-where == 1;
+                    picked => { root.ms-where = 1; }
                 }
             }
         }
         HorizontalLayout {
-            alignment: start;
+            spacing: Theme.s2;
             Button {
                 text: "Cancel";
                 clicked => { root.ms-dialog = 0; }
+            }
+            Rectangle { }
+            Button {
+                text: "Done";
+                primary: true;
+                enabled: root.ms-where >= 0;
+                clicked => {
+                    root.ms-dialog = 0;
+                    root.ms-place(root.ms-edit, root.ms-where);
+                }
             }
         }
     }

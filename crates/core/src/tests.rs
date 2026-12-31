@@ -896,6 +896,34 @@ fn reveal_order_is_recorded() {
     assert!(w.addr(b).revealed_seq > w.addr(a).revealed_seq);
 }
 
+/// Ten more addresses: on the chain asked for only, watched, saved, and
+/// not what the next receive address or change is taken from.
+#[test]
+fn more_addresses_on_request() {
+    let mut w = test_wallet();
+    let accounts = w.derived_accounts();
+    assert!(accounts > 0 && !w.beyond_restore(false));
+    let kc = w.keychains()[0].id;
+    let next = [false, true].map(|c| w.peek_fresh(kc, c));
+    let count = |w: &Wallet, change| {
+        let of = |a: &&crate::wallet::AddressInfo| a.is_change() == change;
+        w.addresses().iter().filter(of).count()
+    };
+    let (receive, change) = (count(&w, false), count(&w, true));
+    let version = w.version();
+    assert!(w.derive_more(false, 10));
+    assert!(w.version() != version);
+    assert_eq!(count(&w, false), receive + 10 * accounts);
+    assert_eq!(count(&w, true), change);
+    assert_eq!(w.watched_scripts().len(), w.addresses().len());
+    assert_eq!([false, true].map(|c| w.peek_fresh(kc, c)), next);
+    assert!(w.beyond_restore(false) && !w.beyond_restore(true));
+    let (back, _) = Wallet::restore(&w.snapshot("demo"), "demo").unwrap();
+    assert_eq!(count(&back, false), receive + 10 * accounts);
+    let mut keys = Wallet::watch_only("w", Chain::Mainnet);
+    assert!(!keys.derive_more(false, 10));
+}
+
 /// Counts in wallet data above the limits are refused before anything is
 /// derived (S12: a crafted file made opening it hang).
 #[test]

@@ -205,14 +205,6 @@ restoring; recovery given the prominence it deserves. By area:
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
 
-### After the author's second run
-
-- A vault's list of hardware wallets only selects; a Next button goes on.
-- An imported vault: each key must be said to be on a device, or "Not here",
-  before going on. (A restored Tangem and Trezor vault had the right
-  addresses but no signing test: the choice could be passed over.)
-- A button below the address list loads 10 more addresses.
-
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

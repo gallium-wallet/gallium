@@ -105,6 +105,9 @@ struct MsRow {
     /// An imported key (descriptor, setup file): the seed or device chosen
     /// for it must give exactly this key.
     expected: Option<String>,
+    /// An imported key not yet said to be on a device or elsewhere: the
+    /// vault is not ready before.
+    unplaced: bool,
     /// The device chosen for an imported key was not read: the signing
     /// test, or signing, will tell whether it is the right one.
     unread: bool,
@@ -120,6 +123,7 @@ impl MsRow {
     /// ([`App::ms_place`] takes the same).
     fn place(&self) -> i32 {
         match self.source {
+            _ if self.unplaced => -1,
             1 => 1,
             3 => 2 + self.device,
             4 => KEY_FILE_PLACE,
@@ -1342,6 +1346,7 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
 
     // Addresses.
     g.on_addr_filter_changed(with_app!(weak, |a| a.refresh_addresses()));
+    g.on_addr_more(with_app!(weak, |a| a.more_addresses()));
     g.on_addr_sort(with_app!(weak, |a, col: i32| {
         let g = a.ui.global::<WalletUi>();
         let (cur, asc) = (g.get_addr_sort_col(), g.get_addr_sort_asc());
@@ -3063,6 +3068,13 @@ impl App {
             s.addrs.clone() as Rc<dyn slint::Model<Data = _>>
         ));
         g.set_addresses_count(format!("{} addresses", s.addrs.len()).into());
+        let (accounts, far) = {
+            let w = s.wallet.borrow();
+            let change = kind == AddrKind::Change;
+            (w.derived_accounts(), w.beyond_restore(change))
+        };
+        g.set_addr_accounts(accounts as i32);
+        g.set_addr_far(far);
         g.set_addr_device(
             s.wallet
                 .borrow()
@@ -3083,6 +3095,21 @@ impl App {
             .map(|(_, l)| SharedString::from(l))
             .collect()));
         self.refresh_addr_selection(false);
+    }
+
+    /// Ten more addresses of the kind listed, for every account; nothing
+    /// that would hide them stays set.
+    fn more_addresses(&mut self) {
+        let g = self.ui.global::<WalletUi>();
+        let Some(s) = self.session() else { return };
+        let change = g.get_addr_kind() == 1;
+        if !s.wallet.borrow_mut().derive_more(change, 10) {
+            return;
+        }
+        g.set_addr_show_unused(true);
+        g.set_addr_filter(0);
+        g.set_addr_search("".into());
+        self.refresh_addresses();
     }
 
     fn refresh_addr_selection(&self, load_label: bool) {
@@ -7327,8 +7354,8 @@ impl App {
                     .map(|k| MsRow {
                         source: 2,
                         text: k.expr(),
-                        key: Some(k.expr()),
                         expected: Some(k.expr()),
+                        unplaced: true,
                         ..Default::default()
                     })
                     .collect();
@@ -7343,13 +7370,6 @@ impl App {
                 self.ms_threshold_auto = false;
                 d.set_pasted_descriptor("".into());
                 self.ms_refresh();
-                d.set_ms_status(
-                    format!(
-                        "{} · all keys imported. Say where each key you hold is.",
-                        d.get_ms_status()
-                    )
-                    .into(),
-                );
                 // On to the keys, to say where each is.
                 d.set_ms_import_error("".into());
                 d.set_ms_dialog(0);
@@ -7367,6 +7387,12 @@ impl App {
             .iter()
             .enumerate()
             .map(|(i, r)| {
+                if r.unplaced {
+                    return Err(format!(
+                        "Key {}: say where it is. If you cannot sign with it here, choose “Not here”.",
+                        i + 1
+                    ));
+                }
                 let k = r
                     .key
                     .as_deref()

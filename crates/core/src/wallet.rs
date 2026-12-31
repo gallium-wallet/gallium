@@ -892,6 +892,39 @@ impl Wallet {
         grew
     }
 
+    /// Derives `n` more addresses on the receive (or `change`) chain of
+    /// every account. Returns whether there are new ones.
+    pub fn derive_more(&mut self, change: bool, n: u32) -> bool {
+        let mut grew = false;
+        for kc in 0..self.keychains.len() as KeychainId {
+            let have = self.keychains[kc as usize].derived[change as usize];
+            if self.chains.contains_key(&(kc, change)) {
+                grew |= self.derive_to(kc, change, have.saturating_add(n));
+            }
+        }
+        if grew {
+            self.version += 1;
+        }
+        grew
+    }
+
+    /// How many accounts (or multisigs) derive their addresses.
+    pub fn derived_accounts(&self) -> usize {
+        self.chains.keys().filter(|(_, change)| !change).count()
+    }
+
+    /// Whether a chain has an address further than [`RESTORE_GAP`] past its
+    /// last used one: a wallet restored from the seed does not look there.
+    pub fn beyond_restore(&self, change: bool) -> bool {
+        self.chains
+            .iter()
+            .filter(|((_, c), _)| *c == change)
+            .any(|(_, ids)| {
+                let used = ids.iter().rposition(|&id| self.addrs[id].tx_count > 0);
+                ids.len() > used.map_or(0, |i| i + 1) + RESTORE_GAP
+            })
+    }
+
     /// The next fresh address on a chain, without handing it out.
     pub fn peek_fresh(&self, kc: KeychainId, change: bool) -> Option<AddrId> {
         self.chains

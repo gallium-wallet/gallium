@@ -326,5 +326,16 @@ fn vault_takes_the_keys_its_rule_says() {
     d.invoke_ms_paste(text.into());
     assert_eq!((d.get_ms_dialog(), d.get_position()), (0, 2));
     assert_eq!((d.get_ms_total(), d.get_threshold()), (2, 2));
+    // The file does not say where the keys are: each must be said.
+    assert!(!d.get_ms_ready());
+    assert_eq!(d.get_ms_added(), 0);
+    assert!(d.get_ms_status().starts_with("Key 1: say where it is"));
+    d.invoke_ms_place(0, 3);
+    assert!(!d.get_ms_ready());
+    assert!(d.get_ms_status().starts_with("Key 2: say where it is"));
+    d.invoke_ms_place(1, 0);
     assert!(d.get_ms_ready(), "{}", d.get_ms_status());
+    assert_eq!(d.get_ms_added(), 2);
+    let places: Vec<i32> = d.get_ms_rows().iter().map(|r| r.place).collect();
+    assert_eq!(places, [3, 0]);
 }

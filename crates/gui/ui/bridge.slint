@@ -88,6 +88,11 @@ export global WalletUi {
     // Addresses.
     in property <[AddrRow]> addresses;
     in property <string> addresses-count;
+    // Accounts that can give more addresses, and whether some listed kind
+    // goes further than a restored wallet looks.
+    in property <int> addr-accounts;
+    in property <bool> addr-far;
+    callback addr-more();
     // The wallet's hardware wallet ("BitBox02", "Passport"; "" none).
     in property <string> addr-device;
     // A multisig's keys on hardware wallets ("Trezor [1a2b3c4d]").

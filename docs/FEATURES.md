@@ -339,6 +339,10 @@ without it).
   the flow view share the groups out evenly over the lines: legacy and
   P2SH 5 + 4, native SegWit 6 + 5, Taproot and P2WSH 8 + 8 (6 + 5 + 5 on
   Receive).
+  Below the Addresses list "Load 10 more addresses" derives ten more of the
+  kind shown, for every account (`Wallet::derive_more`): they are watched
+  and saved with the wallet, and once some are more than 20 past the last
+  used one it says that a restored wallet does not look that far.
   Double-clicking an address lists its transactions (its share of each).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and
@@ -739,8 +743,9 @@ Gallium runs as two processes, and a third that only does Bluetooth
     seed words (both on the signer, BIP48 m/48'/coin'/account'/script',
     `SeedKey`; each with its length, passphrase and whether it goes in its
     own key file). The hardware wallets are a list of cards as on the first
-    page; the next dialog says how to connect the one picked and reads its
-    key. An imported vault's keys have "Where is it?", with the same list. "Edit" changes a key, reads it again, copies it or takes it
+    page; after Next a dialog says how to connect the one picked and reads its
+    key. Each key of an imported vault must be placed before Review: "Where is
+    it?" has the same list, a key file, its seed words, and "Not here". "Edit" changes a key, reads it again, copies it or takes it
     out of the vault.
   - **Review**: the rule, the network and address type, and each key's
     fingerprint.

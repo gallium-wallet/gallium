@@ -730,7 +730,13 @@ fn devices_are_listed_untested_last() {
         assert_eq!(shown.len(), devices.len());
         assert!(same(&shown[i], d), "{d}: {shown:?}");
         control(&w, AccessibleRole::RadioButton, &shown[i]).invoke_accessible_default_action();
-        assert_eq!((w.get_ms_dialog(), w.get_ms_pick_device()), (5, i as i32));
+        // Picking only selects; Next goes on.
+        assert_eq!((w.get_ms_dialog(), w.get_ms_pick_device()), (2, i as i32));
+        let next = ElementHandle::find_by_accessible_label(&w, "Next");
+        for b in next.collect::<Vec<_>>() {
+            b.invoke_accessible_default_action();
+        }
+        assert_eq!(w.get_ms_dialog(), 5);
     }
     // An imported one's: the same devices between "not here" and the rest.
     w.set_ms_rows(vm(vec![MsKey {
@@ -748,8 +754,11 @@ fn devices_are_listed_untested_last() {
     for (i, d) in devices.iter().enumerate() {
         assert!(same(&shown[i + 1], d), "{d}: {shown:?}");
         w.set_ms_dialog(6);
+        w.set_ms_where(-1);
         placed.set(-1);
         control(&w, AccessibleRole::RadioButton, &shown[i + 1]).invoke_accessible_default_action();
+        assert_eq!(placed.get(), -1, "{d}: before Done");
+        control(&w, AccessibleRole::Button, "Done").invoke_accessible_default_action();
         // Not Tangem, for a key its cards cannot sign with.
         let want = if *d == "tangem" { -1 } else { i as i32 + 2 };
         assert_eq!(placed.get(), want, "{d}");

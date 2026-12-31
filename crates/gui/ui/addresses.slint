@@ -282,6 +282,19 @@ export component AddressesTab inherits VerticalLayout {
         }
     }
 
+    if WalletUi.addr-accounts > 0: HorizontalLayout {
+        spacing: Theme.s3;
+        Button {
+            text: WalletUi.addr-accounts == 1 ? "Load 10 more addresses" : "Load 10 more addresses for each account";
+            clicked => { WalletUi.addr-more(); }
+        }
+        Muted {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: WalletUi.addr-far && WalletUi.addr-show-unused ? "A wallet restored from its backup looks 20 unused addresses ahead. Coins on later ones are not lost, but it would not show them until you load more there too." : "";
+        }
+    }
+
     // Selected address.
     if WalletUi.addr-selected-id >= 0: HorizontalLayout {
         spacing: Theme.s2;

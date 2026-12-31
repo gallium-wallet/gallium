@@ -702,7 +702,8 @@ pub fn coldcard_json(text: &str, network: Network) -> Result<Vec<Account>, UrErr
 pub const MAX_EXPORTS: usize = 20;
 
 /// The accounts in a Coldcard's export files (Generic JSON, one for each
-/// account number), all of one wallet and at their standard paths.
+/// account number), all of one wallet and at their standard paths. Not the
+/// Taproot one (`bip86`): its firmware does not spend from it.
 pub fn export_accounts(files: &[String], network: Network) -> Result<Vec<Account>, UrError> {
     if files.len() > MAX_EXPORTS {
         return Err(UrError::TooLarge);
@@ -710,6 +711,9 @@ pub fn export_accounts(files: &[String], network: Network) -> Result<Vec<Account
     let mut out: Vec<Account> = Vec::new();
     for f in files {
         for a in coldcard_json(f, network)? {
+            if a.script_type == ScriptType::P2tr {
+                continue;
+            }
             if out.iter().any(|o| o.key.fingerprint != a.key.fingerprint) {
                 return Err(bad("the files are of different wallets"));
             }
@@ -1148,6 +1152,7 @@ mod tests {
                 section("bip44", format!("m/44h/{coin}h/{n}h")),
                 section("bip49", format!("m/49h/{coin}h/{n}h")),
                 section("bip84", format!("m/84h/{coin}h/{n}h")),
+                section("bip86", format!("m/86h/{coin}h/{n}h")),
                 section("bip48_1", format!("m/48h/{coin}h/{n}h/1h")),
                 section("bip48_2", format!("m/48h/{coin}h/{n}h/2h")),
             ];
@@ -1159,7 +1164,11 @@ mod tests {
         };
         let (a, b) = (file(7, 0, 0), file(7, 0, 1));
         let read = export_accounts(&[a.clone(), b.clone(), a.clone()], net).unwrap();
+        // No Taproot, from a file or a Q's code.
         assert_eq!(read.len(), 6);
+        assert!(read.iter().all(|x| x.script_type != ScriptType::P2tr));
+        let q = accounts("text", a.as_bytes(), net).unwrap();
+        assert!(q.len() == 3 && q.iter().all(|x| x.script_type != ScriptType::P2tr));
         assert!(
             read.iter()
                 .all(|x| x.key.fingerprint == read[0].key.fingerprint)

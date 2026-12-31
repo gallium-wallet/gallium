@@ -1232,7 +1232,8 @@ by NFC.
   Messages, addresses on its screen and the signing test need USB; a
   multisig is given to it with the setup file ("Multisig").
 - **Accounts**: native and nested segwit and legacy. No taproot: its
-  firmware does not sign for it.
+  firmware does not sign for it, and a `bip86` section of its export is
+  left out.
 - **Signing**: the transaction is shown and approved on the Coldcard, which
   returns signatures only; the PSBT is changed when they are all good.
   Transactions over 2 MB are refused. Its own limits hold, and what it says

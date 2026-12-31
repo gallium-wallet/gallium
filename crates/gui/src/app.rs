@@ -9612,6 +9612,9 @@ fn fee_of(est: &gallium_core::events::FeeEstimates, which: i32) -> f64 {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod journeys;
+
 #[cfg(test)]
 mod flow_tests {
     use slint::Model as _;

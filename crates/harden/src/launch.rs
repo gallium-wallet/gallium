@@ -73,6 +73,19 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+#[cfg(unix)]
+impl Started {
+    /// A program the launcher did not start, with no process of its own:
+    /// the stand-in signer of the app's tests.
+    pub fn stand_in(pipes: Pipes, lifeline: io::PipeWriter) -> Started {
+        Started {
+            pid: 0,
+            pipes,
+            lifeline: Lifeline(File::from(Owned::from(lifeline))),
+        }
+    }
+}
+
 // ------------------------------------------------------------ the messages
 
 /// The size of every message to the app.

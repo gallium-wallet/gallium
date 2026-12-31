@@ -1,0 +1,269 @@
+//! Whole journeys through the app: its own start, windows and buttons, with a
+//! stand-in for the signer on the other end of real pipes. The stand-in
+//! answers as the signer does and signs with the same code; nothing of the
+//! signer's windows is here. Linux only, where the tests run.
+
+use std::io;
+use std::sync::mpsc::{Receiver, channel};
+
+use bitcoin::psbt::Psbt;
+use gallium_core::secrets::Secrets;
+use gallium_harden::launch::Started;
+use gallium_harden::spawn::Pipes;
+use gallium_pipe::{Call, Incoming, Outbox, Reply, VERSION, WalletFile};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
+
+use super::*;
+
+const FILE: &str = "journey";
+const CHAIN: Chain = Chain::Testnet4;
+
+struct StandIn {
+    calls: Receiver<Call>,
+    out: Outbox<Reply>,
+    wallet: WalletData,
+    secrets: Secrets,
+    /// The wallets it was told to close.
+    closed: Vec<WalletId>,
+}
+
+impl StandIn {
+    /// Ready for the app to ask for a signer, holding one demo wallet.
+    fn plug_in() -> StandIn {
+        let (app_reads, signer_writes) = io::pipe().expect("a pipe");
+        let (signer_reads, app_writes) = io::pipe().expect("a pipe");
+        let (_, lifeline) = io::pipe().expect("a pipe");
+        let (tx, calls) = channel();
+        let out = gallium_pipe::serve(signer_reads, signer_writes, move |m| {
+            if let Incoming::Msg(call) = m {
+                let _ = tx.send(call);
+            }
+        });
+        let pipes = Pipes {
+            stdin: std::fs::File::from(std::os::fd::OwnedFd::from(app_writes)),
+            stdout: std::fs::File::from(std::os::fd::OwnedFd::from(app_reads)),
+        };
+        crate::signer::stand_in::set(Started::stand_in(pipes, lifeline));
+        let (w, secrets) = Wallet::demo(CHAIN);
+        StandIn {
+            calls,
+            out,
+            wallet: w.snapshot(backend_of(true)),
+            secrets,
+            closed: Vec::new(),
+        }
+    }
+
+    fn answer(&mut self) {
+        while let Ok(Call { id, req }) = self.calls.try_recv() {
+            let res = match req {
+                Request::Hello { .. } => Response::Hello {
+                    version: VERSION,
+                    signer: "stand-in".into(),
+                },
+                Request::ListWallets => Response::Wallets {
+                    dir: "/stand-in".into(),
+                    wallets: vec![WalletFile {
+                        file: FILE.into(),
+                        name: self.wallet.name.clone(),
+                        network: self.wallet.chain.clone(),
+                        demo: true,
+                        encrypted: false,
+                        modified: 0,
+                    }],
+                },
+                Request::OpenWallet { file, .. } => Response::Opened {
+                    wallet: 1,
+                    file,
+                    encrypted: false,
+                    data: Box::new(self.wallet.clone()),
+                },
+                Request::SignPsbt { psbt, .. } => {
+                    let mut psbt: Psbt = psbt.parse().expect("a PSBT");
+                    gallium_core::device::sign(&mut psbt, &self.secrets, CHAIN.network())
+                        .expect("signs");
+                    Response::PsbtSigned {
+                        psbt: psbt.to_string(),
+                    }
+                }
+                Request::SaveWallet { .. } => Response::Saved,
+                Request::CloseWallet { wallet } => {
+                    self.closed.push(wallet);
+                    Response::Closed
+                }
+                Request::Front { .. } | Request::Show => Response::Shown,
+                Request::Switches => Response::Switches {
+                    switches: Vec::new(),
+                },
+                other => panic!("the stand-in was not taught {other:?}"),
+            };
+            self.out.send(Reply::Response { id, res });
+        }
+    }
+}
+
+struct Journey {
+    app: Rc<RefCell<App>>,
+    ui: MainWindow,
+    _timer: Timer,
+    signer: StandIn,
+}
+
+impl Journey {
+    /// The app started, and its wallet opened from the start screen.
+    fn opened() -> Journey {
+        i_slint_backend_testing::init_no_event_loop();
+        let signer = StandIn::plug_in();
+        let (app, ui, timer) = start(true, false).expect("the app");
+        // Not this machine's.
+        app.borrow_mut().settings = Settings::default();
+        let mut j = Journey {
+            app,
+            ui,
+            _timer: timer,
+            signer,
+        };
+        j.until("the wallet listed", |j| {
+            !j.app.borrow().start_files.is_empty()
+        });
+        j.ui.set_file_selected(0);
+        j.ui.invoke_open_file();
+        j.until("the wallet opened and paid", |j| {
+            j.app
+                .borrow()
+                .sessions
+                .first()
+                .is_some_and(|s| s.wallet.borrow().total_balance().confirmed > 0)
+        });
+        j
+    }
+
+    /// What the app's timer does, and the signer's answers, until `done`.
+    fn until(&mut self, what: &str, done: impl Fn(&Journey) -> bool) {
+        let t = Instant::now();
+        loop {
+            self.signer.answer();
+            self.app.borrow_mut().tick();
+            if done(self) {
+                return;
+            }
+            assert!(t.elapsed() < Duration::from_secs(30), "{what}: never");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A payment on review, with its file window open.
+    fn reviewing(&mut self) -> (ReviewDialog, TxFileDialog) {
+        let (other, _) = Wallet::from_mnemonic(
+            "other",
+            CHAIN,
+            "legal winner thank year wave sausage worth useful legal winner thank yellow",
+            "",
+            &[ScriptType::P2wpkh],
+        )
+        .expect("a wallet");
+        let to = other.addresses()[0].address.to_string();
+        let g = self.ui.global::<WalletUi>();
+        g.set_send_to(to.into());
+        g.set_send_amount("0.001".into());
+        g.invoke_send_pay();
+        assert_eq!(g.get_send_error(), "");
+        let review = self.review();
+        press(&review, "Save / read file…");
+        let files = self
+            .app
+            .borrow()
+            .tx_file
+            .as_ref()
+            .expect("files")
+            .clone_strong();
+        assert!(review.window().is_visible() && files.window().is_visible());
+        (review, files)
+    }
+
+    fn review(&self) -> ReviewDialog {
+        let a = self.app.borrow();
+        a.review.as_ref().expect("a review").dialog.clone_strong()
+    }
+
+    /// Signed, which closes the file window (it was about the unsigned
+    /// one), and the window opened again for the signed one.
+    fn signed(&mut self, review: &ReviewDialog, files: &TxFileDialog) -> TxFileDialog {
+        press(review, "Sign");
+        self.until("signed", |j| {
+            let a = j.app.borrow();
+            a.review.as_ref().is_some_and(|r| r.signed.is_some())
+        });
+        assert!(!files.window().is_visible());
+        press(review, "Save to a drive…");
+        let files = self
+            .app
+            .borrow()
+            .tx_file
+            .as_ref()
+            .expect("files")
+            .clone_strong();
+        assert!(files.window().is_visible());
+        files
+    }
+
+    fn history(&self) -> usize {
+        let wallet = self.app.borrow().sessions[0].wallet.clone();
+        wallet.borrow().history().len()
+    }
+
+    fn both_gone(&self, review: &ReviewDialog, files: &TxFileDialog) {
+        let a = self.app.borrow();
+        assert!(a.review.is_none() && a.tx_file.is_none());
+        assert!(!review.window().is_visible(), "the review is gone");
+        assert!(!files.window().is_visible(), "the file window is gone");
+    }
+}
+
+/// Presses the button of that name, which must be usable.
+fn press(w: &impl ElementRoot, name: &str) {
+    let button = ElementHandle::find_by_accessible_label(w, name)
+        .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+        .unwrap_or_else(|| panic!("no button {name:?}"));
+    assert_ne!(button.accessible_enabled(), Some(false), "{name} is off");
+    button.invoke_accessible_default_action();
+}
+
+/// Cancelling a review takes its file window with it, signed or not.
+#[test]
+fn cancelled() {
+    let mut j = Journey::opened();
+    let before = j.history();
+    let (review, files) = j.reviewing();
+    press(&review, "Cancel");
+    j.both_gone(&review, &files);
+
+    let (review, files) = j.reviewing();
+    let files = j.signed(&review, &files);
+    press(&review, "Discard");
+    j.both_gone(&review, &files);
+    assert_eq!(j.history(), before, "nothing was sent");
+}
+
+/// Sent: both windows go, and the payment is in History.
+#[test]
+fn broadcast() {
+    let mut j = Journey::opened();
+    let before = j.history();
+    let (review, files) = j.reviewing();
+    let files = j.signed(&review, &files);
+    press(&review, "Broadcast");
+    j.both_gone(&review, &files);
+    assert_eq!(j.history(), before + 1);
+}
+
+/// Closing the wallet under a review: both windows go, and the signer is
+/// told to close it.
+#[test]
+fn wallet_closed() {
+    let mut j = Journey::opened();
+    let (review, files) = j.reviewing();
+    j.ui.invoke_close_wallet(0);
+    j.both_gone(&review, &files);
+    j.until("told the signer", |j| j.signer.closed == [1]);
+}

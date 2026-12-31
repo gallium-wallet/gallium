@@ -170,7 +170,31 @@ pub struct SignerLink {
     disabled: bool,
 }
 
+/// The signer of the tests' journeys (`app/journeys.rs`), for this thread.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod stand_in {
+    use std::cell::RefCell;
+
+    use super::Started;
+
+    thread_local!(static NEXT: RefCell<Option<Started>> = const { RefCell::new(None) });
+
+    pub fn set(s: Started) {
+        NEXT.with(|n| *n.borrow_mut() = Some(s));
+    }
+
+    pub fn take() -> Option<Started> {
+        NEXT.with(|n| n.borrow_mut().take())
+    }
+}
+
 fn ask(p: Program) -> std::io::Result<Started> {
+    #[cfg(all(test, target_os = "linux"))]
+    if p == Program::Signer
+        && let Some(s) = stand_in::take()
+    {
+        return Ok(s);
+    }
     LAUNCHER
         .get()
         .ok_or_else(|| std::io::Error::other("not started by gallium-launcher"))?

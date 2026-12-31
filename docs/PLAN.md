@@ -205,6 +205,14 @@ restoring; recovery given the prominence it deserves. By area:
 5. Recovery: a personal checklist of exactly what the user needs.
 6. Settings: grouped sections, short explanations, sensible defaults.
 
+### From Astra's impressions (kept by the author)
+
+- Creating a vault whose setup was neither saved nor copied asks again and
+  explains the danger.
+- Wallet → Test backup: a saved setup file, or a pasted descriptor, compared
+  with the open vault.
+- Outline icons in place of the two-letter marks on the wizard's cards.
+
 ## Recovery and whole journeys (agreed 2026-12-31)
 
 From Astra's impressions and Claude's second draft

@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-camera"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "block2",
  "libc",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-chain"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "bitcoin",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "bip39",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-harden"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-cktap"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-coldcard"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes",
  "bitcoin",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-keycard"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes",
  "bitcoin",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-qr"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-tangem"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes",
  "bitcoin",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-nfc"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "libc",
  "thiserror",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-pipe"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-usb"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "hidapi",
  "nusb",

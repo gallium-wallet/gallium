@@ -206,3 +206,9 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
+
+## The website for 1.2.1 (agreed 2027-01-01)
+
+The redesigned pages on the website before the release: the screenshots
+grouped by what they are for, with the new ones marked, and the demo with the
+new Send, coin picker, review and Receive. The release itself comes after.

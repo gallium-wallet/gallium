@@ -1690,7 +1690,8 @@ simulation in JavaScript of Gallium beside its signer, not the programs
 themselves, with a made-up wallet and nothing sent anywhere (it says so).
 Opening the wallet with its password on the signer, history, sending (three
 example recipients only) with the preview, the coin picker, review, hold ✓ and broadcast, receiving with
-"Show on Gallium Signer", coins (freeze, move, spend chosen ones), compartments, the
+"Show on Gallium Signer", addresses and coins in lists that sort (freeze,
+assign, spend chosen ones), compartments (also new ones), the
 signer's policy, approvals and skins; a list of things to try, what the two
 programs tell each other, incoming payments and blocks at a click, and
 "Pretend Gallium is hacked", where the app gives the signer a thief's

@@ -99,10 +99,24 @@
       return this.comps.find((c) => c.id === id);
     }
 
-    addComp(name) {
-      const c = { id: this.comps.length, name, color: ["#b57edc", "#3eb8b0", "#d95f76", "#8bbf3c"][this.comps.length % 4] };
+    addComp(name, color) {
+      const c = { id: this.comps.length, name, color };
       this.comps.push(c);
       return c;
+    }
+
+    /** Coins change compartment; what made them is counted there too. */
+    assign(coins, comp) {
+      for (const c of coins) {
+        c.comp = comp;
+        c.tx.outs.find((o) => o.addr === c.addr && o.val === c.val && o.comp !== undefined).comp = comp;
+      }
+    }
+
+    /** An address and the coins on it. */
+    assignAddress(a, comp) {
+      a.comp = comp;
+      this.assign(this.coins.filter((c) => c.addr === a.addr), comp);
     }
 
     newAddress(comp, change = false, label = "") {
@@ -139,10 +153,11 @@
     // ---- history
 
     past(now) {
-      const start = now - 12 * 86400;
+      const days = 420;
+      const start = now - days * 86400;
       const names = ["Salary", "Savings plan", "Bought on exchange", "Sold bike", "Gift", "", "", "Invoice 104", ""];
       for (let i = 0; i < 64; i++) {
-        const time = start + Math.floor(((i + this.rnd() * 0.8) * 12 * 86400) / 66);
+        const time = start + Math.floor(((i + this.rnd() * 0.8) * days * 86400) / 66);
         const height = this.height - Math.ceil((now - time) / 600) - 6;
         const comp = this.int(4);
         const mine = this.coins.filter((c) => c.comp === comp);
@@ -156,8 +171,16 @@
         }
       }
       this.receive(1, 48000000, "Savings plan", now - 4200, this.height - 5);
-      this.receive(3, 760000, "", now - 2400, this.height - 3);
+      this.transfer(2, 1, 3500000, now - 3100, this.height - 3);
+      this.receive(3, 760000, "", now - 2400, this.height - 2);
       this.receive(0, 273000, "", now - 300, null);
+    }
+
+    /** From one compartment to another: only the fee leaves the wallet. */
+    transfer(from, to, amount, time, height) {
+      const d = this.build({ to: this.freshAddress(to).addr, amount, comp: from, rate: 4 });
+      Object.assign(d.outs[0], { kind: "self", comp: to });
+      return this.send(d, "", time, height);
     }
 
     record(tx) {
@@ -188,6 +211,12 @@
     mine() {
       this.height++;
       for (const t of this.txs) if (t.height === null) t.height = this.height;
+    }
+
+    /** What a transaction did to one compartment. */
+    share(tx, comp) {
+      const of = (list) => sum(list.filter((x) => x.kind !== "sent" && x.comp === comp), (x) => x.val);
+      return of(tx.outs) - of(tx.ins);
     }
 
     balance() {
@@ -293,7 +322,7 @@
       const spent = new Set(d.ins.map((i) => i.id));
       this.coins = this.coins.filter((c) => !spent.has(c.id));
       return this.record({
-        ins: d.ins, outs: d.outs, net: -(d.amount + d.fee), fee: d.fee, comp: d.comp, label,
+        ins: d.ins, outs: d.outs, net: -((d.outs[0].kind === "self" ? 0 : d.amount) + d.fee), fee: d.fee, comp: d.comp, label,
         time, height, rate: d.rate, vsize: d.vsize, rbf: d.rbf,
       });
     }

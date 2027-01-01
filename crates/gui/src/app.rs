@@ -9512,19 +9512,12 @@ impl App {
         self.refresh_coins();
     }
 
-    /// One address selected, or three.
+    /// The first address of the list with coins selected, or the first three.
     pub fn shot_addr_selected(&mut self, n: usize) {
         self.shot_tab(TAB_ADDRESSES);
         let s = &self.sessions[0];
-        let ids: Vec<AddrId> = {
-            let w = s.wallet.borrow();
-            let coins = w.utxos().filter(|u| w.can_build(u.addr) && !u.frozen);
-            let ids: std::collections::BTreeSet<AddrId> = coins
-                .map(|u| u.addr)
-                .filter(|&a| !w.addr(a).is_change())
-                .collect();
-            ids.into_iter().take(n).collect()
-        };
+        let shown = s.addrs.shown().into_iter();
+        let ids: Vec<AddrId> = shown.filter(|&a| s.addrs.has_coins(a)).take(n).collect();
         s.addrs.set_selection(ids);
         self.refresh_addr_selection(true);
     }

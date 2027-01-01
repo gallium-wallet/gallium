@@ -792,6 +792,11 @@ impl AddrModel {
 }
 
 impl AddrModel {
+    /// The addresses listed, in the list's order.
+    pub fn shown(&self) -> Vec<AddrId> {
+        self.rows.borrow().clone()
+    }
+
     pub fn has_coins(&self, id: AddrId) -> bool {
         self.with_coins.borrow().contains(&id)
     }

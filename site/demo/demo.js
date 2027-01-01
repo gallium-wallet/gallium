@@ -15,13 +15,14 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const lines = (s) => esc(s).replace(/\n/g, "<br>");
   const date = (s) => new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ");
+  const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
   const net = (n) => (n < 0 ? "−" : "+") + btc(Math.abs(n));
 
   let w, app, signer, wire, done, picked, hacked, drained;
 
   function reset() {
     w = new Wallet(now());
-    app = { open: false, tab: "history", dialog: null, note: "", filter: "", search: "", selected: new Set(), recvComp: 0, recv: null, recvLabel: "", details: false, change: false, send: null };
+    app = { open: false, tab: "history", dialog: null, note: "", hist: { comp: "", search: "", kind: 0 }, range: 4, coins: list(3), selected: new Set(), addrs: list(3), picked: new Set(), label: "", compSel: 0, compHelp: false, recvComp: 0, recv: null, recvLabel: "", details: false, change: false, send: null };
     app.send = freshSend(0);
     signer = { skin: 0, pages: [], page: 0, wallet: "", password: "", shift: false, then: null, reject: null, hold: 0, led: "idle", menu: false, window: null, status: "" };
     wire = [];
@@ -31,6 +32,9 @@
     idle();
     draw();
   }
+
+  // What a list shows and how it is sorted (column, ascending).
+  const list = (col) => ({ comp: "", search: "", which: 0, col, asc: false });
 
   function freshSend(i) {
     const p = w.payees[i];
@@ -45,7 +49,7 @@
     ["sign", "Check it on the signer", "The signer shows what it worked out by itself. Go through it with ✓. On the last page <b>hold ✓</b> until the bar is full."],
     ["broadcast", "Send it", "Back in Gallium, the payment is signed but not sent yet. Click <b>Broadcast</b>. Then add a block below to confirm it."],
     ["receive", "Receive coins", "Go to <b>Receive</b> and click <b>Show on Gallium Signer</b>: the signer works out the address itself, so you can compare the two."],
-    ["mix", "Try to mix compartments", "In <b>Coins</b>, tick coins of two colours and use <b>Spend selected…</b> to pay with them. Allow it in the app by typing MIX, then sign. The signer still says no."],
+    ["mix", "Try to mix compartments", "In <b>Coins</b>, tick the boxes of coins of two colours and use <b>Spend selected…</b> to pay with them. Allow it in the app by typing MIX, then sign. The signer still says no."],
     ["limit", "Set a spending limit", "On the signer, open <b>≡</b> → <b>Settings…</b>, set the most per transaction to 0.05 and save. Then try to send 0.12."],
     ["hack", "Hack the app", "Turn on <b>Pretend Gallium is hacked</b> below and make a payment. The app looks as always. Compare the address on the signer, and press ✕."],
   ];
@@ -331,7 +335,7 @@
   // Slow, Normal and Fast, with the rough wait; the fourth is one's own.
   const FEES = [["Slow", "~4 h", 2], ["Normal", "~1 h", 6], ["Fast", "~20 min", 12]];
   const agreed = (x) => x.allow && x.mix.trim() === "MIX";
-  const many = (n) => `${n} coin${n === 1 ? "" : "s"}`;
+  const many = (n, one = "coin", more = one + "s") => `${count(n)} ${n === 1 ? one : more}`;
 
   function rate() {
     const s = app.send;
@@ -427,12 +431,12 @@
     app.send = freshSend(0);
     app.selected.clear();
     app.tab = "history";
+    app.hist = { comp: "", search: "", kind: 0 };
     draw();
   }
 
-  function showOnSigner() {
+  function showOnSigner(a) {
     if (busy()) return;
-    const a = app.recv;
     app.note = t("checkSigner");
     pass("app", "Please show this address");
     ask([
@@ -464,30 +468,86 @@
     return `<svg viewBox="0 0 ${m.length + 4} ${m.length + 4}" role="img" aria-label="QR code of the address" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h99v99H0z"/><path d="${d}"/></svg>`;
   }
 
+  const RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["All", 0]];
+
   function chart() {
     let b = 0;
-    const pts = w.txs.map((x) => [x.time, (b += x.net)]);
-    const [x0, x1] = [pts[0][0], now()];
+    const all = w.txs.map((x) => [x.time, (b += x.net)]);
+    const x1 = now();
+    const days = RANGES[app.range][1];
+    const x0 = days ? Math.max(all[0][0], x1 - days * 86400) : all[0][0];
+    // It opens with the balance before the range.
+    const before = all.filter(([s]) => s < x0).pop();
+    const pts = [[x0, before ? before[1] : 0], ...all.filter(([s]) => s >= x0)];
     const top = Math.max(1, Math.ceil(Math.max(...pts.map((p) => p[1])) / 1e8));
     const X = (s) => (30 + ((s - x0) / (x1 - x0)) * 560).toFixed(1);
     const Y = (v) => (100 - (v / (top * 1e8)) * 90).toFixed(1);
     const line = pts.map(([s, v], i) => (i ? `H${X(s)}V${Y(v)}` : `M${X(s)} ${Y(v)}`)).join("") + `H${X(x1)}`;
     const grid = [0, top / 2, top].map((v) => `<path class="grid" d="M30 ${Y(v * 1e8)}H590"/><text x="24" y="${+Y(v * 1e8) + 3}" text-anchor="end">${v}</text>`).join("");
-    const day = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-    return `<svg class="chart" viewBox="0 0 600 118" role="img" aria-label="Balance over time, now ${btc(b)} BTC">${grid}<path class="line" d="${line}"/><text x="30" y="114">${day(x0)}</text><text x="590" y="114" text-anchor="end">${day(x1)}</text></svg>`;
+    const day = (s) => new Date(s * 1000).toLocaleDateString("en-GB", x1 - x0 > 200 * 86400 ? { month: "short", year: "numeric", timeZone: "UTC" } : { day: "numeric", month: "short", timeZone: "UTC" });
+    return `<svg class="chart" viewBox="0 0 600 118" role="img" aria-label="Balance over time, now ${btc(b)} BTC">${grid}<path class="area" d="${line}V100H30z"/><path class="line" d="${line}"/><circle cx="590" cy="${Y(b)}" r="3.5"/>${[0, 0.25, 0.5, 0.75, 1].map((f) => `<text x="${30 + f * 560}" y="114" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}">${day(x0 + f * (x1 - x0))}</text>`).join("")}</svg>`;
   }
+
+  // ---- what the three lists share
+
+  const total = (coins) => coins.reduce((n, c) => n + c.val, 0);
+  const conf = (h) => {
+    const n = w.conf(h);
+    return n === 0 ? '<span class="state">Pending</span>' : n < 6 ? `<span class="state">${n} of 6</span>` : `<span class="muted done">✓ ${count(n)}</span>`;
+  };
+  /** The first column: a title with the address below it, or that alone. */
+  const mainCell = (title, detail, addr) => `<td class="main"><div>${title ? `<b>${title}</b><span class="under muted">${detail}${addr ? `<span class="mono">${addr}</span>` : ""}</span>` : `<span class="mono">${addr}</span>`}</div></td>`;
+  const tick = (set, id, on, name) => `<td class="tick"><input type="checkbox" data-set="${set}" data-arg="${id}" data-key="${set}${id}" aria-label="Select ${name}" ${on ? "checked" : ""}></td>`;
+  const segments = (names, now, what, label) => `<div class="segs" role="group" aria-label="${label}">${names.map((n, i) => `<button data-do="${what}" data-arg="${i}" data-key="${what}${i}" aria-pressed="${i === now}">${n}</button>`).join("")}</div>`;
+  const pickComp = (what, sel) => `<select data-set="${what}-comp" data-key="${what}-comp" aria-label="Compartment"><option value="">All compartments</option>${compOptions(sel === "" ? -1 : Number(sel))}</select>`;
+  const pickWhich = (what, names, sel, label) => `<select data-set="${what}-which" data-key="${what}-which" aria-label="${label}">${names.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  const find = (what, value, hint) => `<input data-set="${what}-search" data-key="${what}-search" placeholder="${hint}" aria-label="${hint}" value="${esc(value)}">`;
+  const has = (q, ...texts) => texts.some((x) => x.toLowerCase().includes(q.trim().toLowerCase()));
+
+  /** A header that sorts: again, the other way; numbers largest first. */
+  const sorter = (what, name, col) => {
+    const o = app[what];
+    return `<button class="sort" data-do="sort" data-arg="${what} ${col}" data-key="${what}-sort${col}" aria-pressed="${o.col === col}">${o.col === col ? `${o.asc ? "▲" : "▼"} ` : ""}${name}</button>`;
+  };
+  const sorted = (rows, o, key) => rows.map((r) => [key(r), r]).sort(([a], [b]) => {
+    if (a === "" || b === "") return (a === "") - (b === ""); // empty ones last
+    const d = typeof a === "number" ? a - b : a.localeCompare(b);
+    return o.asc ? d : -d;
+  }).map(([, r]) => r);
+  const shares = (groups) => `<div class="shares">${groups.map(([id, n, v]) => `${swatch(id)}<span class="muted">${n} · ${btc(v)} BTC</span>`).join("")}</div>`;
+  const clear = (what) => `<button class="link" data-do="clear" data-arg="${what}">Clear filters</button>`;
+  const filtered = (o) => o.comp !== "" || o.search.trim() !== "" || !!o.which || !!o.kind;
+
+  // ---- transactions, in the app's words
+
+  const WHAT = { received: ["↓", "Received", "received"], sent: ["↑", "Sent", "sent"], self: ["⇄", "To yourself", "transfer"] };
+  const what = (x) => WHAT[x.outs[0].kind];
+  const happened = (x) => t(what(x)[2]);
+  const icon = (x) => `<i class="ico ${x.outs[0].kind}" aria-hidden="true">${what(x)[0]}</i>`;
+  const between = (x) => (x.outs[0].kind === "self" && x.outs[0].comp !== x.comp ? swatch(x.comp) + ` → ${esc(w.comp(x.outs[0].comp).name)}` : swatch(x.ins.length ? x.comp : x.outs[0].comp));
+
+  function coinTitle(c) {
+    const a = w.address(c.addr);
+    if (c.external) return c.tx.label || a.label;
+    const kind = a.change ? "Change" : t("fromYourself");
+    return c.tx.label ? `${kind} · ${c.tx.label}` : kind;
+  }
+  const coinNotes = (c) => [c.frozen ? "Frozen" : "", w.address(c.addr).txs > 1 ? "address reused" : ""].filter(Boolean).join(", ");
 
   const TABS = {
     history() {
       const wait = w.txs.filter((x) => x.height === null);
-      const un = wait.reduce((n, x) => n + x.net, 0);
-      const frozen = w.coins.filter((c) => c.frozen).reduce((n, c) => n + c.val, 0);
-      return `<div class="dash"><dl><dt>Balance</dt><dd><b>${btc(w.balance())} BTC</b></dd>
-        <dt>Unconfirmed</dt><dd class="${wait.length ? "warn" : "muted"}">${wait.length ? `${net(un)} BTC (${wait.length} transaction${wait.length > 1 ? "s" : ""})` : "none"}</dd>
-        ${frozen ? `<dt>Frozen</dt><dd class="ice">${btc(frozen)} BTC</dd>` : ""}<dt>Transactions</dt><dd>${w.txs.length}</dd></dl>${chart()}</div>
-        <div class="tools"><select data-set="filter" aria-label="Compartment"><option value="">All compartments</option>${compOptions(app.filter === "" ? -1 : Number(app.filter))}</select>
-        <input data-set="search" data-key="search" placeholder="Search label, address or txid" aria-label="Search" value="${esc(app.search)}"></div>
-        <div class="table" id="rows">${historyRows()}</div>`;
+      const frozen = total(w.coins.filter((c) => c.frozen));
+      const row = (k, v, c = "") => `<div class="ends"><span class="muted">${k}</span><span class="${c}">${v}</span></div>`;
+      const flow = (f) => wait.filter((x) => f(x.net)).reduce((n, x) => n + x.net, 0);
+      const [into, out] = [flow((n) => n > 0), flow((n) => n < 0)];
+      return `<div class="dash"><div class="box"><div class="ends"><b>Wallet balance</b><span class="muted">All compartments</span></div><p class="figure">${btc(w.balance())} BTC</p>
+        ${row(t("available2"), `${btc(total(w.coins.filter((c) => w.canSpend(c))))} BTC`)}${frozen ? row("Frozen", `${btc(frozen)} BTC`, "ice") : ""}
+        ${into ? row("Pending in", `${net(into)} BTC`, "warn") : ""}${out ? row("Pending out", `${net(out)} BTC`, "warn") : ""}
+        ${wait.length ? `<button class="waiting" data-do="hist-kind" data-arg="4"><b>${many(wait.length, "pending transaction")}</b><span aria-hidden="true">›</span></button>` : ""}</div>
+        <div class="box"><div class="ends"><b>${t("overTime")}BTC</b>${segments(RANGES.map(([n]) => n), app.range, "range", "Balance over")}</div>${chart()}</div></div>
+        <div class="tools">${pickComp("hist", app.hist.comp)}${find("hist", app.hist.search, t("searchTx"))}<span id="count" class="muted"></span><span class="push">${segments(["All", "Received", "Sent", "Transfers", "Pending"], app.hist.kind, "hist-kind", "Show transactions")}</span></div>
+        <div class="table tall" id="rows"></div>`;
     },
     send() {
       const s = app.send;
@@ -536,25 +596,31 @@
         <div class="table"><table><tr><th>Address</th><th>Label</th><th>Type</th><th>Activity</th></tr>${given.map((x) => `<tr class="${x === a ? "sel" : ""}"><td class="mono"><button class="link" data-do="pick-address" data-arg="${w.addrs.indexOf(x)}" data-key="a${x.addr}">${x.addr}</button></td><td>${esc(x.label)}</td><td class="muted">${x.type}</td><td class="muted">${activity(x)}</td></tr>`).join("")}</table></div>`;
     },
     addresses() {
-      const rows = w.addrs.map((a) => [a, w.coins.filter((c) => c.addr === a.addr).reduce((n, c) => n + c.val, 0)]).filter(([a]) => a.change === app.change).sort((x, y) => y[1] - x[1]);
-      return `<div class="tools"><span class="muted push">${rows.length} addresses</span>${["Receiving", "Change"].map((n, i) => `<button class="seg" data-do="kind" data-arg="${i}" data-key="kind${i}" aria-pressed="${app.change === !!i}">${n}</button>`).join("")}</div><div class="table"><table><tr><th>Path</th><th>Address</th><th>Compartment</th><th class="n">Txs</th><th class="n">Balance</th><th>Label</th><th>Type</th></tr>${rows.map(([a, v]) => `<tr style="background:${w.comp(a.comp).color}2e"><td class="mono">${a.path}</td><td class="mono cut">${a.addr}</td><td>${swatch(a.comp)}</td><td class="n">${a.txs}</td><td class="n mono">${btc(v)}</td><td>${esc(a.label)}</td><td class="muted">${a.type}</td></tr>`).join("")}</table></div>`;
+      const o = app.addrs;
+      return `<div class="tools"><span class="subtabs">${["Receiving", "Change"].map((n, i) => `<button class="seg" data-do="kind" data-arg="${i}" data-key="kind${i}" aria-pressed="${app.change === !!i}">${n}</button>`).join("")}</span>${pickComp("addrs", o.comp)}${find("addrs", o.search, t("searchAddr"))}${pickWhich("addrs", ["All addresses", "With balance", "Used", "Never used"], o.which, "Which addresses")}<span id="count" class="muted push"></span></div>
+        <div class="table tall" id="rows"></div><div id="panel"></div>`;
     },
     coins() {
-      const sel = w.coins.filter((c) => app.selected.has(c.id));
-      const off = sel.length ? "" : "disabled";
-      return `<div class="tools"><button data-do="freeze" ${off}>Freeze</button><button data-do="unfreeze" ${off}>Unfreeze</button>
-        <select id="move-to" aria-label="Move to compartment" ${off}>${compOptions(0)}</select><button data-do="move" ${off}>Move</button>
-        <span class="muted push">${w.coins.length} coins · ${sel.length} selected (${btc(sel.reduce((n, c) => n + c.val, 0))} BTC)</span><button class="primary" data-do="spend" ${off}>Spend selected…</button></div>
-        ${new Set(sel.map((c) => c.comp)).size > 1 ? `<p class="warn">${t("coinsMixed")}</p>` : ""}
-        <div class="table"><table><tr><th></th><th>Compartment</th><th class="n">Amount</th><th>Address</th><th class="n">Conf.</th><th>Notes</th></tr>${[...w.coins].sort((a, b) => b.val - a.val).map((c) => `<tr style="background:${w.comp(c.comp).color}2e"><td><input type="checkbox" data-set="coin" data-arg="${c.id}" data-key="${c.id}" aria-label="Select ${btc(c.val)} BTC from ${esc(w.comp(c.comp).name)}" ${app.selected.has(c.id) ? "checked" : ""}></td><td>${swatch(c.comp)}</td><td class="n mono">${btc(c.val)}</td><td class="mono cut">${c.addr}</td><td class="n">${c.tx.height === null ? '<span class="warn">pending</span>' : w.conf(c.tx.height)}</td><td>${c.frozen ? '<span class="ice">❄ frozen</span> ' : ""}${esc(c.tx.label)}</td></tr>`).join("")}</table></div>`;
+      const o = app.coins;
+      return `<p class="muted">${t("coinsNote")}</p><div class="tools">${pickComp("coins", o.comp)}${find("coins", o.search, "Search label, address or outpoint")}${pickWhich("coins", ["All coins", "Available to spend", "Frozen", "Pending", "Selected"], o.which, "Which coins")}<span id="count" class="muted push"></span><button data-do="coins-all" data-key="coins-all">${filtered(o) ? "Select all shown" : "Select all"}</button></div>
+        <div class="table tall" id="rows"></div><div id="panel"></div>`;
     },
     compartments() {
-      return `<p class="muted">${t("compsNote")}</p><div class="table"><table><tr><th>Compartment</th><th class="n">Confirmed</th><th class="n">Unconfirmed</th><th class="n">Frozen</th><th class="n">Coins</th><th class="n">Total</th></tr>${w.comps.map((c) => {
-        const all = w.coins.filter((x) => x.comp === c.id);
-        const of = (f) => all.filter(f).reduce((n, x) => n + x.val, 0);
-        const cell = (v, k = "") => `<td class="n mono ${k}">${v ? btc(v) : ""}</td>`;
-        return `<tr><td><b>${swatch(c.id)}</b></td>${cell(of((x) => !x.frozen && x.tx.height !== null))}${cell(of((x) => !x.frozen && x.tx.height === null), "warn")}${cell(of((x) => x.frozen), "ice")}<td class="n">${all.length}</td><td class="n mono"><b>${btc(of(() => true))}</b></td></tr>`;
-      }).join("")}</table></div><div class="tools"><input id="comp-name" maxlength="24" placeholder="New compartment name" aria-label="New compartment name"><button data-do="add-comp">Add</button></div>`;
+      const c = w.comp(app.compSel);
+      const of = (id) => w.coins.filter((x) => x.comp === id);
+      const facts = [["Receiving", "helpReceiving"], ["Spending", "helpSpending"], ["Assigning", "helpAssigning"], ["Not a wallet", "helpNotWallet"]];
+      const cell = (coins, k = "") => `<td class="n mono ${k}">${coins.length ? btc(total(coins)) : ""}</td>`;
+      const act = (name, to) => `<button data-do="comp-act" data-arg="${to}" data-key="comp-${to}">${name}</button>`;
+      const coins = of(c.id);
+      return `<div class="ends top-line"><div><h3>${t("compsTitle")}</h3><p class="muted">${t("compsNote")}</p></div><button data-do="comp-new" data-key="comp-new">${t("newComp")}…</button></div>
+        <div><button class="link" data-do="comp-help" data-key="comp-help" aria-expanded="${app.compHelp}">${app.compHelp ? "▾" : "▸"} ${t("compsHelp")}</button>${app.compHelp ? `<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${t(v)}</dd>`).join("")}</dl>` : ""}</div>
+        <div class="table"><table><tr><th>Compartment</th><th class="n">Confirmed</th><th class="n">Pending</th><th class="n">Frozen</th><th class="n">Coins</th><th class="n">Total (BTC)</th></tr>${w.comps.map((k) => {
+        const all = of(k.id);
+        return `<tr class="pickable ${k.id === c.id ? "sel" : ""}" data-do="comp-pick" data-arg="${k.id}"><td><button class="link name" data-do="comp-pick" data-arg="${k.id}" data-key="comp${k.id}" aria-pressed="${k.id === c.id}">${swatch(k.id)}</button></td>${cell(all.filter((x) => !x.frozen && x.tx.height !== null))}${cell(all.filter((x) => !x.frozen && x.tx.height === null), "warn")}${cell(all.filter((x) => x.frozen), "ice")}<td class="n">${all.length}</td><td class="n mono"><b>${btc(total(all))}</b></td></tr>`;
+      }).join("")}</table></div><p class="muted">${t("compsSum")}</p>
+        <div class="box"><div class="ends"><h3>${swatch(c.id)}</h3><button data-do="comp-edit" data-key="comp-edit">Edit…</button></div>
+        ${sums([[t("available2"), `${btc(total(coins.filter((x) => w.canSpend(x))))} BTC`], ["Frozen", `${btc(total(coins.filter((x) => x.frozen)))} BTC`], ["Total", `${btc(total(coins))} BTC`]])}
+        <div class="row">${act(t("receiveHere"), "receive")}${act(t("sendHere"), "send")}<span class="push row">${act("Show coins", "coins")}${act("Show addresses", "addresses")}${act("Show history", "history")}</span></div></div>`;
     },
   };
 
@@ -619,17 +685,92 @@
       <div class="actions"><button class="link left" data-do="auto-coins">${t("automatic")}</button><button data-do="close-dialog">Cancel</button><button class="primary" id="use-coins" data-do="use-coins" ${e.error || (cross && !agreed(g)) ? "disabled" : ""}>Use ${many(picked.length)}</button></div></div>`;
   }
 
-  function historyRows() {
-    let b = 0;
-    const q = app.search.trim().toLowerCase();
-    const rows = w.txs.map((x, i) => ({ x, i, b: (b += x.net) })).reverse().filter(({ x }) =>
-      (app.filter === "" || x.comp === Number(app.filter)) &&
-      (!q || x.label.toLowerCase().includes(q) || x.id.includes(q) || x.outs.some((o) => o.addr.includes(q))));
-    return `<table><tr><th>Status</th><th>Date (UTC)</th><th>Compartment</th><th>Description</th><th class="n">Amount</th><th class="n">Balance</th></tr>${rows.map(({ x, i, b: after }) => {
-      const conf = w.conf(x.height);
-      const status = x.height === null ? '<span class="warn">unconfirmed</span>' : conf < 6 ? `<span class="warn">${conf}/6</span>` : "✓";
-      return `<tr><td>${status}</td><td class="mono">${date(x.time)}</td><td>${swatch(x.comp)}</td><td class="cut"><button class="link" data-do="tx" data-arg="${i}">${x.net < 0 ? "↑" : "↓"} ${esc(x.label || x.outs[0].addr)}</button></td><td class="n mono ${x.net < 0 ? "minus" : "plus"}">${net(x.net)}</td><td class="n mono muted">${btc(after)}</td></tr>`;
-    }).join("")}</table>${rows.length ? "" : '<p class="muted">Nothing found.</p>'}`;
+  // ---- the lists: typing in a search redraws only these
+
+  const LISTS = {
+    history() {
+      const o = app.hist;
+      const comp = o.comp === "" ? null : Number(o.comp);
+      const is = [() => true, (x) => x.outs[0].kind === "received", (x) => x.outs[0].kind === "sent", (x) => x.outs[0].kind === "self", (x) => x.height === null][o.kind];
+      let b = 0;
+      const rows = w.txs.map((x, i) => {
+        const n = comp === null ? x.net : w.share(x, comp);
+        return { x, i, n, b: (b += n) };
+      }).reverse().filter(({ x }) => is(x) && (comp === null || [...x.ins, ...x.outs].some((y) => y.kind !== "sent" && y.comp === comp)) &&
+        has(o.search, x.label, x.id, ...[...x.ins, ...x.outs].map((y) => y.addr)));
+      // Some of the transactions only: their balances would not follow.
+      const running = !o.search.trim() && !o.kind;
+      return {
+        count: `${filtered(o) ? `${count(rows.length)} of ` : ""}${many(w.txs.length, "transaction")}${filtered(o) ? ` ${clear("hist")}` : ""}`,
+        rows: `<table><tr><th>Transaction</th><th>Date (UTC)</th><th>Compartment</th><th>Confirmations</th><th class="n">Net amount (BTC)</th>${running ? `<th class="n">${comp === null ? "Balance (BTC)" : "Compartment balance"}</th>` : ""}</tr>${rows.map(({ x, i, n, b: after }) => {
+          const self = x.outs[0].kind === "self";
+          const title = `${icon(x)}<button class="link name" data-do="tx" data-arg="${i}" data-key="tx${i}">${esc(x.label || happened(x))}</button>`;
+          return `<tr class="pickable" data-do="tx" data-arg="${i}">${mainCell(title, (x.label ? `${what(x)[1]} · ` : "") + (self ? `${btc(x.outs[0].val)} BTC moved · fee ${count(x.fee)} sat` : ""), self ? "" : x.outs[0].addr)}<td class="mono">${date(x.time)}</td><td>${between(x)}</td><td>${conf(x.height)}</td><td class="n mono ${n < 0 ? "minus" : "plus"}">${net(n)}</td>${running ? `<td class="n mono muted">${btc(after)}</td>` : ""}</tr>`;
+        }).join("")}</table>${rows.length ? "" : `<p class="none">${t("noTxs")}</p>`}`,
+      };
+    },
+    coins() {
+      const o = app.coins;
+      const rows = shownCoins();
+      const key = [coinTitle, (c) => c.addr, (c) => w.comp(c.comp).name, (c) => c.val, (c) => w.conf(c.tx.height), null, coinNotes][o.col];
+      const sel = selected();
+      const free = sel.filter((c) => w.canSpend(c));
+      const hidden = sel.filter((c) => !rows.includes(c)).length;
+      const comps = [...new Set(sel.map((c) => c.comp))].sort();
+      const [thaw, ice] = [sel.filter((c) => c.frozen).length, sel.filter((c) => !c.frozen).length];
+      const head = (n, col) => sorter("coins", n, col);
+      const freeze = (n, name, to) => (n ? `<button data-do="${to}" data-key="${to}">${name}${n === sel.length ? "" : ` ${n}`}</button>` : "");
+      return {
+        count: `${filtered(o) ? `${clear("coins")} ${count(rows.length)} of ` : ""}${many(w.coins.length)} · ${btc(total(rows))} BTC`,
+        rows: `<table><tr><th></th><th>${head("Label", 0)}${head("Address", 1)}</th><th>${head("Compartment", 2)}</th><th class="n">${head("Amount (BTC)", 3)}</th><th>${head("Confirmations", 4)}</th><th>${head("Notes", 6)}</th></tr>${sorted(rows, o, key).map((c) => `<tr class="pickable tint ${app.selected.has(c.id) ? "sel" : ""}" style="--c:${w.comp(c.comp).color}" data-do="coin-row" data-arg="${c.id}">${tick("coin", c.id, app.selected.has(c.id), `${btc(c.val)} BTC from ${esc(w.comp(c.comp).name)}`)}${mainCell(esc(coinTitle(c)), "", c.addr)}<td>${swatch(c.comp)}</td><td class="n mono">${c.frozen ? '<span class="ice">❄</span> ' : ""}${btc(c.val)}</td><td>${conf(c.tx.height)}</td><td class="warn">${coinNotes(c)}</td></tr>`).join("")}</table>${rows.length ? "" : '<p class="none">No coins match.</p>'}`,
+        panel: sel.length ? `<div class="box"><div class="ends"><span class="row"><b class="large" role="status">${many(sel.length)} selected</b>${comps.length === 1 ? swatch(comps[0]) : ""}${hidden ? `<span class="warn">⚠ ${hidden}${t("notInView")}</span><button class="link" data-do="coins-show">${t("showSelected")}</button>` : ""}</span>
+          <span class="row"><span class="muted">${free.length === sel.length ? "" : free.length ? t("someNow", `${btc(total(free))} BTC`) : t("noneNow")}</span><b class="large mono">${btc(total(sel))} BTC</b></span></div>
+          ${comps.length > 1 ? `<p class="warn">⚠ Coins from ${comps.length}${t("coinsMixed")}</p>${shares(comps.map((id) => [id, many(sel.filter((c) => c.comp === id).length), total(sel.filter((c) => c.comp === id))]))}` : ""}
+          <div class="row"><button data-do="coins-none" data-key="coins-none">Clear selection</button>${freeze(ice, "Freeze", "freeze")}${freeze(thaw, "Unfreeze", "unfreeze")}<button data-do="assign" data-arg="coins" data-key="assign">${t("assignTitle")}…</button><button class="primary push" data-do="spend" data-key="spend" ${free.length ? "" : "disabled"}>${t("spendSelected")}</button></div></div>` : "",
+      };
+    },
+    addresses() {
+      const o = app.addrs;
+      const all = w.addrs.filter((a) => a.change === app.change);
+      const rows = all.filter((a) => (o.comp === "" || a.comp === Number(o.comp)) && has(o.search, a.addr, a.label) && [true, held(a) > 0, a.txs > 0, !a.txs][o.which]);
+      const key = [(a) => a.label, (a) => a.addr, (a) => w.comp(a.comp).name, held, (a) => a.txs, (a) => a.path][o.col];
+      const sel = pickedAddrs();
+      const coins = sel.flatMap(coinsOn);
+      const can = coins.some((c) => w.canSpend(c)) ? "" : "disabled";
+      const head = (n, col) => sorter("addrs", n, col);
+      const hidden = sel.filter((a) => !rows.includes(a)).length;
+      const a = sel[0];
+      const at = a && w.addrs.indexOf(a);
+      const comps = [...new Set(sel.map((x) => x.comp))].sort();
+      return {
+        count: `${filtered(o) ? `${clear("addrs")} ${count(rows.length)} of ` : ""}${many(all.length, "address", "addresses")}`,
+        rows: `<table><tr><th></th><th>${head("Label", 0)}${head("Address", 1)}</th><th>${head("Compartment", 2)}</th><th class="n">${head("Transactions", 4)}</th><th class="n">${head("Balance (BTC)", 3)}</th><th>${head("Path", 5)}</th></tr>${sorted(rows, o, key).map((x) => `<tr class="pickable tint ${app.picked.has(x.addr) ? "sel" : ""}" style="--c:${w.comp(x.comp).color}" data-do="addr-row" data-arg="${x.addr}">${tick("addr", x.addr, app.picked.has(x.addr), x.addr)}${mainCell(esc(x.label), "", x.addr)}<td>${swatch(x.comp)}</td><td class="n ${x.txs > 1 ? "warn" : ""}">${x.txs}</td><td class="n mono">${btc(held(x))}</td><td class="mono muted">${x.path.split("/").slice(-2).join("/")}</td></tr>`).join("")}</table>${rows.length ? "" : '<p class="none">No addresses match.</p>'}`,
+        panel: sel.length === 1 ? `<div class="box"><div class="ends"><span class="row"><b>${a.change ? "Change address" : "Receiving address"}</b>${swatch(a.comp)}${hidden ? '<span class="warn">⚠ Not in view</span>' : ""}</span><span class="row"><input data-set="a-label" data-key="a-label" placeholder="Label" aria-label="Label of the selected address" value="${esc(app.label)}"><button data-do="addr-label" data-key="addr-label">Save label</button></span></div>
+          <p class="groups small">${grouped(a.addr)}</p>${sums([["Balance", `${btc(held(a))} BTC`], ["Transactions", a.txs], ["Type", a.taproot ? "Taproot (P2TR)" : "Native SegWit (P2WPKH)"], ["Path", a.path]])}
+          <div class="row"><button data-do="addr-show" data-arg="${at}" data-key="addr-show">Show on signer</button><button data-do="addr-txs" data-key="addr-txs">${t("addrTxs")}</button>${coins.length ? '<button data-do="addr-coins" data-key="addr-coins">Show coins</button>' : ""}<button data-do="assign" data-arg="addrs" data-key="assign">${t("assignTitle")}…</button><button class="primary push" data-do="addr-spend" data-key="addr-spend" ${can}>${t("spendAddress")}</button></div></div>`
+          : sel.length ? `<div class="box"><div class="ends"><span class="row"><b class="large" role="status">${sel.length} addresses selected</b>${hidden ? `<span class="warn">⚠ ${hidden}${t("notInView")}</span>` : ""}</span><b class="large mono">${btc(total(coins))} BTC</b></div>
+          ${shares(comps.map((id) => { const own = sel.filter((x) => x.comp === id); return [id, many(own.length, "address", "addresses"), total(own.flatMap(coinsOn))]; }))}
+          <div class="row"><button data-do="addrs-none" data-key="addrs-none">Clear selection</button><button data-do="assign" data-arg="addrs" data-key="assign">${t("assignTitle")}…</button><button class="primary push" data-do="addr-spend" data-key="addr-spend" ${can}>Spend from ${sel.length} addresses…</button></div></div>` : "",
+      };
+    },
+  };
+
+  const coinsOn = (a) => w.coins.filter((c) => c.addr === a.addr);
+  const held = (a) => total(coinsOn(a));
+  const pickedAddrs = () => w.addrs.filter((a) => app.picked.has(a.addr));
+
+  function shownCoins() {
+    const o = app.coins;
+    return w.coins.filter((c) => (o.comp === "" || c.comp === Number(o.comp)) && has(o.search, coinTitle(c), c.addr, c.id) &&
+      [true, w.canSpend(c), c.frozen, c.tx.height === null, app.selected.has(c.id)][o.which]);
+  }
+
+  function drawList() {
+    const l = app.open && LISTS[app.tab] && LISTS[app.tab]();
+    if (!l) return;
+    $("count").innerHTML = l.count;
+    $("rows").innerHTML = l.rows;
+    if ($("panel")) $("panel").innerHTML = l.panel;
   }
 
   /** A whole address in groups of 4, the first and the last one bold. */
@@ -646,12 +787,12 @@
   function flow(d) {
     const own = (c) => w.comp(c);
     const ins = d.ins.length
-      ? d.ins.map((i) => ({ name: own(i.comp).name, color: own(i.comp).color, val: i.val, addr: i.addr }))
-      : [{ name: "From someone else", color: "#9aa0a8", val: d.outs.reduce((n, o) => n + o.val, 0) }];
+      ? d.ins.map((i) => ({ name: `From ${own(i.comp).name}`, color: own(i.comp).color, val: i.val, addr: i.addr }))
+      : [{ name: "From outside your wallet", color: "#9aa0a8", val: d.outs.reduce((n, o) => n + o.val, 0) }];
     const outs = d.outs.map((o) => (o.kind === "sent"
-      ? { name: "Sent to", color: "#9aa0a8", val: o.val, addr: o.addr }
-      : { name: (o.kind === "change" ? "Change → " : "") + own(o.comp).name, color: own(o.comp).color, val: o.val, addr: o.addr }));
-    if (d.fee) outs.push({ name: "Fee", color: "#e0723e", val: d.fee, note: `${d.rate.toFixed(1)} sat/vB · ${d.vsize} vB` });
+      ? { name: "↑ Sent to", color: "#9aa0a8", val: o.val, addr: o.addr }
+      : { name: { change: "↩ Change → ", self: "⇄ To yourself · ", received: "↓ To your wallet · " }[o.kind] + own(o.comp).name, color: own(o.comp).color, val: o.val, addr: o.addr }));
+    if (d.fee) outs.push({ name: "Network fee", color: "#e0723e", val: d.fee, note: `${d.rate.toFixed(1)} sat/vB · ${d.vsize} vB` });
     const H = Math.max(ins.length, outs.length) * ROW;
     const total = ins.reduce((n, x) => n + x.val, 0);
     const side = (list, left) => {
@@ -670,18 +811,51 @@
     return `<div class="flow"><div>${ins.map(card).join("")}</div><svg viewBox="0 0 200 ${H}" style="height:${H}px" preserveAspectRatio="none" aria-hidden="true">${side(ins, true)}${side(outs, false)}<path class="knot" d="M100 ${H / 2 - 32}v64"/></svg><div>${outs.map(card).join("")}</div></div>`;
   }
 
+  const COLOURS = [["#8e9aaf", "Grey"], ["#4ca3dd", "Light blue"], ["#2f6fd0", "Blue"], ["#3eb8b0", "Teal"], ["#5fb46f", "Green"], ["#8bbf3c", "Lime"], ["#c9b24a", "Mustard"], ["#e0a03e", "Amber"], ["#e0723e", "Orange"], ["#d95f76", "Pink"], ["#d04a4a", "Red"], ["#b57edc", "Lilac"], ["#7a5fd0", "Violet"], ["#a0785a", "Brown"], ["#5a6475", "Slate"]];
+
+  /** What a transaction did first; the technical part folded below. */
+  function txWindow(g) {
+    const x = g.tx;
+    const kind = x.outs[0].kind;
+    const change = total(x.outs.filter((o) => o.kind === "change"));
+    const fee = x.fee ? `${count(x.fee)} sat · ${x.rate.toFixed(1)} sat/vB` : "";
+    const to = esc(w.comp(x.outs[0].comp)?.name || "");
+    const figures = {
+      received: [[x.height === null ? "Amount coming in" : "Amount received", `${btc(x.net)} BTC`], ["To", to]],
+      sent: [["To the recipient", `${btc(x.outs[0].val)} BTC`], ...(change ? [["Change returned", `${btc(change)} BTC`]] : []), ["Network fee", fee], ["Left the wallet", `${btc(-x.net)} BTC`]],
+      self: [["Moved", `${btc(x.outs[0].val)} BTC`], ["From", esc(w.comp(x.comp).name)], ["To", to], ["Network fee", fee]],
+    }[kind];
+    const n = w.conf(x.height);
+    const mine = w.coins.filter((c) => c.tx === x);
+    const spend = kind !== "received" || !mine.length ? "" : t(mine.every((c) => w.canSpend(c)) ? "spendAlready" : "spendLater");
+    const comps = [...new Set([...x.ins, ...x.outs].filter((y) => y.kind !== "sent").map((y) => w.comp(y.comp).name))].join(", ");
+    const facts = [["Transaction ID", x.id], ["Block", x.height === null ? "none" : count(x.height)], ...(x.fee ? [["Size", `${x.vsize} vB`], ["Network fee", fee], ["Signals RBF", x.rbf ? "yes" : "no"]] : []), ["Compartments", esc(comps)], ["Known from", kind === "received" ? "the server" : "sent from this wallet"]];
+    return `<div class="dialog" role="dialog" aria-label="Transaction"><div class="ends heading"><span class="row">${icon(x)}<span><b class="large">${happened(x)}</b><span class="under muted">${date(x.time)} UTC · ${WALLET}</span></span></span><span>${n < 6 ? conf(x.height).replace(" of 6", " of 6 confirmations") : `<span class="muted">✓ ${count(n)} confirmations</span>`}</span></div>
+      ${n ? "" : `<p class="warn">${t("waiting")}${spend}</p>`}${sums(figures)}${kind === "received" ? `<p class="muted">${t("allYours")}</p>` : ""}
+      <div class="label-row"><span class="muted">Label</span><input data-set="t-label" data-key="t-label" aria-label="Label" value="${esc(g.label)}"><button data-do="tx-label" data-key="tx-label">Save</button></div>
+      ${flow(x)}<div><button class="link" data-do="tx-details" data-key="tx-details" aria-expanded="${!!g.details}">${g.details ? "▾" : "▸"} ${t("txDetails")}</button>${g.details ? `<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${v}</dd>`).join("")}</dl>` : ""}</div>
+      <div class="actions"><button data-do="close-dialog" data-key="close">Close</button></div></div>`;
+  }
+
   function dialog() {
     const g = app.dialog;
     if (!g) return "";
-    if (g.kind === "tx") {
-      const x = g.tx;
-      return `<div class="dialog" role="dialog" aria-label="Transaction details">
-        ${field("Transaction ID", `<span class="mono wrap">${x.id}</span>`)}
-        ${field("Status", x.height === null ? "unconfirmed, in mempool" : `${w.conf(x.height)} confirmations (block ${x.height})`)}
-        ${field("Date", `${date(x.time)} UTC`)}${field("Net amount", `${net(x.net)} BTC`)}
-        ${x.fee ? field("Fee", `${x.fee} sat · ${x.rate.toFixed(1)} sat/vB · ${x.vsize} vB`) : ""}
-        ${field("Compartments", esc(w.comp(x.comp).name))}${x.label ? field("Label", esc(x.label)) : ""}
-        ${flow(x)}<div class="actions"><button data-do="close-dialog" data-key="close">Close</button></div></div>`;
+    if (g.kind === "tx") return txWindow(g);
+    if (g.kind === "assign") {
+      const n = g.of === "coins" ? many(g.list.length) : many(g.list.length, "address", "addresses");
+      return `<div class="dialog small" role="dialog" aria-label="${t("assignTitle")}"><h3>Assign ${n} to a compartment</h3>
+        ${field("Now in", esc([...new Set(g.list.map((x) => w.comp(x.comp).name))].join(", ")))}
+        ${field("Assign to", `<select data-set="g-comp" data-key="g-comp" aria-label="Assign to">${compOptions(g.to)}</select>`)}
+        <p class="muted">${t(g.of === "coins" ? "assignCoins" : "assignAddrs")}</p>
+        <div class="actions"><button data-do="close-dialog">Cancel</button><button class="primary" data-do="do-assign" data-key="do">Assign</button></div></div>`;
+    }
+    if (g.kind === "comp") {
+      const title = t(g.id === null ? "newComp" : "editComp");
+      return `<div class="dialog small" role="dialog" aria-label="${title}"><h3>${title}</h3>
+        <p><b>Name</b></p><input data-set="g-name" data-key="g-name" maxlength="24" aria-label="Name" placeholder="${t("compHint")}" value="${esc(g.name)}">
+        <p><b>Colour</b></p><div class="row colours" role="radiogroup" aria-label="Colour">${COLOURS.map(([c, n]) => `<button role="radio" aria-checked="${c === g.color}" aria-label="${n}" data-do="colour" data-arg="${c}" data-key="c${c}" style="background:${c}"></button>`).join("")}</div>
+        <p class="muted">${t("compColour")}</p>
+        <div class="actions"><button data-do="close-dialog">Cancel</button><button class="primary" id="save-comp" data-do="save-comp" data-key="do" ${g.name.trim() ? "" : "disabled"}>${g.id === null ? t("createComp") : "Save"}</button></div></div>`;
     }
     if (g.kind === "picker") return picker(g);
     const d = g.draft;
@@ -711,15 +885,18 @@
          <main class="tab-${app.tab}" ${app.dialog ? "inert" : ""}>${TABS[app.tab]()}</main>${dialog()}${status}`
       : `<div class="start"><p class="logo"><img src="icon.svg" alt="" width="52" height="52"> Gallium</p><h3>Wallets</h3>
          <div class="list"><table><tr><th>Wallet</th><th>Network</th><th>Last saved</th></tr><tr class="sel"><td>🔒 ${WALLET} (demo)</td><td>Mainnet</td><td>${date(now())}</td></tr></table></div>
-         <button class="primary" data-do="open" data-key="open" ${signer.idle || !busy() ? "" : "disabled"}>Open wallet</button></div>${status}`);
-    const table = $("app").querySelector(".table");
-    if (table) table.scrollTop = scroll;
+         <button class="primary" data-do="open" data-key="open" ${signer.idle || !busy() ? "" : "disabled"}>Open wallet</button></div>${status}`, () => {
+      drawList();
+      const table = $("app").querySelector(".table");
+      if (table) table.scrollTop = scroll;
+    });
   }
 
   /** Redraws a part and puts the focus back on the control it was on. */
-  function keepFocus(el, html) {
+  function keepFocus(el, html, then = () => {}) {
     const on = el.contains(document.activeElement) && document.activeElement.dataset.key;
     el.innerHTML = html;
+    then();
     if (on) el.querySelector(`[data-key="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -744,6 +921,20 @@
   }
 
   // ------------------------------------------------------------ what clicks do
+
+  function spendCoins(coins) {
+    const sum = total(coins);
+    app.send = { ...freshSend(app.send.payee), coins: coins.map((c) => c.id), comp: coins[0].comp };
+    if (parse(app.send.amount) > sum * 0.9) app.send.amount = String(Math.floor(sum / 2) / 1e8);
+    app.tab = "send";
+    draw();
+  }
+
+  function pickAddr(set) {
+    app.picked = set;
+    app.label = pickedAddrs()[0]?.label || "";
+    draw();
+  }
 
   const selected = () => w.coins.filter((c) => app.selected.has(c.id));
 
@@ -781,26 +972,77 @@
     sign: signPayment,
     broadcast,
     "close-dialog": () => { app.dialog = app.dialog.back || null; draw(); },
-    tx: (i) => { app.dialog = { kind: "tx", tx: w.txs[i] }; draw(); },
+    tx: (i) => { app.dialog = { kind: "tx", tx: w.txs[i], label: w.txs[i].label }; draw(); },
+    "tx-label": () => { app.dialog.tx.label = app.dialog.label.trim(); draw(); },
+    "tx-details": () => { app.dialog.details = !app.dialog.details; draw(); },
+    range: (i) => { app.range = Number(i); draw(); },
+    "hist-kind": (i) => { app.hist.kind = Number(i); draw(); },
+    clear: (k) => { Object.assign(app[k], k === "hist" ? { comp: "", search: "", kind: 0 } : { comp: "", search: "", which: 0 }); draw(); },
+    sort: (arg) => {
+      const [k, col] = arg.split(" ");
+      const o = app[k];
+      o.asc = o.col === Number(col) ? !o.asc : !["3", "4"].includes(col);
+      o.col = Number(col);
+      draw();
+    },
     // A label typed for the next address is its; an earlier one's is not.
     "new-address": () => { showAddress(w.newAddress(app.recvComp, false, app.recvLabel === app.recv.label ? "" : app.recvLabel.trim())); draw(); },
     "update-label": () => { app.recv.label = app.recvLabel.trim(); showAddress(app.recv); draw(); },
     "pick-address": (i) => { showAddress(w.addrs[i]); draw(); },
     kind: (i) => { app.change = i === "1"; draw(); },
     details: () => { app.details = !app.details; draw(); },
-    "show-address": showOnSigner,
+    "show-address": () => showOnSigner(app.recv),
     freeze: () => { selected().forEach((c) => (c.frozen = true)); draw(); },
     unfreeze: () => { selected().forEach((c) => (c.frozen = false)); draw(); },
-    move: () => { const to = Number($("move-to").value); selected().forEach((c) => (c.comp = to)); draw(); },
-    spend: () => {
-      const s = selected();
-      const total = s.reduce((n, c) => n + c.val, 0);
-      app.send = { ...freshSend(app.send.payee), coins: s.map((c) => c.id), comp: s[0].comp };
-      if (parse(app.send.amount) > total * 0.9) app.send.amount = String(Math.floor(total / 2) / 1e8);
-      app.tab = "send";
+    spend: () => spendCoins(selected()),
+    "coin-row": (id) => { app.selected = new Set([id]); draw(); },
+    "coins-all": () => { shownCoins().forEach((c) => app.selected.add(c.id)); draw(); },
+    "coins-none": () => { app.selected.clear(); draw(); },
+    "coins-show": () => { Object.assign(app.coins, { comp: "", search: "", which: 4 }); draw(); },
+    "addr-row": (a) => pickAddr(new Set([a])),
+    "addrs-none": () => pickAddr(new Set()),
+    "addr-label": () => { pickedAddrs()[0].label = app.label.trim(); draw(); },
+    "addr-show": (i) => showOnSigner(w.addrs[i]),
+    "addr-txs": () => { app.hist = { comp: "", search: pickedAddrs()[0].addr, kind: 0 }; app.tab = "history"; draw(); },
+    "addr-coins": () => { Object.assign(app.coins, { comp: "", search: pickedAddrs()[0].addr, which: 0 }); app.tab = "coins"; draw(); },
+    "addr-spend": () => spendCoins(pickedAddrs().flatMap(coinsOn).filter((c) => w.canSpend(c))),
+    assign: (of) => {
+      const items = of === "coins" ? selected() : pickedAddrs();
+      const other = w.comps.find((c) => !items.some((x) => x.comp === c.id)) || w.comps[0];
+      app.dialog = { kind: "assign", of, list: items, to: other.id };
       draw();
     },
-    "add-comp": () => { const n = $("comp-name").value.trim(); if (n && w.comps.length < 12) { w.addComp(n); draw(); } },
+    "do-assign": () => {
+      const g = app.dialog;
+      if (g.of === "coins") w.assign(g.list, g.to);
+      else g.list.forEach((a) => w.assignAddress(a, g.to));
+      app.dialog = null;
+      draw();
+    },
+    "comp-pick": (id) => { app.compSel = Number(id); draw(); },
+    "comp-help": () => { app.compHelp = !app.compHelp; draw(); },
+    "comp-new": () => { if (w.comps.length < 12) { app.dialog = { kind: "comp", id: null, name: "", color: COLOURS.find(([c]) => !w.comps.some((x) => x.color === c))[0] }; draw(); } },
+    "comp-edit": () => { const c = w.comp(app.compSel); app.dialog = { kind: "comp", ...c }; draw(); },
+    colour: (c) => { app.dialog.color = c; draw(); },
+    "save-comp": () => {
+      const g = app.dialog;
+      const name = g.name.trim();
+      if (g.id === null) app.compSel = w.addComp(name, g.color).id;
+      else Object.assign(w.comp(g.id), { name, color: g.color });
+      app.dialog = null;
+      app.compHelp = false; // room for the list
+      draw();
+      $("app").querySelector("tr.sel")?.scrollIntoView({ block: "nearest" });
+    },
+    "comp-act": (to) => {
+      const id = app.compSel;
+      if (to === "receive") app.recvComp = id;
+      else if (to === "send") app.send = { ...freshSend(app.send.payee), comp: id };
+      else if (to === "history") app.hist = { comp: id, search: "", kind: 0 };
+      else Object.assign(app[to === "coins" ? "coins" : "addrs"], { comp: id, search: "", which: 0 });
+      app.tab = to;
+      draw();
+    },
     no: back,
     yes: () => { if (swallow) swallow = false; else next(); },
     key,
@@ -821,8 +1063,19 @@
   };
 
   const SET = {
-    filter: (v) => { app.filter = v; draw(); },
-    search: (v) => { app.search = v; $("rows").innerHTML = historyRows(); },
+    "hist-comp": (v) => { app.hist.comp = v; draw(); },
+    "hist-search": (v) => { app.hist.search = v; drawList(); },
+    "coins-comp": (v) => { app.coins.comp = v; draw(); },
+    "coins-which": (v) => { app.coins.which = Number(v); draw(); },
+    "coins-search": (v) => { app.coins.search = v; drawList(); },
+    "addrs-comp": (v) => { app.addrs.comp = v; draw(); },
+    "addrs-which": (v) => { app.addrs.which = Number(v); draw(); },
+    "addrs-search": (v) => { app.addrs.search = v; drawList(); },
+    addr: (_, on, a) => { const set = new Set(app.picked); set[on ? "add" : "delete"](a); pickAddr(set); },
+    "a-label": (v) => (app.label = v),
+    "t-label": (v) => (app.dialog.label = v),
+    "g-comp": (v) => (app.dialog.to = Number(v)),
+    "g-name": (v) => { app.dialog.name = v; $("save-comp").disabled = !v.trim(); },
     "s-desc": (v) => (app.send.desc = v),
     "s-amount": (v) => { app.send.amount = v; drawPreview(); },
     "s-max": (_, on) => { app.send.max = on; draw(); },
@@ -863,6 +1116,8 @@
 
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-do]");
+    // A box in a row that can be clicked is for itself.
+    if (b && e.target.closest("input, select")) return;
     if (b && !b.disabled) DO[b.dataset.do](b.dataset.arg);
     else if (signer.menu && !e.target.closest(".menu")) {
       signer.menu = false;

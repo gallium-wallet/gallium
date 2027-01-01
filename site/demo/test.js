@@ -43,6 +43,28 @@ test("history adds up to the coins", () => {
   assert(w.txs.every((t) => t.height === null || t.height <= w.height));
 });
 
+test("each compartment's history adds up to its coins, also after assigning", () => {
+  const w = wallet();
+  const adds = () => {
+    for (const { id } of w.comps) {
+      assert.equal(w.txs.reduce((n, t) => n + w.share(t, id), 0), total(w.coins.filter((c) => c.comp === id)), `compartment ${id}`);
+    }
+  };
+  adds();
+  w.assign(w.coins.slice(0, 3), 3);
+  w.assignAddress(w.addrs.find((a) => a.addr === w.coins[9].addr), 0);
+  adds();
+  w.send(w.build({ to: w.payees[0].addr, amount: 1000000, comp: 1, rate: 6 }), "x", NOW);
+  adds();
+  assert.equal(w.txs.reduce((n, t) => n + t.net, 0), w.balance());
+});
+
+test("a transfer to oneself costs only the fee", () => {
+  const t = wallet().txs.find((x) => x.outs[0].kind === "self");
+  assert.equal(t.net, -t.fee);
+  assert.notEqual(t.comp, t.outs[0].comp);
+});
+
 test("a payment spends one compartment, keeps every sat and changes back to it", () => {
   const w = wallet();
   for (const split of [1, 3]) {

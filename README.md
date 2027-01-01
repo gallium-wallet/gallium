@@ -12,16 +12,16 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 
 ## Features
 
-- **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet
-- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Untested devices are marked · Keycard Shell · Keycard · Coldcard · Coldcard Q by QR codes · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
-- **Coin control**: Compartments · Coin control by default · Change split and dust freezing
-- **Sending**: Fee bumps · PSBT everywhere · Sign with a memory card · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
+- **Wallets**: BIP39 seeds, typed only on the signer · SLIP-39 shares · Electrum seeds · Old Electrum (1.x) seeds, marked legacy · Private keys and sweeps · Watch-only · Mainnet, Testnet4, Signet · A clearer way to set up any wallet
+- **Hardware wallets**: Optional signing test · Several Trezor wallets at once · Trezor hidden wallets in the wizard · Bluetooth support on macOS, with Trezor Safe 7 · TAPSIGNER and SATSCHIP over NFC · SATSCARD sweep · SATSCARD slots in a list · Tangem cards and rings · Bluetooth support on Linux, with Trezor Safe 7 · Bluetooth support on Windows, with Trezor Safe 7 · Clearer help with a Trezor over Bluetooth · Your computer's name on the Trezor · Untested devices are marked · Keycard Shell · Keycard · Keycard: older cards only if you allow them · Coldcard · Coldcard Q by QR codes · Camera support on Linux, with Passport · Camera support on Windows, with Passport · Devices on or off
+- **Coin control**: Compartments · Coin control by default · Change split and dust freezing · Clearer compartments, coins and addresses · Sort your coins, set the column widths
+- **Sending**: Fee bumps · PSBT everywhere · Sign with a memory card · See the payment before you make it · Change the coins at any point · Fee warnings and BIP21 · Retry failed payments · Change you can recover · Warning for unsafe addresses
 - **Servers and privacy**: SPV on mainnet · Several servers: compare or split · Tor and TLS · Certificates you decide on · Servers on or off
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check · The signer can't change your other files (Linux) · The signer can't change your other files (macOS) · The signer can't have macOS go online for it · Typing on the signer is kept from listening programs (macOS) · The way screen readers use can be closed (Linux) · See whether your computer protects itself · The signer starts with nothing of the app's · The app is kept from your wallet files (macOS) · SELinux on Fedora · AppArmor on Ubuntu and Debian
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
-- **Multisig**: Multisig vaults · Import from other wallets · Passport as a multisig key · Setup file to microSD · Setup file from a USB stick or microSD · Existing wallets as keys
+- **Multisig**: Multisig vaults · A vault set up step by step · Test your vault's backup · See what you checked, and when · Import from other wallets · Passport as a multisig key · Setup file to microSD · Setup file from a USB stick or microSD · Existing wallets as keys
+- **Everyday**: Much easier to read and use · Better instructions for moving to other wallets · Know what your wallet file gives away · A clearer History page · A clearer Receive page · How to pay from the other wallet too · What you need to restore a wallet · Message signing · Settings, redesigned · The signer's settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Load more addresses · Notifications
 - **Builds**: Reproducible builds · Packages checked while you make them · Known checksums of each release · One command for every platform · Packages for Linux
-- **Everyday**: Message signing · Settings, redesigned · The signer's settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Notifications
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
 
@@ -36,7 +36,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 - **Reproducible builds**: Computers with the same kind of processor build one commit to the same bytes, so anyone can check a build against the published source: with `make verify-release` against the known checksums of a release, or with `make verify` against a build of your own.
 - **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
 
-Known security issues: 9 open (5 high, 3 medium, 1 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
+Known security issues: 11 open (5 high, 5 medium, 1 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
 
 ## Hardware wallets
 
@@ -45,7 +45,7 @@ Known security issues: 9 open (5 high, 3 medium, 1 low), each with its source in
 | Foundation Passport | Animated QR codes both ways, read with the computer's camera | yes (2026-12-29) | — |
 | Keycard Shell | Animated QR codes both ways, read with the computer's camera | not yet | yes |
 | BitBox02 | USB | yes (2026-12-30) | yes |
-| Trezor Model One | USB | yes (2026-12-30) | yes |
+| Trezor Model One | USB | yes (2026-12-31) | yes |
 | Trezor Model T | USB | yes (2026-12-30) | yes |
 | Trezor Safe 3 | USB | yes (2026-12-28) | yes |
 | Trezor Safe 5 | USB | yes (2026-12-28) | yes |
@@ -54,7 +54,7 @@ Known security issues: 9 open (5 high, 3 medium, 1 low), each with its source in
 | Coldcard Mk4, Mk5, Q | USB, files on a memory card, or QR codes (Q only) | not yet | yes |
 | TAPSIGNER, SATSCHIP | NFC on a USB PC/SC reader | not yet | yes |
 | SATSCARD (sweep) | NFC on a USB PC/SC reader | yes (2026-12-29) | yes |
-| Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-30) | — |
+| Tangem cards and rings | NFC on a USB PC/SC reader | yes (2026-12-31) | — |
 | Keycard | NFC on a USB PC/SC reader | not yet | yes |
 
 Real-device runs: [HARDWARE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/HARDWARE.md). Tests and emulators: [TESTS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/TESTS.md).

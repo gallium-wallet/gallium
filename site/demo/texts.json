@@ -52,7 +52,14 @@
     "reviewNote": "Check each amount and address.",
     "continue": "Continue to signer…",
     "onSigner": "On the signer: check the amounts and addresses on its screen, then hold ✓ to sign, or ✓ to send it to the hardware wallet.",
-    "signedNotSent": "✓ Signed. Not sent yet: Broadcast sends it to the network."
+    "signedNotSent": "✓ Signed. Not sent yet: Broadcast sends it to the network.",
+    "newComp": "New compartment",
+    "editComp": "Edit compartment",
+    "compHint": "For example Savings, Personal or Business",
+    "compColour": "Gallium spends the coins of one compartment at a time. Its addresses and coins are tinted with its colour.",
+    "createComp": "Create compartment",
+    "assignTitle": "Assign to compartment",
+    "txDetails": "Transaction details"
   },
   "crates/gui/ui/send.slint": {
     "automatic": "Use automatic selection",
@@ -91,10 +98,23 @@
     "pickOne": "Choose at least one coin, or use automatic selection."
   },
   "crates/gui/ui/coins.slint": {
-    "coinsMixed": "⚠ The selection contains coins from several compartments. Spending them together links the compartments."
+    "coinsNote": "Each coin is one amount your wallet received and has not spent. Choose here exactly which ones to spend, freeze them, or assign them to a compartment.",
+    "coinsMixed": " compartments. Spending them together can show that they belong to the same wallet.",
+    "notInView": " not in view",
+    "showSelected": "Show selected",
+    "spendSelected": "Spend selected…"
   },
   "crates/gui/ui/compartments.slint": {
-    "compsNote": "Coins in different compartments are never spent together unless you explicitly override it. Change always returns to the compartment it came from."
+    "compsTitle": "Keep different sources of bitcoin apart",
+    "compsNote": "Gallium spends the coins of one compartment at a time, and the change comes back to it. Spending from several at once needs your approval, and can show on the blockchain that they belong together.",
+    "compsHelp": "How compartments work",
+    "helpReceiving": "Receive into a compartment, and what arrives belongs to it.",
+    "helpSpending": "Coins are picked from one compartment. A payment from several asks you to type MIX first; its change goes to the one you pay from, as the review shows.",
+    "helpAssigning": "An address or a single coin can be assigned to another compartment. No bitcoin is sent, and what the blockchain already shows does not change.",
+    "helpNotWallet": "All compartments have the same keys and the same backup. They are kept in this wallet's file: a wallet restored from its seed words does not have them.",
+    "compsSum": "Frozen coins are in neither Confirmed nor Pending. The total is all three.",
+    "receiveHere": "Receive here…",
+    "sendHere": "Send from here…"
   },
   "crates/gui/ui/receive.slint": {
     "who": "Who is paying, what for",
@@ -111,5 +131,34 @@
     "autoFrom": " · Automatic, from {comp}",
     "changeLine": "Change to {comp} · {}{split}",
     "checkSigner": "Check the address on the signer's screen."
+  },
+  "crates/gui/ui/history.slint": {
+    "available2": "Available to spend",
+    "overTime": "Balance over time · ",
+    "searchTx": "Search label, address or txid",
+    "noTxs": "No transactions match."
+  },
+  "crates/gui/ui/addresses.slint": {
+    "searchAddr": "Search address or label",
+    "spendAddress": "Spend from this address…",
+    "addrTxs": "Transactions…"
+  },
+  "crates/gui/src/app/funds.rs": {
+    "assignCoins": "No bitcoin is sent and no fee is paid: this only changes which coins Gallium may spend together from now on. What the blockchain already shows does not change.",
+    "assignAddrs": "No bitcoin is sent and no fee is paid. The coins received there follow, now and later, except coins that were assigned to a compartment one by one.",
+    "noneNow": "None of it can be spent now.",
+    "someNow": "{} of it can be spent now."
+  },
+  "crates/gui/src/app/tx.rs": {
+    "waiting": "Waiting to be confirmed in a block.",
+    "spendAlready": " You can spend it already.",
+    "spendLater": " You can spend it once it is confirmed.",
+    "allYours": "The whole amount is yours: the network fee is not taken from it."
+  },
+  "crates/gui/src/models.rs": {
+    "received": "Received bitcoin",
+    "sent": "Sent bitcoin",
+    "transfer": "Transfer to yourself",
+    "fromYourself": "From yourself"
   }
 }

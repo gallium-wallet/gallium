@@ -160,7 +160,12 @@ pub fn run(dir: &str) {
     let before = windows.borrow().len();
     app.borrow_mut().shot_tx();
     if let Some(w) = windows.borrow().get(before) {
-        save(w, (980, 660), &dir.join("tx.png"));
+        save(w, (980, 700), &dir.join("tx.png"));
+    }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_tx_in();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (980, 700), &dir.join("tx-in.png"));
     }
     let before = windows.borrow().len();
     app.borrow_mut().shot_bump_tx();

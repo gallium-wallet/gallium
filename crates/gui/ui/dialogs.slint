@@ -5,7 +5,7 @@ import { Fact } from "connect.slint";
 import { Facts, Fold, Help, KeyCard, VaultIcons } from "vault.slint";
 import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
-import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, SumBar, TableHeader, Dialog } from "widgets.slint";
+import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, StatusCell, SumBar, TableHeader, TxIcon, Dialog } from "widgets.slint";
 
 export component FieldRow inherits HorizontalLayout {
     in property <Field> field;
@@ -169,8 +169,23 @@ export component TxDialog inherits Dialog {
     preferred-width: 980px;
     // The flow view's, and the padding.
     min-width: 940px;
-    preferred-height: 660px;
+    preferred-height: 700px;
+    // What it did, and when, in which wallet.
+    in property <string> heading;
+    in property <string> arrow;
+    in property <string> about;
+    // See HistoryRow.
+    in property <string> status;
+    in property <int> state;
+    // What became of it, if it is not simply confirmed, and the transaction
+    // that took its place.
+    in property <string> outcome;
+    in property <string> other;
+    in property <string> other-text;
+    in property <[Field]> sums;
+    in property <string> sums-note;
     in property <string> txid;
+    in-out property <bool> details;
     in property <[Field]> fields;
     in property <bool> mixed;
     in property <[FlowCard]> inputs;
@@ -184,32 +199,61 @@ export component TxDialog inherits Dialog {
     callback save-label();
     callback bump-fee(string);
     callback show-address(int);
+    callback show-tx(string);
 
     VerticalLayout {
         padding: Theme.s4;
         spacing: Theme.s2;
         HorizontalLayout {
             spacing: Theme.s3;
-            FieldLabel { text: "Transaction ID"; }
-            LineEdit {
-                accessible-label: "Transaction ID";
-                text: root.txid;
-                read-only: true;
-                font-family: Theme.mono;
+            VerticalLayout {
+                alignment: center;
+                TxIcon { icon: root.arrow; }
             }
-            Button {
-                text: "Copy";
-                clicked => { root.copy(root.txid); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                SectionTitle { text: root.heading; overflow: elide; }
+                Muted { text: root.about; }
             }
-            Button {
-                text: "Copy raw transaction";
-                clicked => { root.copy(root.raw); }
+            VerticalLayout {
+                alignment: center;
+                StatusCell {
+                    accessible-role: text;
+                    accessible-label: root.status;
+                    width: self.needed;
+                    height: 20px;
+                    text: root.status;
+                    state: root.state;
+                }
             }
         }
-        for f in root.fields: FieldRow { field: f; }
+        if root.outcome != "": HorizontalLayout {
+            spacing: Theme.s3;
+            Text {
+                accessible-live-region: polite;
+                text: root.outcome;
+                color: root.state == 3 ? Theme.negative : root.state == 0 ? Theme.pending : Theme.text;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            if root.other != "": VerticalLayout {
+                alignment: center;
+                LinkText {
+                    text: root.other-text;
+                    clicked => { root.show-tx(root.other); }
+                }
+            }
+        }
+        SumBar { sums: root.sums; }
+        if root.sums-note != "": Muted { text: root.sums-note; }
+        if root.mixed: Text {
+            accessible-live-region: polite;
+            text: "⚠ This transaction spent coins from several compartments together.";
+            color: Theme.warning;
+        }
         HorizontalLayout {
             spacing: Theme.s3;
-            FieldLabel { text: "Label"; }
+            Text { text: "Label"; color: Theme.muted; vertical-alignment: center; }
             LineEdit {
                 accessible-label: "Label";
                 text <=> root.label;
@@ -220,18 +264,43 @@ export component TxDialog inherits Dialog {
                 clicked => { root.save-label(); }
             }
         }
-        if root.mixed: Text {
-            accessible-live-region: polite;
-            text: "⚠ This transaction spent coins from several compartments together.";
-            color: Theme.warning;
-        }
-        Rectangle { height: Theme.s2; }
         FlowScroll {
             vertical-stretch: 1;
+            min-height: 160px;
             inputs: root.inputs;
             outputs: root.outputs;
             show-address(id) => { root.show-address(id); }
             copy(address) => { root.copy(address); }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: center;
+                Fold { title: "Transaction details"; open <=> root.details; width: 180px; }
+            }
+            Rectangle { }
+            if root.details: Button {
+                text: "Copy raw transaction";
+                clicked => { root.copy(root.raw); }
+            }
+            Button {
+                text: "Copy transaction ID";
+                clicked => { root.copy(root.txid); }
+            }
+        }
+        if root.details: VerticalLayout {
+            spacing: Theme.s1;
+            HorizontalLayout {
+                spacing: Theme.s3;
+                FieldLabel { text: "Transaction ID"; }
+                LineEdit {
+                    accessible-label: "Transaction ID";
+                    text: root.txid;
+                    read-only: true;
+                    font-family: Theme.mono;
+                }
+            }
+            for f in root.fields: FieldRow { field: f; }
         }
         if root.bump != 0: HorizontalLayout {
             spacing: Theme.s2;

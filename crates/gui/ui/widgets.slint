@@ -622,6 +622,48 @@ export component SumBar inherits Rectangle {
     }
 }
 
+// Status and confirmations. Quiet once there are six.
+export component StatusCell inherits Rectangle {
+    in property <string> text;
+    in property <int> state;
+    // To show it whole.
+    out property <length> needed: words.preferred-width + 14px;
+    property <color> ink: root.state == 3 ? Theme.negative : root.state == 2 ? Theme.muted : Theme.pending;
+    Rectangle {
+        x: 0;
+        width: min(parent.width, words.preferred-width + 14px);
+        height: 20px;
+        border-radius: 5px;
+        background: root.state == 2 ? transparent : root.ink.transparentize(0.86);
+        words := Text {
+            accessible-role: none;
+            x: 7px;
+            width: parent.width - 14px;
+            text: root.text;
+            color: root.ink;
+            font-weight: root.state == 2 ? 400 : 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// What a transaction did, as an arrow.
+export component TxIcon inherits Rectangle {
+    in property <string> icon;
+    property <color> ink: root.icon == "↓" ? Theme.positive : root.icon == "↑" ? Theme.frozen : Theme.muted;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: root.ink.transparentize(0.88);
+    Glyph {
+        text: root.icon;
+        color: root.ink;
+        font-size: Theme.font-large;
+        horizontal-alignment: center;
+    }
+}
+
 export component Muted inherits Text {
     color: Theme.muted;
     font-size: Theme.font-small;
@@ -699,11 +741,11 @@ component FlowCardView inherits Rectangle {
             VerticalLayout {
                 spacing: 2px;
                 HorizontalLayout {
+                    spacing: 5px;
+                    if root.card.icon != "": Glyph { text: root.card.icon; color: Theme.muted; }
                     Text {
                         text: root.card.tag;
-                        color: root.card.color;
-                        font-size: Theme.font-small;
-                        font-weight: 700;
+                        font-weight: 600;
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
@@ -749,7 +791,7 @@ export component FlowView inherits Rectangle {
     callback show-address(int);
     callback copy(string);
     // The fee is always among the outputs.
-    property <length> card-h: 32px + max(1, root.outputs[0].rows) * 19px;
+    property <length> card-h: 34px + max(1, root.outputs[0].rows) * 19px;
     property <length> gap: 8px;
     property <int> rows: max(root.inputs.length, root.outputs.length);
     property <length> col-w: root.width * 0.4;

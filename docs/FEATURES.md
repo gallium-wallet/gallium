@@ -371,8 +371,10 @@ without it).
   them is pending.
 - **Finding one**: by compartment, by label, address or transaction ID, and
   by All, Received, Sent, Transfers or Pending. It says how many of all are
-  shown, and "Clear filters" shows all again; the balance after each
-  transaction is there only for the whole list.
+  shown, and "Clear filters" shows all again. For one compartment the net
+  amount and the balance after each transaction are the compartment's own
+  (`Wallet::compartment_history`; a coin moved to another compartment counts
+  there from the start). Searched, or by kind, the list has no balances.
 - **Flow view** for every transaction and for review: inputs (compartment,
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
@@ -380,8 +382,19 @@ without it).
   below; the cards grow with it. A right click on a card copies its
   address; a click on its QR code shows the code large, with the address
   and "Copy address" below it.
-- **Transaction window**: the wallet's name, status, date, amounts, fee
-  and origin above the flow view, and the label to edit.
+- **Transaction window** (`gui/src/app/tx.rs`): on top what it did, when,
+  in which wallet, its confirmations, and its figures: received, the amount
+  and the compartment; sent, what went to the recipients, the change, the
+  fee and what left the wallet; a transfer, the amount moved, from where to
+  where, and the fee. If others paid in too it says that who paid whom
+  cannot be told. Until it is confirmed it says what it waits for and
+  whether it can be spent already; replaced, cancelled, conflicted or on no
+  server, what that means, with a link to the transaction that took its
+  place. This follows the wallet while the window is open. Then the label to
+  edit and the flow view, and "Transaction details", folded: its ID, block,
+  size, fee rate, whether it signals RBF, compartments, whether it was sent
+  from here or reported by the server, and copying it raw. "Copy transaction
+  ID" is always in view.
 - **Receive**: on the left the compartment, account (or the type of a new
   key) and an optional label; on the right the address chosen, with its QR
   code, whether any transaction was seen on it, copying it, and showing it

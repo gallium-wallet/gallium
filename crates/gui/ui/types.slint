@@ -140,6 +140,8 @@ export struct AddrLine {
 }
 
 export struct FlowCard {
+    // Where it goes: ↑ to someone, ↩ change, ⇄ to oneself, ↓ received.
+    icon: string,
     tag: string,
     // The whole address in groups (none for the fee).
     lines: [AddrLine],

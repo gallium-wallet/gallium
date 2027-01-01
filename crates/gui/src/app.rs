@@ -35,8 +35,8 @@ use crate::{
     Choice, CompRow, CosignDialog, Fact, Field, FlowCard, ImportKeysDialog, LabelDialog,
     MainWindow, MenuEntry, MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow,
     ReviewDialog, ServerRow, SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog,
-    SwitchRow, TestBackupDialog, TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog,
-    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    SwitchRow, TestBackupDialog, TestRow, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab,
+    WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -426,6 +426,7 @@ macro_rules! escape_hides {
 mod certs;
 mod info;
 mod send;
+mod tx;
 
 /// Per-wallet state of the main window's forms, filters and selections:
 /// saved when switching away from a wallet tab and restored on return.
@@ -1084,8 +1085,7 @@ pub struct App {
     /// The transaction files offered in "Load transaction".
     cosign_files: Vec<std::path::PathBuf>,
     bump: Option<Bump>,
-    /// Each with its wallet (`Session::key`).
-    tx_dialogs: Vec<(u64, TxDialog)>,
+    tx_windows: Vec<tx::TxWindow>,
     label_dialog: Option<LabelDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
@@ -1347,7 +1347,7 @@ pub fn start(
             cosign_tx: None,
             cosign_files: Vec::new(),
             bump: None,
-            tx_dialogs: Vec::new(),
+            tx_windows: Vec::new(),
             label_dialog: None,
             addr_txs: None,
             message: None,
@@ -2868,10 +2868,10 @@ impl App {
         if let Some(b) = self.bump.take_if(|b| b.session == key) {
             let _ = b.dialog.hide();
         }
-        self.tx_dialogs.retain(|(of, d)| {
-            let stays = *of != key;
+        self.tx_windows.retain(|t| {
+            let stays = t.wallet != key;
             if !stays {
-                let _ = d.hide();
+                let _ = t.dialog.hide();
             }
             stays
         });
@@ -3009,6 +3009,7 @@ impl App {
         {
             self.refresh();
         }
+        self.refresh_tx_windows();
         self.refresh_status();
     }
 
@@ -3157,6 +3158,17 @@ impl App {
         let all = s.wallet.borrow().history().len();
         let whole = s.history.whole();
         g.set_history_filtered(!whole);
+        g.set_history_balances(s.history.balances());
+        g.set_history_balance_title(
+            if s.history.watched() {
+                "Balance with watched".to_string()
+            } else if g.get_history_filter() > 0 {
+                "Compartment balance".to_string()
+            } else {
+                format!("Balance ({})", fmt::unit_name(self.unit.get()))
+            }
+            .into(),
+        );
         g.set_history_count(
             format!(
                 "{}{} transaction{}",
@@ -5001,101 +5013,6 @@ impl App {
         d.set_selected(-1);
         d.set_rows(vm(rows));
         let _ = d.show();
-    }
-
-    fn open_tx(&mut self, txid: &str) {
-        let Ok(txid) = Txid::from_str(txid) else {
-            return;
-        };
-        self.tx_dialogs.retain(|(_, d)| d.window().is_visible());
-        let Some(s) = self.session() else { return };
-        let unit = self.unit.get();
-        let w = s.wallet.borrow();
-        let (Some(wtx), Some(sum), Some(flow)) = (w.tx(&txid), w.summary(&txid), w.flow(&txid))
-        else {
-            return;
-        };
-        let d = TxDialog::new().expect("dialog");
-        escape_hides!(d);
-        d.window().set_size(slint::LogicalSize::new(980.0, 660.0));
-        let conf = w.confirmations(sum.height);
-        let comps: Vec<_> = sum
-            .compartments
-            .iter()
-            .filter_map(|c| w.compartment(*c).map(|c| c.name.clone()))
-            .collect();
-        d.set_txid(txid.to_string().into());
-        d.set_raw(bitcoin::consensus::encode::serialize_hex(&wtx.tx).into());
-        d.set_fields(vm(vec![
-            field("Wallet", w.name.as_str()),
-            field(
-                "Status",
-                match sum.height {
-                    Some(h) => format!("{conf} confirmations (block {h})"),
-                    None => "unconfirmed, in mempool".into(),
-                },
-            ),
-            field("Date", fmt::date(sum.time) + " UTC"),
-            field("Net amount", fmt::signed(sum.delta, unit)),
-            field(
-                "Fee",
-                match sum.fee {
-                    Some(f) => format!(
-                        "{}  ·  {:.1} sat/vB  ·  {} vB",
-                        fmt::sats(f),
-                        f as f64 / sum.vsize as f64,
-                        sum.vsize
-                    ),
-                    None => "unknown (paid by sender)".into(),
-                },
-            ),
-            field(
-                "Replaceable",
-                if wtx.tx.is_explicitly_rbf() {
-                    "yes (RBF)"
-                } else {
-                    "no"
-                },
-            ),
-            field("Compartments", comps.join(", ")),
-            field(
-                "Origin",
-                if wtx.ours {
-                    "created and signed by this wallet"
-                } else {
-                    "reported by the server"
-                },
-            ),
-        ]));
-        d.set_mixed(sum.mixed);
-        d.set_label(sum.label.as_str().into());
-        let o = w.bump_options(&txid);
-        d.set_bump(o.replace as i32 + 2 * o.cpfp as i32);
-        let (ins, outs) = flow_cards(&w, &flow, unit);
-        d.set_inputs(vm(ins));
-        d.set_outputs(vm(outs));
-        d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
-        let session = s.key;
-        d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
-        let weak_d = d.as_weak();
-        d.on_save_label(with_app!(self.me, |a| {
-            if let (Some(s), Some(d)) = (wallet_of(&a.sessions, session), weak_d.upgrade()) {
-                s.wallet
-                    .borrow_mut()
-                    .set_tx_label(txid, d.get_label().trim());
-            }
-        }));
-        let weak_d = d.as_weak();
-        d.on_bump_fee(with_app!(self.me, |a, mode: SharedString| {
-            if let Some(d) = weak_d.upgrade() {
-                let _ = d.hide();
-            }
-            a.open_bump(session, &txid.to_string(), mode.as_str());
-        }));
-        drop(w);
-        d.set_window_title(format!("Transaction {}", fmt::short(&txid.to_string())).into());
-        let _ = d.show();
-        self.tx_dialogs.push((session, d));
     }
 
     /// Asks for the label of a transaction of the wallet shown.
@@ -8803,8 +8720,12 @@ const FLOW_GROUPS: usize = 8;
 fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let grey = slint::Color::from_rgb_u8(0x9a, 0xa0, 0xa8);
     let fee_color = slint::Color::from_rgb_u8(0xe0, 0x7a, 0x3e);
+    let ours = |i: &gallium_core::wallet::FlowItem| matches!(i.owner, Owner::Mine { .. });
+    // Whose the others' outputs are can be told only of our own payment: of
+    // one that others paid into, one may be their change.
+    let paid = f.inputs.iter().all(ours);
     let card = |it: &gallium_core::wallet::FlowItem, input: bool| {
-        let (tag, color, addr) = match it.owner {
+        let (icon, tag, color, addr) = match it.owner {
             Owner::Mine {
                 addr,
                 compartment,
@@ -8813,24 +8734,30 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
                 let c = w.compartment(compartment);
                 let name = c.map(|c| c.name.as_str()).unwrap_or("?");
                 let color = c.map(|c| fmt::rgb(c.color)).unwrap_or(grey);
-                let tag = if input {
-                    name.to_uppercase()
+                let (icon, tag) = if input {
+                    ("", format!("From {name}"))
                 } else if change {
-                    format!("CHANGE → {}", name.to_uppercase())
+                    ("↩", format!("Change → {name}"))
+                } else if paid {
+                    ("⇄", format!("To yourself · {name}"))
                 } else {
-                    format!("TO YOUR WALLET · {}", name.to_uppercase())
+                    ("↓", format!("To your wallet · {name}"))
                 };
-                (tag, color, addr as i32)
+                (icon, tag, color, addr as i32)
             }
-            Owner::External => (
-                (if input { "EXTERNAL" } else { "SENT TO" }).to_string(),
-                grey,
-                -1,
-            ),
+            Owner::External => {
+                let (icon, tag) = match (input, paid) {
+                    (true, _) => ("", "From outside your wallet"),
+                    (_, true) => ("↑", "Sent to"),
+                    _ => ("", "Outside your wallet"),
+                };
+                (icon, tag.to_string(), grey, -1)
+            }
         };
         let bare = fmt::shown(it.address.clone().unwrap_or_default());
         let lines = addr_lines(&bare, FLOW_GROUPS);
         FlowCard {
+            icon: icon.into(),
             tag: tag.into(),
             rows: (lines.len() + usize::from(!it.label.is_empty())) as i32,
             lines: vm(lines),
@@ -8855,11 +8782,11 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
     let mut ins: Vec<FlowCard> = f.inputs.iter().map(|i| card(i, true)).collect();
     let mut outs: Vec<FlowCard> = f.outputs.iter().map(|o| card(o, false)).collect();
     outs.push(FlowCard {
-        tag: "FEE".into(),
+        tag: "Network fee".into(),
         rows: 1,
         note: match f.fee {
             Some(fee) => format!("{:.1} sat/vB · {:.0} vB", fee as f64 / f.vsize, f.vsize),
-            None => "paid by the sender".into(),
+            None => "not known".into(),
         }
         .into(),
         amount: f
@@ -9915,6 +9842,22 @@ impl App {
             .map(|s| s.txid.to_string());
         if let Some(t) = txid {
             self.open_tx(&t);
+        }
+    }
+
+    /// A payment that came in, its details open.
+    pub fn shot_tx_in(&mut self) {
+        let txid = {
+            let w = self.sessions[0].wallet.borrow();
+            let mut h = w.history().iter().rev();
+            h.find(|s| s.kind == gallium_core::wallet::TxKind::Incoming)
+                .map(|s| s.txid.to_string())
+        };
+        if let Some(t) = txid {
+            self.open_tx(&t);
+            if let Some(t) = self.tx_windows.last() {
+                t.dialog.set_details(true);
+            }
         }
     }
 

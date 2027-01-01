@@ -2008,14 +2008,24 @@ fn cancel_pays_everything_back() {
     assert_eq!(d.external_amount, 0);
     assert_eq!(d.psbt.unsigned_tx.output.len(), 1);
     assert_eq!(d.change.len(), 1);
+    let new = d.psbt.unsigned_tx.compute_txid();
+    assert_eq!(w.spent_instead(&old), None);
     sign_check_record(&mut w, &d, 200);
     assert_eq!(w.total_balance().total(), 100_000 - d.fee);
+    assert_eq!(w.spent_instead(&old), Some(new));
+    assert_eq!(w.spent_instead(&new), None);
+    // The one that lost changed nothing in its compartment either.
+    let (rows, _) = w.compartment_history(DEFAULT_COMPARTMENT);
+    assert_eq!(rows.len(), w.history().len());
+    for (r, h) in rows.iter().zip(w.history()) {
+        let delta = if h.conflicted { 0 } else { h.delta };
+        assert_eq!(*r, (delta, h.balance_after));
+    }
     // Our own cancel: the original shows as replaced, with no alert, also
     // when the server then says it left the mempool.
     let s = w.summary(&old).unwrap();
     assert!(s.conflicted && s.replaced_by.is_some());
     // Listed right before its replacement, not after everything newer.
-    let new = d.psbt.unsigned_tx.compute_txid();
     let pos = |t: &Txid| w.history().iter().position(|h| h.txid == *t).unwrap();
     assert_eq!(pos(&old) + 1, pos(&new));
     w.apply(vec![ChainEvent::Dropped { txid: old }]);

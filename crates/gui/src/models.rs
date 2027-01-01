@@ -31,7 +31,12 @@ pub struct HistoryModel {
     unit: Rc<Cell<Unit>>,
     /// Indices into `wallet.history()`, newest first.
     rows: RefCell<Vec<usize>>,
+    /// One compartment only: its change and balance, for every transaction
+    /// of `wallet.history()`.
+    shares: RefCell<Option<Vec<(i64, i64)>>>,
     show_balance: Cell<bool>,
+    whole: Cell<bool>,
+    watched: Cell<bool>,
     notify: ModelNotify,
 }
 
@@ -41,7 +46,10 @@ impl HistoryModel {
             wallet,
             unit,
             rows: RefCell::default(),
+            shares: RefCell::default(),
             show_balance: Cell::new(true),
+            whole: Cell::new(true),
+            watched: Cell::default(),
             notify: ModelNotify::default(),
         })
     }
@@ -65,8 +73,19 @@ impl HistoryModel {
                         .is_some_and(|c| c.to_lowercase().contains(&q))
             })
             .collect();
-        self.show_balance
-            .set(filter.is_none() && kind == HistoryKind::All && q.is_empty());
+        // With rows left out by kind or search, the balances would jump.
+        let all = kind == HistoryKind::All && q.is_empty();
+        self.show_balance.set(all);
+        self.whole.set(all && filter.is_none());
+        let (shares, watched) = match filter {
+            Some(c) => {
+                let (rows, watched) = w.compartment_history(c);
+                (Some(rows), watched)
+            }
+            None => (None, w.history_has_watched()),
+        };
+        *self.shares.borrow_mut() = shares;
+        self.watched.set(watched);
         self.notify.reset();
     }
 
@@ -74,9 +93,19 @@ impl HistoryModel {
         self.rows.borrow().len()
     }
 
-    /// Every transaction is listed, with the balance after each.
+    /// Every transaction is listed.
     pub fn whole(&self) -> bool {
+        self.whole.get()
+    }
+
+    /// The balance after each is shown: of the wallet, or the compartment.
+    pub fn balances(&self) -> bool {
         self.show_balance.get()
+    }
+
+    /// The balances count watched coins.
+    pub fn watched(&self) -> bool {
+        self.watched.get()
     }
 }
 
@@ -104,7 +133,7 @@ impl HistoryKind {
         }
     }
 
-    fn has(self, s: &TxSummary) -> bool {
+    pub fn has(self, s: &TxSummary) -> bool {
         match self {
             Self::All => true,
             Self::Received => s.kind == TxKind::Incoming,
@@ -121,7 +150,7 @@ pub fn pending(s: &TxSummary) -> bool {
 }
 
 /// A replacement that pays only this wallet: a cancel.
-fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
+pub fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
     s.replaced_by
         .and_then(|r| w.summary(&r))
         .is_some_and(|r| r.kind != TxKind::Outgoing)
@@ -132,6 +161,8 @@ fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
 pub struct Told {
     /// The user's label, or what happened.
     pub title: String,
+    /// What happened, whatever its label.
+    pub happened: String,
     /// Below it: to or from whom, the amount of a transfer, its fee.
     pub detail: String,
     /// ↓ received, ↑ sent, ⇄ to oneself, ✕ cancelled (the coins came back),
@@ -146,7 +177,7 @@ pub fn label(s: &TxSummary) -> &str {
 
 pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
     let parts = w.tx_parts(&s.txid).unwrap_or_default();
-    let (happened, short, mut icon) = match s.kind {
+    let (mut happened, short, mut icon) = match s.kind {
         TxKind::Incoming => ("Received bitcoin".to_string(), "Received", "↓"),
         TxKind::Outgoing if parts.recipients > 1 => (
             format!("Payment to {} recipients", parts.recipients),
@@ -176,18 +207,16 @@ pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
         } else {
             icon = "↩";
             detail.push("The coins came back".to_string());
-            if title.is_empty() {
-                let old = label(old);
-                title = if old.is_empty() {
-                    "Cancel of a payment".to_string()
-                } else {
-                    format!("Cancel of {old}")
-                };
-            }
+            let old = label(old);
+            happened = if old.is_empty() {
+                "Cancel of a payment".to_string()
+            } else {
+                format!("Cancel of {old}")
+            };
         }
     }
     if title.is_empty() {
-        title = happened;
+        title = happened.clone();
     } else if icon != "↩" {
         detail.push(short.to_string());
     }
@@ -213,6 +242,7 @@ pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
     }
     Told {
         title,
+        happened,
         detail: detail.join(" · "),
         icon,
     }
@@ -268,7 +298,12 @@ impl Model for HistoryModel {
 
     fn row_data(&self, row: usize) -> Option<HistoryRow> {
         let w = self.wallet.try_borrow().ok()?;
-        let s = w.history().get(*self.rows.borrow().get(row)?)?;
+        let at = *self.rows.borrow().get(row)?;
+        let s = w.history().get(at)?;
+        let (delta, balance) = match &*self.shares.borrow() {
+            Some(shares) => *shares.get(at)?,
+            None => (s.delta, s.balance_after),
+        };
         let unit = self.unit.get();
         let (status, state) = status(&w, s);
         let (compartment, color) = compartment(&w, s);
@@ -294,11 +329,11 @@ impl Model for HistoryModel {
             amount: if s.conflicted {
                 "—".into()
             } else {
-                fmt::plain_signed(s.delta, unit).into()
+                fmt::plain_signed(delta, unit).into()
             },
-            negative: !s.conflicted && s.delta < 0,
+            negative: !s.conflicted && delta < 0,
             balance: if self.show_balance.get() {
-                fmt::plain(s.balance_after.max(0) as u64, unit).into()
+                fmt::plain(balance.max(0) as u64, unit).into()
             } else {
                 SharedString::new()
             },
@@ -639,17 +674,18 @@ impl Model for AddrModel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use bitcoin::Transaction;
+
     use super::*;
     use gallium_core::events::{ChainEvent, TxStatus};
     use gallium_core::types::{Chain, ScriptType};
 
-    /// Each kind of transaction as a row: what happened without a label, and
-    /// beside one; a transfer's amount; the buttons above the list.
-    #[test]
-    fn history_rows_say_what_happened() {
+    /// A wallet that got 100 000 sat, moved 30 000 to its "Savings" and
+    /// paid two others 30 000, all unconfirmed; and those transactions.
+    pub(crate) fn sample() -> (Wallet, [Transaction; 3]) {
         use bitcoin::hashes::Hash;
-        use bitcoin::{Amount, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness};
+        use bitcoin::{Amount, ScriptBuf, Sequence, TxIn, TxOut, Txid, Witness};
         let seed = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
         let (mut w, _) =
             Wallet::from_mnemonic("t", Chain::Mainnet, seed, "", &[ScriptType::P2wpkh]).unwrap();
@@ -696,7 +732,14 @@ mod tests {
             &[(&other, 20_000), (&other, 10_000), (&back, 39_000)],
         );
         w.record_own(&paid, &[moved.output[1].clone()], 3);
+        (w, [got, moved, paid])
+    }
 
+    /// Each kind of transaction as a row: what happened without a label, and
+    /// beside one; a transfer's amount; the buttons above the list.
+    #[test]
+    fn history_rows_say_what_happened() {
+        let (mut w, [got, moved, paid]) = sample();
         let told =
             |w: &Wallet, t: &Transaction| tell(w, w.summary(&t.compute_txid()).unwrap(), Unit::Sat);
         let t = told(&w, &got);
@@ -726,6 +769,32 @@ mod tests {
         // The last one's balance: what is left.
         m.refresh(None, HistoryKind::All, "");
         assert_eq!(m.row_data(0).unwrap().balance, "69 000");
+
+        // One compartment: its own changes and balances, which add up to
+        // the wallet's.
+        let rows = |c| -> Vec<(String, String)> {
+            m.refresh(Some(c), HistoryKind::All, "");
+            assert!(m.balances() && !m.whole());
+            let all = (0..m.len()).map(|i| m.row_data(i).unwrap());
+            all.map(|r| (r.amount.into(), r.balance.into())).collect()
+        };
+        let text = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        assert_eq!(rows(1), text(&[("+30 000", "30 000")]));
+        assert_eq!(
+            rows(0),
+            text(&[
+                ("−30 500", "39 000"),
+                ("−30 500", "69 500"),
+                ("+100 000", "100 000")
+            ])
+        );
+        m.refresh(Some(1), HistoryKind::Transfers, "");
+        assert!(!m.balances());
+        assert_eq!(m.row_data(0).unwrap().amount, "+30 000");
     }
 
     #[test]

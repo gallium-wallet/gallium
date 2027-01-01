@@ -375,7 +375,7 @@ fn windows_keep_their_wallet() {
     j.app.borrow_mut().switch_to(1);
     let txid = second.borrow().history()[0].txid;
     j.app.borrow_mut().open_tx(&txid.to_string());
-    let tx = j.app.borrow().tx_dialogs[0].1.clone_strong();
+    let tx = j.app.borrow().tx_windows[0].dialog.clone_strong();
     let (review, files) = j.reviewing();
     j.app.borrow_mut().open_wizard(true);
     j.app.borrow_mut().close_session(0);

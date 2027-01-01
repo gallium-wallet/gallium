@@ -206,19 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## The transaction window, and a compartment's balance (agreed 2027-01-01)
-
-From Astra's ninth impressions (`reviews/2027-01-01/check.md`), with C45 of
-`CODE.md` fixed on the way.
-
-1. **A summary on top, by direction**. Received: the amount and where it
-   went. Sent: to the recipient, change returned, fee, what left the wallet.
-   Transfer: the amount moved and the fee.
-2. **What became of it**, near the top, if it is pending, replaced,
-   conflicted or not seen, with a link to the one that replaced it.
-3. **"Transaction details"**, folded: ID, block, size, fee rate, RBF. "Copy
-   transaction ID" stays in view.
-4. **Clearer headings in the graph**, which otherwise stays.
-5. **History of one compartment**: its own balance after each transaction,
-   and its own share as the net amount.

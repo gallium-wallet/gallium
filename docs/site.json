@@ -310,6 +310,7 @@
   ],
 
   "fixes": [
+    { "text": "A transaction's window starts with what you want to know: what you received or paid, the change, the fee and what left your wallet. If a payment was replaced or got stuck, it says what that means.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "The Addresses page offered to spend from addresses without coins, and then did nothing. It now offers it only where there is something to spend.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "The line of the balance chart was drawn off its scale, so it did not end at your balance. The balances themselves were right.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "A payment marked \"Not seen\" stayed marked after a restart until it was confirmed, also when the server had it. The mark now goes as soon as the server has the payment.", "source": "FEATURES.md#Sending", "since": "next" },

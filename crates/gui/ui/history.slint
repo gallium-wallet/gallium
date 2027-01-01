@@ -1,7 +1,7 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, LinkText, Muted, Press, RowBase, RowKeys, Say, Segments, Swatch, TableHeader } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, LinkText, Muted, Press, RowBase, RowKeys, Say, Segments, StatusCell, Swatch, TableHeader, TxIcon } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
@@ -287,30 +287,6 @@ component Dashboard inherits HorizontalLayout {
     }
 }
 
-// Status and confirmations. Quiet once there are six.
-component StatusCell inherits Rectangle {
-    in property <string> text;
-    in property <int> state;
-    property <color> ink: root.state == 3 ? Theme.negative : root.state == 2 ? Theme.muted : Theme.pending;
-    Rectangle {
-        x: 0;
-        width: min(parent.width, words.preferred-width + 14px);
-        height: 20px;
-        border-radius: 5px;
-        background: root.state == 2 ? transparent : root.ink.transparentize(0.86);
-        words := Text {
-            accessible-role: none;
-            x: 7px;
-            width: parent.width - 14px;
-            text: root.text;
-            color: root.ink;
-            font-weight: root.state == 2 ? 400 : 600;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-}
-
 export component HistoryTab inherits VerticalLayout {
     property <length> w-status: 104px;
     // Amount columns sized for "+0.48 000 000" in mono, so a whole taproot
@@ -380,8 +356,8 @@ export component HistoryTab inherits VerticalLayout {
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
                 HeaderCell { text: "Confirmations"; width: root.w-status; }
                 HeaderCell { text: "Net amount (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; }
-                if !WalletUi.history-filtered: HeaderCell {
-                    text: WalletUi.dash-has-watched ? "Balance with watched" : "Balance (" + WalletUi.unit + ")";
+                if WalletUi.history-balances: HeaderCell {
+                    text: WalletUi.history-balance-title;
                     width: root.w-amount;
                     numeric: true;
                 }
@@ -464,19 +440,7 @@ export component HistoryTab inherits VerticalLayout {
                                 spacing: Theme.s2 + 2px;
                                 VerticalLayout {
                                     alignment: center;
-                                    Rectangle {
-                                        property <color> ink: row.icon == "↓" ? Theme.positive : row.icon == "↑" ? Theme.frozen : Theme.muted;
-                                        width: 28px;
-                                        height: 28px;
-                                        border-radius: 7px;
-                                        background: self.ink.transparentize(0.88);
-                                        Glyph {
-                                            text: row.icon;
-                                            color: parent.ink;
-                                            font-size: Theme.font-large;
-                                            horizontal-alignment: center;
-                                        }
-                                    }
+                                    TxIcon { icon: row.icon; }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
@@ -507,7 +471,7 @@ export component HistoryTab inherits VerticalLayout {
                                 numeric: true;
                                 color: row.amount == "—" ? Theme.muted : row.negative ? Theme.negative : Theme.positive;
                             }
-                            if !WalletUi.history-filtered: Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
+                            if WalletUi.history-balances: Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
                         }
                     }
                 }

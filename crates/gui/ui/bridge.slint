@@ -47,6 +47,9 @@ export global WalletUi {
     // "3 007 transactions", or "2 of 3 007 transactions" when filtered.
     in property <string> history-count;
     in property <bool> history-filtered;
+    // The balance after each, and the head of its column.
+    in property <bool> history-balances: true;
+    in property <string> history-balance-title;
     // Dashboard on top of History (the whole wallet).
     in property <string> dash-balance;
     // What a payment may spend now; signed elsewhere if there are no keys.

@@ -70,12 +70,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Windows of the app
 
-### C45 — The transaction window says "in mempool" and "yes (RBF)" where neither helps
-- **Source**: `crates/gui/src/app.rs` (`open_tx`, the fields "Status" and "Replaceable").
-- **Found by**: "Replaceable", Astra (`docs/reviews/2027-01-01/astra-impressions-9.md`); "Status", Claude while checking it (2027-01-01).
-- **Finding**: Any transaction without a block is said to be "unconfirmed, in mempool", also one that was replaced, cancelled or conflicted, or that no server has; History tells these apart. "Replaceable" is only whether the transaction signals BIP125 (`is_explicitly_rbf`): it stays "yes (RBF)" after the payment confirmed, when nothing can replace it, and can be "no" where "Increase fee…" is offered (`Wallet::bump_options` does not ask for the signal).
-- **Defensive Improvement**: Take the status from `models::status`, and call the other what it is, "Signals RBF", among the technical details.
-
 ### C46 — History calls a child of a replaced transaction "Received"
 - **Source**: `crates/core/src/wallet.rs` (`recompute_once`: `my_in`, and `kind` from it).
 - **Found by**: Claude, building the new transaction window (2027-01-01).

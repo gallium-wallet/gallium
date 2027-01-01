@@ -1198,6 +1198,64 @@ impl Wallet {
         Some(p)
     }
 
+    /// What each transaction of [`Wallet::history`] changed in the
+    /// compartment `c`, and what was in it after; and whether coins of
+    /// watched addresses are counted (see [`Wallet::history_has_watched`]).
+    /// A coin counts where it is now: moved to another compartment, it was
+    /// there from the start.
+    pub fn compartment_history(&self, c: CompartmentId) -> (Vec<(i64, i64)>, bool) {
+        let here = |op: &OutPoint| {
+            self.outputs
+                .get(op)
+                .filter(|&&(addr, _)| self.coin_compartment(op, addr) == c)
+        };
+        let mut balance = 0i64;
+        let mut watched = false;
+        let rows = self
+            .history
+            .iter()
+            .map(|s| {
+                let t = &self.txs[&s.txid];
+                // One that lost a double spend changed nothing.
+                if t.conflicted {
+                    return (0, balance);
+                }
+                let mut delta = 0i64;
+                for i in &t.tx.input {
+                    if let Some(&(_, v)) = here(&i.previous_output) {
+                        delta = delta.saturating_sub_unsigned(v);
+                    }
+                }
+                for vout in 0..t.tx.output.len() {
+                    if let Some(&(addr, v)) = here(&OutPoint::new(s.txid, vout as u32)) {
+                        delta = delta.saturating_add_unsigned(v);
+                        watched |= !self.can_build(addr);
+                    }
+                }
+                balance = balance.saturating_add(delta);
+                (delta, balance)
+            })
+            .collect();
+        (rows, watched)
+    }
+
+    /// For a transaction that lost a double spend: the one that spent a coin
+    /// of it instead. None if it lost only with its parent.
+    pub fn spent_instead(&self, txid: &Txid) -> Option<Txid> {
+        let t = self.txs.get(txid).filter(|t| t.conflicted)?;
+        let coins: HashSet<OutPoint> = t.tx.input.iter().map(|i| i.previous_output).collect();
+        self.txs
+            .values()
+            .find(|o| {
+                !o.conflicted
+                    && o.tx
+                        .input
+                        .iter()
+                        .any(|i| coins.contains(&i.previous_output))
+            })
+            .map(|o| o.txid)
+    }
+
     /// Whether the history counts coins that [`Balance::total`] leaves out:
     /// those of watched addresses of a wallet with keys.
     pub fn history_has_watched(&self) -> bool {

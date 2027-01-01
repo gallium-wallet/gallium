@@ -915,6 +915,40 @@ component FlowCardView inherits Rectangle {
     }
 }
 
+// ‹ beside an input, › beside an output, in the explorer: to the transaction
+// its coin came from, or the one that spent it.
+component StepArrow inherits Rectangle {
+    in property <bool> back;
+    in property <FlowCard> card;
+    callback clicked();
+    property <string> which: root.back ? "input " + (root.card.io + 1) : "output " + (root.card.io + 1);
+    width: 26px;
+    height: 44px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.card.marked ? Theme.accent : Theme.line;
+    background: ta.has-hover ? Theme.line : Theme.card;
+    accessible-role: button;
+    accessible-label: root.card.step == 2 ? "Looking for the next transaction, " + root.which
+        : root.card.step == 3 ? "Not spent yet, look again, " + root.which
+        : (root.back ? "Previous transaction, " : "Next transaction, ") + root.which;
+    accessible-action-default => { root.clicked(); }
+    Press {
+        radius: 6px;
+        pressed => { root.clicked(); }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Glyph {
+        text: root.card.step == 2 ? "…" : root.back ? "‹" : "›";
+        color: root.card.step == 3 ? Theme.faint : root.card.marked ? Theme.accent : Theme.text;
+        font-size: Theme.font-title;
+        horizontal-alignment: center;
+    }
+}
+
 // Inputs on the left, outputs (and fee, last) on the right. Each joins a
 // centre bar with a band as thick as its amount (Sankey style): inputs
 // stack up the bar's left side, outputs fan out from its right side.
@@ -926,11 +960,20 @@ export component FlowView inherits Rectangle {
     callback find-address(int);
     callback show-address(int);
     callback copy(string);
+    // The explorer's: arrows at both edges, and the marked connections stand
+    // out.
+    in property <bool> steps;
+    callback step(bool, int);
+    property <length> edge: root.steps ? 34px : 0px;
+    // The middle of a card, for scrolling to it.
+    public pure function middle(input: bool, i: int) -> length {
+        return (input ? root.in-top : root.out-top) + i * (root.card-h + root.gap) + root.card-h / 2;
+    }
     // The fee is always among the outputs.
     property <length> card-h: 34px + max(1, root.outputs[0].rows) * 19px;
     property <length> gap: 8px;
     property <int> rows: max(root.inputs.length, root.outputs.length);
-    property <length> col-w: root.width * 0.4;
+    property <length> col-w: (root.width - 2 * root.edge) * 0.4;
     property <length> mid-x: root.width / 2;
     property <length> mid-y: root.height / 2;
     property <length> bar-w: 6px;
@@ -942,11 +985,11 @@ export component FlowView inherits Rectangle {
     property <string> big-text;
     property <length> big-y;
     // Narrower, a line of an address would not fit its card.
-    min-width: 900px;
+    min-width: 900px + 2 * root.edge;
     height: root.rows * (root.card-h + root.gap);
 
     for c[i] in root.inputs: Path {
-        property <float> x0: root.col-w / 1px;
+        property <float> x0: (root.edge + root.col-w) / 1px;
         property <float> x1: (root.mid-x - root.bar-w / 2) / 1px;
         property <float> xc: (self.x0 + self.x1) / 2;
         property <float> y0: (root.in-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
@@ -957,7 +1000,7 @@ export component FlowView inherits Rectangle {
         height: root.height;
         viewbox-width: root.width / 1px;
         viewbox-height: root.height / 1px;
-        fill: c.color.transparentize(0.5);
+        fill: root.steps && c.marked ? Theme.accent.transparentize(0.2) : c.color.transparentize(0.5);
         MoveTo { x: x0; y: y0; }
         CubicTo {
             control-1-x: xc; control-1-y: y0;
@@ -974,7 +1017,7 @@ export component FlowView inherits Rectangle {
     }
     for c[i] in root.outputs: Path {
         property <float> x0: (root.mid-x + root.bar-w / 2) / 1px;
-        property <float> x1: (root.width - root.col-w) / 1px;
+        property <float> x1: (root.width - root.edge - root.col-w) / 1px;
         property <float> xc: (self.x0 + self.x1) / 2;
         property <float> y0: root.mid-y / 1px + c.offset;
         property <float> y1: (root.out-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
@@ -984,7 +1027,7 @@ export component FlowView inherits Rectangle {
         height: root.height;
         viewbox-width: root.width / 1px;
         viewbox-height: root.height / 1px;
-        fill: c.color.transparentize(0.5);
+        fill: root.steps && c.marked ? Theme.accent.transparentize(0.2) : c.color.transparentize(0.5);
         MoveTo { x: x0; y: y0; }
         CubicTo {
             control-1-x: xc; control-1-y: y0;
@@ -1012,7 +1055,7 @@ export component FlowView inherits Rectangle {
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }
-        x: 0;
+        x: root.edge;
         y: root.in-top + i * (root.card-h + root.gap);
         width: root.col-w;
         height: root.card-h;
@@ -1030,7 +1073,7 @@ export component FlowView inherits Rectangle {
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }
-        x: root.width - root.col-w;
+        x: root.width - root.edge - root.col-w;
         y: root.out-top + i * (root.card-h + root.gap);
         width: root.col-w;
         height: root.card-h;
@@ -1041,6 +1084,29 @@ export component FlowView inherits Rectangle {
             root.big-text = c.qr-text;
             root.big-y = self.y;
             qr-popup.show();
+        }
+    }
+    if root.steps: Rectangle {
+        for c[i] in root.inputs: Rectangle {
+            x: 0;
+            y: root.middle(true, i) - self.height / 2;
+            width: 26px;
+            height: 44px;
+            if c.step != 0: StepArrow {
+                back: true;
+                card: c;
+                clicked => { root.step(true, c.io); }
+            }
+        }
+        for c[i] in root.outputs: Rectangle {
+            x: parent.width - self.width;
+            y: root.middle(false, i) - self.height / 2;
+            width: 26px;
+            height: 44px;
+            if c.step != 0: StepArrow {
+                card: c;
+                clicked => { root.step(false, c.io); }
+            }
         }
     }
     // A clicked QR code, large enough to scan; any click closes it.

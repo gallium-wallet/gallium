@@ -174,6 +174,16 @@ pub fn run(dir: &str) {
         save(w, (980, 700), &dir.join("tx-in.png"));
     }
     let before = windows.borrow().len();
+    app.borrow_mut().shot_explorer();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (1080, 700), &dir.join("explorer.png"));
+        app.borrow_mut().shot_explorer_step(true, 0);
+        save(w, (1080, 700), &dir.join("explorer-back.png"));
+        app.borrow_mut().shot_explorer_step(true, 0);
+        save(w, (1080, 700), &dir.join("explorer-before.png"));
+        save(w, (700, 480), &dir.join("explorer-small.png"));
+    }
+    let before = windows.borrow().len();
     app.borrow_mut().shot_bump_tx();
     if let Some(w) = windows.borrow().get(before) {
         save(w, (980, 660), &dir.join("tx-unconfirmed.png"));

@@ -82,6 +82,8 @@ export global WalletUi {
     callback history-clear();
     callback history-pending();
     callback open-tx(string);
+    // The block explorer, from this transaction on.
+    callback explore-tx(string);
     callback label-tx(string);
     // Speed up an unconfirmed transaction: "rbf", "cancel" or "cpfp".
     callback tx-bump(string, string);

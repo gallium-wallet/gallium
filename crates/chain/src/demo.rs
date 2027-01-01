@@ -21,6 +21,7 @@ use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 use gallium_core::types::{CompartmentId, ScriptType};
 
 use crate::ChainSource;
+use crate::explore::{Looked, Place};
 
 /// Roughly the mainnet height when this was written, so heights look real.
 pub const DEMO_START_HEIGHT: u32 = 980_538;
@@ -182,6 +183,43 @@ impl DemoChain {
             .collect()
     }
 
+    /// What [`crate::explore::transaction`] finds on this chain.
+    pub fn transaction(&self, txid: &Txid) -> Result<Looked, String> {
+        if self.offline {
+            return Err("not connected".into());
+        }
+        let t = self
+            .txs
+            .get(txid)
+            .ok_or("the demo chain does not have this transaction")?;
+        let place = t.height.map_or(Place::Mempool, |height| Place::Block {
+            height,
+            time: self.time_of(height),
+        });
+        Ok(Looked {
+            tx: t.tx.clone(),
+            prevouts: self.prevouts_of(&t.tx),
+            place,
+        })
+    }
+
+    /// What [`crate::explore::spender`] finds on this chain.
+    pub fn spender(&self, coin: &OutPoint) -> Result<Option<Looked>, String> {
+        if self.offline {
+            return Err("not connected".into());
+        }
+        self.spent
+            .get(coin)
+            .map(|t| self.transaction(t))
+            .transpose()
+    }
+
+    /// Roughly when block `height` was found.
+    fn time_of(&self, height: u32) -> u64 {
+        self.tip_time
+            .saturating_sub(self.height.saturating_sub(height) as u64 * 600)
+    }
+
     /// Stores a transaction; `notify` sends it to the wallet.
     fn add(&mut self, tx: Transaction, height: Option<u32>, time: u64, notify: bool) -> Txid {
         let txid = tx.compute_txid();
@@ -259,9 +297,7 @@ impl DemoChain {
                 continue;
             }
             let time = match height {
-                Some(h) => self
-                    .tip_time
-                    .saturating_sub((self.height.saturating_sub(h)) as u64 * 600),
+                Some(h) => self.time_of(h),
                 None => now(),
             };
             self.add(tx, height, time, true);

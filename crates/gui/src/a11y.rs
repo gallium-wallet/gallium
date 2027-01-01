@@ -435,7 +435,76 @@ fn flow_addresses_are_copied() {
         }};
     }
     copies!(TxDialog);
+    copies!(ExplorerDialog);
     copies!(ReviewDialog);
+}
+
+/// The explorer's arrows say which input or output they are of, where the
+/// mouse finds them too; the connection come by is scrolled to, both ways.
+#[test]
+fn explorer_arrows() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ExplorerDialog::new().unwrap();
+    let cards = |n: i32, step| {
+        let card = |io| FlowCard {
+            io,
+            step,
+            rows: 2,
+            addr: -1,
+            ..Default::default()
+        };
+        vm((0..n).map(card).collect::<Vec<_>>())
+    };
+    w.set_inputs(cards(2, 1));
+    w.set_outputs(cards(40, 1));
+    let steps = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    w.on_step({
+        let steps = steps.clone();
+        move |back, io| steps.borrow_mut().push((back, io))
+    });
+    open(&w);
+    let size = slint::LogicalSize::new(700.0, 500.0);
+    w.window().set_size(size);
+    let click = |e: &ElementHandle| {
+        let (at, size) = (e.absolute_position(), e.size());
+        let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + 10.0);
+        let button = slint::platform::PointerEventButton::Left;
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let inside = |e: &ElementHandle| {
+        let (at, s) = (e.absolute_position(), e.size());
+        at.x >= 0.0 && at.y >= 0.0 && at.x + s.width <= size.width && at.y + s.height <= size.height
+    };
+    let arrow = |name: &str| control(&w, AccessibleRole::Button, name);
+    for (back, row, name) in [
+        (false, 39, "Next transaction, output 40"),
+        (false, 20, "Next transaction, output 21"),
+        (true, 1, "Previous transaction, input 2"),
+    ] {
+        w.invoke_reveal(back, row);
+        let e = arrow(name);
+        assert!(inside(&e), "{name}: {:?}", e.absolute_position());
+        if !back {
+            // The window's padding, then the scroll bar.
+            let right = e.absolute_position().x + e.size().width;
+            assert!(right <= size.width - 16.0 - 14.0, "under the bar: {right}");
+        }
+        click(&e);
+        assert_eq!(steps.borrow_mut().pop(), Some((back, row)), "{name}");
+    }
+    // What is out of view is not listed.
+    let first = || {
+        ElementHandle::find_by_accessible_label(&w, "Next transaction, output 1")
+            .any(|e| inside(&e))
+    };
+    assert!(!first());
+    w.invoke_reveal(false, -1);
+    assert!(!first(), "on the right");
+    w.invoke_reveal(false, 0);
+    assert!(first());
 }
 
 /// Every kind of sweep offered ends in the sweep (`App::wizard_finish`
@@ -1066,6 +1135,16 @@ fn dialog_controls_have_names() {
         ..Default::default()
     }])));
     dialog!(TxDialog, |_| ());
+    dialog!(ExplorerDialog, |w| {
+        let card = |io, step| FlowCard {
+            io,
+            step,
+            rows: 2,
+            ..Default::default()
+        };
+        w.set_inputs(vm(vec![card(0, 1), card(1, 2)]));
+        w.set_outputs(vm(vec![card(0, 1), card(1, 3), card(-1, 0)]));
+    });
     dialog!(CompartmentDialog, |_| ());
     dialog!(AssignDialog, |_| ());
     dialog!(BumpDialog, |_| ());
@@ -1198,6 +1277,7 @@ fn escape_closes_dialogs() {
     escapes!(ShortcutsDialog, on_dismiss, |_| (), true);
     escapes!(AddressTxDialog, on_dismiss, |_| (), true);
     escapes!(TxDialog, on_dismiss, |_| (), true);
+    escapes!(ExplorerDialog, on_dismiss, |_| (), true);
     escapes!(WalletInfoDialog, on_dismiss, |_| (), true);
     escapes!(CertDialog, on_dismiss, |_| (), true);
     escapes!(CertsDialog, on_dismiss, |_| (), true);

@@ -1364,13 +1364,20 @@ impl Wallet {
     /// The flow view of a wallet transaction.
     pub fn flow(&self, txid: &Txid) -> Option<Flow> {
         let wtx = self.txs.get(txid)?;
+        let fee = self.summary(txid).and_then(|s| s.fee);
+        Some(self.flow_of(&wtx.tx, &wtx.prevouts, fee))
+    }
+
+    /// The flow view of any transaction, with the outputs it spends: whose
+    /// they are, and where its own go, as this wallet sees it.
+    pub fn flow_of(&self, tx: &Transaction, prevouts: &[Option<TxOut>], fee: Option<u64>) -> Flow {
+        let txid = tx.compute_txid();
         let net = self.network();
         let addr_str = |spk: &ScriptBuf| Address::from_script(spk, net).ok().map(|a| a.to_string());
-        let inputs = wtx
-            .tx
+        let inputs = tx
             .input
             .iter()
-            .zip(&wtx.prevouts)
+            .zip(prevouts)
             .map(|(i, p)| {
                 let (owner, address, amount) = match p {
                     Some(p) => (
@@ -1399,13 +1406,12 @@ impl Wallet {
                 }
             })
             .collect();
-        let outputs = wtx
-            .tx
+        let outputs = tx
             .output
             .iter()
             .enumerate()
             .map(|(vout, o)| {
-                let op = OutPoint::new(*txid, vout as u32);
+                let op = OutPoint::new(txid, vout as u32);
                 let owner = self.owner_of_output(&op, &o.script_pubkey);
                 let label = match owner {
                     Owner::Mine { addr, .. } => self.addrs[addr].label.clone(),
@@ -1419,12 +1425,21 @@ impl Wallet {
                 }
             })
             .collect();
-        Some(Flow {
+        Flow {
             inputs,
             outputs,
-            fee: self.summary(txid).and_then(|s| s.fee),
-            vsize: wtx.tx.vsize() as f64,
-        })
+            fee,
+            vsize: tx.vsize() as f64,
+        }
+    }
+
+    /// The wallet's transaction that spent `coin`, if it has one (not one
+    /// that lost to another).
+    pub fn spender(&self, coin: &OutPoint) -> Option<Txid> {
+        self.txs
+            .values()
+            .find(|t| !t.conflicted && t.tx.input.iter().any(|i| i.previous_output == *coin))
+            .map(|t| t.txid)
     }
 
     // ------------------------------------------------------------ events

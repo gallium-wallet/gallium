@@ -1118,3 +1118,105 @@ fn several_addresses() {
     assert!(wallet.borrow().addresses().len() > before);
     assert!(!g.get_addr_filtered() && g.get_addr_show_unused());
 }
+
+/// The explorer from a transaction in History: back along the chain to one
+/// that is not the wallet's, on again, and its own back, forward, home and
+/// search. The Transaction window has nothing to do with it.
+#[test]
+fn exploring_the_chain() {
+    let mut j = Journey::opened();
+    // A payment from someone else, whose coin is on the demo chain too.
+    let (key, paid) = {
+        let a = j.app.borrow();
+        let s = &a.sessions[0];
+        let to = s.wallet.borrow().addresses()[0].spk.clone();
+        let amount = bitcoin::Amount::from_sat(70_000);
+        let paid = a
+            .chain
+            .borrow_mut()
+            .incoming(&to, amount, ScriptType::P2wpkh);
+        (s.key, paid)
+    };
+    j.until("the payment seen", |j| {
+        let a = j.app.borrow();
+        a.sessions[0].wallet.borrow().tx(&paid).is_some()
+    });
+    j.ui.global::<WalletUi>()
+        .invoke_explore_tx(paid.to_string().into());
+    let d = {
+        let a = j.app.borrow();
+        assert!(a.tx_windows.is_empty());
+        a.explorers[0].dialog.clone_strong()
+    };
+    assert!(d.window().is_visible());
+    let paid = SharedString::from(paid.to_string());
+    let marked = |cards: slint::ModelRc<crate::FlowCard>| -> Vec<i32> {
+        let marked = cards.iter().filter(|c| c.marked);
+        marked.map(|c| c.io).collect()
+    };
+    let may = |d: &crate::ExplorerDialog| (d.get_can_back(), d.get_can_forward(), d.get_can_home());
+    assert_eq!(d.get_txid(), paid);
+    assert_eq!(d.get_message(), "From your wallet.");
+    assert_eq!(may(&d), (false, false, false));
+    assert!(marked(d.get_inputs()).is_empty() && marked(d.get_outputs()).is_empty());
+
+    // The wallet's own new coin is not asked about.
+    let w = j.app.borrow().sessions[0].wallet.clone();
+    let mine = (0..d.get_outputs().row_count())
+        .find(|i| {
+            let op = OutPoint::new(paid.parse().unwrap(), *i as u32);
+            w.borrow().utxo(&op).is_some()
+        })
+        .expect("a coin");
+    press(
+        &d,
+        &format!("Not spent yet, look again, output {}", mine + 1),
+    );
+    assert!(d.get_message().contains("not spent yet"));
+    assert_eq!(d.get_txid(), paid);
+
+    // Back to where its coin came from: outside the wallet.
+    press(&d, "Previous transaction, input 1");
+    j.until("the one before", |_| d.get_txid() != paid);
+    let before = d.get_txid();
+    assert_eq!(d.get_heading(), "A transaction outside your wallet");
+    assert!(d.get_status().starts_with('✓') || d.get_status().contains("of 6"));
+    assert_eq!(marked(d.get_outputs()), [0], "the coin one came by");
+    assert_eq!(may(&d), (true, false, true));
+
+    // Nothing before it on the demo chain: it stays, and says so.
+    press(&d, "Previous transaction, input 1");
+    j.until("said", |_| d.get_problem());
+    assert_eq!(d.get_txid(), before);
+    press(&d, "Previous transaction, input 1");
+
+    // On again by the same coin, which gives up the lookup.
+    press(&d, "Next transaction, output 1");
+    assert_eq!(d.get_txid(), paid);
+    assert_eq!(marked(d.get_inputs()), [0]);
+    press(&d, "Back");
+    assert_eq!(d.get_txid(), before);
+    press(&d, "Back");
+    assert_eq!(d.get_txid(), paid);
+    assert_eq!(marked(d.get_inputs()), [0], "the coin one left by");
+    assert_eq!(may(&d), (false, true, false));
+    press(&d, "Forward");
+    assert_eq!(d.get_txid(), before);
+    press(&d, "Home");
+    assert_eq!(d.get_txid(), paid);
+
+    // A typed ID; nonsense changes nothing.
+    d.set_txid("bc1qnonsense".into());
+    press(&d, "Search");
+    assert!(d.get_problem());
+    d.set_txid(format!(" {before} ").into());
+    press(&d, "Search");
+    assert_eq!(d.get_txid(), before);
+    assert!(!d.get_problem());
+    assert!(marked(d.get_outputs()).is_empty(), "come by no coin");
+
+    // It goes with its wallet.
+    let at = place_of(&j.app.borrow().sessions, key).unwrap();
+    j.app.borrow_mut().close_session(at);
+    assert!(!d.window().is_visible());
+}

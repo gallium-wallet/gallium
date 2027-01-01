@@ -197,6 +197,7 @@ An open wallet holds only public data. Between uses its secrets, and those the w
 2. **SPV**: `spv::checkpoint(chain)` gives mainnet a checkpoint (every 2016th block hash up to a height C, and the header at C); headers after C must extend it under the consensus rules (links, proof of work, difficulty), headers before C must link to a listed hash. Other networks have no checkpoint.
 3. **Merkle proofs**: a confirmation counts when the transaction's merkle branch leads to the checked header's root; otherwise the transaction is reported as `TxStatus::Mempool`. A branch that fails twice against the same checked header (once could be a reorg the headers have not caught up with) is sent once as `ChainEvent::BadProof`, which the wallet turns into a security alert naming the server; the server stays connected.
 4. **Servers** (`chain::multi`): one server, *Split* (each address asked of one server) or *Compare*. Decoy addresses are built but the app sets `decoys_per_address: 0`.
+5. **Lookups outside the wallet** (`electrum::OneShot`): accounts and coins found before a wallet exists, and the explorer's transactions (`chain::explore`), each on a connection of its own (with Tor, a circuit of its own) that is closed afterwards. None of it reaches the wallet's history; the explorer keeps what it loaded (`Graph` in `crates/gui/src/app/explore.rs`) until its window closes.
 
 ---
 
@@ -228,6 +229,7 @@ These hold until the design changes:
 
 - **One server can hide transactions** (`chain::multi`): with one server, or in *Split* mode (each address asked of one server), that server can leave out its addresses' transactions. Only *Compare* with two or more servers prevents it.
 - **Servers learn addresses**: every address is subscribed in the clear to some server; decoys are off (`crates/gui/src/app.rs`, `decoys_per_address: 0`). Tor hides the IP address, not the wallet.
+- **A server sees what is explored** (`crates/gui/src/app/explore.rs`): each transaction opened in the explorer that is not the wallet's, and each address whose spending is followed, is asked of one server in the clear. Which block such a transaction is in, and whether an output is spent, is that server's word.
 - **Test networks have no SPV**: `spv::checkpoint` returns `None` off mainnet, so Testnet4/Signet confirmations are the server's word (the status line says so).
 - **Unconfirmed payments are the server's word**: shown as unconfirmed, not spent by automatic selection unless Settings allows it.
 - **Notifications leave Gallium** (`crates/gui/src/notify.rs`, off by default): the system shows them, on a locked screen too if set so, and may keep them in its own history (on Linux they pass over the session's D-Bus): that something came in or went out, when, and with "Show amounts" how much.

@@ -1341,82 +1341,131 @@ pub struct ScriptUse {
     pub balance: i64,
 }
 
-/// Sends `reqs` (after `server.version`, which gets id 0; the others
-/// get 1, 2, … in order) on a connection of its own, closed afterwards,
-/// and returns the answers by id. Blocking; must finish within `limit`.
+/// A connection of its own for a few questions, closed when dropped.
+/// Blocking; everything asked on it must be answered within its limit.
+pub(crate) struct OneShot {
+    writer: Box<dyn Write + Send>,
+    sock: std::net::TcpStream,
+    lines: Receiver<Input>,
+    deadline: Instant,
+    next: u64,
+    /// The answer to `server.version` (id 0) came.
+    greeted: bool,
+}
+
+impl Drop for OneShot {
+    fn drop(&mut self) {
+        let _ = self.sock.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl OneShot {
+    pub(crate) fn open(target: &Target, limit: Duration) -> Result<OneShot, String> {
+        let deadline = Instant::now() + limit;
+        let mut target = target.clone();
+        if target.isolation.is_empty() {
+            // Its own Tor circuit, like every client (see `net`).
+            target.isolation = format!(
+                "gallium-lookup-{:016x}",
+                bitcoin::secp256k1::rand::random::<u64>()
+            );
+        }
+        let Conn {
+            reader,
+            writer,
+            sock,
+            ..
+        } = net::connect(&target).map_err(|e| e.to_string())?;
+        let (tx, lines) = channel();
+        let mut c = OneShot {
+            writer,
+            sock,
+            lines,
+            deadline,
+            next: 0,
+            greeted: false,
+        };
+        thread::Builder::new()
+            .name("electrum-lookup".into())
+            .spawn(move || read_lines(reader, 0, tx))
+            .map_err(|e| e.to_string())?;
+        c.send(&[("server.version", json!([CLIENT, "1.4"]))])?;
+        Ok(c)
+    }
+
+    /// Writes `reqs` with the next ids.
+    fn send(&mut self, reqs: &[(&'static str, Value)]) -> Result<(), String> {
+        let mut buf = Vec::new();
+        for (method, params) in reqs {
+            serde_json::to_writer(
+                &mut buf,
+                &json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params}),
+            )
+            .map_err(|e| e.to_string())?;
+            buf.push(b'\n');
+            self.next += 1;
+        }
+        self.writer
+            .write_all(&buf)
+            .and_then(|()| self.writer.flush())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Asks `reqs` and waits for the answers, in the same order.
+    pub(crate) fn ask(
+        &mut self,
+        reqs: &[(&'static str, Value)],
+    ) -> Result<Vec<Result<Value, String>>, String> {
+        let mut out = Vec::with_capacity(reqs.len());
+        for chunk in reqs.chunks(CHUNK) {
+            let first = self.next;
+            self.send(chunk)?;
+            let mut got: Vec<Option<Result<Value, String>>> = vec![None; chunk.len()];
+            let mut missing = chunk.len();
+            while missing > 0 || !self.greeted {
+                let left = self.deadline.saturating_duration_since(Instant::now());
+                let v = match self.lines.recv_timeout(left) {
+                    Ok(Input::Line(_, v)) => v,
+                    Ok(Input::Closed(_, e)) => return Err(e),
+                    Ok(_) => continue,
+                    Err(_) => return Err("the server took too long".into()),
+                };
+                let Some(id) = v.get("id").and_then(Value::as_u64) else {
+                    continue;
+                };
+                let r = match v.get("error") {
+                    Some(e) if !e.is_null() => Err(e.to_string()),
+                    _ => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                };
+                if id == 0 {
+                    r.map_err(|e| format!("server.version: {e}"))?;
+                    self.greeted = true;
+                    continue;
+                }
+                let slot = id
+                    .checked_sub(first)
+                    .and_then(|i| got.get_mut(usize::try_from(i).ok()?));
+                if let Some(slot) = slot
+                    && slot.replace(r).is_none()
+                {
+                    missing -= 1;
+                }
+            }
+            out.extend(got.into_iter().flatten());
+        }
+        Ok(out)
+    }
+}
+
+/// Sends `reqs` on a connection of its own and returns the answers by id,
+/// from 1 in the order asked. Blocking; must finish within `limit`.
 fn one_shot(
     target: &Target,
     reqs: Vec<(&'static str, Value)>,
     limit: Duration,
 ) -> Result<HashMap<u64, Result<Value, String>>, String> {
-    let deadline = Instant::now() + limit;
-    let mut target = target.clone();
-    if target.isolation.is_empty() {
-        // Its own Tor circuit, like every client (see `net`).
-        target.isolation = format!(
-            "gallium-lookup-{:016x}",
-            bitcoin::secp256k1::rand::random::<u64>()
-        );
-    }
-    let c = net::connect(&target).map_err(|e| e.to_string())?;
-    let Conn {
-        reader,
-        mut writer,
-        sock,
-        ..
-    } = c;
-    let (tx, rx) = channel();
-    thread::Builder::new()
-        .name("electrum-lookup".into())
-        .spawn(move || read_lines(reader, 0, tx))
-        .map_err(|e| e.to_string())?;
-    let close = |r| {
-        let _ = sock.shutdown(std::net::Shutdown::Both);
-        r
-    };
-    let mut all = vec![("server.version", json!([CLIENT, "1.4"]))];
-    all.extend(reqs);
-    let mut answers: HashMap<u64, Result<Value, String>> = HashMap::new();
-    for (chunk_no, chunk) in all.chunks(CHUNK).enumerate() {
-        let first = (chunk_no * CHUNK) as u64;
-        let mut buf = Vec::new();
-        for (i, (method, params)) in chunk.iter().enumerate() {
-            let id = first + i as u64;
-            serde_json::to_writer(
-                &mut buf,
-                &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
-            )
-            .map_err(|e| e.to_string())?;
-            buf.push(b'\n');
-        }
-        if let Err(e) = writer.write_all(&buf).and_then(|()| writer.flush()) {
-            return close(Err(e.to_string()));
-        }
-        let ids = first..first + chunk.len() as u64;
-        while ids.clone().any(|i| !answers.contains_key(&i)) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(left) {
-                Ok(Input::Line(_, v)) => {
-                    let Some(id) = v.get("id").and_then(Value::as_u64) else {
-                        continue;
-                    };
-                    let r = match v.get("error") {
-                        Some(e) if !e.is_null() => Err(e.to_string()),
-                        _ => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
-                    };
-                    answers.insert(id, r);
-                }
-                Ok(Input::Closed(_, e)) => return close(Err(e)),
-                Ok(_) => {}
-                Err(_) => return close(Err("the server took too long".into())),
-            }
-        }
-    }
-    let _ = sock.shutdown(std::net::Shutdown::Both);
-    if let Some(Err(e)) = answers.get(&0) {
-        return Err(format!("server.version: {e}"));
-    }
-    Ok(answers)
+    let answers = OneShot::open(target, limit)?.ask(&reqs)?;
+    Ok((1..).zip(answers).collect())
 }
 
 /// Asks the server once for the history and balance of each of
@@ -1564,6 +1613,19 @@ fn coin_parents(found: &[Listed]) -> Vec<Txid> {
     txids
 }
 
+/// The answer to `transaction.get` for `txid`, which it must hash to.
+pub(crate) fn read_tx(hex: &Value, txid: &Txid) -> Result<Transaction, String> {
+    let tx: Transaction = hex
+        .as_str()
+        .and_then(|h| Vec::<u8>::from_hex(h).ok())
+        .and_then(|b| deserialize(&b).ok())
+        .ok_or("the server sent an unreadable transaction")?;
+    if tx.compute_txid() != *txid {
+        return Err("the server sent a transaction that does not match its id".into());
+    }
+    Ok(tx)
+}
+
 /// The listed coins, checked against their transactions (the answers to
 /// `transaction.get` for each of `txids`, ids from 1).
 fn checked_coins(
@@ -1578,14 +1640,7 @@ fn checked_coins(
             .remove(&(1 + i as u64))
             .unwrap_or(Ok(Value::Null))
             .map_err(|e| format!("transaction: {e}"))?;
-        let tx: bitcoin::Transaction = hex
-            .as_str()
-            .and_then(|h| Vec::<u8>::from_hex(h).ok())
-            .and_then(|b| bitcoin::consensus::deserialize(&b).ok())
-            .ok_or("the server sent an unreadable transaction")?;
-        if tx.compute_txid() != *t {
-            return Err("the server sent a transaction that does not match its id".into());
-        }
+        let tx = read_tx(&hex, t)?;
         parents.insert(*t, tx);
     }
     let mut coins = Vec::new();

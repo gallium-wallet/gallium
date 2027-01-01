@@ -427,6 +427,7 @@ macro_rules! escape_hides {
 }
 
 mod certs;
+mod explore;
 mod funds;
 mod info;
 mod send;
@@ -1091,6 +1092,8 @@ pub struct App {
     cosign_files: Vec<std::path::PathBuf>,
     bump: Option<Bump>,
     tx_windows: Vec<tx::TxWindow>,
+    /// The block explorer's windows.
+    explorers: Vec<explore::Explorer>,
     label_dialog: Option<LabelDialog>,
     comp_dialog: Option<CompartmentDialog>,
     assign_dialog: Option<AssignDialog>,
@@ -1355,6 +1358,7 @@ pub fn start(
             cosign_files: Vec::new(),
             bump: None,
             tx_windows: Vec::new(),
+            explorers: Vec::new(),
             label_dialog: None,
             comp_dialog: None,
             assign_dialog: None,
@@ -1478,6 +1482,7 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_history_pending(with_app!(weak, |a| a.history_show(HistoryKind::PENDING)));
     g.on_chart_range_changed(with_app!(weak, |a| a.refresh_dashboard()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
+    g.on_explore_tx(with_app!(weak, |a, txid: SharedString| a.open_explorer(txid.as_str())));
     g.on_label_tx(with_app!(weak, |a, txid: SharedString| a.open_label(txid.as_str())));
     g.on_tx_bump(with_app!(
         weak,
@@ -2834,6 +2839,13 @@ impl App {
             }
             stays
         });
+        self.explorers.retain(|e| {
+            let stays = e.wallet != key;
+            if !stays {
+                let _ = e.dialog.hide();
+            }
+            stays
+        });
         self.close_picker();
         let was_active = i == self.active;
         if i < self.active {
@@ -2969,6 +2981,7 @@ impl App {
             self.refresh();
         }
         self.refresh_tx_windows();
+        self.tick_explorers();
         self.refresh_status();
     }
 
@@ -8471,12 +8484,22 @@ const FLOW_GROUPS: usize = 8;
 
 /// Flow cards for the flow view: inputs, then outputs with the fee last.
 fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
+    flow_cards_of(w, f, paid_by_us(f), unit)
+}
+
+/// Whether all inputs are ours. Whose the others' outputs are can be told
+/// only of our own payment: of one that others paid into, one may be their
+/// change.
+fn paid_by_us(f: &Flow) -> bool {
+    let ours = |i: &gallium_core::wallet::FlowItem| matches!(i.owner, Owner::Mine { .. });
+    f.inputs.iter().all(ours)
+}
+
+/// The same for a flow that may be a part of the transaction's; `paid`: see
+/// [`paid_by_us`], of the whole.
+fn flow_cards_of(w: &Wallet, f: &Flow, paid: bool, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let grey = slint::Color::from_rgb_u8(0x9a, 0xa0, 0xa8);
     let fee_color = slint::Color::from_rgb_u8(0xe0, 0x7a, 0x3e);
-    let ours = |i: &gallium_core::wallet::FlowItem| matches!(i.owner, Owner::Mine { .. });
-    // Whose the others' outputs are can be told only of our own payment: of
-    // one that others paid into, one may be their change.
-    let paid = f.inputs.iter().all(ours);
     let card = |it: &gallium_core::wallet::FlowItem, input: bool| {
         let (icon, tag, color, addr) = match it.owner {
             Owner::Mine {
@@ -8522,15 +8545,13 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
             },
             qr_text: bare.into(),
             addr,
-            marked: false,
             amount: it
                 .amount
                 .map(|a| fmt::amount(a, unit))
                 .unwrap_or_else(|| "?".into())
                 .into(),
             color,
-            band: 0.0,
-            offset: 0.0,
+            ..Default::default()
         }
     };
     let mut ins: Vec<FlowCard> = f.inputs.iter().map(|i| card(i, true)).collect();

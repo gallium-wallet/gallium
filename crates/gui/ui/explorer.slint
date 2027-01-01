@@ -1,0 +1,135 @@
+// The block explorer: one transaction at a time, drawn as everywhere else,
+// with arrows to the ones before and after it.
+import { Button, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Field, FlowCard } from "types.slint";
+import { Dialog, Muted, SectionTitle, StatusCell, SumBar } from "widgets.slint";
+import { FlowScroll } from "dialogs.slint";
+
+export component ExplorerDialog inherits Dialog {
+    in property <string> window-title: "Explorer";
+    title: root.window-title;
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    preferred-width: 1080px;
+    preferred-height: 700px;
+    // Smaller than the flow: that scrolls.
+    min-width: 620px;
+    min-height: 420px;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> can-home;
+    // The transaction shown, until another ID is typed over it.
+    in-out property <string> txid;
+    in property <string> heading;
+    in property <string> about;
+    // See HistoryRow.
+    in property <string> status;
+    in property <int> state;
+    in property <[Field]> sums;
+    in property <[FlowCard]> inputs;
+    in property <[FlowCard]> outputs;
+    // Inputs or outputs left out of the drawing.
+    in property <string> left-out;
+    // What is being looked up, what came of it, or where this is from.
+    in property <string> message;
+    in property <bool> problem;
+    callback back();
+    callback forward();
+    callback home();
+    callback search(string);
+    callback step(bool, int);
+    callback copy-txid();
+    callback copy(string);
+    callback show-address(int);
+    callback find-address(int);
+    public function reveal(input: bool, i: int) {
+        flow.reveal(input, i);
+    }
+
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Back";
+                enabled: root.can-back;
+                clicked => { root.back(); }
+            }
+            Button {
+                text: "Forward";
+                enabled: root.can-forward;
+                clicked => { root.forward(); }
+            }
+            Button {
+                text: "Home";
+                enabled: root.can-home;
+                clicked => { root.home(); }
+            }
+            LineEdit {
+                accessible-label: "Transaction ID";
+                placeholder-text: "Transaction ID";
+                horizontal-stretch: 1;
+                font-family: Theme.mono;
+                text <=> root.txid;
+                accepted(text) => { root.search(text); }
+            }
+            Button {
+                text: "Search";
+                clicked => { root.search(root.txid); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                SectionTitle { text: root.heading; overflow: elide; }
+                Muted { text: root.about; }
+            }
+            if root.status != "": VerticalLayout {
+                alignment: center;
+                StatusCell {
+                    accessible-role: text;
+                    accessible-label: root.status;
+                    width: self.needed;
+                    height: 20px;
+                    text: root.status;
+                    state: root.state;
+                }
+            }
+        }
+        SumBar { sums: root.sums; }
+        flow := FlowScroll {
+            vertical-stretch: 1;
+            min-height: 160px;
+            linked: true;
+            steps: true;
+            inputs: root.inputs;
+            outputs: root.outputs;
+            step(back, io) => { root.step(back, io); }
+            find-address(id) => { root.find-address(id); }
+            show-address(id) => { root.show-address(id); }
+            copy(address) => { root.copy(address); }
+        }
+        if root.left-out != "": Muted { text: root.left-out; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Text {
+                accessible-live-region: polite;
+                text: root.message;
+                color: root.problem ? Theme.negative : Theme.muted;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Copy transaction ID";
+                    clicked => { root.copy-txid(); }
+                }
+            }
+        }
+    }
+}

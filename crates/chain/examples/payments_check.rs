@@ -152,18 +152,19 @@ impl Node {
     }
 }
 
+fn target(port: u16) -> Target {
+    Target {
+        host: "127.0.0.1".into(),
+        port,
+        tls: false,
+        certs: CertStore::new(),
+        proxy: None,
+        isolation: String::new(),
+    }
+}
+
 fn client(port: u16) -> ElectrumClient {
-    ElectrumClient::new(
-        Target {
-            host: "127.0.0.1".into(),
-            port,
-            tls: false,
-            certs: CertStore::new(),
-            proxy: None,
-            isolation: String::new(),
-        },
-        CHAIN,
-    )
+    ElectrumClient::new(target(port), CHAIN)
 }
 
 /// What the app does between frames.
@@ -560,6 +561,65 @@ fn unanswered_then_restarted(delivered: bool) {
     assert_eq!(total(&w), pay.left());
 }
 
+/// The explorer's lookups: a payment, what it spent and what spent it,
+/// waiting and confirmed.
+fn explored() {
+    use gallium_chain::explore::{Place, spender, transaction};
+    let limit = Duration::from_secs(30);
+    let (mut w, s, mut c) = funded("explored");
+    let pay = Pay::new(&mut w, &s);
+    pay.send(&mut w, &mut c);
+    // electrs looks at the mempool now and then.
+    let t = Instant::now();
+    let waiting = loop {
+        match transaction(&target(ELECTRUM), &pay.txid, limit) {
+            Ok(l) => break l,
+            Err(e) => assert!(t.elapsed() < Duration::from_secs(60), "{e}"),
+        }
+        sleep(Duration::from_millis(500));
+    };
+    assert_eq!(waiting.place, Place::Mempool);
+    let spent: Vec<_> = pay.draft.prevouts.iter().cloned().map(Some).collect();
+    assert_eq!(waiting.prevouts, spent);
+
+    mine(1);
+    until("confirmed", &mut w, &mut c, |w| confirmed(w, pay.txid));
+    let tip = w.tip();
+    let found = transaction(&target(ELECTRUM), &pay.txid, limit).expect("found");
+    assert_eq!(found.tx, pay.tx);
+    let Place::Block { height, time } = found.place else {
+        panic!("{:?}", found.place);
+    };
+    assert_eq!(height, tip);
+    assert!(now().abs_diff(time) < 24 * 3600, "{time}");
+
+    // Its coin came from the miner's payment, whose output it spent.
+    let coin = pay.tx.input[0].previous_output;
+    let before = transaction(&target(ELECTRUM), &coin.txid, limit).expect("found");
+    let spk = &before.tx.output[coin.vout as usize].script_pubkey;
+    let next = spender(&target(ELECTRUM), &coin, spk, limit).expect("an answer");
+    assert_eq!(next.expect("spent").tx, pay.tx);
+    for (i, o) in pay.tx.output.iter().enumerate() {
+        let coin = bitcoin::OutPoint::new(pay.txid, i as u32);
+        let next = spender(&target(ELECTRUM), &coin, &o.script_pubkey, limit);
+        assert!(
+            next.expect("an answer").is_none(),
+            "output {i} is not spent"
+        );
+    }
+    // Back to where the coins were mined.
+    let mut at = before;
+    while !at.tx.is_coinbase() {
+        let from = at.tx.input[0].previous_output.txid;
+        at = transaction(&target(ELECTRUM), &from, limit).expect("found");
+    }
+    assert_eq!(at.prevouts, [None]);
+
+    let nowhere = Txid::from_str(&"ab".repeat(32)).expect("an ID");
+    let e = transaction(&target(ELECTRUM), &nowhere, limit).expect_err("not there");
+    assert!(e.contains("does not have"), "{e}");
+}
+
 fn main() {
     std::fs::create_dir_all("/tmp/core").expect("a folder");
     let mut node = Node::start(true);
@@ -588,6 +648,8 @@ fn main() {
     ok("broadcast lost, restart: not seen, coins kept, sent again");
     unanswered_then_restarted(true);
     ok("answer lost, restart: the server has it");
+    explored();
+    ok("the explorer's lookups: back, on, waiting, confirmed, not there");
 
     node.stop();
 }

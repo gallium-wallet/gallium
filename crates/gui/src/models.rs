@@ -293,7 +293,7 @@ pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
 }
 
 /// The same of confirmations alone.
-fn confirmed(conf: u32) -> (String, i32) {
+pub fn confirmed(conf: u32) -> (String, i32) {
     match conf {
         0 => ("Pending".to_string(), 0),
         1..=5 => (format!("{conf} of 6"), 1),

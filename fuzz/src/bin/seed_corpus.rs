@@ -290,6 +290,50 @@ fn main() {
         put("electrum_oneshot", "funded", lines.join("\n").as_bytes());
     }
 
+    // The explorer: a funded transaction, and the one that spent it.
+    {
+        use bitcoin::hex::DisplayHex;
+        let hex = |t: &bitcoin::Transaction| serialize(t).to_lower_hex_string();
+        let refused = r#"{"error": 1}"#.to_string();
+        // The answers to what is asked for one transaction.
+        let answers = |t: &bitcoin::Transaction| {
+            let mut v = vec![
+                serde_json::json!(hex(t)).to_string(),
+                serde_json::json!({"confirmations": 6, "blocktime": 1_700_000_000}).to_string(),
+                serde_json::json!({"height": 900_005, "hex": ""}).to_string(),
+            ];
+            let mut seen = std::collections::HashSet::new();
+            for i in &t.input {
+                let from = i.previous_output;
+                if from.is_null() || !seen.insert(from.txid) {
+                    continue;
+                }
+                let parent = txs.iter().find(|p| p.compute_txid() == from.txid);
+                v.push(parent.map_or(refused.clone(), |p| serde_json::json!(hex(p)).to_string()));
+            }
+            v
+        };
+        let coin = spend.input[0].previous_output;
+        let first = txs
+            .iter()
+            .find(|t| t.compute_txid() == coin.txid)
+            .expect("its coin");
+        let mut lines = vec![hex(first)];
+        lines.extend(answers(first));
+        lines.push(
+            serde_json::json!([
+                {"tx_hash": coin.txid.to_string(), "height": 900_000},
+                {"tx_hash": spend.compute_txid().to_string(), "height": 0},
+            ])
+            .to_string(),
+        );
+        lines.push(serde_json::json!(hex(&spend)).to_string());
+        lines.extend(answers(&spend));
+        put("explore", "followed", lines.join("\n").as_bytes());
+        lines.truncate(4);
+        put("explore", "alone", lines.join("\n").as_bytes());
+    }
+
     // Watch items.
     let zpub = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
     put("watch_text", "zpub", zpub.as_bytes());

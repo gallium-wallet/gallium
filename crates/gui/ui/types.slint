@@ -178,8 +178,14 @@ export struct FlowCard {
     addr: int,
     amount: string,
     color: color,
-    // The one the window was opened for.
+    // The one the window was opened for; in the explorer, the connections
+    // one came and went by.
     marked: bool,
+    // In the explorer: which input or output of the transaction it is (-1:
+    // the fee), and the way on from it: 0 none, 1 to the transaction before
+    // or after, 2 being looked for, 3 not spent when last looked for.
+    io: int,
+    step: int,
     // The ribbon: its thickness and where it joins the centre bar,
     // relative to the bar's middle (px).
     band: float,

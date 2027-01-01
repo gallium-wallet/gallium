@@ -382,8 +382,8 @@ without it).
   fee. A transfer shows both compartments ("Default → Savings"). One column
   ("Confirmations") has them or the status; "Net amount" is what the
   wallet's balance went up or down by, fee included, change left out. A
-  right click opens the details, asks for a label, or copies the
-  transaction ID. Replaced, cancelled and conflicted ones
+  right click opens the details or the explorer, asks for a label, or copies
+  the transaction ID. Replaced, cancelled and conflicted ones
   show no change; the first two sit before their replacement, and none of
   them is pending.
 - **Finding one**: by compartment, by label, address or transaction ID, and
@@ -413,6 +413,30 @@ without it).
   from here or reported by the server, and copying it raw. "Copy transaction
   ID" is always in view. Right-clicking an address of the wallet there leads
   to it on the Addresses page.
+- **Explorer** (`gui/src/app/explore.rs`, `chain::explore`): "Explore" in the
+  menu of a transaction in History opens a window of its own that walks the
+  chain from there, one transaction at a time, in the same flow view. ‹
+  beside an input goes to the transaction its coin came from, › beside an
+  output to the one that spent it; the coin one came by, and the one last
+  followed, stand out in colour and are scrolled to. Back, Forward and Home
+  (where it started), and a search by transaction ID. Several can be open;
+  each is resized, maximized and scrolled by itself.
+  - The wallet's own transactions are shown from the wallet, and so is what
+    became of its own coins, without asking anyone. Any other transaction is asked of one server, the one that has been
+    asked about the first transaction already, on a connection of its own;
+    the window names it and says that it sees what is looked at.
+  - A transaction must hash to its ID, and so must those the amounts of its
+    inputs and the fee are taken from. Its block and time, and that an
+    output is not spent, are the server's word, and its signatures are not
+    checked; the window says that what the server says of blocks is not
+    checked.
+  - What spent an output is looked for only when its › is pressed, in the
+    history of its address, up to 500 transactions; for a busier address, or
+    where the server refuses, it says so. An output not spent yet has a
+    faint ›, which looks again.
+  - At most 100 inputs and 100 outputs are drawn, the wallet's own and the
+    coins followed first; it says how many there are. With inputs from more
+    than 500 transactions the fee is not known.
 - **Receive**: on the left the compartment, account (or the type of a new
   key) and an optional label; on the right the address chosen, with its QR
   code, whether any transaction was seen on it, copying it, and showing it
@@ -1627,8 +1651,8 @@ list tried against Bitcoin Core on regtest, in a container without a network
 (`TESTS.md` §1).
 
 **Payments check** (`make payments-check`): replaced, dropped, reorganised and
-never-answered payments, tried with Bitcoin Core and electrs on regtest, in a
-container without a network (`TESTS.md` §1).
+never-answered payments, and the explorer's lookups, tried with Bitcoin Core
+and electrs on regtest, in a container without a network (`TESTS.md` §1).
 
 **Known checksums of a release** (`packaging/build/release-sums.sh`):
 `checksums/<version>-x86.sha256` and `checksums/<version>-arm.sha256`, one

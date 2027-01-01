@@ -502,6 +502,8 @@ name = "gallium-harden"
 version = "1.2.1"
 dependencies = [
  "libc",
+ "objc2",
+ "objc2-foundation",
  "windows-sys 0.61.2",
 ]
 

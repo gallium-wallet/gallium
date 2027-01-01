@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gallium · History · Interactive proposal</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 2.5vw;
+      background: #e6ebf2;
+      color: #202329;
+      font:
+        14px/1.4 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Arial,
+        sans-serif;
+      --blue: #1766cf;
+      --muted: #616a76;
+      --line: #dfe2e7;
+      --mono: ui-monospace, Menlo, Consolas, monospace;
+    }
+    main {
+      max-width: 1460px;
+      margin: auto;
+      background: #f3f4f6;
+      border: 1px solid #bdc4ce;
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 15px 45px #2337501a;
+    }
+    header,
+    .row,
+    .bar,
+    .segment,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      padding: 13px 20px;
+      background: white;
+      border-bottom: 1px solid var(--line);
+    }
+    header b {
+      font-size: 16px;
+    }
+    header i {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff6058;
+      box-shadow:
+        20px 0 #ffbd30,
+        40px 0 #28c840;
+      margin-right: 48px;
+    }
+    header small {
+      margin-left: auto;
+    }
+    section {
+      padding: 20px 24px 0;
+    }
+    .bar {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .row {
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 23px;
+    }
+    h2 {
+      font-size: 16px;
+    }
+    small,
+    footer,
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    small {
+      display: block;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #cdd2d9;
+      border-radius: 7px;
+      background: white;
+      padding: 6px 11px;
+      min-height: 32px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+      box-shadow: 0 1px 2px #1529440b;
+    }
+    button:hover,
+    select:hover {
+      background: #f2f7ff;
+      border-color: #a2bfe4;
+    }
+    button:focus-visible,
+    input:focus,
+    select:focus,
+    tr:focus-visible {
+      outline: 2px solid #529fff;
+      outline-offset: 1px;
+    }
+    .segment {
+      padding: 2px;
+      background: #e8ebef;
+      border-radius: 8px;
+      gap: 1px;
+    }
+    .segment button {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      font-size: 13px;
+      min-height: 26px;
+      padding: 4px 11px;
+    }
+    .segment button:hover {
+      color: var(--blue);
+    }
+    .segment button[aria-pressed="true"] {
+      background: white;
+      color: #164f9d;
+      box-shadow: 0 1px 4px #09234c26;
+      font-weight: 600;
+    }
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(348px, 34%) 1fr;
+      gap: 16px;
+      margin: 16px 0 22px;
+    }
+    .card,
+    dialog {
+      background: white;
+      border: 1px solid #d9dde3;
+      border-radius: 12px;
+      box-shadow: 0 1px 2px #1232;
+      padding: 18px 20px;
+      min-width: 0;
+    }
+    .total {
+      font-size: clamp(26px, 2.35vw, 36px);
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      margin: 6px 0 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .total span {
+      font-size: 17px;
+      letter-spacing: 0;
+      color: var(--muted);
+    }
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 7px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat span:first-child {
+      color: var(--muted);
+    }
+    .pending {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 15px;
+      width: 100%;
+      background: #fff5e3;
+      color: #854b00;
+      border: 1px solid #f5dcae;
+      font-weight: 600;
+      padding: 8px 11px;
+    }
+    .pending strong {
+      font-size: 17px;
+      line-height: 1;
+    }
+    #plot {
+      position: relative;
+      margin-top: 8px;
+      cursor: crosshair;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 164px;
+    }
+    svg text {
+      fill: #68717f;
+      font-size: 12px;
+    }
+    #tip {
+      position: absolute;
+      top: 0;
+      background: #243449;
+      color: white;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      white-space: pre;
+      pointer-events: none;
+    }
+    #tip:empty {
+      display: none;
+    }
+    .link {
+      color: var(--blue);
+      background: none;
+      border: 0;
+      box-shadow: none;
+      padding: 0 3px;
+      font-weight: 500;
+    }
+    .tools {
+      margin: 12px 0;
+    }
+    #search {
+      width: min(340px, 100%);
+    }
+    #filters {
+      margin-bottom: 12px;
+      gap: 14px;
+    }
+    #filters label {
+      display: grid;
+      gap: 4px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    #filters input {
+      width: 145px;
+    }
+    #filters select,
+    #filters input {
+      color: #202329;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .ledger {
+      padding: 0;
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    th {
+      font-weight: 550;
+      font-size: 12px;
+      background: #f8f9fb;
+      color: #58636f;
+    }
+    td,
+    th {
+      padding: 10px 14px;
+      border-bottom: 1px solid #e7e9ed;
+    }
+    td {
+      height: 63px;
+    }
+    tr:last-child td {
+      border-bottom: none;
+    }
+    tbody tr {
+      cursor: pointer;
+    }
+    tbody tr:hover {
+      background: #f0f6ff;
+    }
+    .num {
+      text-align: right;
+    }
+    td.num {
+      font: 14px var(--mono);
+    }
+    .pos {
+      color: #117749;
+    }
+    .neg {
+      color: #963d36;
+    }
+    .tx {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .tx b {
+      font-weight: 600;
+    }
+    .tx small {
+      margin-top: 2px;
+    }
+    .icon {
+      border-radius: 10px;
+      width: 34px;
+      height: 34px;
+      background: #e9f1ff;
+      color: #2266bc;
+      display: grid;
+      place-items: center;
+      font-size: 21px;
+      font-weight: 500;
+    }
+    .in {
+      background: #e3f5eb;
+      color: #187848;
+    }
+    .move {
+      background: #f0ebfc;
+      color: #7050ab;
+    }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      margin-right: 7px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 550;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #edf0f4;
+      color: #536175;
+    }
+    .Pending {
+      color: #915100;
+      background: #fff1d7;
+    }
+    .Confirming {
+      background: #e9f1ff;
+      color: #145db7;
+    }
+    .Conflicted {
+      background: #fbe7e4;
+      color: #933b33;
+    }
+    .compact td {
+      height: 34px;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    .compact .tx small {
+      display: none;
+    }
+    .compact .icon {
+      width: 21px;
+      height: 21px;
+      font-size: 16px;
+      border-radius: 5px;
+    }
+    .compact .badge {
+      padding: 2px 6px;
+    }
+    #empty {
+      text-align: center;
+      padding: 35px;
+    }
+    footer {
+      padding: 13px 24px 17px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    dialog {
+      width: min(470px, 95vw);
+      padding: 22px;
+      box-shadow: 0 24px 90px #14223b40;
+    }
+    dialog::backdrop {
+      background: #14243c48;
+    }
+    dialog h2 {
+      font-size: 19px;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 16px 0;
+    }
+    dialog p {
+      margin: 10px 0;
+    }
+    dialog .stat {
+      margin: 12px 0;
+    }
+    dialog input {
+      width: 100%;
+      margin: 5px 0 14px;
+    }
+    .primary {
+      background: #1766cf;
+      color: white;
+      border-color: #1766cf;
+    }
+    .primary:hover {
+      background: #1456ab;
+    }
+    #count {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    @media (max-width: 940px) {
+      body {
+        padding: 0;
+      }
+      main {
+        border-radius: 0;
+      }
+      section {
+        padding: 15px;
+      }
+      .dashboard {
+        grid-template-columns: 1fr;
+      }
+      .tools > .row {
+        width: 100%;
+      }
+      header i {
+        display: none;
+      }
+      .card {
+        padding: 14px;
+      }
+      .ledger {
+        padding: 0;
+      }
+      header small {
+        font-size: 11px;
+      }
+    }
+    .tools > .row {
+      flex: 1 1 620px;
+    }
+    #search {
+      flex: 1 1 240px;
+      max-width: 340px;
+    }
+    #title {
+      overflow-wrap: anywhere;
+    }
+    #count {
+      white-space: nowrap;
+    }
+  </style>
+  <main>
+    <header>
+      <i aria-hidden="true"></i><b>Gallium</b
+      ><span class="muted">/</span> Sample wallet
+      <small>Interactive proposal · Fictional data</small>
+    </header>
+    <section>
+      <div class="bar">
+        <h1>History</h1>
+        <div class="row">
+          <span class="muted">Display unit</span>
+          <div class="segment" id="units"></div>
+        </div>
+      </div>
+      <div class="dashboard">
+        <div class="card">
+          <div class="bar">
+            <h2>Wallet balance</h2>
+            <small>All compartments</small>
+          </div>
+          <div class="total" id="total"></div>
+          <div id="stats"></div>
+          <button class="pending" id="pending"></button>
+        </div>
+        <div class="card">
+          <div class="bar">
+            <h2 id="chartTitle"></h2>
+            <div id="ranges" class="segment"></div>
+          </div>
+          <div id="plot">
+            <svg id="chart" role="img"></svg>
+            <div id="tip"></div>
+          </div>
+        </div>
+      </div>
+      <div class="bar">
+        <div class="row">
+          <h2>Transactions</h2>
+          <span id="count" aria-live="polite"></span>
+        </div>
+        <div class="segment" id="density"></div>
+      </div>
+      <div class="bar tools">
+        <div class="row">
+          <select id="comp" aria-label="Compartment">
+            <option value="">All compartments</option>
+            <option>Everyday</option>
+            <option>Savings</option>
+            <option>Work</option></select
+          ><input
+            type="search"
+            id="search"
+            placeholder="Search label, demo address or transaction ID"
+            aria-label="Search transactions"
+          /><button id="toggle" aria-expanded="false">Filters ▾</button
+          ><button class="link" id="clear" hidden>Clear filters</button>
+        </div>
+        <div class="segment" id="kinds"></div>
+      </div>
+      <div class="card row" id="filters" hidden>
+        <label
+          >Status<select id="status">
+            <option value="">Any status</option>
+            <option>Pending</option>
+            <option>Confirming</option>
+            <option>Confirmed</option>
+            <option>Replaced</option>
+            <option>Conflicted</option>
+          </select></label
+        ><label>From (UTC)<input id="from" type="date" /></label
+        ><label>Through (UTC)<input id="to" type="date" /></label
+        ><label>Min change (sat)<input id="min" type="number" min="0" /></label
+        ><label>Max change (sat)<input id="max" type="number" min="0" /></label
+        ><small
+          >Amount filters use the absolute change in wallet balance.</small
+        >
+      </div>
+      <div class="card ledger">
+        <table>
+          <thead id="head"></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" hidden>
+          No transactions match.
+          <button class="link" id="reset">Clear filters</button>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <span id="scope"></span
+      ><span>Open a row for details · Times in UTC · 1 Jan 2027</span>
+    </footer>
+  </main>
+  <dialog id="detail" aria-labelledby="title">
+    <div class="bar">
+      <h2 id="title"></h2>
+      <button id="close">Close</button>
+    </div>
+    <div id="facts"></div>
+    <hr />
+    <form id="edit">
+      <label>Local label<input id="label" maxlength="60" /></label>
+      <div class="bar">
+        <small>Edits last until reload.</small
+        ><button class="primary">Save label</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      day = 86400000,
+      now = Date.UTC(2027, 0, 1, 18),
+      data = [];
+    const colors = { Everyday: "#5086c9", Savings: "#9168bd", Work: "#26947f" };
+    function add(
+      days,
+      kind,
+      label,
+      comp,
+      value,
+      fee = 0,
+      status = "Confirmed",
+      conf = Math.round(days * 144) + 8,
+    ) {
+      const id = data.length + 1,
+        delta = ["Replaced", "Conflicted"].includes(status)
+          ? 0
+          : kind === "Received"
+            ? value
+            : kind === "Sent"
+              ? -value - fee
+              : -fee;
+      data.push({
+        id,
+        time: now - days * day,
+        kind,
+        label,
+        comp,
+        value,
+        fee,
+        status,
+        conf,
+        delta,
+        balance: (data.at(-1)?.balance || 0) + delta,
+        address: `demo:destination-${id}`,
+        txid: `demo:tx-${id}`,
+      });
+    }
+    add(680, "Received", "Opening deposit", "Savings", 15000000);
+    add(575, "Received", "Project payment", "Work", 9000000);
+    add(468, "Sent", "Equipment", "Work", 5500000, 500);
+    add(396, "Received", "Savings deposit", "Savings", 14000500);
+    for (let i = 0; i < 12; i++) {
+      const age = 355 - i * 30;
+      add(
+        age,
+        "Received",
+        "Design contract",
+        "Work",
+        2800000 + (i % 4) * 715000,
+      );
+      add(age - 6, "Sent", "Studio rent", "Work", 1350000, 420);
+      add(age - 12, "Received", "Monthly deposit", "Savings", 1600000);
+      add(
+        age - 17,
+        "Sent",
+        i === 6 ? "Workshop equipment" : "Market order",
+        "Everyday",
+        i === 6 ? 9700000 : 455000,
+        260,
+      );
+    }
+    add(6, "Sent", "Book order", "Everyday", 185000, 120, "Conflicted");
+    add(5, "Sent", "Train tickets", "Everyday", 390000, 115, "Replaced");
+    add(4.98, "Sent", "Train tickets", "Everyday", 390000, 410);
+    add(3.3, "Received", "", "Everyday", 79500);
+    add(2.2, "Sent", "Studio supplies", "Work", 875000, 328);
+    add(1.14, "Transfers", "Transfer to savings", "Everyday", 3200000, 275);
+    add(
+      0.025,
+      "Received",
+      "Workshop refund",
+      "Everyday",
+      84500,
+      0,
+      "Confirming",
+      3,
+    );
+    add(0.014, "Sent", "Bookshop", "Everyday", 185000, 214, "Pending", 0);
+    add(
+      0.004,
+      "Received",
+      "Illustration invoice",
+      "Work",
+      2780000,
+      0,
+      "Pending",
+      0,
+    );
+    const total = data.at(-1).balance,
+      pending = data.filter((t) => t.status === "Pending"),
+      frozen = 320000,
+      available =
+        total -
+        frozen -
+        pending.filter((t) => t.delta > 0).reduce((n, t) => n + t.delta, 0);
+    let unit = "BTC",
+      range = "1Y",
+      density = "Detailed",
+      kind = "All",
+      selected;
+    const date = (t, opts) =>
+      new Date(t).toLocaleString("en-GB", { timeZone: "UTC", ...opts });
+    const stamp = (t) =>
+      date(t, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    const amount = (n, signed = false) =>
+      (n < 0 ? "−" : signed && n > 0 ? "+" : "") +
+      (unit === "BTC"
+        ? (Math.abs(n) / 1e8).toFixed(8).replace(/(\.\d{2})(\d{3})/, "$1 $2 ")
+        : Math.abs(n).toLocaleString("en-US"));
+    const money = (n) => amount(n) + " " + unit;
+    const stat = (k, v) =>
+      `<div class="stat"><span>${k}</span><span>${v}</span></div>`;
+    function buttons(id, values, current, fn) {
+      $(id).replaceChildren(
+        ...values.map((v) => {
+          let b = document.createElement("button");
+          b.textContent = v;
+          b.setAttribute("aria-pressed", v === current);
+          b.onclick = () => {
+            fn(v);
+            render();
+            $(id).children[values.indexOf(v)].focus({ preventScroll: true });
+          };
+          return b;
+        }),
+      );
+    }
+    function plot() {
+      const w = $("plot").clientWidth,
+        h = 164,
+        x0 = unit === "BTC" ? 40 : 78,
+        x1 = w - 10,
+        base = 140,
+        top = 10;
+      const start =
+        now -
+        { "1M": 31, "3M": 92, "6M": 184, "1Y": 365, All: 680 }[range] * day;
+      const points = data.filter((t) => t.time >= start),
+        opening = data.filter((t) => t.time < start).at(-1)?.balance || 0;
+      const max = Math.max(opening, ...points.map((t) => t.balance)),
+        step = unit === "BTC" ? 25000000 : 20000000,
+        cap = Math.ceil(max / step) * step;
+      const x = (t) => x0 + ((t - start) / (now - start)) * (x1 - x0),
+        y = (n) => base - ((base - top) * n) / cap;
+      let path =
+        `M${x0},${y(opening)}` +
+        points.map((t) => ` H${x(t.time)} V${y(t.balance)}`).join("") +
+        ` H${x1}`;
+      let svg =
+        '<defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#2679e7" stop-opacity=".19"/><stop offset="1" stop-color="#2679e7" stop-opacity=".015"/></linearGradient></defs>';
+      for (let n = 0; n <= cap; n += step)
+        svg += `<text x="${x0 - 7}" y="${y(n) + 4}" text-anchor="end">${unit === "BTC" ? n / 1e8 : n.toLocaleString("en-US")}</text><path d="M${x0} ${y(n)}H${x1}" stroke="#e2e6ec"/>`;
+      const ticks = w < 440 ? 2 : 4;
+      for (let i = 0; i <= ticks; i++) {
+        let t = start + ((now - start) * i) / ticks;
+        svg += `<text x="${x(t)}" y="160" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${date(t, range === "1M" || range === "3M" ? { day: "numeric", month: "short" } : { month: "short", year: "2-digit" })}</text>`;
+      }
+      $("chartTitle").textContent = `Wallet balance over time · ${unit}`;
+      $("chart").setAttribute(
+        "aria-label",
+        `Whole wallet, ${range}, ending at ${money(total)}`,
+      );
+      $("chart").innerHTML =
+        svg +
+        `<path d="${path} V${base} H${x0}Z" fill="url(#fill)"/><path d="${path}" fill="none" stroke="#216bdb" stroke-width="2.5"/><circle id="end" cx="${x1}" cy="${y(total)}" r="4.5" fill="#216bdb" stroke="white" stroke-width="1.5"/><g id="cursor"></g>`;
+      $("tip").textContent = "";
+      $("plot").onpointermove = (e) => {
+        const px = Math.min(
+            x1,
+            Math.max(x0, e.clientX - $("plot").getBoundingClientRect().left),
+          ),
+          time = start + ((px - x0) / (x1 - x0)) * (now - start),
+          b = points.filter((t) => t.time <= time).at(-1)?.balance ?? opening;
+        $("cursor").innerHTML =
+          `<path d="M${px},${top}V${base}" stroke="#8099ba" stroke-dasharray="3 3"/><circle cx="${px}" cy="${y(b)}" r="4" fill="#216bdb"/>`;
+        $("tip").textContent = stamp(time) + " UTC\n" + money(b);
+        $("tip").style.left =
+          Math.max(0, px > w / 2 ? px - $("tip").offsetWidth - 10 : px + 10) +
+          "px";
+      };
+      $("plot").onpointerleave = () => {
+        $("tip").textContent = "";
+        $("cursor").innerHTML = "";
+      };
+    }
+    const controls = ["comp", "search", "status", "from", "to", "min", "max"];
+    const type = (t) =>
+      t.kind === "Transfers" ? "Transfer to yourself" : t.kind + " bitcoin";
+    function ledger() {
+      const [comp, q, status, from, to, min, max] = controls.map((k) =>
+        $(k).value.trim().toLowerCase(),
+      );
+      const filtered =
+        kind !== "All" || controls.some((k) => $(k).value.trim());
+      const list = data
+        .filter((t) => {
+          const d = new Date(t.time).toISOString().slice(0, 10);
+          return (
+            (!comp ||
+              t.comp.toLowerCase() === comp ||
+              (t.kind === "Transfers" && comp === "savings")) &&
+            (!status || t.status.toLowerCase() === status) &&
+            (kind === "All" || t.kind === kind || t.status === kind) &&
+            (!from || d >= from) &&
+            (!to || d <= to) &&
+            (!min || Math.abs(t.delta) >= Number(min)) &&
+            (!max || Math.abs(t.delta) <= Number(max)) &&
+            [t.label, t.address, t.txid, type(t)].some((s) =>
+              s.toLowerCase().includes(q),
+            )
+          );
+        })
+        .reverse();
+      $("clear").hidden = !filtered;
+      $("empty").hidden = !!list.length;
+      $("count").textContent =
+        `${filtered ? list.length + " of " : ""}${data.length} transactions`;
+      $("scope").textContent = filtered
+        ? "Filters apply to transactions only. Running balance hidden."
+        : "Running balance includes pending activity.";
+      $("toggle").textContent =
+        "Filters" +
+        ([status, from, to, min, max].filter(Boolean).length
+          ? ` (${[status, from, to, min, max].filter(Boolean).length})`
+          : "") +
+        ($("filters").hidden ? " ▾" : " ▴");
+      $("head").innerHTML =
+        `<tr><th>Transaction</th><th>Date (UTC)</th><th>Compartment</th><th>Status</th><th class="num">Change (${unit})</th>${filtered ? "" : `<th class="num">Balance (${unit})</th>`}</tr>`;
+      $("rows").className = density === "Compact" ? "compact" : "";
+      $("rows").replaceChildren(
+        ...list.map((t) => {
+          let tr = document.createElement("tr"),
+            transfer = t.kind === "Transfers",
+            incoming = t.kind === "Received";
+          const note = transfer
+            ? money(t.value) + " moved · " + t.fee + " sat fee"
+            : t.status === "Replaced"
+              ? "Superseded by a higher fee"
+              : t.id === 55
+                ? "Replaces earlier payment"
+                : t.label
+                  ? type(t)
+                  : t.address;
+          const badge =
+            t.status === "Confirmed"
+              ? `✓ ${t.conf.toLocaleString("en-US")}`
+              : t.status === "Confirming"
+                ? `${t.conf} / 6 confirmations`
+                : t.status === "Pending"
+                  ? "◷ Pending"
+                  : t.status;
+          tr.innerHTML = `<td><div class="tx"><span class="icon ${incoming ? "in" : transfer ? "move" : ""}">${incoming ? "↓" : transfer ? "↔" : "↑"}</span><div><b></b><small>${note}</small></div></div></td><td>${stamp(t.time)}</td><td><span class="dot" style="background:${colors[t.comp]}"></span>${transfer ? "Everyday → Savings" : t.comp}</td><td><span class="badge ${t.status}" title="${t.status === "Confirmed" ? t.conf + " confirmations" : t.status}">${badge}</span></td><td class="num ${t.delta > 0 ? "pos" : t.delta < 0 ? "neg" : "muted"}">${t.delta ? amount(t.delta, true) : "—"}</td>${filtered ? "" : `<td class="num muted">${amount(t.balance)}</td>`}`;
+          tr.querySelector("b").textContent = t.label || type(t);
+          tr.tabIndex = 0;
+          tr.onclick = () => inspect(t);
+          tr.onkeydown = (e) => {
+            if (e.key === "Enter") inspect(t);
+          };
+          return tr;
+        }),
+      );
+    }
+    function inspect(t) {
+      selected = t;
+      $("title").textContent = t.label || type(t);
+      $("label").value = t.label;
+      $("facts").innerHTML =
+        `<p class="muted">${stamp(t.time)} UTC · ${t.status}${t.conf && ["Confirmed", "Confirming"].includes(t.status) ? " · " + t.conf + " confirmations" : ""}</p><hr>` +
+        stat(
+          "Compartment",
+          t.kind === "Transfers" ? "Everyday → Savings" : t.comp,
+        ) +
+        stat(
+          t.kind === "Transfers"
+            ? "Moved internally"
+            : t.kind === "Received"
+              ? "Received"
+              : "Payment",
+          money(t.value),
+        ) +
+        (t.fee ? stat("Network fee", t.fee + " sat") : "") +
+        stat("Wallet change", amount(t.delta, true) + " " + unit) +
+        stat("Balance after", money(t.balance)) +
+        "<hr>" +
+        stat("Demo address", t.address) +
+        stat("Transaction ID", t.txid) +
+        (t.status === "Pending"
+          ? `<p>${t.fee ? "Awaiting confirmation. In Gallium, fee options depend on the transaction." : "Awaiting confirmation. Excluded from available funds in this demo."}</p>`
+          : "") +
+        (t.status === "Conflicted"
+          ? "<p>This transaction conflicts with another spend. It has no balance impact here.</p>"
+          : "");
+      $("detail").showModal();
+    }
+    $("close").onclick = () => $("detail").close();
+    $("edit").onsubmit = (e) => {
+      e.preventDefault();
+      selected.label = $("label").value.trim();
+      $("detail").close();
+      ledger();
+    };
+    function render() {
+      buttons("units", ["BTC", "sat"], unit, (v) => (unit = v));
+      buttons(
+        "ranges",
+        ["1M", "3M", "6M", "1Y", "All"],
+        range,
+        (v) => (range = v),
+      );
+      buttons(
+        "density",
+        ["Detailed", "Compact"],
+        density,
+        (v) => (density = v),
+      );
+      buttons(
+        "kinds",
+        ["All", "Received", "Sent", "Transfers", "Pending"],
+        kind,
+        (v) => (kind = v),
+      );
+      $("total").innerHTML = amount(total) + ` <span>${unit}</span>`;
+      $("stats").innerHTML =
+        stat("Available to spend", money(available)) +
+        stat("Frozen", money(frozen)) +
+        stat(
+          "Pending in / out",
+          amount(pending[1].delta, true) +
+            " / " +
+            amount(pending[0].delta, true),
+        );
+      $("pending").innerHTML =
+        `<span>◷ &nbsp; ${pending.length} pending transactions</span><strong>›</strong>`;
+      plot();
+      ledger();
+    }
+    function reset(k = "All") {
+      controls.forEach((id) => ($(id).value = ""));
+      kind = k;
+      render();
+    }
+    $("clear").onclick = $("reset").onclick = () => reset();
+    $("pending").onclick = () => reset("Pending");
+    $("toggle").onclick = () => {
+      $("filters").hidden = !$("filters").hidden;
+      $("toggle").setAttribute("aria-expanded", !$("filters").hidden);
+      ledger();
+    };
+    controls.forEach((k) => ($(k).oninput = ledger));
+    window.onresize = plot;
+    render();
+  </script>
+</html>

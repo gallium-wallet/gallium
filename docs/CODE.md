@@ -75,3 +75,9 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: "Replaceable", Astra (`docs/reviews/2027-01-01/astra-impressions-9.md`); "Status", Claude while checking it (2027-01-01).
 - **Finding**: Any transaction without a block is said to be "unconfirmed, in mempool", also one that was replaced, cancelled or conflicted, or that no server has; History tells these apart. "Replaceable" is only whether the transaction signals BIP125 (`is_explicitly_rbf`): it stays "yes (RBF)" after the payment confirmed, when nothing can replace it, and can be "no" where "Increase fee…" is offered (`Wallet::bump_options` does not ask for the signal).
 - **Defensive Improvement**: Take the status from `models::status`, and call the other what it is, "Signals RBF", among the technical details.
+
+### C46 — History calls a child of a replaced transaction "Received"
+- **Source**: `crates/core/src/wallet.rs` (`recompute_once`: `my_in`, and `kind` from it).
+- **Found by**: Claude, building the new transaction window (2027-01-01).
+- **Finding**: What a transaction spends of ours is looked up among the outputs of transactions that count. If its parent was replaced or lost a double spend, that output is not there: `my_in` is 0, and our own child of it (a payment or a CPFP) is `TxKind::Incoming`, listed with "↓", "Received" and under the "Received" button. It is in no balance either way, and its amount is shown as "—". Read in the code, not tried.
+- **Defensive Improvement**: For a conflicted transaction, look up the owner of an input in its verified parent output (`prevouts`) too, as `tx_parts` does.

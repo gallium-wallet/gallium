@@ -206,3 +206,19 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
+
+## A block explorer in the app (agreed 2027-01-01)
+
+A window of its own, apart from the Transaction window and the review, opened
+with "Explore" in the menu of a transaction in History (right-click). It draws
+one transaction as the flow view does, with the same component, and walks the
+chain from there. The author calls it the most important coming addition.
+
+- ‹ beside each input loads the transaction its coin came from, › beside each
+  output the one that spent it.
+- Back, forward and home (where the exploring started); a search by
+  transaction ID.
+- The connection one came by is highlighted.
+- The window is resized, maximized and scrolled on its own.
+- What was loaded is kept as a graph, apart from how it is drawn: room for
+  showing several transactions at once later.

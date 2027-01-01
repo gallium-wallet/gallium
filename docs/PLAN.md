@@ -209,8 +209,8 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 ## The transaction window, and a compartment's balance (agreed 2027-01-01)
 
-From Astra's ninth impressions (`reviews/2027-01-01/check.md`), with C44 and
-C45 of `CODE.md` fixed on the way.
+From Astra's ninth impressions (`reviews/2027-01-01/check.md`), with C45 of
+`CODE.md` fixed on the way.
 
 1. **A summary on top, by direction**. Received: the amount and where it
    went. Sent: to the recipient, change returned, fee, what left the wallet.
@@ -220,6 +220,5 @@ C45 of `CODE.md` fixed on the way.
 3. **"Transaction details"**, folded: ID, block, size, fee rate, RBF. "Copy
    transaction ID" stays in view.
 4. **Clearer headings in the graph**, which otherwise stays.
-5. **Windows keep their wallet**, not its place among the tabs (C44).
-6. **History of one compartment**: its own balance after each transaction,
+5. **History of one compartment**: its own balance after each transaction,
    and its own share as the net amount.

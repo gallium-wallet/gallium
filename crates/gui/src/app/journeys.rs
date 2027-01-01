@@ -356,6 +356,54 @@ fn labelled_from_the_list() {
     assert_eq!(row().description, "Received bitcoin");
 }
 
+/// Closing a wallet moves the tabs after it: the windows of another one
+/// still mean their own wallet, and go with it.
+#[test]
+fn windows_keep_their_wallet() {
+    let mut j = Journey::opened();
+    // The same wallet three times: a label in the wrong one would show.
+    let copy = j.app.borrow().sessions[0]
+        .wallet
+        .borrow()
+        .snapshot(backend_of(true));
+    for (id, name) in [(7, "second"), (8, "third")] {
+        let mut a = j.app.borrow_mut();
+        a.add_opened(id, name.into(), false, &copy).expect("opens");
+    }
+    let second = j.app.borrow().sessions[1].wallet.clone();
+    let third = j.app.borrow().sessions[2].wallet.clone();
+    j.app.borrow_mut().switch_to(1);
+    let txid = second.borrow().history()[0].txid;
+    j.app.borrow_mut().open_tx(&txid.to_string());
+    let tx = j.app.borrow().tx_dialogs[0].1.clone_strong();
+    let (review, files) = j.reviewing();
+    j.app.borrow_mut().open_wizard(true);
+    j.app.borrow_mut().close_session(0);
+
+    let named = |w: &Shared<Wallet>| w.borrow().summary(&txid).unwrap().label.clone();
+    let before = named(&third);
+    tx.set_label("Of the second".into());
+    tx.invoke_save_label();
+    assert_eq!(named(&second), "Of the second");
+    assert_eq!(named(&third), before);
+    {
+        let a = j.app.borrow();
+        let r = a.review.as_ref().expect("still open");
+        let of = wallet_of(&a.sessions, r.session).unwrap();
+        assert!(Rc::ptr_eq(&of.wallet, &second));
+        // Chosen when it was the second of three.
+        let to = a.sweep_wallet(a.wizard.as_ref().unwrap()).unwrap();
+        assert!(Rc::ptr_eq(&to.wallet, &second));
+    }
+
+    j.app.borrow_mut().close_session(0);
+    assert!(!tx.window().is_visible());
+    j.both_gone(&review, &files);
+    let a = j.app.borrow();
+    assert!(a.sweep_wallet(a.wizard.as_ref().unwrap()).is_none());
+    assert!(Rc::ptr_eq(&a.sessions[0].wallet, &third));
+}
+
 fn spends(r: &Review) -> Vec<OutPoint> {
     let mut v: Vec<_> = r
         .psbt

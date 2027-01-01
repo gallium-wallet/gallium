@@ -15,7 +15,7 @@ use gallium_core::types::{CompartmentId, MAX_FEE_RATE};
 use gallium_core::wallet::{AddrId, Owner, Utxo, Wallet};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use super::{App, TAB_SEND, fee_of, field, vm};
+use super::{App, TAB_SEND, fee_of, field, place_of, vm};
 use crate::fmt::{self, Unit};
 use crate::{CoinPickerDialog, Field, PickRow, PreviewCoin, WalletUi};
 
@@ -905,7 +905,10 @@ impl App {
             .iter()
             .map(|i| i.previous_output)
             .collect();
-        self.switch_to(session);
+        let Some(at) = place_of(&self.sessions, session) else {
+            return;
+        };
+        self.switch_to(at);
         self.open_picker(Some(req), coins);
     }
 

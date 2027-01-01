@@ -70,12 +70,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Windows of the app
 
-### C44 — Open windows remember their wallet by its place among the tabs
-- **Source**: `crates/gui/src/app.rs` (`open_tx`: `let session = self.active`; the `session: usize` of the review and of speeding up; the closing of a wallet, `self.sessions.remove(i)`).
-- **Found by**: Claude, adding a label to the History menu (2027-01-01).
-- **Finding**: Closing a wallet moves the ones after it one place down. A review of the closed wallet itself is closed with it; a review of a later one, and every transaction window, stays open with the old number. From then on it means the next wallet, or none: a label saved in such a transaction window goes into another wallet's file, with the transaction's ID, and a review asks another wallet to sign, or does nothing. Read in the code, not tried. What is signed is still decided by the signer, which shows its own review.
-- **Defensive Improvement**: Keep the wallet itself (a `Weak` reference, as `open_label` does) or its file name instead of the number, and close a wallet's windows with it; with a test that closes the first of two wallets while a window of the second is open.
-
 ### C45 — The transaction window says "in mempool" and "yes (RBF)" where neither helps
 - **Source**: `crates/gui/src/app.rs` (`open_tx`, the fields "Status" and "Replaceable").
 - **Found by**: "Replaceable", Astra (`docs/reviews/2027-01-01/astra-impressions-9.md`); "Status", Claude while checking it (2027-01-01).

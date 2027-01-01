@@ -627,8 +627,22 @@ struct Session {
     /// Finds what is new for a notification, and the version it last saw.
     news: gallium_core::news::Watcher,
     news_version: u64,
-    /// Tells it from every other tab of this run, whatever their order.
+    /// Tells it from every other tab of this run, whatever their order:
+    /// what a window that stays open remembers its wallet by.
     key: u64,
+}
+
+/// Where among the tabs the wallet `key` is now, if it is still open.
+fn place_of(sessions: &[Session], key: u64) -> Option<usize> {
+    sessions.iter().position(|s| s.key == key)
+}
+
+fn wallet_of(sessions: &[Session], key: u64) -> Option<&Session> {
+    sessions.iter().find(|s| s.key == key)
+}
+
+fn wallet_of_mut(sessions: &mut [Session], key: u64) -> Option<&mut Session> {
+    sessions.iter_mut().find(|s| s.key == key)
 }
 
 /// A new [`Session::key`].
@@ -734,7 +748,8 @@ impl Session {
 /// An open fee-bump dialog: which transaction, how, in which wallet.
 struct Bump {
     dialog: BumpDialog,
-    session: usize,
+    /// `Session::key`.
+    session: u64,
     txid: Txid,
     mode: BumpMode,
 }
@@ -749,7 +764,8 @@ enum BumpMode {
 struct Review {
     dialog: ReviewDialog,
     draft: Draft,
-    session: usize,
+    /// `Session::key`.
+    session: u64,
     /// The PSBT with every signature so far (multisig, other devices).
     psbt: bitcoin::Psbt,
     /// Signed by the signer, not broadcast yet.
@@ -832,7 +848,8 @@ struct SweepPlan {
     sweep: gallium_core::sweep::Sweep,
     to: Address,
     rate: f64,
-    session: usize,
+    /// `Session::key`.
+    session: u64,
     keychain: KeychainId,
     /// Unused receive addresses in a row before the one it goes to.
     unused: usize,
@@ -1067,7 +1084,8 @@ pub struct App {
     /// The transaction files offered in "Load transaction".
     cosign_files: Vec<std::path::PathBuf>,
     bump: Option<Bump>,
-    tx_dialogs: Vec<TxDialog>,
+    /// Each with its wallet (`Session::key`).
+    tx_dialogs: Vec<(u64, TxDialog)>,
     label_dialog: Option<LabelDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
@@ -1126,12 +1144,15 @@ pub struct App {
     satscard: Option<SatscardRead>,
     satscard_rx: Option<Receiver<Result<Vec<u64>, String>>>,
     sweep_coins: Vec<gallium_core::sweep::SweepCoin>,
-    /// A sweep signed on the signer: its draft, destination session and
+    /// The wallets a sweep can go to (`Session::key`), as the wizard lists
+    /// them: others may open or close meanwhile.
+    wizard_wallets: Vec<u64>,
+    /// A sweep signed on the signer: its draft, destination wallet and
     /// keychain.
-    sweep: Option<(bitcoin::Psbt, usize, KeychainId)>,
+    sweep: Option<(bitcoin::Psbt, u64, KeychainId)>,
     /// A signed sweep that could not be sent yet, its session and
     /// keychain.
-    sweep_tx: Option<(bitcoin::Transaction, usize, KeychainId, Sending)>,
+    sweep_tx: Option<(bitcoin::Transaction, u64, KeychainId, Sending)>,
     about: Option<AboutDialog>,
     shortcuts: Option<ShortcutsDialog>,
     settings: Settings,
@@ -1361,6 +1382,7 @@ pub fn start(
             sweep_coins: Vec::new(),
             sweep: None,
             sweep_tx: None,
+            wizard_wallets: Vec::new(),
             satscard: None,
             satscard_rx: None,
             about: None,
@@ -1451,8 +1473,9 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_tx_bump(with_app!(
         weak,
         |a, txid: SharedString, mode: SharedString| {
-            let i = a.active;
-            a.open_bump(i, txid.as_str(), mode.as_str());
+            if let Some(key) = a.session().map(|s| s.key) {
+                a.open_bump(key, txid.as_str(), mode.as_str());
+            }
         }
     ));
 
@@ -2826,7 +2849,7 @@ impl App {
             self.signer
                 .call(Request::CloseWallet { wallet }, Purpose::Ignore);
         }
-        self.sessions.remove(i);
+        let key = self.sessions.remove(i).key;
         self.ms_list_wallets();
         if self.sessions.is_empty() {
             // The start screen is all there is now: no separate tab.
@@ -2834,13 +2857,24 @@ impl App {
             self.ui.set_start_active(false);
             self.list_wallets();
         }
+        // Its windows go with it.
         if let Some(r) = &self.review
-            && r.session == i
+            && r.session == key
         {
             let _ = r.dialog.hide();
             self.review = None;
             self.close_tx_file();
         }
+        if let Some(b) = self.bump.take_if(|b| b.session == key) {
+            let _ = b.dialog.hide();
+        }
+        self.tx_dialogs.retain(|(of, d)| {
+            let stays = *of != key;
+            if !stays {
+                let _ = d.hide();
+            }
+            stays
+        });
         self.close_picker();
         let was_active = i == self.active;
         if i < self.active {
@@ -3671,7 +3705,7 @@ impl App {
                 }
             }
         }));
-        let session = self.active;
+        let session = s.key;
         d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
         d.on_copy_psbt(with_app!(self.me, |a| {
             if let Some(text) = a.review.as_ref().map(|r| r.psbt.to_string()) {
@@ -3743,7 +3777,7 @@ impl App {
             dialog: d,
             psbt: draft.psbt.clone(),
             draft,
-            session: self.active,
+            session,
             signed: None,
             sending: Sending::default(),
             devices: Vec::new(),
@@ -3762,9 +3796,9 @@ impl App {
         }
     }
 
-    /// Opens the fee-bump dialog for `txid` of session `idx`: `mode` is
+    /// Opens the fee-bump dialog for `txid` of the wallet `key`: `mode` is
     /// "rbf", "cancel" or "cpfp".
-    fn open_bump(&mut self, idx: usize, txid: &str, mode: &str) {
+    fn open_bump(&mut self, key: u64, txid: &str, mode: &str) {
         let Ok(txid) = Txid::from_str(txid) else {
             return;
         };
@@ -3776,7 +3810,7 @@ impl App {
         if let Some(b) = self.bump.take() {
             let _ = b.dialog.hide();
         }
-        let Some(s) = self.sessions.get(idx) else {
+        let Some(s) = wallet_of(&self.sessions, key) else {
             return;
         };
         let w = s.wallet.borrow();
@@ -3841,7 +3875,7 @@ impl App {
         let _ = d.show();
         self.bump = Some(Bump {
             dialog: d,
-            session: idx,
+            session: key,
             txid,
             mode,
         });
@@ -3851,7 +3885,7 @@ impl App {
     /// The bump dialog's draft at its current rate.
     fn bump_draft(&self) -> Option<Result<Draft, String>> {
         let b = self.bump.as_ref()?;
-        let s = self.sessions.get(b.session)?;
+        let s = wallet_of(&self.sessions, b.session)?;
         let w = s.wallet.borrow();
         let rate = (b.dialog.get_rate() as f64 * 10.0).round() / 10.0;
         let policy = self.policy();
@@ -3874,7 +3908,7 @@ impl App {
             return;
         };
         let Some(b) = &self.bump else { return };
-        let Some(s) = self.sessions.get(b.session) else {
+        let Some(s) = wallet_of(&self.sessions, b.session) else {
             return;
         };
         let unit = self.unit.get();
@@ -3962,12 +3996,13 @@ impl App {
         };
         let Some(b) = self.bump.take() else { return };
         let _ = b.dialog.hide();
-        if b.session != self.active {
-            self.switch_to(b.session);
-        }
+        let Some(at) = place_of(&self.sessions, b.session) else {
+            return;
+        };
+        self.switch_to(at);
         let label = self
             .sessions
-            .get(b.session)
+            .get(at)
             .and_then(|s| s.wallet.borrow().summary(&b.txid).map(|s| s.label.clone()))
             .unwrap_or_default();
         let label = match (b.mode, label.is_empty()) {
@@ -4168,7 +4203,7 @@ impl App {
     /// policy), to sign with too.
     fn review_other(&self) -> Option<usize> {
         let r = self.review.as_ref()?;
-        let w = self.sessions.get(r.session)?.wallet.borrow();
+        let w = wallet_of(&self.sessions, r.session)?.wallet.borrow();
         let policies: Vec<_> = w
             .keychains()
             .iter()
@@ -4179,7 +4214,7 @@ impl App {
         }
         self.sessions.iter().enumerate().find_map(|(i, s)| {
             let o = s.wallet.borrow();
-            (i != r.session
+            (s.key != r.session
                 && !o.is_watch_only()
                 && o.keychains()
                     .iter()
@@ -4299,7 +4334,7 @@ impl App {
     fn review_add(&mut self, psbt: &str) {
         let Some(r) = &mut self.review else { return };
         r.dialog.set_busy(false);
-        if self.sessions.get(r.session).is_none() {
+        if wallet_of(&self.sessions, r.session).is_none() {
             return;
         }
         let other = match bitcoin::Psbt::from_str(psbt) {
@@ -4348,7 +4383,7 @@ impl App {
             return;
         }
         let Some(r) = &mut self.review else { return };
-        let Some(s) = self.sessions.get(r.session) else {
+        let Some(s) = wallet_of(&self.sessions, r.session) else {
             return;
         };
         if !complete {
@@ -4374,7 +4409,7 @@ impl App {
     /// review's PSBT yet, as buttons.
     fn review_devices(&mut self) {
         let Some(r) = &mut self.review else { return };
-        let Some(s) = self.sessions.get(r.session) else {
+        let Some(s) = wallet_of(&self.sessions, r.session) else {
             return;
         };
         if r.view_only {
@@ -4483,7 +4518,7 @@ impl App {
         let Some(fp) = r.devices.get(i as usize).cloned() else {
             return;
         };
-        if let Some(s) = self.sessions.get(r.session)
+        if let Some(s) = wallet_of(&self.sessions, r.session)
             && let Err(e) = s.wallet.borrow().check_change(&r.draft)
         {
             r.dialog.set_error(format!("Not signing: {e}").into());
@@ -4492,7 +4527,9 @@ impl App {
         r.dialog.set_error("".into());
         r.dialog.set_busy(true);
         let psbt = r.psbt.to_string();
-        let idx = r.session;
+        let Some(idx) = place_of(&self.sessions, r.session) else {
+            return;
+        };
         if let Some(r) = &mut self.review {
             r.pending = Some(Some(fp.clone()));
         }
@@ -4518,15 +4555,16 @@ impl App {
         if r.signed.is_some() {
             return;
         }
-        let Some(s) = self.sessions.get(r.session) else {
+        let Some(s) = wallet_of(&self.sessions, r.session) else {
             return;
         };
         if let Err(e) = s.wallet.borrow().check_change(&r.draft) {
             r.dialog.set_error(format!("Not signing: {e}").into());
             return;
         }
-        let idx = r.session;
-        self.review_sign_with(idx);
+        if let Some(idx) = place_of(&self.sessions, r.session) {
+            self.review_sign_with(idx);
+        }
     }
 
     /// Asks the signer to sign the review's PSBT with the wallet of
@@ -4547,7 +4585,7 @@ impl App {
         r.dialog.set_error("".into());
         r.dialog.set_busy(true);
         let psbt = r.psbt.to_string();
-        let own = idx == r.session;
+        let own = place_of(&self.sessions, r.session) == Some(idx);
         if let Some(r) = &mut self.review {
             r.pending = own.then_some(None);
         }
@@ -4579,7 +4617,7 @@ impl App {
     /// signed, its change addresses are used.
     fn review_left(&self) {
         if let Some(r) = self.review.as_ref().filter(|r| r.signed.is_some())
-            && let Some(s) = self.sessions.get(r.session)
+            && let Some(s) = wallet_of(&self.sessions, r.session)
         {
             s.wallet.borrow_mut().hand_out_change(&r.draft);
         }
@@ -4589,7 +4627,7 @@ impl App {
     fn review_broadcast(&mut self, other: bool) {
         let Some(r) = &mut self.review else { return };
         let Some(tx) = r.signed.clone() else { return };
-        let Some(s) = self.sessions.get_mut(r.session) else {
+        let Some(s) = wallet_of_mut(&mut self.sessions, r.session) else {
             return;
         };
         match r.sending.send(s.client.as_mut(), &tx, other) {
@@ -4708,11 +4746,13 @@ impl App {
         }
     }
 
-    /// An address of the flow view clicked: wallet `idx`'s address `id`.
-    fn show_flow_address(&mut self, idx: usize, id: i32) {
-        let Some(s) = self.sessions.get(idx) else {
+    /// An address of the flow view clicked: address `id` of the wallet
+    /// `key`.
+    fn show_flow_address(&mut self, key: u64, id: i32) {
+        let Some(idx) = place_of(&self.sessions, key) else {
             return;
         };
+        let s = &self.sessions[idx];
         if id < 0 || id as usize >= s.wallet.borrow().addresses().len() {
             return;
         }
@@ -4967,7 +5007,7 @@ impl App {
         let Ok(txid) = Txid::from_str(txid) else {
             return;
         };
-        self.tx_dialogs.retain(|d| d.window().is_visible());
+        self.tx_dialogs.retain(|(_, d)| d.window().is_visible());
         let Some(s) = self.session() else { return };
         let unit = self.unit.get();
         let w = s.wallet.borrow();
@@ -5035,11 +5075,11 @@ impl App {
         d.set_inputs(vm(ins));
         d.set_outputs(vm(outs));
         d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
-        let session = self.active;
+        let session = s.key;
         d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(session, id)));
         let weak_d = d.as_weak();
         d.on_save_label(with_app!(self.me, |a| {
-            if let (Some(s), Some(d)) = (a.sessions.get(session), weak_d.upgrade()) {
+            if let (Some(s), Some(d)) = (wallet_of(&a.sessions, session), weak_d.upgrade()) {
                 s.wallet
                     .borrow_mut()
                     .set_tx_label(txid, d.get_label().trim());
@@ -5055,7 +5095,7 @@ impl App {
         drop(w);
         d.set_window_title(format!("Transaction {}", fmt::short(&txid.to_string())).into());
         let _ = d.show();
-        self.tx_dialogs.push(d);
+        self.tx_dialogs.push((session, d));
     }
 
     /// Asks for the label of a transaction of the wallet shown.
@@ -5618,6 +5658,7 @@ impl App {
             .iter()
             .map(|s| s.wallet.borrow().name.as_str().into())
             .collect();
+        self.wizard_wallets = self.sessions.iter().map(|s| s.key).collect();
         d.set_wallets(ModelRc::new(VecModel::from(names)));
         d.set_destination(self.active.min(self.sessions.len().saturating_sub(1)) as i32);
         d.set_xpub_types(ModelRc::new(VecModel::from(
@@ -5963,7 +6004,7 @@ impl App {
         let sweep = d.get_sweeping();
         // A sweep looks on the destination wallet's network.
         let chain = if sweep {
-            let Some(s) = self.sessions.get(d.get_destination().max(0) as usize) else {
+            let Some(s) = self.sweep_wallet(&d) else {
                 d.set_seed_status("Open the wallet to sweep to first.".into());
                 return;
             };
@@ -5997,9 +6038,17 @@ impl App {
         );
     }
 
+    /// The wallet chosen to sweep to, if it is still open.
+    fn sweep_wallet(&self, d: &WalletWizard) -> Option<&Session> {
+        let key = self
+            .wizard_wallets
+            .get(d.get_destination().max(0) as usize)?;
+        wallet_of(&self.sessions, *key)
+    }
+
     /// The sweep's destination wallet's network (the wizard follows it).
     fn sweep_chain(&self, d: &WalletWizard) -> Option<Chain> {
-        let Some(s) = self.sessions.get(d.get_destination().max(0) as usize) else {
+        let Some(s) = self.sweep_wallet(d) else {
             d.set_sweep_status("Open the wallet to sweep to first.".into());
             return None;
         };
@@ -7823,11 +7872,9 @@ impl App {
     /// The wizard's sweep as it stands, not signed: to the next receive
     /// address of the chosen wallet, handed out only once it is sent.
     fn sweep_build(&self, d: &WalletWizard) -> Result<SweepPlan, String> {
-        let idx = d.get_destination().max(0) as usize;
         let s = self
-            .sessions
-            .get(idx)
-            .ok_or("Choose a wallet to sweep to.")?;
+            .sweep_wallet(d)
+            .ok_or("Open the wallet to sweep to first.")?;
         let w = s.wallet.borrow();
         let chain = Self::wizard_chain(d);
         if w.chain != chain {
@@ -7853,7 +7900,7 @@ impl App {
             sweep,
             to,
             rate,
-            session: idx,
+            session: s.key,
             keychain: kc,
             unused: w.unused_before_next(kc),
         })
@@ -7865,8 +7912,7 @@ impl App {
         let Some(d) = self.wizard.as_ref().map(|d| d.clone_strong()) else {
             return;
         };
-        let idx = d.get_destination().max(0) as usize;
-        let Some(s) = self.sessions.get(idx) else {
+        let Some(s) = self.sweep_wallet(&d) else {
             return;
         };
         let rate = fee_of(&s.client.fee_estimates(), which);
@@ -7923,15 +7969,15 @@ impl App {
             sweep,
             to,
             rate,
-            session: idx,
+            session,
             keychain,
             ..
         } = self.sweep_build(d)?;
-        let s = self.sessions.get(idx).ok_or("the wallet was closed")?;
+        let s = wallet_of(&self.sessions, session).ok_or("the wallet was closed")?;
         let psbt = sweep.psbt.to_string();
         let dest_wallet = s.wallet_id;
         self.sweep_forget_tx();
-        self.sweep = Some((sweep.psbt, idx, keychain));
+        self.sweep = Some((sweep.psbt, session, keychain));
         d.set_busy(true);
         d.set_ok(true);
         d.set_message(
@@ -7955,7 +8001,7 @@ impl App {
 
     /// The signed sweep: checked against what was built, then sent.
     fn sweep_signed(&mut self, psbt: &str) {
-        let Some((built, idx, kc)) = self.sweep.take() else {
+        let Some((built, key, kc)) = self.sweep.take() else {
             return;
         };
         let r = (|| {
@@ -7970,7 +8016,7 @@ impl App {
         })();
         match r {
             Ok(tx) => {
-                self.sweep_tx = Some((tx, idx, kc, Sending::default()));
+                self.sweep_tx = Some((tx, key, kc, Sending::default()));
                 self.sweep_send(false);
             }
             Err(e) => {
@@ -7987,10 +8033,16 @@ impl App {
     /// (`other`) the one offered after a failure. It is kept until it is
     /// sent, another is made or the wizard is closed.
     fn sweep_send(&mut self, other: bool) {
-        let Some((tx, idx, kc, sending)) = &mut self.sweep_tx else {
+        let Some((tx, key, kc, sending)) = &mut self.sweep_tx else {
             return;
         };
-        let Some(s) = self.sessions.get_mut(*idx) else {
+        let Some(s) = wallet_of_mut(&mut self.sessions, *key) else {
+            if let Some(d) = &self.wizard {
+                d.set_busy(false);
+                d.set_ok(false);
+                d.set_message("Signed, but not sent.".into());
+                d.set_sweep_failed("The wallet to sweep to was closed.".into());
+            }
             return;
         };
         let sent = sending.send(s.client.as_mut(), tx, other);
@@ -9801,7 +9853,7 @@ impl App {
     }
     pub fn shot_bump(&mut self, mode: &str) {
         if let Some(t) = self.shot_bumpable(mode) {
-            self.open_bump(0, &t, mode);
+            self.open_bump(self.sessions[0].key, &t, mode);
         }
     }
     pub fn shot_review(&mut self, to: SharedString) {

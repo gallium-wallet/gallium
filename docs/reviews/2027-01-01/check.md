@@ -85,3 +85,40 @@ Astra judged from screenshots and did not read the code.
 | Back to the same row after closing | There: a window of its own, the list stays as it was |
 
 **Tally, Astra:** facts confirmed 5, refuted 0.
+
+# Claude's check of Astra's tenth impressions (Addresses, Coins, Compartments)
+
+Checked `astra-impressions-10.md` against `bf3c688` by reading the source.
+
+## Facts
+
+* **Selected coins may stay selected while hidden** (asked, not verified by
+  Astra). Confirmed: `CoinsModel::refresh` only drops coins that are gone.
+  Freeze, Move and Spend act on the hidden ones too; the count includes them,
+  nothing says so. Addresses too: a selection survives a filter, a search and
+  the change from Receiving to Change, and "Spend from n addresses" uses all.
+* **A coin stays frozen after Unfreeze if its address is frozen.** Confirmed
+  (`Wallet::set_frozen`); the row shows the same snowflake either way.
+* **Move is local.** Confirmed (`set_utxos_compartment`): no transaction. The
+  menu's "Move to compartment" takes only the row, also with several selected.
+* **Show on signer and the label are for one address while several are
+  selected.** Confirmed.
+* **Loading more addresses clears the search and the compartment.** Confirmed
+  (`more_addresses`), without a word.
+* **Frozen is apart from Confirmed; total is all three.** Confirmed
+  (`Balance`). Besides: the number of coins counts watched ones, which are in
+  no amount of the table.
+* **"Change always returns to the compartment it came from".** Not for a mixed
+  payment: its change goes to the compartment it is paid from
+  (`SendRequest::compartment`).
+* **An address and its coins can be in different compartments.** Confirmed.
+* **What the menus already offer.** Confirmed as listed.
+
+## Suggestions
+
+High and medium of Astra's table are taken into `PLAN.md`, the lower row is
+not. Differently from the sketches: what is selected is shown below the
+lists, as on Addresses, so that rows do not move under the pointer; account,
+path and type stay columns of their own, to be sorted by.
+
+**Tally, Astra:** facts confirmed 9, refuted 0.

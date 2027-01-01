@@ -187,17 +187,26 @@
   },
 
   "screenshots": [
-    {"file": "shots/history.png", "title": "History", "caption": "Balance over time, unconfirmed, frozen and watched coins, and 3 000 transactions that scroll without delay.", "kind": "app"},
-    {"file": "shots/review.png", "title": "Review before signing", "caption": "Where every coin goes: from Savings, change back to Savings, payment and fee.", "kind": "app"},
-    {"file": "shots/tx.png", "title": "Transaction flow", "caption": "Inputs, payment, change and fee of any transaction, with QR codes.", "kind": "app"},
-    {"file": "shots/coins.png", "title": "Coin control", "caption": "Coins tinted by compartment; freeze, move and spend exactly the coins you choose.", "kind": "app"},
-    {"file": "signer-shots/signer-hold.png", "title": "Gallium Signer", "caption": "The signer looks like a hardware device: hold ✓ to sign. Offline, no network.", "kind": "signer"},
-    {"file": "signer-shots/signer-multisig.png", "title": "Multisig on the signer", "caption": "Which keys sign here, before and after.", "kind": "signer"},
-    {"file": "signer-shots/skin-1-to.png", "title": "Signer skins", "caption": "Graphite, Titanium, Signal Orange or Paper.", "kind": "signer"},
-    {"file": "shots/send.png", "title": "Send", "caption": "The payment, the coins and the fee, with a live preview beside them.", "kind": "app"},
-    {"file": "shots/compartments.png", "title": "Compartments", "caption": "Each compartment with its own colour and balance.", "kind": "app"},
-    {"file": "shots/certificate.png", "title": "Server certificates", "caption": "A certificate no CA vouches for is never accepted silently.", "kind": "app"},
-    {"file": "shots/new-2-type.png", "title": "New wallet", "caption": "One wizard for seeds, keys, watch-only, multisig and hardware wallets.", "kind": "app"}
+    { "file": "shots/send.png", "title": "Send", "caption": "What the payment costs, what comes back and which coins it uses, shown while you fill it in.", "kind": "app", "group": "Pay and get paid", "since": "next" },
+    { "file": "shots/picker.png", "title": "Choose the coins", "caption": "Tick the ones to spend and see the new fee and change at once. Only those are spent.", "kind": "app", "group": "Pay and get paid", "since": "next" },
+    { "file": "shots/review.png", "title": "Review before signing", "caption": "Where every coin goes: from Savings, change back to Savings, payment and fee.", "kind": "app", "group": "Pay and get paid", "since": "next" },
+    { "file": "shots/receive.png", "title": "Receive", "caption": "The address, its QR code and whether it was used, with the ways to check it beside Copy.", "kind": "app", "group": "Pay and get paid", "since": "next" },
+    { "file": "shots/history.png", "title": "History", "caption": "Balance over time, unconfirmed, frozen and watched coins, and 3 000 transactions that scroll without delay.", "kind": "app", "group": "Pay and get paid" },
+    { "file": "shots/tx.png", "title": "Transaction flow", "caption": "Inputs, payment, change and fee of any transaction, with QR codes.", "kind": "app", "group": "Pay and get paid" },
+    { "file": "shots/new-hw-3-connect.png", "title": "Connect a hardware wallet", "caption": "What to do on the device, step by step, with more help folded below.", "kind": "app", "group": "Set up a wallet or a vault", "since": "next" },
+    { "file": "shots/new-2-type.png", "title": "A new wallet", "caption": "The steps are down the side. Each choice says what it is good for.", "kind": "app", "group": "Set up a wallet or a vault", "since": "next" },
+    { "file": "shots/new-ms-rule.png", "title": "A multisig vault", "caption": "First the rule, in plain words: how many keys, and how many must sign.", "kind": "app", "group": "Set up a wallet or a vault", "since": "next" },
+    { "file": "shots/new-ms-keys.png", "title": "A card for each key", "caption": "Hardware wallets, new or existing seeds, and other people's keys in one vault.", "kind": "app", "group": "Set up a wallet or a vault", "since": "next" },
+    { "file": "shots/info-overview.png", "title": "What was checked", "caption": "Which of a vault's keys passed a signing test and when, and whether your saved setup still matches.", "kind": "app", "group": "Back up, check and move", "since": "next" },
+    { "file": "shots/info-backup.png", "title": "What to keep", "caption": "What it takes to bring a vault back: its setup, and enough of the keys.", "kind": "app", "group": "Back up, check and move", "since": "next" },
+    { "file": "shots/test-backup.png", "title": "Test a vault's backup", "caption": "Compare the setup you saved with the open vault.", "kind": "app", "group": "Back up, check and move", "since": "next" },
+    { "file": "shots/info-export-electrum.png", "title": "Use your wallet in another app", "caption": "The steps for the app you choose, and the public keys it needs.", "kind": "app", "group": "Back up, check and move", "since": "next" },
+    { "file": "shots/coins.png", "title": "Coin control", "caption": "Coins tinted by compartment; freeze, move and spend exactly the coins you choose.", "kind": "app", "group": "Your coins, kept apart" },
+    { "file": "shots/compartments.png", "title": "Compartments", "caption": "Each compartment with its own colour and balance.", "kind": "app", "group": "Your coins, kept apart" },
+    { "file": "signer-shots/signer-hold.png", "title": "Gallium Signer", "caption": "The signer looks like a hardware device: hold ✓ to sign. Offline, no network.", "kind": "signer", "group": "The signer, and the servers" },
+    { "file": "signer-shots/signer-multisig.png", "title": "Multisig on the signer", "caption": "Which keys sign here, before and after.", "kind": "signer", "group": "The signer, and the servers" },
+    { "file": "signer-shots/skin-1-to.png", "title": "Signer skins", "caption": "Graphite, Titanium, Signal Orange or Paper.", "kind": "signer", "group": "The signer, and the servers" },
+    { "file": "shots/certificate.png", "title": "Server certificates", "caption": "A certificate no CA vouches for is never accepted silently.", "kind": "app", "group": "The signer, and the servers" }
   ],
 
   "features": [
@@ -212,11 +221,9 @@
     { "area": "Wallets", "title": "Private keys and sweeps", "text": "WIF keys pasted only on the signer; Wallet → Sweep… moves private keys, a brain wallet or a SATSCARD's coins into an open wallet.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Watch-only", "text": "xpub/ypub/zpub, descriptors and single addresses; watch-only wallets build unsigned PSBTs.", "source": "FEATURES.md#Wallets", "since": "1.0.0" },
     { "area": "Wallets", "title": "Mainnet, Testnet4, Signet", "text": "Each wallet's network is fixed when it is made and shown in the title bar; test networks come with public servers.", "source": "FEATURES.md#Status at a glance", "since": "1.0.0" },
-
     { "area": "Coin control", "title": "Compartments", "text": "Every address and coin in one compartment, each with its own colour; mixing needs a tick and a confirmation, and the signer's policy refuses it too.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
     { "area": "Coin control", "title": "Coin control by default", "text": "Choose the coins you spend; automatic selection never crosses a compartment, and others' unconfirmed payments are not spent unless you allow it.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
     { "area": "Coin control", "title": "Change split and dust freezing", "text": "Change can be split into several outputs of uneven random amounts; small incoming coins from others are frozen when first seen.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.0" },
-
     { "area": "Sending", "title": "Fee bumps", "text": "Increase the fee or cancel with RBF, or speed up with a child (CPFP), built from the wallet's own copy of the transaction.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "PSBT everywhere", "text": "Copy and paste PSBTs, sign with another open wallet, load any transaction to preview or cosign; the broadcast txid must match the one computed.", "source": "FEATURES.md#Sending", "since": "1.0.0" },
     { "area": "Sending", "title": "Sign with a memory card", "text": "Save any transaction to a microSD card or USB stick, sign it on a device that reads files, and let Gallium find the signed one and check it. A signed one can be saved too, and loaded on another computer to send it.", "source": "FEATURES.md#Sending", "since": "1.2.0" },
@@ -226,23 +233,20 @@
     { "area": "Sending", "title": "Retry failed payments", "text": "If sending fails, try again or pick another server. If a server never answered, the payment may still have gone out, so Gallium keeps its coins aside and you don't pay twice by accident.", "source": "FEATURES.md#Sending", "since": "1.0.6" },
     { "area": "Sending", "title": "Change you can recover", "text": "When you spend, the leftover coins come back to you as change. Gallium keeps them on addresses a wallet restored from your seed words checks, and the signer warns you if they would go further.", "source": "FEATURES.md#Compartments and coin control", "since": "1.0.6" },
     { "area": "Sending", "title": "Warning for unsafe addresses", "text": "Some new address types have no spending rules in Bitcoin yet, so anyone could take coins sent there. Gallium and the signer warn you before you pay one.", "source": "FEATURES.md#Sending", "since": "1.0.6" },
-
     { "area": "Servers and privacy", "title": "SPV on mainnet", "text": "Merkle proofs against a header chain checked from a shipped checkpoint; a failing proof raises an alert naming the server.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Several servers: compare or split", "text": "Compare, so no single server can hide a transaction, or split addresses over servers so none sees the whole wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Tor and TLS", "text": "TCP, TLS, SOCKS5 and Tor with .onion servers, one Tor circuit per wallet.", "source": "FEATURES.md#Server trust model", "since": "1.0.0" },
     { "area": "Servers and privacy", "title": "Certificates you decide on", "text": "A self-signed or unknown certificate is shown in full, as browsers do, and you trust or reject it once or always; Tools → Server certificates lists every decision.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" },
     { "area": "Servers and privacy", "title": "Servers on or off", "text": "Turn a server off without removing it.", "source": "FEATURES.md#Server trust model", "since": "1.0.1" },
-
     { "area": "Signer", "title": "Hold to sign", "text": "Every outgoing transaction is reviewed on the signer, whatever signs it; addresses are derived and shown by the signer, never taken from the app.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
     { "area": "Signer", "title": "Spending policy and approval log", "text": "Limits per transaction, per 24 hours and on fees, kept in the wallet file and changed only on the signer; every signature is logged before it is released.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
     { "area": "Signer", "title": "Security phrase", "text": "Passwords are typed only on the signer, always under your per-installation security phrase.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
     { "area": "Signer", "title": "Self-check", "text": "The signer shows what the OS enforces (network, programs, debugging) and which of its locks are on, by name (Seatbelt, seccomp, Landlock, AppArmor); `gallium-signer --self-check` prints the same.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.0.0" },
-
     { "area": "Key storage", "title": "Encrypted wallet files", "text": "One JSON file per wallet, sealed under its password with Argon2id and XChaCha20-Poly1305; no database.", "source": "ARCHITECTURE.md#5. Storage (`crates/store`, `crates/core`)", "since": "1.0.0" },
     { "area": "Key storage", "title": "Key files on a drive", "text": "A seed can live in a key file of its own with its own password, for example on a USB drive; the signer finds it there.", "source": "FEATURES.md#Key storage", "since": "1.0.0" },
     { "area": "Key storage", "title": "Backup / use elsewhere", "text": "zpub/Zpub for Electrum, descriptors and a Coldcard-style setup file in the Information window.", "source": "FEATURES.md#Key storage", "since": "1.0.0" },
-
     { "area": "Multisig", "title": "Multisig vaults", "text": "sortedmulti behind P2WSH or P2SH-P2WSH, 2 to 15 keys from new seeds, seed words, hardware wallets, public keys or key files.", "source": "FEATURES.md#Multisig", "since": "1.0.0" },
+    { "area": "Wallets", "title": "A clearer way to set up any wallet", "text": "Every new or imported wallet has its steps down the side. Hardware wallets have numbered instructions, seeds and devices a card that says how they stand.", "source": "FEATURES.md#Wallets", "since": "next" },
     { "area": "Multisig", "title": "A vault set up step by step", "text": "First how many keys and how many must sign, then a card for each key, a review, and last your vault's setup file to save or copy, with what you need to restore the vault.", "source": "FEATURES.md#Multisig", "since": "next" },
     { "area": "Multisig", "title": "Test your vault's backup", "text": "Pick the setup file you saved or paste the descriptor: Gallium says whether it is the setup of your open vault, or what differs. It does not test the backups of the keys.", "source": "FEATURES.md#Multisig", "since": "next" },
     { "area": "Everyday", "title": "Use your wallet in another app", "text": "Choose Sparrow, Electrum, Bitcoin Core or another, and get the steps, just the keys it needs, and the first addresses to compare. Public keys only.", "source": "FEATURES.md#Key storage", "since": "next" },
@@ -253,7 +257,6 @@
     { "area": "Multisig", "title": "Setup file to microSD", "text": "Save a multisig's setup file to a mounted card for Passport, Coldcard or Keystone; nothing is ever overwritten.", "source": "FEATURES.md#Multisig", "since": "1.0.1" },
     { "area": "Multisig", "title": "Setup file from a USB stick or microSD", "text": "Import a vault from its setup file: pick the drive and the file, and every key is filled in. Then say which of your devices holds each key; none has to be connected for it. The file holds public keys only.", "source": "FEATURES.md#Multisig", "since": "1.1.0" },
     { "area": "Multisig", "title": "Existing wallets as keys", "text": "An open wallet's seed, key file or hardware wallet can give a key to a new multisig vault; the wallet itself stays as it is.", "source": "FEATURES.md#Multisig", "since": "1.0.2" },
-
     { "area": "Hardware wallets", "title": "TAPSIGNER and SATSCHIP over NFC", "text": "On a USB PC/SC reader: accounts, signing, messages and multisig keys; each card's certificate chain checked to Coinkite's factory root.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "SATSCARD sweep", "text": "Read a SATSCARD without its code, then unseal and sweep it into a wallet.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.0.1" },
     { "area": "Hardware wallets", "title": "SATSCARD slots in a list", "text": "Each slot with its state, its address to copy and its coins.", "source": "FEATURES.md#Wallets", "since": "1.1.2" },
@@ -274,7 +277,6 @@
     { "area": "Hardware wallets", "title": "Camera support on Linux, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install. The built-in cameras of many newer laptops do not work.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Camera support on Windows, with Passport", "text": "The signer reads Passport's QR codes with a USB webcam or a built-in camera, with nothing extra to install.", "source": "FEATURES.md#Foundation Passport (pipe 7)", "since": "1.1.0" },
     { "area": "Hardware wallets", "title": "Devices on or off", "text": "Turn off each device, the camera or NFC; what is off never runs. Turning one on is confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "1.0.1" },
-
     { "area": "Signer", "title": "The signer can't change your other files (Linux)", "text": "Linux now lets the signer save only in its own folders and on drives such as USB sticks. Even a hijacked signer could not change your documents or slip in a program that starts with your computer. Needs Linux 6.2 or newer; 5.19 to 6.1 do most of it, and on older ones the signer runs as before and its self-check says so.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.0.9" },
     { "area": "Signer", "title": "The signer can't change your other files (macOS)", "text": "macOS now lets the signer save only in its own folders and to key files on drives such as USB sticks. Even a hijacked signer could not change your documents or slip in a program that starts with your computer.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.2.0" },
     { "area": "Signer", "title": "The signer can't have macOS go online for it", "text": "macOS has services that download and upload for programs. The signer may now ask only the few it needs, for its window, the camera and card readers, so even a hijacked signer could not use one of the others to send your keys out.", "source": "ARCHITECTURE.md#3. Hardening (`crates/harden`)", "since": "1.2.0" },
@@ -301,6 +303,10 @@
   ],
 
   "fixes": [
+    { "text": "A payment marked \"not seen\" stayed marked after a restart until it was confirmed, also when the server had it. The mark now goes as soon as the server has the payment.", "source": "FEATURES.md#Sending", "since": "next" },
+    { "text": "When the network dropped a block with one of your confirmed payments and another payment took its place, the balance came out wrong. It is now right.", "source": "FEATURES.md#Server trust model", "since": "next" },
+    { "text": "Wallets imported from a hardware wallet now look for old-style (Legacy) accounts too, and every account in a device's export is listed, whether or not the ones before it were used.", "source": "FEATURES.md#Wallets", "since": "next" },
+    { "text": "On Linux, turning the signer's screen reader off from the app now has to be confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "next" },
     { "text": "A password typed partly on the signer's own keyboard and partly on the real one got its letters in the wrong order. They now stay as typed. If a password you set that way no longer opens your wallet, open it with the version you had, typing it the same way, and set a new one there with only one of the two.", "source": "FEATURES.md#Signer (trusted side)", "since": "1.2.0" },
     { "text": "With a YubiKey plugged in, the signer took it for a wrong card. It now asks for your card, also after a wrong one was taken off the reader.", "source": "FEATURES.md#TAPSIGNER and SATSCARD", "since": "1.2.0" },
     { "text": "The last step of sweeping a SATSCARD stopped with \"Not ready yet\" before anything was sent. It now sends the coins to your wallet, those of a slot already unsealed too.", "source": "FEATURES.md#Wallets", "since": "1.1.2" },

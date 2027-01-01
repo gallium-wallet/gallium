@@ -178,8 +178,7 @@
       return tx;
     }
 
-    receive(comp, val, label, time, height = null) {
-      const to = this.freshAddress(comp);
+    receive(comp, val, label, time, height = null, to = this.freshAddress(comp)) {
       return this.record({
         ins: [], outs: [{ addr: to.addr, val, kind: "received", comp }],
         net: val, fee: null, comp, label: label || to.label, time, height, rate: 0, vsize: 0,
@@ -205,9 +204,11 @@
       return !c.frozen && !(c.tx.height === null && c.external);
     }
 
-    /** Throws an Error with the reason, in words for the page. */
-    build({ to, amount, max = false, comp, coins = null, rate, rbf = true, split = 1, allowMixing = false }) {
-      const pool = coins || this.spendable(comp).sort((a, b) => b.val - a.val);
+    /** Throws an Error with the reason, in words for the page. With `dry`
+        the figures only: no address is given out. */
+    build({ to, amount, max = false, comp, coins = null, rate, rbf = true, split = 1, allowMixing = false, dry = false }) {
+      const waits = (c) => (c.tx.height === null ? 1 : 0);
+      const pool = coins || this.spendable(comp).sort((a, b) => waits(a) - waits(b) || b.val - a.val);
       if (coins && coins.some((c) => !this.canSpend(c))) throw new Error("A chosen coin is frozen or not confirmed yet.");
       const mixed = new Set(pool.map((c) => c.comp)).size > 1;
       if (coins && mixed && !allowMixing) throw new Error("mixing");
@@ -237,6 +238,10 @@
         while (n > 0 && have - amount - fee(ins.length, 1 + n) < DUST * n) n--;
         change = n ? have - amount - fee(ins.length, 1 + n) : 0;
         paid = have - amount - change;
+      }
+      if (dry) {
+        const vsize = size(ins.length, 1 + n);
+        return { ins: ins.map((c) => c.id), amount, change, changes: n, fee: paid, vsize, rate: paid / vsize };
       }
       const outs = [{ addr: to, val: amount, kind: "sent" }];
       let left = change;

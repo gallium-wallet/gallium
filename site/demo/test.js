@@ -59,6 +59,20 @@ test("a payment spends one compartment, keeps every sat and changes back to it",
   assert.equal(w.balance(), before - d.amount - d.fee);
 });
 
+test("the preview has the payment's figures and gives out no address", () => {
+  const w = wallet();
+  const given = w.addrs.length;
+  for (const more of [{}, { split: 3 }, { max: true }]) {
+    const ask = { to: w.payees[0].addr, amount: 12000000, comp: 1, rate: 6, ...more };
+    const e = w.build({ ...ask, dry: true });
+    assert.equal(w.addrs.length, given);
+    const d = new Wallet(NOW).build(ask);
+    for (const k of ["amount", "change", "fee", "vsize", "rate"]) assert.equal(e[k], d[k], k);
+    assert.deepEqual(e.ins, d.ins.map((i) => i.id));
+    assert.equal(e.changes, d.outs.length - 1);
+  }
+});
+
 test("max leaves nothing; too much and too little are refused", () => {
   const w = wallet();
   const d = w.build({ to: "x", max: true, comp: 2, rate: 3 });

@@ -348,6 +348,11 @@ impl App {
     pub(super) fn refresh_send(&self) {
         let Some(s) = self.session() else { return };
         let g = self.ui.global::<WalletUi>();
+        // The demo chain's timer runs while the picture is taken.
+        #[cfg(feature = "screenshot")]
+        if self.pictured.get() {
+            return;
+        }
         if !g.get_send_many() && is_many(&g.get_send_to()) {
             g.set_send_to(payment_lines(&g.get_send_to()).into());
             g.set_send_many(true);
@@ -1378,6 +1383,7 @@ impl App {
     /// For a picture: a list of payments, with a rate of one's own.
     #[cfg(feature = "screenshot")]
     pub fn shot_send_many(&mut self, to: &str) {
+        self.pictured.set(false);
         let g = self.ui.global::<WalletUi>();
         g.set_send_to(format!("{to}, 0.05\n{to}, 0.12").into());
         g.set_send_fee_custom("3.5".into());
@@ -1394,12 +1400,14 @@ impl App {
         let g = self.ui.global::<WalletUi>();
         let real = g.get_send_to();
         g.set_send_to(fmt::shown(real.to_string()).into());
+        self.pictured.set(true);
     }
 
     /// Back to one payment.
     #[cfg(feature = "screenshot")]
     pub fn shot_send_one(&mut self, to: &str) {
         self.close_picker();
+        self.pictured.set(false);
         let g = self.ui.global::<WalletUi>();
         g.set_send_many(false);
         g.set_send_to(to.into());

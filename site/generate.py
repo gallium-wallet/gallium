@@ -372,7 +372,8 @@ class Site:
                       source=self.source_link(self.source(f, what)))
 
     def shots(self):
-        out, names = [], set()
+        """The screenshots, in the groups they name, each as it first comes."""
+        groups, names = {}, set()
         for i, s in enumerate(self.items("screenshots")):
             what = f"screenshots[{i}]"
             file = self.need(s, "file", what)
@@ -384,10 +385,13 @@ class Site:
                 self.problems.append(f"{what}: {name} is used twice")
             names.add(name)
             self.copies.append((src, f"img/{name}"))
-            out.append(render("shot.html", src=f"img/{name}", kind=s.get("kind", "app"),
-                              title=self.need(s, "title", what),
-                              caption=inline(self.need(s, "caption", what))))
-        return "".join(out)
+            badge = self.badge(self.since(s, what)) if "since" in s else ""
+            groups.setdefault(self.need(s, "group", what), []).append(
+                render("shot.html", src=f"img/{name}", kind=s.get("kind", "app"),
+                       title=self.need(s, "title", what), badge=badge,
+                       caption=inline(self.need(s, "caption", what))))
+        return "".join(render("shot-group.html", group=g, shots="".join(shots))
+                       for g, shots in groups.items())
 
     def features(self):
         areas = {}

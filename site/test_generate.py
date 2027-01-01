@@ -138,6 +138,17 @@ class Site(unittest.TestCase):
         self.assertEqual(s.problems, ["f: 3 panels need 2 arrows, not 1",
                                       "f.panels[0]: dist/shots/gone.png is missing (make shots)"])
 
+    def test_screenshots_in_their_groups(self):
+        s = self.site(screenshots=[
+            {"file": "a.png", "title": "A", "caption": "a", "group": "One", "since": "next"},
+            {"file": "b.png", "title": "B", "caption": "b", "group": "Two"},
+            {"file": "c.png", "title": "C", "caption": "c", "group": "One"}])
+        page = s.shots()
+        self.assertEqual(page.count('class="gallery"'), 2)
+        order = [page.index(x) for x in ("One", "<strong>A", "<strong>C", "Two", "<strong>B")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(page.count("next release"), 1)
+
     def test_since_is_next_or_a_release(self):
         s = self.site()
         s.since({"since": "next"}, "a")

@@ -21,7 +21,7 @@
 
   function reset() {
     w = new Wallet(now());
-    app = { open: false, tab: "history", dialog: null, note: "", filter: "", search: "", selected: new Set(), recvComp: 0, recv: null, send: null };
+    app = { open: false, tab: "history", dialog: null, note: "", filter: "", search: "", selected: new Set(), recvComp: 0, recv: null, recvLabel: "", details: false, change: false, send: null };
     app.send = freshSend(0);
     signer = { skin: 0, pages: [], page: 0, wallet: "", password: "", shift: false, then: null, reject: null, hold: 0, led: "idle", menu: false, window: null, status: "" };
     wire = [];
@@ -34,17 +34,17 @@
 
   function freshSend(i) {
     const p = w.payees[i];
-    return { payee: i, desc: p.label, amount: btc(p.amount).replace(/ /g, "").replace(/0+$/, ""), max: false, comp: 1, coins: [], allow: false, mix: "", rate: 6, rbf: true, split: 1, error: "" };
+    return { payee: i, desc: p.label, amount: btc(p.amount).replace(/ /g, "").replace(/0+$/, ""), max: false, comp: 1, to: null, coins: [], allow: false, mix: "", fee: 1, custom: "", more: false, all: false, rbf: true, split: 1, error: "" };
   }
 
   // ------------------------------------------------------------ things to try
 
   const TASKS = [
-    ["open", "Open the wallet", `Click <b>Open</b>. The password is asked on the signer, never in the app. It is <b>${PASSWORD}</b>: type it there and press ✓.`],
-    ["send", "Prepare a payment", "Go to <b>Send</b>. An example is filled in. Click <b>Review…</b> to see where every coin goes, then <b>Sign</b>."],
+    ["open", "Open the wallet", `Click <b>Open wallet</b>. The password is asked on the signer, never in the app. It is <b>${PASSWORD}</b>: type it there and press ✓.`],
+    ["send", "Prepare a payment", "Go to <b>Send</b>. An example is filled in, and what it costs stands beside it. Click <b>Review transaction…</b> to see where every coin goes, then <b>Continue to signer…</b>"],
     ["sign", "Check it on the signer", "The signer shows what it worked out by itself. Go through it with ✓. On the last page <b>hold ✓</b> until the bar is full."],
     ["broadcast", "Send it", "Back in Gallium, the payment is signed but not sent yet. Click <b>Broadcast</b>. Then add a block below to confirm it."],
-    ["receive", "Receive coins", "Go to <b>Receive</b> and click <b>Show on signer</b>: the signer works out the address itself, so you can compare the two."],
+    ["receive", "Receive coins", "Go to <b>Receive</b> and click <b>Show on Gallium Signer</b>: the signer works out the address itself, so you can compare the two."],
     ["mix", "Try to mix compartments", "In <b>Coins</b>, tick coins of two colours and use <b>Spend selected…</b> to pay with them. Allow it in the app by typing MIX, then sign. The signer still says no."],
     ["limit", "Set a spending limit", "On the signer, open <b>≡</b> → <b>Settings…</b>, set the most per transaction to 0.05 and save. Then try to send 0.12."],
     ["hack", "Hack the app", "Turn on <b>Pretend Gallium is hacked</b> below and make a payment. The app looks as always. Compare the address on the signer, and press ✕."],
@@ -328,22 +328,67 @@
   const sendCoins = () => app.send.coins.map((id) => w.coins.find((c) => c.id === id)).filter(Boolean);
   const mixed = () => sendCoins().some((c) => c.comp !== app.send.comp);
 
-  function reviewPayment() {
+  // Slow, Normal and Fast, with the rough wait; the fourth is one's own.
+  const FEES = [["Slow", "~4 h", 2], ["Normal", "~1 h", 6], ["Fast", "~20 min", 12]];
+  const agreed = (x) => x.allow && x.mix.trim() === "MIX";
+  const many = (n) => `${n} coin${n === 1 ? "" : "s"}`;
+
+  function rate() {
+    const s = app.send;
+    if (s.fee < 3) return FEES[s.fee][2];
+    const r = Number(s.custom.trim().replace(",", ".") || NaN);
+    return r >= 1 && r <= 10000 ? r : 0;
+  }
+
+  /** What the Send page asks for, with these coins; throws what is missing. */
+  function request(coins = sendCoins(), r = rate()) {
     const s = app.send;
     const amount = s.max ? 0 : parse(s.amount);
-    if (amount === null) return sendError(s.amount.trim() ? `invalid amount "${s.amount}"` : "Enter an amount, or tick Max.");
-    if (mixed() && !(s.allow && s.mix.trim() === "MIX")) return sendError(t("confirmMixing"));
+    if (amount === null) throw new Error(s.amount.trim() ? `invalid amount "${s.amount}"` : "Enter an amount, or tick Max.");
+    if (!r) throw new Error("Enter a rate between 1 and 10000 sat/vB.");
+    return { to: w.payees[s.payee].addr, amount, max: s.max, comp: s.comp, coins: coins.length ? coins : null, rate: r, rbf: s.rbf, split: s.split, allowMixing: true };
+  }
+
+  /** The payment's figures, or why it cannot be made. */
+  function estimate(coins, r) {
     try {
-      const draft = w.build({
-        to: w.payees[s.payee].addr, amount, max: s.max, comp: s.comp, coins: s.coins.length ? sendCoins() : null,
-        rate: s.rate, rbf: s.rbf, split: s.split, allowMixing: s.allow && s.mix.trim() === "MIX",
-      });
+      return w.build({ ...request(coins, r), dry: true });
+    } catch (e) {
+      return { error: e.message };
+    }
+  }
+
+  function reviewPayment() {
+    const s = app.send;
+    if (mixed() && !agreed(s)) return sendError(t("mixFirst"));
+    try {
+      const draft = w.build(request());
       s.error = "";
       app.dialog = { kind: "review", draft, state: "draft", label: s.desc, error: "" };
       draw();
     } catch (e) {
+      app.dialog = null;
       sendError(e.message);
     }
+  }
+
+  /** The coins of this payment, from Send or from the review. */
+  function openPicker() {
+    const s = app.send;
+    const back = app.dialog;
+    if (back) s.desc = back.label;
+    const e = estimate();
+    const now = s.coins.length ? s.coins : e.ins || [];
+    app.dialog = { kind: "picker", back, selected: new Set(now), others: mixed(), hide: true, allow: false, mix: "" };
+    draw();
+  }
+
+  function usePicked(coins) {
+    const g = app.dialog;
+    Object.assign(app.send, { coins, allow: coins.length > 0 && g.allow, mix: coins.length ? g.mix : "", error: "" });
+    app.dialog = null;
+    if (g.back) reviewPayment();
+    else draw();
   }
 
   function signPayment() {
@@ -407,6 +452,10 @@
 
   const swatch = (id) => `<span class="comp"><i style="background:${w.comp(id).color}"></i>${esc(w.comp(id).name)}</span>`;
   const compOptions = (sel) => w.comps.map((c) => `<option value="${c.id}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  const activity = (a) => (!a.txs ? "Unused" : a.txs === 1 ? "1 transaction" : `${a.txs} transactions`);
+  const sums = (list) => `<div class="sums">${list.map(([k, v]) => `<div><span>${k}</span><b class="mono">${v}</b></div>`).join("")}</div>`;
+  /** The tick and the word that coins of several compartments need. */
+  const consent = (id, x, text) => `<p class="warn">${text}</p><p><label><input type="checkbox" data-set="${id}-allow" data-key="${id}-allow" ${x.allow ? "checked" : ""}> ${t("allowMixing")}</label> ${x.allow ? `<input class="short" data-set="${id}-mix" data-key="${id}-mix" aria-label="${t("typeMix")}" placeholder="${t("typeMix")}" value="${esc(x.mix)}">` : ""}</p>`;
   const field = (name, value) => `<div class="field-row"><span>${name}</span><div>${value}</div></div>`;
 
   function qrSvg(text) {
@@ -443,39 +492,52 @@
     send() {
       const s = app.send;
       const p = w.payees[s.payee];
+      const sum = (list) => list.reduce((n, c) => n + c.val, 0);
       const coins = sendCoins();
-      const ok = w.spendable(s.comp).reduce((n, c) => n + c.val, 0);
-      const held = w.coins.filter((c) => c.comp === s.comp && c.frozen).reduce((n, c) => n + c.val, 0);
-      return `<div class="form">
+      const name = esc(w.comp(s.comp).name);
+      const held = sum(w.coins.filter((c) => c.comp === s.comp && c.frozen));
+      const to = s.to === null ? "" : esc(w.comp(s.to).name);
+      return `<div class="send"><div class="form">
+        <h3>Payment</h3>
         ${field("Pay to", `<div class="payto">${p.addr}</div><p class="muted">In this demo you can pay: ${w.payees.map((x, i) => `<button class="link" data-do="payee" data-arg="${i}" ${i === s.payee ? 'aria-pressed="true"' : ""}>${x.label}</button>`).join(" · ")}</p>`)}
-        ${field("Description", `<input data-set="s-desc" aria-label="Description" value="${esc(s.desc)}">`)}
-        ${field("Amount", `<input class="num" data-set="s-amount" aria-label="Amount in BTC" inputmode="decimal" value="${esc(s.max ? "" : s.amount)}" ${s.max ? "disabled" : ""}> BTC <label><input type="checkbox" data-set="s-max" ${s.max ? "checked" : ""}> Max</label>`)}
-        ${field("From", `<select data-set="s-comp" aria-label="From compartment">${compOptions(s.comp)}</select> <span class="muted">spendable ${btc(ok)} BTC${held ? ` (+${btc(held)} BTC frozen)` : ""}</span>`)}
-        ${field("Coins", coins.length ? `${coins.length} selected coins (${btc(coins.reduce((n, c) => n + c.val, 0))} BTC) <button data-do="auto-coins">${t("automatic")}</button>` : t("autoCoins"))}
-        ${mixed() ? field("", `<p class="warn">${t("mixWarning")}</p><label><input type="checkbox" data-set="s-allow" ${s.allow ? "checked" : ""}> ${t("allowMixing")}</label> ${s.allow ? `<input class="short" data-set="s-mix" data-key="s-mix" aria-label="${t("typeMix")}" placeholder="${t("typeMix")}" value="${esc(s.mix)}">` : ""}`) : ""}
-        ${field("Fee rate", `<input type="range" min="1" max="300" data-set="s-rate" aria-label="Fee rate" value="${s.rate}"> <output id="rate">${s.rate.toFixed(1)} sat/vB</output> ${[["Slow", 2], ["Normal", 6], ["Fast", 14]].map(([n, r]) => `<button data-do="rate" data-arg="${r}">${n}</button>`).join(" ")}`)}
-        ${field("", `<label><input type="checkbox" data-set="s-rbf" ${s.rbf ? "checked" : ""}> ${t("rbf")}</label>`)}
-        ${field("", `<label>${t("splitChange")} <input class="tiny-num" type="number" min="1" max="8" data-set="s-split" value="${s.split}"></label> <span class="muted">${s.split === 1 ? "output (fresh address)" : "outputs (fresh addresses, uneven amounts)"}</span>`)}
-        ${field("", `<button data-do="clear-send">Clear</button> <button class="primary" data-do="review">Review…</button><p class="error" role="alert">${esc(s.error)}</p>`)}</div>`;
+        ${field("Amount", `<input class="num" data-set="s-amount" aria-label="Amount in BTC" inputmode="decimal" value="${esc(s.max ? "" : s.amount)}" ${s.max ? "disabled" : ""}> BTC <label><input type="checkbox" data-set="s-max" data-key="s-max" ${s.max ? "checked" : ""}> Max</label>`)}
+        ${field("Label", `<input data-set="s-desc" aria-label="Label" placeholder="${t("labelHint")}" value="${esc(s.desc)}">`)}
+        <hr><h3>Spend from</h3>
+        ${field("Compartment", `<select data-set="s-comp" data-key="s-comp" aria-label="Compartment">${compOptions(s.to === null ? s.comp : s.to)}</select> <span class="muted">${t("available", btc(sum(w.spendable(s.comp))) + " BTC", name)}${held ? ` (+${btc(held)} BTC frozen)` : ""}</span>
+          ${to ? `<div class="box warned"><p>Switch to ${to}${t("switchClears")}</p><div class="row"><button data-do="switch">Cancel</button><button data-do="switch" data-arg="yes">Switch to ${to}</button></div></div>` : ""}`)}
+        ${field("Coins", `<div class="box coins"><div><b>${coins.length ? `${many(coins.length)} chosen` : "Automatic"}</b><p class="muted">${coins.length ? t("allSpent", `${btc(sum(coins))} BTC`) : t("autoCoins", name)}</p>${coins.length ? `<button class="link" data-do="auto-coins">${t("automatic")}</button>` : ""}</div><button data-do="pick" data-key="pick">${coins.length ? "Edit coins…" : "Choose coins…"}</button></div>
+          ${mixed() ? `<div class="box warned">${consent("s", s, t("mixWarning") + name + ".")}</div>` : ""}`)}
+        <hr><h3>Network fee</h3>
+        <div id="fees" class="fees">${feeCards()}</div>
+        ${s.fee === 3 ? `<p>Custom rate <input class="short" data-set="s-custom" data-key="s-custom" inputmode="decimal" aria-label="Custom fee rate in sat/vB" value="${esc(s.custom)}"> sat/vB</p>` : ""}
+        <hr><p class="ends"><button class="link" data-do="more" data-key="more" aria-expanded="${s.more}">${s.more ? "▾" : "▸"} ${t("advanced")}</button><span class="muted">${s.rbf ? "Replaceable" : "Not replaceable"} · ${s.split} change output${s.split === 1 ? "" : "s"}</span></p>
+        ${s.more ? `<p><label><input type="checkbox" data-set="s-rbf" data-key="s-rbf" ${s.rbf ? "checked" : ""}> ${t("rbf")}</label></p>
+          <p><label>${t("splitChange")} <input class="tiny-num" type="number" min="1" max="8" data-set="s-split" data-key="s-split" value="${s.split}"></label> <span class="muted">${s.split === 1 ? "output (fresh address)" : "outputs (fresh addresses, uneven amounts)"}</span></p>` : ""}
+        </div><div><div id="preview" class="box">${preview()}</div><p class="end"><button class="link" data-do="clear-send">Clear payment</button></p></div></div>`;
     },
     receive() {
-      if (!app.recv || app.recv.comp !== app.recvComp || app.recv.txs) app.recv = w.freshAddress(app.recvComp);
+      if (!app.recv || app.recv.comp !== app.recvComp) showAddress(w.freshAddress(app.recvComp));
       const a = app.recv;
       const given = w.addrs.filter((x) => x.comp === app.recvComp && !x.change).reverse();
+      const type = a.taproot ? "Taproot (P2TR)" : "Native SegWit (P2WPKH)";
+      const facts = [["Type", type], ["Address index", a.path.split("/").pop()], ["Key origin", a.path], ["Compartment", esc(w.comp(a.comp).name)]];
       return `<div class="recv"><div class="form">
-        ${field("Compartment", `<select data-set="r-comp" aria-label="Compartment">${compOptions(app.recvComp)}</select>`)}
-        ${field("Label", `<input data-set="r-label" aria-label="Label" placeholder="${t("who")}" value="${esc(a.label)}">`)}
-        ${field("", '<button class="primary" data-do="new-address">New address</button>')}</div>
-        <div class="qr">${qrSvg(a.addr)}</div>
-        <div><p class="groups">${grouped(a.addr)}</p>
-        <p class="muted">${a.taproot ? "Taproot (P2TR)" : "Native SegWit (P2WPKH)"} · ${a.path} · compartment ${esc(w.comp(a.comp).name)}</p>
-        <button data-do="show-address">Show on signer</button><p class="warn">Made up for this demo: it is not a valid address, so nothing can be sent to it.</p></div></div>
-        <h4>${t("givenOut")}</h4>
-        <div class="table"><table><tr><th>Address</th><th>Type</th><th>Used</th><th>Label</th></tr>${given.map((x) => `<tr class="${x === a ? "sel" : ""}"><td class="mono">${x.addr}</td><td>${x.type}</td><td>${x.txs ? `${x.txs} tx` : "unused"}</td><td>${esc(x.label)}</td></tr>`).join("")}</table></div>`;
+        ${field("Compartment", `<select data-set="r-comp" data-key="r-comp" aria-label="Compartment">${compOptions(app.recvComp)}</select>`)}
+        ${field("Label (optional)", `<input data-set="r-label" aria-label="Label" placeholder="${t("who")}" value="${esc(app.recvLabel)}"><p class="muted">${t("labelNote")}</p>
+          <p class="row"><button class="primary" data-do="new-address" data-key="new-address">New address</button><button id="update-label" data-do="update-label" ${app.recvLabel === a.label ? "disabled" : ""}>${t("updateLabel")}</button></p>`)}</div>
+        <div class="box address"><div class="qr">${qrSvg(a.addr)}</div>
+        <div><h3>Receiving address <span class="pill">${activity(a)}</span></h3><p class="groups">${grouped(a.addr)}</p>
+        ${a.txs ? `<p class="warn">${t("usedNote")}</p>` : `<p class="muted">${t("unusedNote")}</p>`}
+        <p><button data-do="show-address" data-key="show-address">${t("showOn")}</button></p><p><b>${t("compare")}</b></p>
+        <p class="warn">Made up for this demo: it is not a valid address, so nothing can be sent to it.</p></div>
+        <div class="wide"><button class="link" data-do="details" data-key="details" aria-expanded="${app.details}">${app.details ? "▾" : "▸"} ${t("details")}</button>
+        ${app.details ? `<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${v}</dd>`).join("")}</dl>` : ""}</div></div></div>
+        <h4>${t("given")} · ${esc(w.comp(app.recvComp).name)}</h4>
+        <div class="table"><table><tr><th>Address</th><th>Label</th><th>Type</th><th>Activity</th></tr>${given.map((x) => `<tr class="${x === a ? "sel" : ""}"><td class="mono"><button class="link" data-do="pick-address" data-arg="${w.addrs.indexOf(x)}" data-key="a${x.addr}">${x.addr}</button></td><td>${esc(x.label)}</td><td class="muted">${x.type}</td><td class="muted">${activity(x)}</td></tr>`).join("")}</table></div>`;
     },
     addresses() {
-      const rows = w.addrs.map((a) => [a, w.coins.filter((c) => c.addr === a.addr).reduce((n, c) => n + c.val, 0)]).filter(([a, v]) => v || !a.change).sort((x, y) => y[1] - x[1]);
-      return `<div class="table"><table><tr><th>Path</th><th>Address</th><th>Compartment</th><th class="n">Txs</th><th class="n">Balance</th><th>Type</th></tr>${rows.map(([a, v]) => `<tr style="background:${w.comp(a.comp).color}2e"><td class="mono">${a.path}</td><td class="mono cut">${a.addr}</td><td>${swatch(a.comp)}</td><td class="n">${a.txs}</td><td class="n mono">${btc(v)}</td><td>${a.type}${a.change ? " change" : ""}</td></tr>`).join("")}</table></div>`;
+      const rows = w.addrs.map((a) => [a, w.coins.filter((c) => c.addr === a.addr).reduce((n, c) => n + c.val, 0)]).filter(([a]) => a.change === app.change).sort((x, y) => y[1] - x[1]);
+      return `<div class="tools"><span class="muted push">${rows.length} addresses</span>${["Receiving", "Change"].map((n, i) => `<button class="seg" data-do="kind" data-arg="${i}" data-key="kind${i}" aria-pressed="${app.change === !!i}">${n}</button>`).join("")}</div><div class="table"><table><tr><th>Path</th><th>Address</th><th>Compartment</th><th class="n">Txs</th><th class="n">Balance</th><th>Label</th><th>Type</th></tr>${rows.map(([a, v]) => `<tr style="background:${w.comp(a.comp).color}2e"><td class="mono">${a.path}</td><td class="mono cut">${a.addr}</td><td>${swatch(a.comp)}</td><td class="n">${a.txs}</td><td class="n mono">${btc(v)}</td><td>${esc(a.label)}</td><td class="muted">${a.type}</td></tr>`).join("")}</table></div>`;
     },
     coins() {
       const sel = w.coins.filter((c) => app.selected.has(c.id));
@@ -495,6 +557,67 @@
       }).join("")}</table></div><div class="tools"><input id="comp-name" maxlength="24" placeholder="New compartment name" aria-label="New compartment name"><button data-do="add-comp">Add</button></div>`;
     },
   };
+
+  function feeCards() {
+    const s = app.send;
+    return [...FEES, ["Custom", "", 0]].map(([name, wait, r], i) => {
+      const own = i === 3;
+      const e = own && s.fee !== 3 ? {} : estimate(undefined, own ? rate() : r);
+      const line = own ? (s.fee === 3 && rate() ? `${rate()} sat/vB` : "your own rate") : `${r} sat/vB`;
+      return `<button role="radio" aria-checked="${s.fee === i}" data-do="fee" data-arg="${i}" data-key="fee${i}"><b>${name}${wait ? ` · ${wait}` : ""}</b><span>${line}</span>${e.fee ? `<span>${e.fee} sat</span>` : ""}</button>`;
+    }).join("");
+  }
+
+  /** What the payment does, before anything is made. */
+  function preview() {
+    const s = app.send;
+    const e = estimate();
+    const open = mixed() && !agreed(s);
+    const button = `<button class="primary" data-do="review" data-key="review" ${e.error || open ? "disabled" : ""}>${t("review")}</button>`;
+    if (e.error) return `<h3>${t("preview")}</h3><p class="error" role="status">${esc(e.error)}</p>${button}`;
+    const ins = e.ins.map((id) => w.coins.find((c) => c.id === id));
+    const row = (k, v) => `<div class="ends"><span class="muted">${k}</span><span class="mono">${v}</span></div>`;
+    return `<h3 class="ends">${t("preview")} <span class="pill">Estimate</span></h3>
+      ${row("To others", `${btc(e.amount)} BTC`)}${row("Network fee", `${e.fee} sat`)}${row(t("changeTo", esc(w.comp(s.comp).name)), `${btc(e.change)} BTC`)}
+      <hr><span class="muted">${t("decrease")}</span><p class="total">${btc(e.amount + e.fee)} BTC</p>
+      <span class="muted">${e.vsize} vB · ${e.changes ? `${e.changes} change output${e.changes > 1 ? "s" : ""}` : "no change"}</span>
+      <hr><div class="ends"><b>${s.coins.length ? "Chosen coins" : "Proposed coins"}</b><button class="link" data-do="pick">Edit selection…</button></div>
+      ${ins.slice(0, s.all ? ins.length : 3).map((c) => `<div class="coin" style="--c:${w.comp(c.comp).color}"><div class="ends"><b>${esc(w.address(c.addr).label || w.comp(c.comp).name)}</b><span class="mono">${btc(c.val)}</span></div><span class="mono">${c.addr}</span></div>`).join("")}
+      ${ins.length > 3 ? `<button class="link" data-do="all-coins">${s.all ? "Show fewer" : `Show all ${ins.length} coins`}</button>` : ""}
+      <p class="muted">${s.coins.length ? t("onlyChosen") : t("inOrder")}</p>${button}
+      ${open ? `<p class="muted">${t("mixFirst")}</p>` : ""}<p class="error" role="alert">${esc(s.error)}</p>`;
+  }
+
+  /** What is typed changes the figures, not the field it is typed in. */
+  function drawPreview() {
+    app.send.error = "";
+    if ($("preview")) $("preview").innerHTML = preview();
+    if ($("fees")) $("fees").innerHTML = feeCards();
+  }
+
+  function showAddress(a) {
+    app.recv = a;
+    app.recvLabel = a.label;
+  }
+
+  function picker(g) {
+    const s = app.send;
+    const name = esc(w.comp(s.comp).name);
+    const rows = w.coins.filter((c) => g.selected.has(c.id) || ((g.others || c.comp === s.comp) && (!g.hide || w.canSpend(c)))).sort((a, b) => b.val - a.val);
+    const picked = w.coins.filter((c) => g.selected.has(c.id));
+    const cross = picked.some((c) => c.comp !== s.comp);
+    const e = picked.length ? estimate(picked) : { error: t("pickOne") };
+    const why = (c) => (w.canSpend(c) ? "" : `<span class="warn">${c.frozen ? "frozen" : "not confirmed yet"}</span>`);
+    const wide = picked.reduce((n, c) => n + c.val, 0);
+    return `<div class="dialog" role="dialog" aria-label="${t("pickTitle")}"><h3 class="ends">${t("pickTitle")} <span class="pill">${g.others ? "All compartments" : name}</span></h3>
+      <p class="muted">${t("pickNote")}${name}.</p>
+      <div class="table"><table><tr><th></th><th>Label / Address</th><th>Compartment</th><th class="n">Conf.</th><th class="n">BTC</th></tr>${rows.map((c) => `<tr style="background:${w.comp(c.comp).color}2e"><td><input type="checkbox" data-set="pick" data-arg="${c.id}" data-key="p${c.id}" aria-label="${btc(c.val)} BTC from ${esc(w.comp(c.comp).name)}" ${g.selected.has(c.id) ? "checked" : ""}></td><td>${c.tx.label ? `<b>${esc(c.tx.label)}</b> ` : ""}${why(c)}<span class="mono muted under">${c.addr}</span></td><td>${swatch(c.comp)}</td><td class="n">${c.tx.height === null ? '<span class="warn">pending</span>' : w.conf(c.tx.height)}</td><td class="n mono">${btc(c.val)}</td></tr>`).join("")}</table></div>
+      <div class="tools"><button data-do="pick-none" ${picked.length ? "" : "disabled"}>${t("clearCoins")}</button><label class="push"><input type="checkbox" data-set="p-hide" data-key="p-hide" ${g.hide ? "checked" : ""}> ${t("hide")}</label><label><input type="checkbox" data-set="p-others" data-key="p-others" ${g.others ? "checked" : ""}> ${t("others")}</label></div>
+      ${sums([[`${many(picked.length)} selected`, `${btc(wide)} BTC`], ["Estimated fee", e.error ? "—" : `${e.fee} sat`], ["Estimated change", e.error ? "—" : `${btc(e.change)} BTC`]])}
+      ${e.error ? `<p class="error" role="status">${esc(e.error)}</p>` : ""}
+      ${cross ? `<div class="box warned"><b>${t("across")}</b>${consent("p", g, t("pickMix") + name + ".")}</div>` : ""}
+      <div class="actions"><button class="link left" data-do="auto-coins">${t("automatic")}</button><button data-do="close-dialog">Cancel</button><button class="primary" id="use-coins" data-do="use-coins" ${e.error || (cross && !agreed(g)) ? "disabled" : ""}>Use ${many(picked.length)}</button></div></div>`;
+  }
 
   function historyRows() {
     let b = 0;
@@ -543,7 +666,7 @@
         return `<path stroke="${x.color}" stroke-width="${Math.min(46, wide).toFixed(1)}" d="M${xa} ${ya}C${c} ${ya} ${c} ${yb} ${xb} ${yb}"/>`;
       }).join("");
     };
-    const card = (x) => `<div class="card" style="--c:${x.color}"><b>${esc(x.name)}</b><span class="mono">${btc(x.val)} BTC</span>${x.addr ? `<p class="groups">${grouped(x.addr)}</p>` : `<small>${x.note || ""}</small>`}</div>`;
+    const card = (x) => `<div class="card ${x.addr ? "" : "bare"}" style="--c:${x.color}">${x.addr ? qrSvg(x.addr) : ""}<b>${esc(x.name)}</b><span class="mono">${btc(x.val)} BTC</span>${x.addr ? `<p class="groups">${grouped(x.addr)}</p>` : `<small>${x.note || ""}</small>`}</div>`;
     return `<div class="flow"><div>${ins.map(card).join("")}</div><svg viewBox="0 0 200 ${H}" style="height:${H}px" preserveAspectRatio="none" aria-hidden="true">${side(ins, true)}${side(outs, false)}<path class="knot" d="M100 ${H / 2 - 32}v64"/></svg><div>${outs.map(card).join("")}</div></div>`;
   }
 
@@ -560,18 +683,19 @@
         ${field("Compartments", esc(w.comp(x.comp).name))}${x.label ? field("Label", esc(x.label)) : ""}
         ${flow(x)}<div class="actions"><button data-do="close-dialog" data-key="close">Close</button></div></div>`;
     }
+    if (g.kind === "picker") return picker(g);
     const d = g.draft;
+    const name = w.comp(d.comp).name;
     const buttons = {
-      draft: '<button data-do="close-dialog">Cancel</button><button class="primary" data-do="sign" data-key="sign">Sign</button>',
-      busy: '<button disabled>Cancel</button><button class="primary" disabled>Sign</button>',
+      draft: `<button data-do="close-dialog">Cancel</button><button class="primary" data-do="sign" data-key="sign">${t("continue")}</button>`,
+      busy: `<button disabled>Cancel</button><button class="primary" disabled>${t("continue")}</button>`,
       signed: '<button data-do="close-dialog">Discard</button><button class="primary" data-do="broadcast" data-key="sign">Broadcast</button>',
     }[g.state];
-    return `<div class="dialog" role="dialog" aria-label="Review transaction"><h3>${t("reviewTitle")}</h3>
-      ${field("From", esc(w.comp(d.comp).name))}${field("Sending out", `${btc(d.amount)} BTC`)}
-      ${field("Fee", `${d.fee} sat · ${d.rate.toFixed(1)} sat/vB · ${d.vsize} vB`)}
-      ${d.change ? field("Change back to", `${esc(w.comp(d.comp).name)} · ${btc(d.change)} BTC${d.outs.length > 2 ? ` · split into ${d.outs.length - 1} outputs` : ""}`) : ""}
-      ${field("Replaceable", d.rbf ? "yes (RBF)" : "no")}${field("Signer", t("signerLine"))}
+    return `<div class="dialog" role="dialog" aria-label="Review transaction"><h3>${t("reviewTitle")}</h3><p class="muted">${t("reviewNote")}</p>
+      ${sums([["To others", `${btc(d.amount)} BTC`], [`Fee · ${d.vsize} vB · ${d.rbf ? "replaceable" : "not replaceable"}`, `${d.fee} sat · ${d.rate.toFixed(1)} sat/vB`], [t("decrease"), `${btc(d.amount + d.fee)} BTC`]])}
       ${field("Label", `<input data-set="d-label" aria-label="Label" value="${esc(g.label)}">`)}
+      <div class="ends"><span><b>${many(d.ins.length)}${app.send.coins.length ? " · Chosen by you" : esc(t("autoFrom", name))}</b> ${g.state === "draft" ? '<button class="link" data-do="pick" data-key="pick">Edit selection…</button>' : ""}</span>
+      <span class="muted">${d.change ? esc(t("changeLine", name, `${btc(d.change)} BTC`, d.outs.length > 2 ? `, split into ${d.outs.length - 1} outputs` : "")) : ""}</span></div>
       ${flow(d)}
       ${g.state === "busy" ? `<p class="warn">${t("onSigner")}</p>` : ""}${g.state === "signed" ? `<p class="good">${t("signedNotSent")}</p>` : ""}
       ${g.error ? `<p class="error" role="alert">${esc(g.error)}</p>` : ""}<div class="actions">${buttons}</div></div>`;
@@ -586,8 +710,8 @@
          <div class="tabs" role="tablist">${Object.entries(names).map(([k, n]) => `<button role="tab" data-do="tab" data-arg="${k}" data-key="tab-${k}" aria-selected="${k === app.tab}">${n}</button>`).join("")}</div>
          <main class="tab-${app.tab}" ${app.dialog ? "inert" : ""}>${TABS[app.tab]()}</main>${dialog()}${status}`
       : `<div class="start"><p class="logo"><img src="icon.svg" alt="" width="52" height="52"> Gallium</p><h3>Wallets</h3>
-         <table><tr><th>Wallet</th><th>Network</th></tr><tr class="sel"><td>🔒 ${WALLET} (demo)</td><td>mainnet</td></tr></table>
-         <button class="primary" data-do="open" data-key="open" ${signer.idle || !busy() ? "" : "disabled"}>Open</button></div>${status}`);
+         <div class="list"><table><tr><th>Wallet</th><th>Network</th><th>Last saved</th></tr><tr class="sel"><td>🔒 ${WALLET} (demo)</td><td>Mainnet</td><td>${date(now())}</td></tr></table></div>
+         <button class="primary" data-do="open" data-key="open" ${signer.idle || !busy() ? "" : "disabled"}>Open wallet</button></div>${status}`);
     const table = $("app").querySelector(".table");
     if (table) table.scrollTop = scroll;
   }
@@ -635,15 +759,35 @@
     },
     tab: (k) => { app.tab = k; app.note = ""; draw(); },
     payee: (i) => { app.send = { ...app.send, ...(({ payee, desc, amount }) => ({ payee, desc, amount }))(freshSend(Number(i))), max: false, error: "" }; draw(); },
-    rate: (r) => { app.send.rate = Number(r); draw(); },
-    "auto-coins": () => { Object.assign(app.send, { coins: [], allow: false, mix: "", error: "" }); draw(); },
+    fee: (i) => { app.send.fee = Number(i); app.send.error = ""; draw(); },
+    more: () => { app.send.more = !app.send.more; draw(); },
+    "all-coins": () => { app.send.all = !app.send.all; draw(); },
+    switch: (yes) => {
+      const s = app.send;
+      if (yes) Object.assign(s, { comp: s.to, coins: [], allow: false, mix: "", error: "" });
+      s.to = null;
+      draw();
+    },
+    pick: openPicker,
+    "pick-none": () => { app.dialog.selected.clear(); draw(); },
+    "use-coins": () => usePicked([...app.dialog.selected]),
+    "auto-coins": () => {
+      if (app.dialog) return usePicked([]);
+      Object.assign(app.send, { coins: [], allow: false, mix: "", error: "" });
+      draw();
+    },
     "clear-send": () => { app.send = freshSend(app.send.payee); draw(); },
     review: reviewPayment,
     sign: signPayment,
     broadcast,
-    "close-dialog": () => { app.dialog = null; draw(); },
+    "close-dialog": () => { app.dialog = app.dialog.back || null; draw(); },
     tx: (i) => { app.dialog = { kind: "tx", tx: w.txs[i] }; draw(); },
-    "new-address": () => { app.recv = w.newAddress(app.recvComp); draw(); },
+    // A label typed for the next address is its; an earlier one's is not.
+    "new-address": () => { showAddress(w.newAddress(app.recvComp, false, app.recvLabel === app.recv.label ? "" : app.recvLabel.trim())); draw(); },
+    "update-label": () => { app.recv.label = app.recvLabel.trim(); showAddress(app.recv); draw(); },
+    "pick-address": (i) => { showAddress(w.addrs[i]); draw(); },
+    kind: (i) => { app.change = i === "1"; draw(); },
+    details: () => { app.details = !app.details; draw(); },
     "show-address": showOnSigner,
     freeze: () => { selected().forEach((c) => (c.frozen = true)); draw(); },
     unfreeze: () => { selected().forEach((c) => (c.frozen = false)); draw(); },
@@ -667,8 +811,9 @@
     "save-policy": savePolicy,
     "close-window": () => { signer.window = null; drawSigner(); },
     "pay-me": () => {
-      const to = app.tab === "receive" ? app.recvComp : 0;
-      w.receive(to, 5000000, "", now());
+      // To the address on the page, if it shows one.
+      const to = app.tab === "receive" ? app.recv : w.freshAddress(0);
+      w.receive(to.comp, 5000000, "", now(), null, to);
       draw();
     },
     mine: () => { w.mine(); draw(); },
@@ -679,16 +824,38 @@
     filter: (v) => { app.filter = v; draw(); },
     search: (v) => { app.search = v; $("rows").innerHTML = historyRows(); },
     "s-desc": (v) => (app.send.desc = v),
-    "s-amount": (v) => (app.send.amount = v),
+    "s-amount": (v) => { app.send.amount = v; drawPreview(); },
     "s-max": (_, on) => { app.send.max = on; draw(); },
-    "s-comp": (v) => { app.send.comp = Number(v); draw(); },
+    "s-comp": (v) => {
+      const s = app.send;
+      const to = Number(v);
+      // Chosen coins are not dropped without asking.
+      if (s.coins.length && to !== s.comp) s.to = to;
+      else Object.assign(s, { comp: to, to: null, error: "" });
+      draw();
+    },
     "s-allow": (_, on) => { app.send.allow = on; draw(); },
-    "s-mix": (v) => (app.send.mix = v),
-    "s-rate": (v) => { app.send.rate = Number(v); $("rate").textContent = `${Number(v).toFixed(1)} sat/vB`; },
-    "s-rbf": (_, on) => (app.send.rbf = on),
-    "s-split": (v) => (app.send.split = Math.max(1, Math.min(8, Math.floor(Number(v)) || 1))),
-    "r-comp": (v) => { app.recvComp = Number(v); app.recv = null; draw(); },
-    "r-label": (v) => (app.recv.label = v),
+    "s-mix": (v) => { app.send.mix = v; drawPreview(); },
+    "s-custom": (v) => { app.send.custom = v; drawPreview(); },
+    "s-rbf": (_, on) => { app.send.rbf = on; draw(); },
+    "s-split": (v) => { app.send.split = Math.max(1, Math.min(8, Math.floor(Number(v)) || 1)); draw(); },
+    pick: (_, on, id) => { app.dialog.selected[on ? "add" : "delete"](id); Object.assign(app.dialog, { allow: false, mix: "" }); draw(); },
+    "p-hide": (_, on) => { app.dialog.hide = on; draw(); },
+    "p-others": (_, on) => { app.dialog.others = on; draw(); },
+    "p-allow": (_, on) => { app.dialog.allow = on; draw(); },
+    "p-mix": (v) => {
+      const g = app.dialog;
+      g.mix = v;
+      $("use-coins").disabled = !agreed(g) || !!estimate(w.coins.filter((c) => g.selected.has(c.id))).error;
+    },
+    "r-comp": (v) => {
+      const typed = app.recvLabel === app.recv.label ? null : app.recvLabel;
+      app.recvComp = Number(v);
+      showAddress(w.freshAddress(app.recvComp));
+      if (typed !== null) app.recvLabel = typed;
+      draw();
+    },
+    "r-label": (v) => { app.recvLabel = v; $("update-label").disabled = v === app.recv.label; },
     "d-label": (v) => (app.dialog.label = v),
     coin: (_, on, id) => { app.selected[on ? "add" : "delete"](id); draw(); },
     hacked: (_, on) => { hacked = on; drained = app.caught = false; draw(); },
@@ -717,7 +884,7 @@
   // ✕; on its password page typing goes to it.
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && signer.window) return DO["close-window"]();
-    if (e.key === "Escape" && signer.idle && app.dialog && app.dialog.state !== "busy") return DO["close-dialog"]();
+    if (e.key === "Escape" && signer.idle && app.dialog && !["busy", "signed"].includes(app.dialog.state)) return DO["close-dialog"]();
     if (signer.idle || signer.window || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.matches("input, select, textarea")) return;
     const onYes = e.target.id === "yes";

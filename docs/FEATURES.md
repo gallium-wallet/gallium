@@ -1610,7 +1610,7 @@ that of the commit that was built, not of the lists after it.
 **Website** (`make site [OUT=dir]`, default `../gallium-wallet.github.io`;
 `site/generate.py`, Python standard library only, on the host): a static
 page for GitHub Pages from `docs/site.json` (how it works: the separate
-programs in screenshots, with arrows for what goes from one to the next; the devices that ran on real hardware in a card near the top, those that did not yet below them as untested; features, protections, platforms, screenshots and what is new, each item citing
+programs in screenshots, with arrows for what goes from one to the next; the devices that ran on real hardware in a card near the top, those that did not yet below them as untested; features, protections, platforms, screenshots in groups, new ones marked, and what is new, each item citing
 the doc heading it comes from), the templates in `site/templates/` and
 styles in `site/assets/`. Read from the docs as they are: runs on real
 devices (`HARDWARE.md`, rows whose result is "works", matched by device
@@ -1629,8 +1629,8 @@ and is replaced except `.git`, `.github`, `CNAME`, `README.md` and
 simulation in JavaScript of Gallium beside its signer, not the programs
 themselves, with a made-up wallet and nothing sent anywhere (it says so).
 Opening the wallet with its password on the signer, history, sending (three
-example recipients only) with review, hold ✓ and broadcast, receiving with
-"Show on signer", coins (freeze, move, spend chosen ones), compartments, the
+example recipients only) with the preview, the coin picker, review, hold ✓ and broadcast, receiving with
+"Show on Gallium Signer", coins (freeze, move, spend chosen ones), compartments, the
 signer's policy, approvals and skins; a list of things to try, what the two
 programs tell each other, incoming payments and blocks at a click, and
 "Pretend Gallium is hacked", where the app gives the signer a thief's

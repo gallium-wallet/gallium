@@ -1050,6 +1050,10 @@ pub struct App {
     clipboard: Option<arboard::Clipboard>,
     review: Option<Review>,
     picker: Option<send::Picker>,
+    /// Send has an address no wallet accepts, for a picture: see
+    /// `shot_send_unusable`.
+    #[cfg(feature = "screenshot")]
+    pictured: Cell<bool>,
     cosign: Option<CosignDialog>,
     /// The review's PSBT as a file, and the drives its list shows.
     tx_file: Option<TxFileDialog>,
@@ -1311,6 +1315,8 @@ pub fn start(
             clipboard: arboard::Clipboard::new().ok(),
             review: None,
             picker: None,
+            #[cfg(feature = "screenshot")]
+            pictured: Cell::new(false),
             cosign: None,
             cosign_tx: None,
             cosign_files: Vec::new(),

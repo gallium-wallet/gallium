@@ -1,7 +1,7 @@
 // Small shared building blocks.
 import { Button, CheckBox, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { AddrLine, Field, FlowCard } from "types.slint";
+import { AddrLine, Field, FlowCard, CompShare } from "types.slint";
 
 // An address in groups of four, first and last group emphasised, the way
 // hardware wallets show them.
@@ -664,6 +664,47 @@ export component TxIcon inherits Rectangle {
     }
 }
 
+// What is selected, below a list.
+export component Panel inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s2;
+        @children
+    }
+}
+
+// A compartment: its colour, never without its name.
+export component CompartmentName inherits HorizontalLayout {
+    in property <string> name;
+    in property <color> tint;
+    spacing: Theme.s1 + 2px;
+    VerticalLayout {
+        alignment: center;
+        Swatch { tint: root.tint; }
+    }
+    Text { text: root.name; vertical-alignment: center; }
+}
+
+// Coins by compartment, where there are several.
+export component Shares inherits VerticalLayout {
+    in property <[CompShare]> shares;
+    spacing: 2px;
+    for s in root.shares: HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        HorizontalLayout {
+            width: 180px;
+            CompartmentName { name: s.name; tint: s.color; }
+            Rectangle { }
+        }
+        Text { text: s.text; color: Theme.muted; vertical-alignment: center; }
+    }
+}
+
 export component Muted inherits Text {
     color: Theme.muted;
     font-size: Theme.font-small;
@@ -686,12 +727,15 @@ component FlowCardView inherits Rectangle {
     in property <FlowCard> card;
     // The address can be clicked to show it on the signer.
     in property <bool> interactive;
+    // An address of the wallet can be looked up on the Addresses page.
+    in property <bool> linked;
+    callback find-address(int);
     callback show-address(int);
     callback expand-qr();
     callback copy(string);
     border-radius: 6px;
-    border-width: 1px;
-    border-color: Theme.line;
+    border-width: root.card.marked ? 2px : 1px;
+    border-color: root.card.marked ? Theme.accent : Theme.line;
     background: Theme.card;
     clip: true;
     Rectangle {
@@ -706,6 +750,10 @@ component FlowCardView inherits Rectangle {
             MenuItem {
                 title: "Copy address";
                 activated => { root.copy(root.card.qr-text); }
+            }
+            if root.linked && root.card.addr >= 0: MenuItem {
+                title: "Show in Addresses";
+                activated => { root.find-address(root.card.addr); }
             }
         }
         HorizontalLayout {
@@ -788,6 +836,8 @@ export component FlowView inherits Rectangle {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
+    in property <bool> linked;
+    callback find-address(int);
     callback show-address(int);
     callback copy(string);
     // The fee is always among the outputs.
@@ -874,6 +924,8 @@ export component FlowView inherits Rectangle {
     for c[i] in root.inputs: FlowCardView {
         card: c;
         interactive: root.interactive;
+        linked: root.linked;
+        find-address(id) => { root.find-address(id); }
         x: 0;
         y: root.in-top + i * (root.card-h + root.gap);
         width: root.col-w;
@@ -890,6 +942,8 @@ export component FlowView inherits Rectangle {
     for c[i] in root.outputs: FlowCardView {
         card: c;
         interactive: root.interactive;
+        linked: root.linked;
+        find-address(id) => { root.find-address(id); }
         x: root.width - root.col-w;
         y: root.out-top + i * (root.card-h + root.gap);
         width: root.col-w;

@@ -857,3 +857,227 @@ fn vault_takes_the_keys_its_rule_says() {
     j.app.borrow_mut().ms_refresh();
     assert_eq!(d.get_setup_kept(), 0);
 }
+
+/// A wallet with two coins, the second in a new compartment "Apart".
+fn with_two_coins() -> (Journey, [OutPoint; 2], CompartmentId) {
+    let j = Journey::opened();
+    let (coins, apart) = {
+        let a = j.app.borrow();
+        let mut w = a.sessions[0].wallet.borrow_mut();
+        let coins: Vec<OutPoint> = w.utxos().map(|u| u.outpoint).take(2).collect();
+        let apart = w.add_compartment("Apart");
+        w.set_utxo_compartment(coins[0], 0);
+        w.set_utxo_compartment(coins[1], apart);
+        ([coins[0], coins[1]], apart)
+    };
+    j.app.borrow_mut().refresh();
+    (j, coins, apart)
+}
+
+/// Selected coins that a filter hides are said to be, can be shown, and
+/// the freeze of their address is told from their own.
+#[test]
+fn selected_coins_are_accounted_for() {
+    let (j, coins, apart) = with_two_coins();
+    let mut a = j.app.borrow_mut();
+    let g = j.ui.global::<WalletUi>();
+    let wallet = a.sessions[0].wallet.clone();
+    a.sessions[0].coins.set_selection(coins);
+    a.refresh_coins();
+    assert_eq!((g.get_coins_selected(), g.get_coins_hidden()), (2, 0));
+    assert_eq!(g.get_coins_shares().row_count(), 2);
+    assert_eq!(g.get_coins_selected_note(), "");
+
+    g.set_coins_filter(a.comp_index(apart) + 1);
+    a.refresh_coins();
+    assert_eq!((g.get_coins_selected(), g.get_coins_hidden()), (2, 1));
+    a.coins_show_selected();
+    assert_eq!(g.get_coins_hidden(), 0);
+    assert_eq!(g.get_coins().row_count(), 2);
+
+    // Its address frozen: neither is offered, they would change nothing.
+    let of = |op: &OutPoint| wallet.borrow().utxo(op).unwrap().clone();
+    let addr = of(&coins[0]).addr;
+    wallet.borrow_mut().set_address_frozen(addr, true);
+    a.sessions[0].coins.set_selection([coins[0]]);
+    a.refresh_coins();
+    let notes = |i| g.get_coins().row_data(i).unwrap().notes;
+    assert!(notes(0).starts_with("Address frozen"), "{}", notes(0));
+    assert_eq!((g.get_coins_freezable(), g.get_coins_unfreezable()), (0, 0));
+    assert_eq!(g.get_coins_by_address(), 1);
+    assert!(!g.get_coins_can_spend());
+    assert_eq!(g.get_coins_selected_note(), "None of it can be spent now.");
+    // Both: its own goes, the address's stays.
+    wallet.borrow_mut().set_frozen(coins[0], true);
+    a.refresh_coins();
+    assert!(notes(0).starts_with("Coin and address frozen"));
+    assert_eq!(g.get_coins_unfreezable(), 1);
+    a.coins_freeze(false);
+    a.refresh_coins();
+    assert!(notes(0).starts_with("Address frozen"));
+    assert!(of(&coins[0]).frozen);
+
+    // From the coin to that address, whatever was filtered there.
+    g.set_addr_search("nothing like it".into());
+    a.coins_frozen_addresses();
+    assert_eq!(g.get_tab(), TAB_ADDRESSES);
+    assert_eq!(g.get_addr_selected_id(), of(&coins[0]).addr as i32);
+    assert_eq!(g.get_addr_selected_hidden(), 0);
+
+    a.coins_clear();
+    assert_eq!(g.get_coins_kind(), 0);
+    assert_eq!(g.get_coins_selected(), 0);
+}
+
+/// Coins are searched by what they are called, their address and their
+/// outpoint, and the list of states matches what Send would say.
+#[test]
+fn coins_are_found() {
+    let (j, coins, _) = with_two_coins();
+    let a = j.app.borrow();
+    let g = j.ui.global::<WalletUi>();
+    let wallet = a.sessions[0].wallet.clone();
+    wallet.borrow_mut().set_tx_label(coins[0].txid, "Bike sold");
+    let count = |kind: i32, search: &str| {
+        g.set_coins_kind(kind);
+        g.set_coins_search(search.into());
+        a.refresh_coins();
+        g.get_coins().row_count()
+    };
+    let all = wallet.borrow().utxos().count();
+    assert_eq!(count(0, ""), all);
+    assert!(!g.get_coins_filtered());
+    assert!(count(0, "bike SOLD") >= 1);
+    assert!(g.get_coins_filtered());
+    assert_eq!(count(0, &coins[1].to_string()), 1);
+    let address = {
+        let w = wallet.borrow();
+        let u = w.utxo(&coins[1]).unwrap();
+        w.addr(u.addr).address.to_string()
+    };
+    assert!(count(0, &address) >= 1);
+    assert_eq!(count(0, "nothing like it"), 0);
+    wallet.borrow_mut().set_frozen(coins[0], true);
+    assert_eq!(count(2, ""), 1);
+    let policy = a.policy();
+    let free = {
+        let w = wallet.borrow();
+        w.utxos()
+            .filter(|u| w.unavailable(u, &policy).is_none())
+            .count()
+    };
+    assert_eq!(count(1, ""), free);
+    assert!(free < all);
+}
+
+/// A compartment made and edited in its window; coins and addresses
+/// assigned in theirs, where cancelling changes nothing.
+#[test]
+fn compartments_in_windows() {
+    let (j, coins, apart) = with_two_coins();
+    let g = j.ui.global::<WalletUi>();
+    let wallet = j.app.borrow().sessions[0].wallet.clone();
+    let n = wallet.borrow().compartments().len();
+
+    j.app.borrow_mut().open_compartment(None);
+    let d = j.app.borrow().comp_dialog.as_ref().unwrap().clone_strong();
+    d.set_name("  Trips ".into());
+    d.set_hex("#12345".into());
+    d.invoke_save();
+    assert_ne!(d.get_error(), "");
+    assert_eq!(wallet.borrow().compartments().len(), n);
+    d.set_hex("#123456".into());
+    d.invoke_hex_edited("#123456".into());
+    d.invoke_save();
+    let made = wallet.borrow().compartments()[n].clone();
+    assert_eq!(
+        (made.name.as_str(), made.color),
+        ("Trips", [0x12, 0x34, 0x56])
+    );
+    assert_eq!(g.get_comp_selected(), n as i32);
+
+    j.app.borrow_mut().comp_action(made.id, "edit");
+    let d = j.app.borrow().comp_dialog.as_ref().unwrap().clone_strong();
+    assert_eq!(d.get_name(), "Trips");
+    d.set_name("Travel".into());
+    d.invoke_save();
+    let now = wallet.borrow().compartments()[n].clone();
+    assert_eq!((now.name.as_str(), now.color), ("Travel", made.color));
+
+    let place = |op: &OutPoint| wallet.borrow().utxo(op).unwrap().compartment;
+    j.app.borrow().sessions[0].coins.set_selection(coins);
+    j.app.borrow_mut().coins_assign();
+    let d = j
+        .app
+        .borrow()
+        .assign_dialog
+        .as_ref()
+        .unwrap()
+        .clone_strong();
+    press(&d, "Cancel");
+    assert_eq!((place(&coins[0]), place(&coins[1])), (0, apart));
+    j.app.borrow_mut().coins_assign();
+    let d = j
+        .app
+        .borrow()
+        .assign_dialog
+        .as_ref()
+        .unwrap()
+        .clone_strong();
+    d.set_chosen(n as i32);
+    press(&d, "Assign");
+    assert_eq!((place(&coins[0]), place(&coins[1])), (made.id, made.id));
+
+    // The address stays where it was, and says where its coin is.
+    let addr = wallet.borrow().utxo(&coins[0]).unwrap().addr;
+    assert_ne!(wallet.borrow().addr(addr).compartment, made.id);
+    {
+        let a = j.app.borrow();
+        a.sessions[0].addrs.set_selection([addr]);
+        a.refresh_addr_selection(true);
+        assert!(g.get_addr_elsewhere().contains("Travel"));
+    }
+    // To the coins of that address, and paying from where they are.
+    j.app.borrow_mut().show_coins_of(addr);
+    assert!(
+        g.get_coins()
+            .iter()
+            .any(|c| c.key == coins[0].to_string().as_str())
+    );
+    assert_eq!(funds::paying(&wallet.borrow(), &coins, 0), made.id);
+}
+
+/// What several selected addresses add up to, and what is done to them
+/// all; more addresses are never hidden by a filter.
+#[test]
+fn several_addresses() {
+    let (j, coins, _) = with_two_coins();
+    let mut a = j.app.borrow_mut();
+    let g = j.ui.global::<WalletUi>();
+    let wallet = a.sessions[0].wallet.clone();
+    let ids: std::collections::BTreeSet<AddrId> = {
+        let w = wallet.borrow();
+        let first = w.utxo(&coins[0]).unwrap().addr;
+        let other = w.addresses().iter().find(|x| x.id != first).unwrap().id;
+        [first, other].into()
+    };
+    a.sessions[0].addrs.set_selection(ids.iter().copied());
+    a.refresh_addr_selection(true);
+    assert_eq!(g.get_addr_selected_count(), 2);
+    assert_eq!(g.get_addr_freezable(), 2);
+    assert!(g.get_addr_selected_spendable());
+    a.addrs_freeze(true);
+    assert!(ids.iter().all(|&i| wallet.borrow().addr(i).frozen));
+    a.refresh_addresses();
+    a.refresh_addr_selection(false);
+    assert_eq!((g.get_addr_freezable(), g.get_addr_unfreezable()), (0, 2));
+    g.set_addr_status(crate::models::AddrStatus::FROZEN);
+    a.refresh_addresses();
+    assert!(g.get_addr_filtered());
+    assert!(g.get_addresses().iter().all(|r| r.frozen));
+
+    let before = wallet.borrow().addresses().len();
+    a.more_addresses();
+    assert!(wallet.borrow().addresses().len() > before);
+    assert!(!g.get_addr_filtered() && g.get_addr_show_unused());
+}

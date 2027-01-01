@@ -1018,9 +1018,18 @@ impl Wallet {
 
     // ------------------------------------------------------------ compartments
 
+    fn next_compartment(&self) -> CompartmentId {
+        self.compartments.iter().map(|c| c.id).max().unwrap_or(0) + 1
+    }
+
+    /// The colour a new compartment gets.
+    pub fn next_compartment_color(&self) -> [u8; 3] {
+        COMPARTMENT_COLORS[self.next_compartment() as usize % COMPARTMENT_COLORS.len()]
+    }
+
     pub fn add_compartment(&mut self, name: &str) -> CompartmentId {
-        let id = self.compartments.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-        let color = COMPARTMENT_COLORS[id as usize % COMPARTMENT_COLORS.len()];
+        let id = self.next_compartment();
+        let color = self.next_compartment_color();
         self.compartments.push(Compartment {
             id,
             name: name.into(),
@@ -1060,6 +1069,14 @@ impl Wallet {
         self.recompute();
     }
 
+    /// Moves several addresses at once (one recompute).
+    pub fn set_addresses_compartment(&mut self, addrs: &[AddrId], c: CompartmentId) {
+        for a in addrs {
+            self.addrs[*a].compartment = c;
+        }
+        self.recompute();
+    }
+
     /// Moves one coin to a compartment, independently of its address.
     pub fn set_utxo_compartment(&mut self, op: OutPoint, c: CompartmentId) {
         self.utxo_compartment.insert(op, c);
@@ -1072,6 +1089,11 @@ impl Wallet {
             self.utxo_compartment.insert(*op, c);
         }
         self.recompute();
+    }
+
+    /// Frozen itself, whatever its address is (see [`Utxo::frozen`]).
+    pub fn coin_frozen(&self, op: &OutPoint) -> bool {
+        self.frozen.contains(op)
     }
 
     pub fn set_frozen(&mut self, op: OutPoint, frozen: bool) {

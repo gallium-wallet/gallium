@@ -100,6 +100,12 @@ pub fn run(dir: &str) {
         app.borrow_mut().shot_tab(tab);
         save(&main(), main_size, &dir.join(format!("{name}.png")));
     }
+    app.borrow_mut().shot_coins_selected();
+    save(&main(), main_size, &dir.join("coins-selected.png"));
+    for (n, name) in [(1, "address"), (3, "addresses-selected")] {
+        app.borrow_mut().shot_addr_selected(n);
+        save(&main(), main_size, &dir.join(format!("{name}.png")));
+    }
     app.borrow_mut().shot_tab(0);
     app.borrow().shot_history_pending(true);
     save(&main(), (960, 560), &dir.join("history-pending.png"));
@@ -214,6 +220,8 @@ pub fn run(dir: &str) {
         (App::shot_cert_view, "certificate-view.png", (720, 900)),
         (App::shot_addr_txs, "address-txs.png", (860, 460)),
         (App::shot_label, "label.png", (460, 200)),
+        (App::shot_compartment, "compartment.png", (520, 330)),
+        (App::shot_assign, "assign.png", (480, 260)),
     ] {
         let before = windows.borrow().len();
         f(&mut app.borrow_mut());

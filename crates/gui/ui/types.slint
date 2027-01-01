@@ -1,5 +1,10 @@
 // Data passed from Rust. All amounts arrive pre-formatted.
 
+export struct Field {
+    key: string,
+    value: string,
+}
+
 export struct WalletTab {
     name: string,
     network: string,
@@ -23,6 +28,15 @@ export struct CompRow {
     frozen: string,
     total: string,
     coins: int,
+    // Available, frozen and in total, with the unit.
+    sums: [Field],
+}
+
+// How many of some coins are in one compartment, and their amount.
+export struct CompShare {
+    name: string,
+    color: color,
+    text: string,
 }
 
 export struct HistoryRow {
@@ -58,16 +72,19 @@ export struct CoinRow {
     compartment: string,
     color: color,
     amount: string,
+    // What it is known by ("" if nothing), its address, and the address's
+    // own label where that is another.
+    title: string,
     address: string,
-    conf: string,
+    also: string,
+    // As in HistoryRow.
+    status: string,
+    state: int,
     kind: string,
     frozen: bool,
     reused: bool,
-    label: string,
-    // No key in this wallet: watched only.
-    watched: bool,
-    // A transaction built here may spend it (see Wallet::can_build).
-    spendable: bool,
+    // How it is frozen, watched only, newly mined, address reused.
+    notes: string,
 }
 
 // A coin (or, grouped, an address) in the coin picker.
@@ -161,6 +178,8 @@ export struct FlowCard {
     addr: int,
     amount: string,
     color: color,
+    // The one the window was opened for.
+    marked: bool,
     // The ribbon: its thickness and where it joins the centre bar,
     // relative to the bar's middle (px).
     band: float,
@@ -178,11 +197,6 @@ export struct ChartPoint {
     x: float,
     y: float,
     tip: string,
-}
-
-export struct Field {
-    key: string,
-    value: string,
 }
 
 // One signer of a multisig spend, in the review dialog: `state` 0

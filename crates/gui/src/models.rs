@@ -9,7 +9,7 @@ use std::rc::Rc;
 use bitcoin::OutPoint;
 use gallium_core::builder::SendPolicy;
 use gallium_core::types::CompartmentId;
-use gallium_core::wallet::{AddrId, TxKind, TxSummary, Wallet};
+use gallium_core::wallet::{AddrId, TxKind, TxSummary, Utxo, Wallet};
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
 use crate::fmt::{self, Unit};
@@ -288,6 +288,13 @@ pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
         ),
         _ if s.conflicted => ("Conflicted".to_string(), 3),
         0 if s.server_dropped => ("Not seen".to_string(), 3),
+        _ => confirmed(conf),
+    }
+}
+
+/// The same of confirmations alone.
+fn confirmed(conf: u32) -> (String, i32) {
+    match conf {
         0 => ("Pending".to_string(), 0),
         1..=5 => (format!("{conf} of 6"), 1),
         _ => (format!("✓ {}", fmt::count(conf as u64)), 2),
@@ -404,6 +411,58 @@ pub fn pick<K: Ord + Copy>(
 
 // ------------------------------------------------------------------ coins
 
+/// Which coins Coins lists, as its list of states says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoinKind {
+    #[default]
+    All,
+    Available,
+    Frozen,
+    Pending,
+    Watched,
+    Selected,
+}
+
+impl CoinKind {
+    pub const SELECTED: i32 = 5;
+
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => Self::Available,
+            2 => Self::Frozen,
+            3 => Self::Pending,
+            4 => Self::Watched,
+            Self::SELECTED => Self::Selected,
+            _ => Self::All,
+        }
+    }
+}
+
+/// What a coin is known by: the label of the payment that made it, or of
+/// its address, and for change that it is. Then the address's label, if
+/// that is another.
+pub fn coin_title(w: &Wallet, u: &Utxo) -> (String, String) {
+    let a = w.addr(u.addr);
+    let paid = w.summary(&u.outpoint.txid).map(label).unwrap_or_default();
+    let kind = match (u.external, a.is_change()) {
+        (true, _) => "",
+        (_, true) => "Change",
+        _ => "From yourself",
+    };
+    let title = match (kind, paid) {
+        ("", "") => return (a.label.clone(), String::new()),
+        ("", paid) => paid.to_string(),
+        (kind, "") => kind.to_string(),
+        (kind, paid) => format!("{kind} · {paid}"),
+    };
+    let also = if a.label == paid {
+        String::new()
+    } else {
+        a.label.clone()
+    };
+    (title, also)
+}
+
 pub struct CoinsModel {
     wallet: Shared<Wallet>,
     unit: Rc<Cell<Unit>>,
@@ -439,16 +498,43 @@ impl CoinsModel {
         self.notify.reset();
     }
 
-    pub fn refresh(&self, filter: Option<CompartmentId>, hide_frozen: bool) {
+    pub fn refresh(
+        &self,
+        filter: Option<CompartmentId>,
+        kind: CoinKind,
+        search: &str,
+        policy: &SendPolicy,
+    ) {
         let w = self.wallet.borrow();
+        self.selected.borrow_mut().retain(|op| w.utxo(op).is_some());
+        let selected = self.selected.borrow();
+        let q = search.trim().to_lowercase();
+        let found = |u: &Utxo| {
+            let (title, also) = coin_title(&w, u);
+            [
+                title,
+                also,
+                w.addr(u.addr).address.to_string(),
+                u.outpoint.to_string(),
+            ]
+            .iter()
+            .any(|t| t.to_lowercase().contains(&q))
+        };
         let mut coins: Vec<_> = w
             .utxos()
             .filter(|u| filter.is_none_or(|c| u.compartment == c))
-            .filter(|u| !(hide_frozen && u.frozen))
+            .filter(|u| match kind {
+                CoinKind::All => true,
+                CoinKind::Available => w.unavailable(u, policy).is_none(),
+                CoinKind::Frozen => u.frozen,
+                CoinKind::Pending => u.height.is_none(),
+                CoinKind::Watched => !w.can_build(u.addr),
+                CoinKind::Selected => selected.contains(&u.outpoint),
+            })
+            .filter(|u| q.is_empty() || found(u))
             .collect();
         coins.sort_by_key(|u| std::cmp::Reverse(u.txout.value));
         *self.rows.borrow_mut() = coins.iter().map(|u| u.outpoint).collect();
-        self.selected.borrow_mut().retain(|op| w.utxo(op).is_some());
         self.notify.reset();
     }
 
@@ -459,10 +545,6 @@ impl CoinsModel {
     pub fn set_selection(&self, ops: impl IntoIterator<Item = OutPoint>) {
         *self.selected.borrow_mut() = ops.into_iter().collect();
         self.notify.reset();
-    }
-
-    pub fn len(&self) -> usize {
-        self.rows.borrow().len()
     }
 }
 
@@ -479,7 +561,24 @@ impl Model for CoinsModel {
         let u = w.utxo(&op)?;
         let a = w.addr(u.addr);
         let (compartment, color) = comp_style(&w, u.compartment);
-        let conf = w.confirmations(u.height);
+        let (status, state) = confirmed(w.confirmations(u.height));
+        let (title, also) = coin_title(&w, u);
+        let mut notes = Vec::new();
+        match (w.coin_frozen(&op), a.frozen) {
+            (true, true) => notes.push("Coin and address frozen"),
+            (true, _) => notes.push("Frozen"),
+            (_, true) => notes.push("Address frozen"),
+            _ => {}
+        }
+        if !w.can_spend(u.addr) {
+            notes.push("watched only");
+        }
+        if !gallium_core::types::mature(u.coinbase, u.height, w.tip()) {
+            notes.push("newly mined");
+        }
+        if a.tx_count > 1 {
+            notes.push(if a.frozen { "reused" } else { "address reused" });
+        }
         Some(CoinRow {
             key: op.to_string().into(),
             selected: self.selected.borrow().contains(&op),
@@ -487,17 +586,14 @@ impl Model for CoinsModel {
             color,
             amount: fmt::plain(u.txout.value.to_sat(), self.unit.get()).into(),
             address: fmt::shown(a.address.to_string()).into(),
-            conf: if conf == 0 {
-                "pending".into()
-            } else {
-                conf.to_string().into()
-            },
+            title: fmt::shown(title).into(),
+            also: also.into(),
+            status: status.into(),
+            state,
+            notes: notes.join(", ").into(),
             kind: a.script_type.short().into(),
             frozen: u.frozen,
             reused: a.tx_count > 1,
-            label: a.label.as_str().into(),
-            watched: !w.can_spend(u.addr),
-            spendable: w.can_build(u.addr),
         })
     }
 
@@ -512,6 +608,33 @@ impl Model for CoinsModel {
 pub enum AddrKind {
     Receiving,
     Change,
+}
+
+/// Which addresses Addresses lists, as its list of states says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AddrStatus {
+    #[default]
+    All,
+    WithBalance,
+    Used,
+    NeverUsed,
+    Frozen,
+    Watched,
+}
+
+impl AddrStatus {
+    pub const FROZEN: i32 = 4;
+
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => Self::WithBalance,
+            2 => Self::Used,
+            3 => Self::NeverUsed,
+            Self::FROZEN => Self::Frozen,
+            5 => Self::Watched,
+            _ => Self::All,
+        }
+    }
 }
 
 pub struct AddrModel {
@@ -562,6 +685,7 @@ impl AddrModel {
         &self,
         kind: AddrKind,
         filter: Option<CompartmentId>,
+        status: AddrStatus,
         show_unused: bool,
         search: &str,
         policy: &SendPolicy,
@@ -586,6 +710,14 @@ impl AddrModel {
                 AddrKind::Change => a.is_change(),
             })
             .filter(|a| filter.is_none_or(|c| a.compartment == c))
+            .filter(|a| match status {
+                AddrStatus::All => true,
+                AddrStatus::WithBalance => balances.contains_key(&a.id),
+                AddrStatus::Used => a.tx_count > 0,
+                AddrStatus::NeverUsed => a.tx_count == 0,
+                AddrStatus::Frozen => a.frozen,
+                AddrStatus::Watched => !w.can_build(a.id),
+            })
             .filter(|a| {
                 q.is_empty()
                     || a.address.to_string().to_lowercase().contains(&q)
@@ -633,6 +765,17 @@ impl AddrModel {
 impl AddrModel {
     pub fn has_coins(&self, id: AddrId) -> bool {
         self.with_coins.borrow().contains(&id)
+    }
+
+    pub fn set_selection(&self, ids: impl IntoIterator<Item = AddrId>) {
+        *self.selected.borrow_mut() = ids.into_iter().collect();
+        self.notify.reset();
+    }
+
+    /// How many selected ones are not in the list now.
+    pub fn hidden(&self) -> usize {
+        let rows: BTreeSet<AddrId> = self.rows.borrow().iter().copied().collect();
+        self.selected.borrow().difference(&rows).count()
     }
 }
 

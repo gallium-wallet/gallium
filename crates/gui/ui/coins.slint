@@ -1,87 +1,65 @@
-import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, ResizableHeader, RowBase, RowKeys, Say, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, CompartmentName, Glyph, HeaderCell, LinkText, Muted, Panel, ResizableHeader, RowBase, RowKeys, Say, SectionTitle, Shares, StatusCell, Swatch, TableHeader } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
     property <length> w-check: 22px;
     property <length> w-comp: 150px;
-    property <length> w-conf: 70px;
-    property <length> w-type: 120px;
-    property <length> w-notes: 160px;
-    property <length> w-amount: Theme.amount-width;
+    property <length> w-conf: 104px;
+    property <length> w-type: 100px;
+    property <length> w-notes: 180px;
+    property <length> w-amount: 140px;
+    property <length> row-size: 40px;
+    // In a narrow window the address keeps its place instead.
+    property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
     spacing: Theme.s2;
 
+    Muted { text: "Each coin is one amount your wallet received and has not spent. Choose here exactly which ones to spend, freeze them, or assign them to a compartment."; }
     HorizontalLayout {
         spacing: Theme.s2;
         ComboBox {
             accessible-label: "Compartment";
-            width: 200px;
+            width: 160px;
             model: WalletUi.compartment-filter-names;
             current-index <=> WalletUi.coins-filter;
             selected => { WalletUi.coins-filter-changed(); }
         }
-        CheckBox {
-            text: "Hide frozen";
-            checked <=> WalletUi.coins-hide-frozen;
-            toggled => { WalletUi.coins-filter-changed(); }
+        LineEdit {
+            accessible-label: "Search coins";
+            min-width: 150px;
+            max-width: 250px;
+            horizontal-stretch: 1;
+            placeholder-text: "Search label, address or outpoint";
+            text <=> WalletUi.coins-search;
+            edited => { WalletUi.coins-filter-changed(); }
+        }
+        ComboBox {
+            accessible-label: "Which coins";
+            width: 160px;
+            model: ["All coins", "Available to spend", "Frozen", "Pending", "Watched", "Selected"];
+            current-index <=> WalletUi.coins-kind;
+            selected => { WalletUi.coins-filter-changed(); }
+        }
+        if WalletUi.coins-filtered: VerticalLayout {
+            alignment: center;
+            LinkText {
+                text: "Clear filters";
+                clicked => { WalletUi.coins-clear-filters(); }
+            }
         }
         Rectangle { }
         Muted {
-            text: WalletUi.coins-summary;
+            text: WalletUi.coins-count;
             vertical-alignment: center;
+            wrap: no-wrap;
         }
-    }
-
-    HorizontalLayout {
-        spacing: Theme.s2;
         Button {
-            text: "Select all";
+            text: WalletUi.coins-filtered ? "Select all shown" : "Select all";
+            enabled: WalletUi.coins.length > 0;
             clicked => { WalletUi.coins-select-all(); }
         }
-        Button {
-            text: "Clear";
-            enabled: WalletUi.coins-any-selected;
-            clicked => { WalletUi.coins-clear(); }
-        }
-        Rectangle { width: Theme.s3; }
-        Button {
-            text: "Freeze";
-            enabled: WalletUi.coins-any-selected;
-            clicked => { WalletUi.coins-freeze(true); }
-        }
-        Button {
-            text: "Unfreeze";
-            enabled: WalletUi.coins-any-selected;
-            clicked => { WalletUi.coins-freeze(false); }
-        }
-        Rectangle { width: Theme.s3; }
-        ComboBox {
-            accessible-label: "Compartment to move the selected coins to";
-            width: 180px;
-            model: WalletUi.compartment-names;
-            current-index <=> WalletUi.coins-move-to;
-            enabled: WalletUi.coins-any-selected;
-        }
-        Button {
-            text: "Move";
-            enabled: WalletUi.coins-any-selected;
-            clicked => { WalletUi.coins-move(); }
-        }
-        Rectangle { }
-        Button {
-            text: "Spend selected…";
-            primary: true;
-            enabled: WalletUi.coins-any-selected;
-            clicked => { WalletUi.coins-spend(); }
-        }
-    }
-    if WalletUi.coins-mixed: Text {
-        accessible-live-region: polite;
-        text: "⚠ The selection contains coins from several compartments. Spending them together links the compartments.";
-        color: Theme.warning;
-        wrap: word-wrap;
     }
 
     VerticalLayout {
@@ -91,11 +69,11 @@ export component CoinsTab inherits VerticalLayout {
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
                 HeaderCell { text: ""; width: root.w-check; }
-                ResizableHeader { text: "Compartment"; size <=> root.w-comp; }
-                ResizableHeader { text: "Amount"; numeric: true; size <=> root.w-amount; }
-                HeaderCell { text: "Address"; horizontal-stretch: 1; }
-                ResizableHeader { text: "Conf."; left-handle: true; numeric: true; size <=> root.w-conf; }
-                ResizableHeader { text: "Type"; left-handle: true; size <=> root.w-type; }
+                HeaderCell { text: "Coin / Address"; horizontal-stretch: 1; }
+                ResizableHeader { text: "Compartment"; left-handle: true; size <=> root.w-comp; }
+                ResizableHeader { text: "Amount (" + WalletUi.unit + ")"; left-handle: true; numeric: true; size <=> root.w-amount; }
+                ResizableHeader { text: "Confirmations"; left-handle: true; size <=> root.w-conf; }
+                if root.wide: ResizableHeader { text: "Type"; left-handle: true; size <=> root.w-type; }
                 ResizableHeader { text: "Notes"; left-handle: true; size <=> root.w-notes; }
             }
         }
@@ -104,6 +82,7 @@ export component CoinsTab inherits VerticalLayout {
             label: "Coins";
             has-menu: true;
             count: WalletUi.coins.length;
+            row-size: root.row-size;
             offset <=> list.content-y;
             view: list.visible-height;
             moved(i, shift) => { if shift { WalletUi.coin-pick(i, 2); } }
@@ -113,26 +92,34 @@ export component CoinsTab inherits VerticalLayout {
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.coins: row-menu := ContextMenuArea {
-                    height: Theme.row-height;
+                    height: root.row-size;
+                    // A right click selects its row, or keeps a selection it
+                    // is in: these are for what is selected.
                     Menu {
-                        if row.spendable: MenuItem {
-                            title: "Spend this coin…";
-                            activated => { WalletUi.coin-action(row.key, "spend"); }
-                        }
-                        if WalletUi.coins-any-selected: MenuItem {
-                            title: "Spend the selected coins…";
+                        if WalletUi.coins-can-spend: MenuItem {
+                            title: WalletUi.coins-selected > 1 ? "Spend the " + WalletUi.coins-selected + " selected coins…" : "Spend this coin…";
                             activated => { WalletUi.coins-spend(); }
                         }
-                        if row.spendable: MenuItem {
-                            title: row.frozen ? "Unfreeze" : "Freeze";
-                            activated => { WalletUi.coin-action(row.key, row.frozen ? "unfreeze" : "freeze"); }
+                        if WalletUi.coins-freezable > 0: MenuItem {
+                            title: WalletUi.coins-selected > 1 ? "Freeze " + WalletUi.coins-freezable + " of the selected coins" : "Freeze";
+                            activated => { WalletUi.coins-freeze(true); }
                         }
-                        Menu {
-                            title: "Move to compartment";
-                            for c[ci] in WalletUi.compartment-names: MenuItem {
-                                title: c;
-                                activated => { WalletUi.coin-move(row.key, ci); }
-                            }
+                        if WalletUi.coins-unfreezable > 0: MenuItem {
+                            title: WalletUi.coins-selected > 1 ? "Unfreeze " + WalletUi.coins-unfreezable + " of the selected coins" : "Unfreeze";
+                            activated => { WalletUi.coins-freeze(false); }
+                        }
+                        MenuItem {
+                            title: WalletUi.coins-selected > 1 ? "Assign the " + WalletUi.coins-selected + " selected coins…" : "Assign to compartment…";
+                            activated => { WalletUi.coins-assign(); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "View transaction…";
+                            activated => { WalletUi.coin-action(row.key, "tx"); }
+                        }
+                        MenuItem {
+                            title: "Show address";
+                            activated => { WalletUi.coin-action(row.key, "address"); }
                         }
                         MenuSeparator { }
                         MenuItem {
@@ -145,9 +132,9 @@ export component CoinsTab inherits VerticalLayout {
                         }
                     }
                     RowBase {
-                        label: row.amount + " " + WalletUi.unit + Say.part("", row.label) + Say.part("", row.watched ? "watched only" : "") + Say.part("", row.frozen ? "frozen" : "")
-                                + Say.part("", row.reused ? "address reused" : "") + Say.part("compartment", row.compartment) + Say.part("address", row.address)
-                                + Say.part("confirmations", row.conf) + Say.part("", row.kind);
+                        height: root.row-size;
+                        label: row.amount + " " + WalletUi.unit + Say.part("", row.title) + Say.part("address", row.address) + Say.part("", row.also)
+                                + Say.part("compartment", row.compartment) + Say.part("confirmations", row.status) + Say.part("", row.kind) + Say.part("", row.notes);
                         marked: keys.marked == i;
                         put => { keys.put(i); }
                         toggled => { keys.toggled(i); }
@@ -161,6 +148,7 @@ export component CoinsTab inherits VerticalLayout {
                         selected: row.selected;
                         tint: row.color;
                         picked(m) => { WalletUi.coin-pick(i, m); }
+                        double-clicked => { WalletUi.coin-action(row.key, "tx"); }
                         HorizontalLayout {
                             padding-left: Theme.s2;
                             padding-right: Theme.s2;
@@ -188,6 +176,23 @@ export component CoinsTab inherits VerticalLayout {
                                     clicked => { WalletUi.coin-pick(i, 1); }
                                 }
                             }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 1px;
+                                if row.title != "": Cell { text: row.title; font-weight: 600; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.s2;
+                                    Cell {
+                                        text: row.address;
+                                        font-family: Theme.mono;
+                                        font-size: Theme.font-small;
+                                        dim: row.title != "";
+                                    }
+                                    if row.also != "": Cell { text: "“" + row.also + "”"; dim: true; font-size: Theme.font-small; }
+                                }
+                            }
                             HorizontalLayout {
                                 width: root.w-comp;
                                 spacing: Theme.s1 + 2px;
@@ -195,7 +200,7 @@ export component CoinsTab inherits VerticalLayout {
                                     alignment: center;
                                     Swatch { tint: row.color; }
                                 }
-                                Cell { text: row.compartment; }
+                                Cell { text: row.compartment; horizontal-stretch: 1; }
                             }
                             Cell {
                                 width: root.w-amount;
@@ -203,27 +208,100 @@ export component CoinsTab inherits VerticalLayout {
                                 numeric: true;
                                 dim: row.frozen;
                             }
-                            Cell { text: row.address; font-family: Theme.mono; horizontal-stretch: 1; }
-                            Cell {
-                                width: root.w-conf;
-                                text: row.conf;
-                                numeric: true;
-                                color: row.conf == "pending" ? Theme.pending : Theme.text;
-                            }
-                            Cell { width: root.w-type; text: row.kind; dim: true; }
+                            StatusCell { width: root.w-conf; text: row.status; state: row.state; }
+                            if root.wide: Cell { width: root.w-type; text: row.kind; dim: true; }
                             HorizontalLayout {
                                 width: root.w-notes;
                                 spacing: 4px;
                                 if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
                                 Cell {
                                     horizontal-stretch: 1;
-                                    text: (row.watched ? "watched only  " : "") + (row.frozen ? "frozen  " : "") + (row.reused ? "reused  " : "") + row.label;
+                                    text: row.notes;
                                     color: row.frozen ? Theme.frozen : (row.reused ? Theme.warning : Theme.muted);
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+        if WalletUi.coins.length == 0: Muted {
+            accessible-live-region: polite;
+            text: WalletUi.coins-filtered ? "No coins match." : "No coins yet.";
+            height: 40px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Below the list: no row moves under the pointer.
+    if WalletUi.coins-selected > 0: Panel {
+        HorizontalLayout {
+            spacing: Theme.s3;
+            SectionTitle { accessible-live-region: polite; text: WalletUi.coins-selected-title; vertical-alignment: center; }
+            if WalletUi.coins-shares.length == 1: CompartmentName { name: WalletUi.coins-shares[0].name; tint: WalletUi.coins-shares[0].color; }
+            if WalletUi.coins-hidden > 0: HorizontalLayout {
+                spacing: Theme.s2;
+                Text {
+                    accessible-live-region: polite;
+                    text: "⚠ " + WalletUi.coins-hidden + " not in view";
+                    color: Theme.warning;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    LinkText { text: "Show selected"; clicked => { WalletUi.coins-show-selected(); } }
+                }
+            }
+            Rectangle { }
+            if WalletUi.coins-selected-note != "": Muted { text: WalletUi.coins-selected-note; vertical-alignment: center; wrap: no-wrap; }
+            Text { text: WalletUi.coins-selected-amount; font-family: Theme.mono; font-size: Theme.font-large; font-weight: 700; vertical-alignment: center; }
+        }
+        if WalletUi.coins-shares.length > 1: Text {
+            accessible-live-region: polite;
+            text: "⚠ Coins from " + WalletUi.coins-shares.length + " compartments. Spending them together can show that they belong to the same wallet.";
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        if WalletUi.coins-shares.length > 1: Shares { shares: WalletUi.coins-shares; }
+        if WalletUi.coins-by-address > 0: HorizontalLayout {
+            spacing: Theme.s2;
+            Glyph { text: "❄"; color: Theme.frozen; }
+            Text {
+                text: (WalletUi.coins-by-address == 1 ? "1 coin is frozen with its address" : WalletUi.coins-by-address + " coins are frozen with their addresses") + ", and stays so until the address is unfrozen.";
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkText { text: WalletUi.coins-by-address == 1 ? "Show the address" : "Show the addresses"; clicked => { WalletUi.coins-frozen-addresses(); } }
+            }
+            Rectangle { }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Clear selection";
+                clicked => { WalletUi.coins-clear(); }
+            }
+            if WalletUi.coins-freezable > 0: Button {
+                text: WalletUi.coins-freezable == WalletUi.coins-selected ? "Freeze" : "Freeze " + WalletUi.coins-freezable;
+                clicked => { WalletUi.coins-freeze(true); }
+            }
+            if WalletUi.coins-unfreezable > 0: Button {
+                text: WalletUi.coins-unfreezable == WalletUi.coins-selected ? "Unfreeze" : "Unfreeze " + WalletUi.coins-unfreezable;
+                clicked => { WalletUi.coins-freeze(false); }
+            }
+            Button {
+                text: "Assign to compartment…";
+                clicked => { WalletUi.coins-assign(); }
+            }
+            Rectangle { }
+            Button {
+                text: "Spend selected…";
+                primary: true;
+                enabled: WalletUi.coins-can-spend;
+                clicked => { WalletUi.coins-spend(); }
             }
         }
     }

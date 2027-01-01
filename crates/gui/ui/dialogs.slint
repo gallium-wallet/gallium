@@ -5,7 +5,7 @@ import { Fact } from "connect.slint";
 import { Facts, Fold, Help, KeyCard, VaultIcons } from "vault.slint";
 import { NavItem, PageTitle, Sidebar } from "sections.slint";
 import { Field, FlowCard, HistoryRow, KeychainInfo, SignStep } from "types.slint";
-import { Cell, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, RowBase, RowKeys, Say, SectionTitle, StatusCell, SumBar, TableHeader, TxIcon, Dialog } from "widgets.slint";
+import { Cell, CompartmentName, FieldLabel, FlowView, Glyph, HeaderCell, LinkText, LockIcon, Muted, Press, RowBase, RowKeys, Say, SectionTitle, StatusCell, SumBar, TableHeader, TxIcon, Dialog } from "widgets.slint";
 
 export component FieldRow inherits HorizontalLayout {
     in property <Field> field;
@@ -27,6 +27,8 @@ component FlowScroll inherits ScrollView {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
+    in property <bool> linked;
+    callback find-address(int);
     callback show-address(int);
     callback copy(string);
     // A narrow window scrolls sideways: addresses are never cut off.
@@ -37,6 +39,8 @@ component FlowScroll inherits ScrollView {
         inputs: root.inputs;
         outputs: root.outputs;
         interactive: root.interactive;
+        linked: root.linked;
+        find-address(id) => { root.find-address(id); }
         show-address(id) => { root.show-address(id); }
         copy(address) => { root.copy(address); }
     }
@@ -200,6 +204,7 @@ export component TxDialog inherits Dialog {
     callback bump-fee(string);
     callback show-address(int);
     callback show-tx(string);
+    callback find-address(int);
 
     VerticalLayout {
         padding: Theme.s4;
@@ -267,6 +272,8 @@ export component TxDialog inherits Dialog {
         FlowScroll {
             vertical-stretch: 1;
             min-height: 160px;
+            linked: true;
+            find-address(id) => { root.find-address(id); }
             inputs: root.inputs;
             outputs: root.outputs;
             show-address(id) => { root.show-address(id); }
@@ -364,6 +371,173 @@ export component LabelDialog inherits Dialog {
                 text: "Save";
                 primary: true;
                 clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// The name and colour of a compartment, new or not.
+export component CompartmentDialog inherits Dialog {
+    in property <bool> editing;
+    title: root.editing ? "Edit compartment" : "New compartment";
+    preferred-width: 520px;
+    in-out property <string> name;
+    in-out property <color> shade;
+    // A colour of one's own, as typed.
+    in-out property <string> hex;
+    in property <string> error;
+    callback hex-edited(string);
+    callback save();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    public function start() {
+        field.focus();
+        field.select-all();
+    }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Text { text: "Name"; font-weight: 600; }
+        field := LineEdit {
+            accessible-label: "Name";
+            placeholder-text: "For example Savings, Personal or Business";
+            text <=> root.name;
+            accepted => { root.save(); }
+        }
+        Text { text: "Colour"; font-weight: 600; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            for p in [
+                { c: #8e9aaf, name: "Grey" },
+                { c: #4ca3dd, name: "Light blue" },
+                { c: #2f6fd0, name: "Blue" },
+                { c: #3eb8b0, name: "Teal" },
+                { c: #5fb46f, name: "Green" },
+                { c: #8bbf3c, name: "Lime" },
+                { c: #c9b24a, name: "Mustard" },
+                { c: #e0a03e, name: "Amber" },
+                { c: #e0723e, name: "Orange" },
+                { c: #d95f76, name: "Pink" },
+                { c: #d04a4a, name: "Red" },
+                { c: #b57edc, name: "Lilac" },
+                { c: #7a5fd0, name: "Violet" },
+                { c: #a0785a, name: "Brown" },
+                { c: #5a6475, name: "Slate" },
+            ]: Rectangle {
+                function pick() {
+                    root.shade = p.c;
+                    root.hex = "";
+                }
+                accessible-role: radio-button;
+                accessible-label: p.name;
+                accessible-checkable: true;
+                accessible-checked: p.c == root.shade;
+                accessible-action-default => { self.pick(); }
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: p.c;
+                border-width: p.c == root.shade ? 2px : 0px;
+                border-color: Theme.text;
+                Press {
+                    x: -3px;
+                    y: -3px;
+                    width: parent.width + 6px;
+                    height: parent.height + 6px;
+                    radius: 15px;
+                    pressed => { parent.pick(); }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { parent.pick(); }
+                }
+            }
+            Rectangle { }
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Muted { text: "Or another:"; vertical-alignment: center; wrap: no-wrap; }
+            LineEdit {
+                accessible-label: "Colour as #rrggbb";
+                width: 110px;
+                placeholder-text: "#rrggbb";
+                text <=> root.hex;
+                font-family: Theme.mono;
+                edited(t) => { root.hex-edited(t); }
+                accepted => { root.save(); }
+            }
+            Rectangle { }
+            CompartmentName { name: root.name == "" ? "Compartment" : root.name; tint: root.shade; }
+        }
+        if root.error != "": Text {
+            accessible-live-region: polite;
+            text: root.error;
+            color: Theme.negative;
+            wrap: word-wrap;
+        }
+        Muted { text: "Gallium spends the coins of one compartment at a time. Its addresses and coins are tinted with its colour."; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: root.editing ? "Save" : "Create compartment";
+                primary: true;
+                enabled: root.name != "";
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
+
+// The compartment that coins or addresses are assigned to.
+export component AssignDialog inherits Dialog {
+    title: "Assign to compartment";
+    preferred-width: 480px;
+    in property <string> heading;
+    in property <string> current;
+    in property <[string]> names;
+    in-out property <int> chosen;
+    // What it does, and what it does not.
+    in property <string> note;
+    callback assign();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        SectionTitle { text: root.heading; }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Now in"; }
+            Text { text: root.current; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            FieldLabel { text: "Assign to"; }
+            ComboBox {
+                accessible-label: "Assign to";
+                model: root.names;
+                current-index <=> root.chosen;
+            }
+        }
+        Muted { text: root.note; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Assign";
+                primary: true;
+                clicked => { root.assign(); }
             }
         }
     }

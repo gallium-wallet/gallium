@@ -1,6 +1,6 @@
 // Everything the main window shows for the active wallet, and every action
 // it can request. Rust fills the properties and handles the callbacks.
-import { AddrLine, AddrRow, ChartPoint, ChartTick, Choice, CoinRow, CompRow, Field, HistoryRow, PreviewCoin, RecvRow } from "types.slint";
+import { AddrLine, AddrRow, ChartPoint, ChartTick, Choice, CoinRow, CompRow, CompShare, Field, HistoryRow, PreviewCoin, RecvRow } from "types.slint";
 import { Fact } from "connect.slint";
 
 // One menu item: what it says, the action it sends (`menu`), whether it
@@ -31,15 +31,10 @@ export global WalletUi {
     in property <[string]> compartment-names;
     in property <[string]> compartment-filter-names;
     in property <[CompRow]> comp-rows;
-    in-out property <int> comp-selected: -1;
-    in-out property <string> comp-new-name;
-    in-out property <string> comp-rename-text;
-    callback comp-add();
-    callback comp-rename();
-    // A new colour for the selected compartment (a preset, or "#rrggbb").
-    callback comp-color(color);
-    callback comp-color-hex(string);
-    in-out property <string> comp-hex;
+    in-out property <int> comp-selected: 0;
+    // Asks for the name and colour of a new one.
+    callback comp-new();
+    // "receive", "send", "coins", "addresses", "history", "edit".
     callback comp-action(int, string);
 
     // History.
@@ -94,22 +89,40 @@ export global WalletUi {
 
     // Coins.
     in property <[CoinRow]> coins;
-    in property <string> coins-summary;
-    in property <bool> coins-mixed;
-    in property <bool> coins-any-selected;
+    // "371 coins · 1.2 BTC", or "12 of 371 coins · …" when filtered.
+    in property <string> coins-count;
+    in property <bool> coins-filtered;
     in-out property <int> coins-filter: 0;
-    in-out property <bool> coins-hide-frozen;
-    in-out property <int> coins-move-to: 0;
+    // models.rs, CoinKind.
+    in-out property <int> coins-kind: 0;
+    in-out property <string> coins-search;
     callback coins-filter-changed();
-    // A press on row (index, modifier bits: 1 Ctrl/⌘, 2 Shift, 4 right).
+    callback coins-clear-filters();
+    // A click on row `i` with modifier bits (1 toggle, 2 range, 4 context).
     callback coin-pick(int, int);
     callback coins-select-all();
     callback coins-clear();
+    callback coins-show-selected();
+    // What is selected, in view or not.
+    in property <int> coins-selected;
+    in property <string> coins-selected-title;
+    in property <string> coins-selected-amount;
+    // How much of it can be spent now, if not all.
+    in property <string> coins-selected-note;
+    in property <int> coins-hidden;
+    in property <[CompShare]> coins-shares;
+    in property <bool> coins-can-spend;
+    // Those that Freeze and Unfreeze would change, and those frozen with
+    // their address.
+    in property <int> coins-freezable;
+    in property <int> coins-unfreezable;
+    in property <int> coins-by-address;
+    callback coins-frozen-addresses();
+    callback coins-assign();
     callback coins-freeze(bool);
-    callback coins-move();
     callback coins-spend();
+    // "tx" (the one that made it), "address".
     callback coin-action(string, string);
-    callback coin-move(string, int);
 
     // Addresses.
     in property <[AddrRow]> addresses;
@@ -129,11 +142,32 @@ export global WalletUi {
     in property <[string]> key-files;
     in-out property <int> addr-kind: 0;
     in-out property <int> addr-filter: 0;
+    // models.rs, AddrStatus.
+    in-out property <int> addr-status: 0;
+    in property <bool> addr-filtered;
+    callback addr-clear-filters();
     in-out property <bool> addr-show-unused;
     in-out property <string> addr-search;
     in-out property <int> addr-selected-id: -1;
-    in property <string> addr-selected-text;
-    in property <string> addr-selected-info;
+    // The one the panel shows.
+    in property <[AddrLine]> addr-selected-lines;
+    in property <string> addr-selected-address;
+    in property <bool> addr-selected-change;
+    in property <bool> addr-selected-frozen;
+    in property <string> addr-selected-comp;
+    in property <color> addr-selected-color;
+    in property <[Field]> addr-selected-facts;
+    // Coins of it that are in other compartments, in words.
+    in property <string> addr-elsewhere;
+    // All selected ones, in view or not.
+    in property <string> addr-selected-title;
+    in property <int> addr-selected-hidden;
+    in property <int> addr-selected-coins;
+    in property <string> addr-selected-balance;
+    in property <[CompShare]> addr-shares;
+    in property <int> addr-freezable;
+    in property <int> addr-unfreezable;
+    callback addr-clear();
     in-out property <string> addr-label;
     in-out property <int> addr-sort-col: -1;
     in-out property <bool> addr-sort-asc: true;
@@ -147,7 +181,6 @@ export global WalletUi {
     // At least one selected address has its key on the signer.
     in property <bool> addr-selected-exportable;
     callback addr-action(int, string);
-    callback addr-move(int, int);
     callback addr-save-label();
 
     // Receive.

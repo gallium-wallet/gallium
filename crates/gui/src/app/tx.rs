@@ -286,12 +286,13 @@ fn fill(d: &TxDialog, w: &Wallet, txid: &Txid, flow: &Flow, unit: Unit, policy: 
 impl App {
     pub(super) fn open_tx(&mut self, txid: &str) {
         if let Some(key) = self.session().map(|s| s.key) {
-            self.open_tx_of(key, txid);
+            self.open_tx_of(key, txid, None);
         }
     }
 
-    /// The window of a transaction of the wallet `key`.
-    fn open_tx_of(&mut self, key: u64, txid: &str) {
+    /// The window of a transaction of the wallet `key`, its output `mark`
+    /// marked.
+    pub(super) fn open_tx_of(&mut self, key: u64, txid: &str, mark: Option<u32>) {
         let Ok(txid) = Txid::from_str(txid) else {
             return;
         };
@@ -328,13 +329,20 @@ impl App {
                 *change |= from.contains(addr);
             }
         }
-        let (ins, outs) = flow_cards(&w, &flow, unit);
+        let (ins, mut outs) = flow_cards(&w, &flow, unit);
+        if let Some(card) = mark.and_then(|i| outs.get_mut(i as usize)) {
+            card.marked = true;
+        }
         d.set_inputs(vm(ins));
         d.set_outputs(vm(outs));
         d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
+        d.on_find_address(with_app!(self.me, |a, id: i32| a.find_address(key, id)));
         d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(key, id)));
-        d.on_show_tx(with_app!(self.me, |a, other: SharedString| a
-            .open_tx_of(key, other.as_str())));
+        d.on_show_tx(with_app!(self.me, |a, other: SharedString| a.open_tx_of(
+            key,
+            other.as_str(),
+            None
+        )));
         let weak_d = d.as_weak();
         d.on_save_label(with_app!(self.me, |a| {
             if let (Some(s), Some(d)) = (wallet_of(&a.sessions, key), weak_d.upgrade()) {

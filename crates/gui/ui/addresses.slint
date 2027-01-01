@@ -1,45 +1,23 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, RowBase, RowKeys, Say, SubTab, TableHeader, Swatch, Muted, FieldLabel, SortHeader } from "widgets.slint";
+import { AddressView, Cell, CompartmentName, Glyph, LinkText, Muted, Panel, RowBase, RowKeys, Say, SectionTitle, Shares, SortHeader, SubTab, SumBar, Swatch, TableHeader } from "widgets.slint";
 
 export component AddressesTab inherits VerticalLayout {
     property <length> w-keychain: 170px;
     property <length> w-path: 64px;
-    property <length> w-type: 120px;
-    property <length> w-comp: 140px;
-    property <length> w-txs: 40px;
-    property <length> w-label: 140px;
-    property <length> w-balance: Theme.amount-width;
+    property <length> w-type: 110px;
+    property <length> w-comp: 130px;
+    property <length> w-txs: 90px;
+    property <length> w-balance: 130px;
+    property <length> row-size: 40px;
+    // In a narrow window the address keeps its place instead.
+    property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
     spacing: Theme.s2;
 
     HorizontalLayout {
         spacing: Theme.s2;
-        ComboBox {
-            accessible-label: "Compartment";
-            width: 200px;
-            model: WalletUi.compartment-filter-names;
-            current-index <=> WalletUi.addr-filter;
-            selected => { WalletUi.addr-filter-changed(); }
-        }
-        CheckBox {
-            text: "Show unused lookahead";
-            checked <=> WalletUi.addr-show-unused;
-            toggled => { WalletUi.addr-filter-changed(); }
-        }
-        LineEdit {
-            accessible-label: "Search addresses";
-            width: 220px;
-            placeholder-text: "Search";
-            text <=> WalletUi.addr-search;
-            edited => { WalletUi.addr-filter-changed(); }
-        }
-        Rectangle { }
-        Muted {
-            text: WalletUi.addresses-count;
-            vertical-alignment: center;
-        }
         HorizontalLayout {
             for name[i] in ["Receiving", "Change"]: SubTab {
                 text: name;
@@ -50,6 +28,57 @@ export component AddressesTab inherits VerticalLayout {
                 }
             }
         }
+        ComboBox {
+            accessible-label: "Compartment";
+            width: 160px;
+            model: WalletUi.compartment-filter-names;
+            current-index <=> WalletUi.addr-filter;
+            selected => { WalletUi.addr-filter-changed(); }
+        }
+        LineEdit {
+            accessible-label: "Search addresses";
+            min-width: 130px;
+            max-width: 220px;
+            horizontal-stretch: 1;
+            placeholder-text: "Search address or label";
+            text <=> WalletUi.addr-search;
+            edited => { WalletUi.addr-filter-changed(); }
+        }
+        ComboBox {
+            accessible-label: "Which addresses";
+            width: 150px;
+            model: ["All addresses", "With balance", "Used", "Never used", "Frozen", "Watched"];
+            current-index <=> WalletUi.addr-status;
+            selected => { WalletUi.addr-filter-changed(); }
+        }
+        if WalletUi.addr-filtered: VerticalLayout {
+            alignment: center;
+            LinkText {
+                text: "Clear filters";
+                clicked => { WalletUi.addr-clear-filters(); }
+            }
+        }
+        Rectangle { }
+        Muted {
+            text: WalletUi.addresses-count;
+            vertical-alignment: center;
+            wrap: no-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        CheckBox {
+            text: "Show additional unused addresses";
+            checked <=> WalletUi.addr-show-unused;
+            toggled => { WalletUi.addr-filter-changed(); }
+        }
+        Muted {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: WalletUi.addr-show-unused ? "Gallium prepares addresses ahead of time, to look for payments on them. They have not been given out yet."
+                : WalletUi.addr-kind == 1 ? "Change addresses receive what is left over when you make a payment."
+                : "";
+        }
     }
 
     VerticalLayout {
@@ -59,22 +88,11 @@ export component AddressesTab inherits VerticalLayout {
                 padding-left: Theme.s2;
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
+                // Both are in the first column.
                 SortHeader {
-                    text: "Keychain";
-                    width: root.w-keychain;
-                    resizable: true;
-                    size <=> root.w-keychain;
-                    column: 0;
-                    sort-column: WalletUi.addr-sort-col;
-                    ascending: WalletUi.addr-sort-asc;
-                    sort(c) => { WalletUi.addr-sort(c); }
-                }
-                SortHeader {
-                    text: "Path";
-                    width: root.w-path;
-                    resizable: true;
-                    size <=> root.w-path;
-                    column: 1;
+                    text: "Label";
+                    width: 70px;
+                    column: 7;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
                     sort(c) => { WalletUi.addr-sort(c); }
@@ -99,7 +117,7 @@ export component AddressesTab inherits VerticalLayout {
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
                 SortHeader {
-                    text: "Txs";
+                    text: "Transactions";
                     width: root.w-txs;
                     resizable: true;
                     left-handle: true;
@@ -111,7 +129,7 @@ export component AddressesTab inherits VerticalLayout {
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
                 SortHeader {
-                    text: "Balance";
+                    text: "Balance (" + WalletUi.unit + ")";
                     width: root.w-balance;
                     resizable: true;
                     left-handle: true;
@@ -122,18 +140,29 @@ export component AddressesTab inherits VerticalLayout {
                     ascending: WalletUi.addr-sort-asc;
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
-                SortHeader {
-                    text: "Label";
-                    width: root.w-label;
+                if root.wide: SortHeader {
+                    text: "Account";
+                    width: root.w-keychain;
                     resizable: true;
                     left-handle: true;
-                    size <=> root.w-label;
-                    column: 7;
+                    size <=> root.w-keychain;
+                    column: 0;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
                 SortHeader {
+                    text: "Path";
+                    width: root.w-path;
+                    resizable: true;
+                    left-handle: true;
+                    size <=> root.w-path;
+                    column: 1;
+                    sort-column: WalletUi.addr-sort-col;
+                    ascending: WalletUi.addr-sort-asc;
+                    sort(c) => { WalletUi.addr-sort(c); }
+                }
+                if root.wide: SortHeader {
                     text: "Type";
                     width: root.w-type;
                     resizable: true;
@@ -151,6 +180,7 @@ export component AddressesTab inherits VerticalLayout {
             label: "Addresses";
             has-menu: true;
             count: WalletUi.addresses.length;
+            row-size: root.row-size;
             offset <=> list.content-y;
             view: list.visible-height;
             moved(i, shift) => { WalletUi.addr-pick(i, shift ? 2 : 0); }
@@ -160,19 +190,39 @@ export component AddressesTab inherits VerticalLayout {
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.addresses: row-menu := ContextMenuArea {
-                    height: Theme.row-height;
+                    height: root.row-size;
+                    // A right click selects its row, or keeps a selection it
+                    // is in. What is for one address is not offered for several.
                     Menu {
-                        MenuItem {
+                        if WalletUi.addr-selected-count <= 1: MenuItem {
                             title: "Show on the signer (with QR)";
                             activated => { WalletUi.addr-action(row.id, "show"); }
                         }
-                        if WalletUi.addr-device != "": MenuItem {
+                        if WalletUi.addr-selected-count <= 1 && WalletUi.addr-device != "": MenuItem {
                             title: "Verify on " + WalletUi.addr-device;
                             activated => { WalletUi.addr-action(row.id, "device"); }
                         }
                         for dev[k] in WalletUi.addr-key-devices: MenuItem {
                             title: "Verify on " + dev;
+                            enabled: WalletUi.addr-selected-count <= 1;
                             activated => { WalletUi.addr-action(row.id, "key:" + k); }
+                        }
+                        if WalletUi.addr-selected-count <= 1: MenuItem {
+                            title: "Copy address";
+                            activated => { WalletUi.copy(row.address); }
+                        }
+                        if WalletUi.addr-selected-count <= 1: MenuSeparator { }
+                        if WalletUi.addr-selected-count <= 1: MenuItem {
+                            title: "Transactions…";
+                            activated => { WalletUi.addr-action(row.id, "txs"); }
+                        }
+                        if WalletUi.addr-selected-count <= 1 && row.balance != "": MenuItem {
+                            title: "Show coins";
+                            activated => { WalletUi.addr-action(row.id, "coins"); }
+                        }
+                        if WalletUi.addr-selected-count <= 1 && !row.watched: MenuItem {
+                            title: "Receive to this address";
+                            activated => { WalletUi.addr-action(row.id, "receive"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.has-coins: MenuItem {
                             title: "Spend from this address…";
@@ -182,6 +232,24 @@ export component AddressesTab inherits VerticalLayout {
                             title: "Spend from the " + WalletUi.addr-selected-count + " selected addresses…";
                             activated => { WalletUi.addr-action(row.id, "spend-selected"); }
                         }
+                        MenuSeparator { }
+                        if WalletUi.addr-freezable > 0: MenuItem {
+                            title: WalletUi.addr-selected-count > 1 ? "Freeze " + WalletUi.addr-freezable + " of the selected addresses" : "Freeze address";
+                            activated => { WalletUi.addr-action(row.id, "freeze"); }
+                        }
+                        if WalletUi.addr-unfreezable > 0: MenuItem {
+                            title: WalletUi.addr-selected-count > 1 ? "Unfreeze " + WalletUi.addr-unfreezable + " of the selected addresses" : "Unfreeze address";
+                            activated => { WalletUi.addr-action(row.id, "unfreeze"); }
+                        }
+                        MenuItem {
+                            title: WalletUi.addr-selected-count > 1 ? "Assign the " + WalletUi.addr-selected-count + " selected addresses…" : "Assign to compartment…";
+                            activated => { WalletUi.addr-action(row.id, "assign"); }
+                        }
+                        MenuSeparator { }
+                        if WalletUi.addr-selected-count <= 1: MenuItem {
+                            title: "Sign / verify message…";
+                            activated => { WalletUi.addr-action(row.id, "sign"); }
+                        }
                         if WalletUi.addr-selected-count <= 1 && row.exportable: MenuItem {
                             title: "Export private key…";
                             activated => { WalletUi.addr-action(row.id, "export"); }
@@ -190,36 +258,9 @@ export component AddressesTab inherits VerticalLayout {
                             title: "Export private keys of the " + WalletUi.addr-selected-count + " selected addresses…";
                             activated => { WalletUi.addr-action(row.id, "export-selected"); }
                         }
-                        MenuItem {
-                            title: "Transactions…";
-                            activated => { WalletUi.addr-action(row.id, "txs"); }
-                        }
-                        MenuSeparator { }
-                        MenuItem {
-                            title: "Copy address";
-                            activated => { WalletUi.copy(row.address); }
-                        }
-                        MenuItem {
-                            title: "Sign / verify message…";
-                            activated => { WalletUi.addr-action(row.id, "sign"); }
-                        }
-                        if !row.watched: MenuItem {
-                            title: "Receive to this address";
-                            activated => { WalletUi.addr-action(row.id, "receive"); }
-                        }
-                        if row.spendable: MenuItem {
-                            title: row.frozen ? "Unfreeze address" : "Freeze address";
-                            activated => { WalletUi.addr-action(row.id, row.frozen ? "unfreeze" : "freeze"); }
-                        }
-                        Menu {
-                            title: "Move to compartment";
-                            for c[ci] in WalletUi.compartment-names: MenuItem {
-                                title: c;
-                                activated => { WalletUi.addr-move(row.id, ci); }
-                            }
-                        }
                     }
                     RowBase {
+                        height: root.row-size;
                         label: row.address + Say.part("", row.label) + Say.part("", row.frozen ? "frozen" : "") + Say.part("", row.keychain) + Say.part("path", row.path)
                                 + Say.part("compartment", row.compartment) + ", " + row.txs + " transactions" + Say.part("balance", row.balance) + Say.part("", row.kind);
                         marked: keys.marked == i;
@@ -240,13 +281,22 @@ export component AddressesTab inherits VerticalLayout {
                             padding-left: Theme.s2;
                             padding-right: Theme.s2;
                             spacing: Theme.s3;
-                            Cell { width: root.w-keychain; text: row.keychain; dim: true; }
-                            Cell { width: root.w-path; text: row.path; font-family: Theme.mono; dim: true; }
-                            Cell {
-                                text: row.address;
-                                font-family: Theme.mono;
+                            VerticalLayout {
                                 horizontal-stretch: 1;
-                                dim: row.fresh;
+                                alignment: center;
+                                spacing: 1px;
+                                if row.label != "": Cell { text: row.label; font-weight: 600; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 4px;
+                                    if row.frozen: Glyph { text: "❄"; color: Theme.frozen; font-size: Theme.font-small; }
+                                    Cell {
+                                        text: row.address;
+                                        font-family: Theme.mono;
+                                        font-size: Theme.font-small;
+                                        color: row.frozen ? Theme.frozen : row.label != "" || row.fresh ? Theme.muted : Theme.text;
+                                    }
+                                }
                             }
                             HorizontalLayout {
                                 width: root.w-comp;
@@ -255,7 +305,7 @@ export component AddressesTab inherits VerticalLayout {
                                     alignment: center;
                                     Swatch { tint: row.color; }
                                 }
-                                Cell { text: row.compartment; }
+                                Cell { text: row.compartment; horizontal-stretch: 1; }
                             }
                             Cell {
                                 width: root.w-txs;
@@ -264,73 +314,137 @@ export component AddressesTab inherits VerticalLayout {
                                 color: row.txs > 1 ? Theme.warning : Theme.text;
                             }
                             Cell { width: root.w-balance; text: row.balance; numeric: true; }
-                            HorizontalLayout {
-                                width: root.w-label;
-                                spacing: 4px;
-                                if row.frozen: Glyph { text: "❄"; color: Theme.frozen; }
-                                Cell {
-                                    horizontal-stretch: 1;
-                                    text: (row.frozen ? "frozen  " : "") + row.label;
-                                    color: row.frozen ? Theme.frozen : Theme.text;
-                                }
-                            }
-                            Cell { width: root.w-type; text: row.kind; dim: true; }
+                            if root.wide: Cell { width: root.w-keychain; text: row.keychain; dim: true; }
+                            Cell { width: root.w-path; text: row.path; font-family: Theme.mono; dim: true; }
+                            if root.wide: Cell { width: root.w-type; text: row.kind; dim: true; }
                         }
                     }
                 }
             }
+        }
+        if WalletUi.addresses.length == 0: Muted {
+            accessible-live-region: polite;
+            text: WalletUi.addr-filtered ? "No addresses match." : "No addresses yet.";
+            height: 40px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 
     if WalletUi.addr-accounts > 0: HorizontalLayout {
         spacing: Theme.s3;
         Button {
-            text: WalletUi.addr-accounts == 1 ? "Load 10 more addresses" : "Load 10 more addresses for each account";
+            text: "Add 10 more " + (WalletUi.addr-kind == 1 ? "change" : "receiving") + " addresses" + (WalletUi.addr-accounts == 1 ? "" : " for each account");
             clicked => { WalletUi.addr-more(); }
         }
         Muted {
             horizontal-stretch: 1;
             vertical-alignment: center;
-            text: WalletUi.addr-far && WalletUi.addr-show-unused ? "A wallet restored from its backup looks 20 unused addresses ahead. Coins on later ones are not lost, but it would not show them until you load more there too." : "";
+            text: WalletUi.addr-far && WalletUi.addr-show-unused ? "⚠ A wallet restored from its backup looks 20 unused addresses ahead. Coins on later ones are not lost, but it would not show them until you add more there too." : "";
         }
     }
 
-    // Selected address.
-    if WalletUi.addr-selected-id >= 0: HorizontalLayout {
-        spacing: Theme.s2;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            Text {
-                text: WalletUi.addr-selected-text;
-                font-family: Theme.mono;
-                font-size: Theme.font-large;
+    if WalletUi.addr-selected-count == 1 && WalletUi.addr-selected-id >= 0: Panel {
+        HorizontalLayout {
+            spacing: Theme.s3;
+            Text { text: WalletUi.addr-selected-change ? "Change address" : "Receiving address"; font-weight: 600; vertical-alignment: center; }
+            CompartmentName { name: WalletUi.addr-selected-comp; tint: WalletUi.addr-selected-color; }
+            if WalletUi.addr-selected-frozen: HorizontalLayout {
+                spacing: 4px;
+                Glyph { text: "❄"; color: Theme.frozen; }
+                Text { text: "Frozen"; color: Theme.frozen; vertical-alignment: center; }
             }
-            Muted {
-                text: WalletUi.addr-selected-count > 1
-                    ? WalletUi.addr-selected-count + " addresses selected (Ctrl/⌘-click, Shift-click)"
-                    : WalletUi.addr-selected-info;
+            if WalletUi.addr-selected-hidden > 0: Text { text: "⚠ Not in view"; color: Theme.warning; vertical-alignment: center; }
+            Rectangle { }
+            LineEdit {
+                accessible-label: "Label of the selected address";
+                width: 240px;
+                placeholder-text: "Label";
+                text <=> WalletUi.addr-label;
+                accepted => { WalletUi.addr-save-label(); }
+            }
+            Button {
+                text: "Save label";
+                clicked => { WalletUi.addr-save-label(); }
             }
         }
-        LineEdit {
-            accessible-label: "Label of the selected address";
-            width: 240px;
-            placeholder-text: "Label";
-            text <=> WalletUi.addr-label;
-            accepted => { WalletUi.addr-save-label(); }
+        HorizontalLayout {
+            spacing: Theme.s3;
+            VerticalLayout {
+                alignment: center;
+                AddressView { lines: WalletUi.addr-selected-lines; size: 13px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkText { text: "Copy"; accessible-label: "Copy address"; clicked => { WalletUi.copy(WalletUi.addr-selected-address); } }
+            }
+            Rectangle { }
         }
-        Button {
-            text: "Save label";
-            clicked => { WalletUi.addr-save-label(); }
+        SumBar { sums: WalletUi.addr-selected-facts; }
+        if WalletUi.addr-elsewhere != "": Text {
+            text: WalletUi.addr-elsewhere;
+            color: Theme.muted;
+            wrap: word-wrap;
         }
-        Button {
-            text: "Show on signer";
-            clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "show"); }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Show on signer";
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "show"); }
+            }
+            if WalletUi.addr-device != "": Button {
+                text: "Verify on " + WalletUi.addr-device;
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "device"); }
+            }
+            Button {
+                text: "Transactions…";
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "txs"); }
+            }
+            if WalletUi.addr-selected-coins > 0: Button {
+                text: "Show coins";
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "coins"); }
+            }
+            Rectangle { }
+            Button {
+                text: "Spend from this address…";
+                primary: true;
+                enabled: WalletUi.addr-selected-spendable;
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
+            }
         }
-        Button {
-            text: WalletUi.addr-selected-count > 1 ? "Spend from " + WalletUi.addr-selected-count + " addresses…" : "Spend from…";
-            primary: true;
-            enabled: WalletUi.addr-selected-spendable;
-            clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
+    }
+    if WalletUi.addr-selected-count > 1: Panel {
+        HorizontalLayout {
+            spacing: Theme.s3;
+            SectionTitle { accessible-live-region: polite; text: WalletUi.addr-selected-title; vertical-alignment: center; }
+            if WalletUi.addr-selected-hidden > 0: Text {
+                accessible-live-region: polite;
+                text: "⚠ " + WalletUi.addr-selected-hidden + " not in view";
+                color: Theme.warning;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Text { text: WalletUi.addr-selected-balance; font-family: Theme.mono; font-size: Theme.font-large; font-weight: 700; vertical-alignment: center; }
+        }
+        Shares { shares: WalletUi.addr-shares; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Clear selection";
+                clicked => { WalletUi.addr-clear(); }
+            }
+            Button {
+                text: "Assign to compartment…";
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "assign"); }
+            }
+            Muted { text: "Ctrl/⌘-click adds or removes one, Shift-click a range."; vertical-alignment: center; }
+            Rectangle { }
+            Button {
+                text: "Spend from " + WalletUi.addr-selected-count + " addresses…";
+                primary: true;
+                enabled: WalletUi.addr-selected-spendable;
+                clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
+            }
         }
     }
 }

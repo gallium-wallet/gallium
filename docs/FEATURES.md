@@ -260,6 +260,23 @@ without it).
 - Each compartment has a colour (presets or any `#rrggbb`); address and
   coin rows are tinted with it; change shows as "segwit change" etc. in a
   Type cell striped in that colour.
+- **Compartments** (`gui/src/app/funds.rs`): each with its confirmed,
+  pending, frozen and total amount; for the selected one what can be spent
+  now, and the ways to receive into it, send from it and see its coins,
+  addresses and history. "New compartment…" and "Edit…" ask for name and
+  colour in a window. "How compartments work" is folded.
+- **Coins**: found by label, address or outpoint, by compartment and by
+  state (available, frozen, pending, watched, selected). A coin is called by
+  the label of the transaction that made it, or by its address's, and change
+  and payments to oneself say so. Notes tell a coin frozen itself from one
+  frozen with its address; Unfreeze changes only the coin. Below the list,
+  what is selected: how many, their amount and how much of it can be spent
+  now, each compartment's share, and how many the filters hide, with "Show
+  selected". Double-clicking a coin opens the transaction that made it, with
+  the output marked.
+- "Assign to compartment…" for the selected coins or addresses asks in a
+  window that says what it changes; nothing is sent. Coins assigned on their
+  own stay where they are when their address is assigned.
 
 ## Sending
 
@@ -394,7 +411,8 @@ without it).
   edit and the flow view, and "Transaction details", folded: its ID, block,
   size, fee rate, whether it signals RBF, compartments, whether it was sent
   from here or reported by the server, and copying it raw. "Copy transaction
-  ID" is always in view.
+  ID" is always in view. Right-clicking an address of the wallet there leads
+  to it on the Addresses page.
 - **Receive**: on the left the compartment, account (or the type of a new
   key) and an optional label; on the right the address chosen, with its QR
   code, whether any transaction was seen on it, copying it, and showing it
@@ -409,10 +427,16 @@ without it).
   the flow view share the groups out evenly over the lines: legacy and
   P2SH 5 + 4, native SegWit 6 + 5, Taproot and P2WSH 8 + 8 (6 + 5 + 5 on
   Receive).
-  Below the Addresses list "Load 10 more addresses" derives ten more of the
-  kind shown, for every account (`Wallet::derive_more`): they are watched
-  and saved with the wallet, and once some are more than 20 past the last
-  used one it says that a restored wallet does not look that far.
+- **Addresses**: receiving or change, by compartment, label or address, and
+  state (with balance, used, never used, frozen, watched); those prepared
+  ahead are shown on request. Below the list, the selected address in groups
+  with its balance, transactions, type, account, path and label, and whether
+  coins of it are in other compartments; for several, their number, balance
+  and compartments. In a narrow window the list leaves out account and type.
+  "Add 10 more" derives ten more of the kind shown, for every account
+  (`Wallet::derive_more`), clearing filters that would hide them: they are
+  watched and saved with the wallet, and once some are more than 20 past the
+  last used one it says that a restored wallet does not look that far.
   Double-clicking an address lists its transactions (its share of each).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and

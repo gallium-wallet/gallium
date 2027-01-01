@@ -206,21 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Compartments, Coins, Addresses (agreed 2027-01-01)
-
-From Astra's tenth impressions (`reviews/2027-01-01/check.md`), in this order.
-
-1. **Compartments**: why, in two sentences, and "How compartments work"; a
-   panel for the selected one with what is available, frozen and in total,
-   and Receive, Send, coins, addresses and history; new and edit in a window
-   with name and colour.
-2. **Coins**: what is selected, its amount, compartments and what of it is
-   hidden by the filters, with the actions below the list; search and a
-   status filter; the label or "Change" on each coin; frozen itself or by its
-   address; "Assign to compartment…" with what it does; "View transaction…"
-   with the output marked.
-3. **Addresses**: the address with its label first; Receiving / Change in
-   front; a status filter; a panel for one address, another for several;
-   the menu in groups; clearer words for addresses prepared ahead; coins of
-   it in other compartments; from a transaction to its address and coins.

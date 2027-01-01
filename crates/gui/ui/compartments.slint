@@ -1,16 +1,44 @@
-import { Button, LineEdit, ListView } from "std-widgets.slint";
-import { Palette } from "std-widgets.slint";
+import { Button, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, HeaderCell, RowBase, RowKeys, Say, TableHeader, Swatch, Muted, Press } from "widgets.slint";
+import { Cell, HeaderCell, Muted, Panel, RowBase, RowKeys, Say, SectionTitle, SumBar, Swatch, TableHeader } from "widgets.slint";
+import { CompRow } from "types.slint";
+import { Help } from "vault.slint";
 
 export component CompartmentsTab inherits VerticalLayout {
     property <length> w-coins: 60px;
     padding: Theme.s3;
     spacing: Theme.s2;
 
-    Muted {
-        text: "Coins in different compartments are never spent together unless you explicitly override it. Change always returns to the compartment it came from.";
+    property <CompRow> shown: WalletUi.comp-rows[WalletUi.comp-selected];
+
+    HorizontalLayout {
+        spacing: Theme.s3;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            SectionTitle { text: "Keep different sources of bitcoin apart"; }
+            Muted { text: "Gallium spends the coins of one compartment at a time, and the change comes back to it. Spending from several at once needs your approval, and can show on the blockchain that they belong together."; }
+        }
+        VerticalLayout {
+            alignment: start;
+            Button {
+                text: "New compartment…";
+                clicked => { WalletUi.comp-new(); }
+            }
+        }
+    }
+    Help {
+        title: "How compartments work";
+        facts: [
+            { key: "Receiving", value: "Receive into a compartment, and what arrives belongs to it." },
+            { key: "Spending", value: "Coins are picked from one compartment. A payment from several asks you to type MIX first; its change goes to the one you pay from, as the review shows." },
+            { key: "Assigning", value: "An address or a single coin can be assigned to another compartment. No bitcoin is sent, and what the blockchain already shows does not change." },
+            { key: "Not a wallet", value: "All compartments have the same keys and the same backup. They are kept in this wallet's file: a wallet restored from its seed words does not have them." },
+        ];
+    }
+    if WalletUi.comp-rows.length == 1: Muted {
+        text: "All your coins are in one compartment, and that is fine. With a second one you could, for example, keep personal payments apart from business income.";
     }
 
     VerticalLayout {
@@ -21,11 +49,11 @@ export component CompartmentsTab inherits VerticalLayout {
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
                 HeaderCell { text: "Compartment"; horizontal-stretch: 1; }
-                HeaderCell { text: "Confirmed"; width: Theme.amount-width; numeric: true; }
-                HeaderCell { text: "Unconfirmed"; width: Theme.amount-width; numeric: true; }
-                HeaderCell { text: "Frozen"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Confirmed"; width: 140px; numeric: true; }
+                HeaderCell { text: "Pending"; width: 140px; numeric: true; }
+                HeaderCell { text: "Frozen"; width: 140px; numeric: true; }
                 HeaderCell { text: "Coins"; width: root.w-coins; numeric: true; }
-                HeaderCell { text: "Total"; width: Theme.amount-width; numeric: true; }
+                HeaderCell { text: "Total (" + WalletUi.unit + ")"; width: 140px; numeric: true; }
             }
         }
         keys := RowKeys {
@@ -35,8 +63,8 @@ export component CompartmentsTab inherits VerticalLayout {
             count: WalletUi.comp-rows.length;
             offset <=> list.content-y;
             view: list.visible-height;
-            moved(i, shift) => { WalletUi.comp-selected = i; WalletUi.comp-rename-text = WalletUi.comp-rows[i].name; }
-            toggled(i) => { WalletUi.comp-selected = i; WalletUi.comp-rename-text = WalletUi.comp-rows[i].name; }
+            moved(i, shift) => { WalletUi.comp-selected = i; }
+            toggled(i) => { WalletUi.comp-selected = i; }
             opened(i) => { WalletUi.comp-action(WalletUi.comp-rows[i].id, "coins"); }
             list := ListView {
                 // `keys` is the list for screen readers.
@@ -45,7 +73,7 @@ export component CompartmentsTab inherits VerticalLayout {
                     height: Theme.row-height;
                     Menu {
                         MenuItem {
-                            title: "Receive…";
+                            title: "Receive here…";
                             activated => { WalletUi.comp-action(row.id, "receive"); }
                         }
                         MenuItem {
@@ -57,12 +85,21 @@ export component CompartmentsTab inherits VerticalLayout {
                             activated => { WalletUi.comp-action(row.id, "coins"); }
                         }
                         MenuItem {
+                            title: "Show addresses";
+                            activated => { WalletUi.comp-action(row.id, "addresses"); }
+                        }
+                        MenuItem {
                             title: "Show history";
                             activated => { WalletUi.comp-action(row.id, "history"); }
                         }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Edit compartment…";
+                            activated => { WalletUi.comp-action(row.id, "edit"); }
+                        }
                     }
                     RowBase {
-                        label: row.name + Say.part("total", row.total) + Say.part("confirmed", row.confirmed) + Say.part("unconfirmed", row.unconfirmed)
+                        label: row.name + Say.part("total", row.total) + Say.part("confirmed", row.confirmed) + Say.part("pending", row.unconfirmed)
                                 + Say.part("frozen", row.frozen) + ", " + row.coins + " coins";
                         marked: keys.marked == i;
                         put => { keys.put(i); }
@@ -76,12 +113,11 @@ export component CompartmentsTab inherits VerticalLayout {
                         selected: WalletUi.comp-selected == i;
                         clicked => {
                             WalletUi.comp-selected = i;
-                            WalletUi.comp-rename-text = row.name;
                         }
                         double-clicked => { WalletUi.comp-action(row.id, "coins"); }
                         HorizontalLayout {
                             padding-left: Theme.s2;
-                            padding-right: Theme.s2;
+                            padding-right: Theme.s2 + 12px;
                             spacing: Theme.s3;
                             HorizontalLayout {
                                 horizontal-stretch: 1;
@@ -92,22 +128,22 @@ export component CompartmentsTab inherits VerticalLayout {
                                 }
                                 Cell { text: row.name; font-weight: 600; }
                             }
-                            Cell { width: Theme.amount-width; text: row.confirmed; numeric: true; }
+                            Cell { width: 140px; text: row.confirmed; numeric: true; }
                             Cell {
-                                width: Theme.amount-width;
+                                width: 140px;
                                 text: row.unconfirmed;
                                 numeric: true;
                                 color: Theme.pending;
                             }
                             Cell {
-                                width: Theme.amount-width;
+                                width: 140px;
                                 text: row.frozen;
                                 numeric: true;
                                 color: Theme.frozen;
                             }
                             Cell { width: root.w-coins; text: row.coins; numeric: true; }
                             Cell {
-                                width: Theme.amount-width;
+                                width: 140px;
                                 text: row.total;
                                 numeric: true;
                                 font-weight: 600;
@@ -119,111 +155,46 @@ export component CompartmentsTab inherits VerticalLayout {
         }
     }
 
-    HorizontalLayout {
-        spacing: Theme.s2;
-        LineEdit {
-            accessible-label: "New compartment name";
-            width: 240px;
-            placeholder-text: "New compartment name";
-            text <=> WalletUi.comp-new-name;
-            accepted => { WalletUi.comp-add(); }
-        }
-        Button {
-            text: "Add";
-            clicked => { WalletUi.comp-add(); }
-        }
-        Rectangle { width: Theme.s6; }
-        LineEdit {
-            accessible-label: "New name for the selected compartment";
-            width: 240px;
-            enabled: WalletUi.comp-selected >= 0;
-            placeholder-text: "Select a compartment to rename";
-            text <=> WalletUi.comp-rename-text;
-            accepted => { WalletUi.comp-rename(); }
-        }
-        Button {
-            text: "Rename";
-            enabled: WalletUi.comp-selected >= 0;
-            clicked => { WalletUi.comp-rename(); }
-        }
-        Rectangle { }
-    }
+    Muted { text: "Frozen coins are in neither Confirmed nor Pending. The total is all three."; }
 
-    // Colour of the selected compartment: presets or any "#rrggbb".
-    colors := HorizontalLayout {
-        spacing: Theme.s2;
-        property <bool> on: WalletUi.comp-selected >= 0 && WalletUi.comp-selected < WalletUi.comp-rows.length;
-        property <color> current: self.on ? WalletUi.comp-rows[WalletUi.comp-selected].color : transparent;
-        opacity: self.on ? 1 : 0.45;
-        Muted {
-            text: "Colour";
-            vertical-alignment: center;
-            width: 50px;
-        }
-        for p in [
-            { c: #8e9aaf, name: "Grey" },
-            { c: #4ca3dd, name: "Light blue" },
-            { c: #2f6fd0, name: "Blue" },
-            { c: #3eb8b0, name: "Teal" },
-            { c: #5fb46f, name: "Green" },
-            { c: #8bbf3c, name: "Lime" },
-            { c: #c9b24a, name: "Mustard" },
-            { c: #e0a03e, name: "Amber" },
-            { c: #e0723e, name: "Orange" },
-            { c: #d95f76, name: "Pink" },
-            { c: #d04a4a, name: "Red" },
-            { c: #b57edc, name: "Lilac" },
-            { c: #7a5fd0, name: "Violet" },
-            { c: #a0785a, name: "Brown" },
-            { c: #5a6475, name: "Slate" },
-        ]: Rectangle {
-            accessible-role: radio-button;
-            accessible-label: p.name;
-            accessible-enabled: colors.on;
-            accessible-checkable: true;
-            accessible-checked: p.c == colors.current;
-            accessible-action-default => {
-                if colors.on {
-                    WalletUi.comp-color(p.c);
-                }
+    if WalletUi.comp-selected >= 0 && WalletUi.comp-selected < WalletUi.comp-rows.length: Panel {
+        HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: center;
+                Swatch { tint: root.shown.color; width: 14px; height: 14px; }
             }
-            Press {
-                enabled: colors.on;
-                x: -3px;
-                y: -3px;
-                width: parent.width + 6px;
-                height: parent.height + 6px;
-                radius: 14px;
-                pressed => { WalletUi.comp-color(p.c); }
-            }
-            width: 22px;
-            height: 22px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 11px;
-            background: p.c;
-            border-width: p.c == colors.current ? 2px : 0px;
-            border-color: Palette.foreground;
-            TouchArea {
-                enabled: colors.on;
-                mouse-cursor: pointer;
-                clicked => { WalletUi.comp-color(p.c); }
+            SectionTitle { text: root.shown.name; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+            Button {
+                text: "Edit…";
+                accessible-label: "Edit compartment";
+                clicked => { WalletUi.comp-action(root.shown.id, "edit"); }
             }
         }
-        LineEdit {
-            accessible-label: "Colour as #rrggbb";
-            width: 110px;
-            enabled: colors.on;
-            placeholder-text: "#rrggbb";
-            text <=> WalletUi.comp-hex;
-            font-family: Theme.mono;
-            accepted => { WalletUi.comp-color-hex(self.text); }
+        SumBar { sums: root.shown.sums; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                text: "Receive here…";
+                clicked => { WalletUi.comp-action(root.shown.id, "receive"); }
+            }
+            Button {
+                text: "Send from here…";
+                clicked => { WalletUi.comp-action(root.shown.id, "send"); }
+            }
+            Rectangle { }
+            Button {
+                text: "Show coins";
+                clicked => { WalletUi.comp-action(root.shown.id, "coins"); }
+            }
+            Button {
+                text: "Show addresses";
+                clicked => { WalletUi.comp-action(root.shown.id, "addresses"); }
+            }
+            Button {
+                text: "Show history";
+                clicked => { WalletUi.comp-action(root.shown.id, "history"); }
+            }
         }
-        Button {
-            text: "Set";
-            enabled: colors.on && WalletUi.comp-hex != "";
-            clicked => { WalletUi.comp-color-hex(WalletUi.comp-hex); }
-        }
-        Rectangle { }
     }
-    Muted { text: "Addresses and coins are tinted with their compartment's colour."; }
 }

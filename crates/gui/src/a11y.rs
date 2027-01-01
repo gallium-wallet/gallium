@@ -106,7 +106,6 @@ fn main_window() -> MainWindow {
             key: format!("coin{i}").into(),
             amount: "0.1".into(),
             address: "bc1q".into(),
-            spendable: true,
             ..Default::default()
         })
         .collect()));
@@ -118,6 +117,10 @@ fn main_window() -> MainWindow {
         })
         .collect()));
     g.set_addr_selected_id(0);
+    g.set_addr_selected_count(1);
+    g.set_coins_selected(2);
+    g.set_coins_hidden(1);
+    g.set_coins_by_address(1);
     g.set_recv_has_address(true);
     g.set_recv_list(vm(vec![RecvRow {
         id: 1,
@@ -944,6 +947,8 @@ fn dialog_controls_have_names() {
         ..Default::default()
     }])));
     dialog!(TxDialog, |_| ());
+    dialog!(CompartmentDialog, |_| ());
+    dialog!(AssignDialog, |_| ());
     dialog!(BumpDialog, |_| ());
     dialog!(ReviewDialog, |w| {
         w.set_tools(true);
@@ -1091,6 +1096,8 @@ fn escape_closes_dialogs() {
     escapes!(CertViewDialog, on_dismiss, |_| (), true);
     escapes!(NewWalletDialog, on_dismiss, |_| (), true);
     escapes!(LabelDialog, on_dismiss, |_| (), true);
+    escapes!(CompartmentDialog, on_dismiss, |_| (), true);
+    escapes!(AssignDialog, on_dismiss, |_| (), true);
     // A signed transaction, and what the wizard holds, are not dropped.
     escapes!(ReviewDialog, on_cancel, |_| (), true);
     escapes!(ReviewDialog, on_cancel, |w| w.set_signed(true), false);

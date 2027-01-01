@@ -21,7 +21,9 @@ use gallium_core::wallet::{AddrId, Flow, Owner, RESTORE_GAP, Wallet};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::fmt::{self, Unit};
-use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryKind, HistoryModel, Shared};
+use crate::models::{
+    AddrKind, AddrModel, AddrStatus, CoinsModel, HistoryKind, HistoryModel, Shared,
+};
 use gallium_core::checks::Check;
 
 use crate::sending::Sending;
@@ -31,12 +33,12 @@ use crate::signer::{Purpose, SignerLink};
 use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
-    BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, CheckRow,
-    Choice, CompRow, CosignDialog, Fact, Field, FlowCard, ImportKeysDialog, LabelDialog,
-    MainWindow, MenuEntry, MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow,
-    ReviewDialog, ServerRow, SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog,
-    SwitchRow, TestBackupDialog, TestRow, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab,
-    WalletUi, WalletWizard, WatchDialog, lookup, qr,
+    AssignDialog, BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint,
+    ChartTick, CheckRow, Choice, CompartmentDialog, CosignDialog, Fact, Field, FlowCard,
+    ImportKeysDialog, LabelDialog, MainWindow, MenuEntry, MessageDialog, MsKey, NewWalletDialog,
+    ProtectionRow, RecvRow, ReviewDialog, ServerRow, SettingsDialog, ShortcutsDialog, SignStep,
+    SigningTestDialog, SwitchRow, TestBackupDialog, TestRow, TxFileDialog, WalletFileRow,
+    WalletInfoDialog, WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -44,6 +46,7 @@ use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFi
 const TAB_HISTORY: i32 = 0;
 const TAB_SEND: i32 = 1;
 const TAB_RECEIVE: i32 = 2;
+const TAB_ADDRESSES: i32 = 3;
 const TAB_COINS: i32 = 4;
 
 /// Chain backend tags for saved transaction caches: a cache is only used
@@ -424,6 +427,7 @@ macro_rules! escape_hides {
 }
 
 mod certs;
+mod funds;
 mod info;
 mod send;
 mod tx;
@@ -437,10 +441,11 @@ struct UiState {
     history_search: SharedString,
     history_selected: i32,
     coins_filter: i32,
-    coins_hide_frozen: bool,
-    coins_move_to: i32,
+    coins_kind: i32,
+    coins_search: SharedString,
     addr_kind: i32,
     addr_filter: i32,
+    addr_status: i32,
     addr_show_unused: bool,
     addr_search: SharedString,
     addr_selected_id: i32,
@@ -466,8 +471,6 @@ struct UiState {
     send_change_outputs: i32,
     send_error: SharedString,
     comp_selected: i32,
-    comp_new_name: SharedString,
-    comp_rename_text: SharedString,
 }
 
 impl Default for UiState {
@@ -479,10 +482,11 @@ impl Default for UiState {
             history_search: SharedString::new(),
             history_selected: -1,
             coins_filter: 0,
-            coins_hide_frozen: false,
-            coins_move_to: 0,
+            coins_kind: 0,
+            coins_search: SharedString::new(),
             addr_kind: 0,
             addr_filter: 0,
+            addr_status: 0,
             addr_show_unused: false,
             addr_search: SharedString::new(),
             addr_selected_id: -1,
@@ -507,9 +511,7 @@ impl Default for UiState {
             send_rbf: true,
             send_change_outputs: 1,
             send_error: SharedString::new(),
-            comp_selected: -1,
-            comp_new_name: SharedString::new(),
-            comp_rename_text: SharedString::new(),
+            comp_selected: 0,
         }
     }
 }
@@ -523,10 +525,11 @@ impl UiState {
             history_search: g.get_history_search(),
             history_selected: g.get_history_selected(),
             coins_filter: g.get_coins_filter(),
-            coins_hide_frozen: g.get_coins_hide_frozen(),
-            coins_move_to: g.get_coins_move_to(),
+            coins_kind: g.get_coins_kind(),
+            coins_search: g.get_coins_search(),
             addr_kind: g.get_addr_kind(),
             addr_filter: g.get_addr_filter(),
+            addr_status: g.get_addr_status(),
             addr_show_unused: g.get_addr_show_unused(),
             addr_search: g.get_addr_search(),
             addr_selected_id: g.get_addr_selected_id(),
@@ -552,8 +555,6 @@ impl UiState {
             send_change_outputs: g.get_send_change_outputs(),
             send_error: g.get_send_error(),
             comp_selected: g.get_comp_selected(),
-            comp_new_name: g.get_comp_new_name(),
-            comp_rename_text: g.get_comp_rename_text(),
         }
     }
 
@@ -565,10 +566,11 @@ impl UiState {
         g.set_history_search(self.history_search.clone());
         g.set_history_selected(self.history_selected);
         g.set_coins_filter(self.coins_filter);
-        g.set_coins_hide_frozen(self.coins_hide_frozen);
-        g.set_coins_move_to(self.coins_move_to);
+        g.set_coins_kind(self.coins_kind);
+        g.set_coins_search(self.coins_search.clone());
         g.set_addr_kind(self.addr_kind);
         g.set_addr_filter(self.addr_filter);
+        g.set_addr_status(self.addr_status);
         g.set_addr_show_unused(self.addr_show_unused);
         g.set_addr_search(self.addr_search.clone());
         g.set_addr_selected_id(self.addr_selected_id);
@@ -596,8 +598,6 @@ impl UiState {
         g.set_send_change_outputs(self.send_change_outputs);
         g.set_send_error(self.send_error.clone());
         g.set_comp_selected(self.comp_selected);
-        g.set_comp_new_name(self.comp_new_name.clone());
-        g.set_comp_rename_text(self.comp_rename_text.clone());
     }
 }
 
@@ -1087,6 +1087,8 @@ pub struct App {
     bump: Option<Bump>,
     tx_windows: Vec<tx::TxWindow>,
     label_dialog: Option<LabelDialog>,
+    comp_dialog: Option<CompartmentDialog>,
+    assign_dialog: Option<AssignDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
     message: Option<MessageDialog>,
@@ -1349,6 +1351,8 @@ pub fn start(
             bump: None,
             tx_windows: Vec::new(),
             label_dialog: None,
+            comp_dialog: None,
+            assign_dialog: None,
             addr_txs: None,
             message: None,
             message_no: 0,
@@ -1493,14 +1497,12 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
             a.refresh_coin_selection();
         }
     }));
-    g.on_coins_clear(with_app!(weak, |a| {
-        if let Some(s) = a.sessions.get(a.active) {
-            s.coins.set_selection([]);
-            a.refresh_coin_selection();
-        }
-    }));
+    g.on_coins_clear(with_app!(weak, |a| a.coins_clear()));
+    g.on_coins_clear_filters(with_app!(weak, |a| a.coins_clear_filters()));
+    g.on_coins_show_selected(with_app!(weak, |a| a.coins_show_selected()));
+    g.on_coins_frozen_addresses(with_app!(weak, |a| a.coins_frozen_addresses()));
+    g.on_coins_assign(with_app!(weak, |a| a.coins_assign()));
     g.on_coins_freeze(with_app!(weak, |a, frozen: bool| a.coins_freeze(frozen)));
-    g.on_coins_move(with_app!(weak, |a| a.coins_move()));
     g.on_coins_spend(with_app!(weak, |a| a.coins_spend()));
     g.on_coin_action(with_app!(
         weak,
@@ -1508,16 +1510,10 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
             a.coin_action(key.as_str(), action.as_str())
         }
     ));
-    g.on_coin_move(with_app!(weak, |a, key: SharedString, ci: i32| {
-        if let (Some(s), Ok(op)) = (a.sessions.get(a.active), OutPoint::from_str(key.as_str())) {
-            let mut w = s.wallet.borrow_mut();
-            if let Some(c) = w.compartments().get(ci as usize).map(|c| c.id) {
-                w.set_utxo_compartment(op, c);
-            }
-        }
-    }));
 
     // Addresses.
+    g.on_addr_clear(with_app!(weak, |a| a.addr_clear()));
+    g.on_addr_clear_filters(with_app!(weak, |a| a.addr_clear_filters()));
     g.on_addr_filter_changed(with_app!(weak, |a| a.refresh_addresses()));
     g.on_addr_more(with_app!(weak, |a| a.more_addresses()));
     g.on_addr_sort(with_app!(weak, |a, col: i32| {
@@ -1557,14 +1553,6 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     }));
     g.on_addr_action(with_app!(weak, |a, id: i32, action: SharedString| a
         .addr_action(id as usize, action.as_str())));
-    g.on_addr_move(with_app!(weak, |a, id: i32, ci: i32| {
-        if let Some(s) = a.sessions.get(a.active) {
-            let mut w = s.wallet.borrow_mut();
-            if let Some(c) = w.compartments().get(ci as usize).map(|c| c.id) {
-                w.set_address_compartment(id as usize, c);
-            }
-        }
-    }));
 
     // Receive.
     g.on_recv_changed(with_app!(weak, |a| {
@@ -1632,42 +1620,7 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_send_pay(with_app!(weak, |a| a.send_pay()));
 
     // Compartments.
-    g.on_comp_add(with_app!(weak, |a| {
-        let g = a.ui.global::<WalletUi>();
-        let name = g.get_comp_new_name().trim().to_string();
-        if let (Some(s), false) = (a.sessions.get(a.active), name.is_empty()) {
-            s.wallet.borrow_mut().add_compartment(&name);
-            g.set_comp_new_name("".into());
-        }
-    }));
-    g.on_comp_rename(with_app!(weak, |a| {
-        let g = a.ui.global::<WalletUi>();
-        let name = g.get_comp_rename_text().trim().to_string();
-        if let Some(s) = a.sessions.get(a.active) {
-            let mut w = s.wallet.borrow_mut();
-            let id = w
-                .compartments()
-                .get(g.get_comp_selected() as usize)
-                .map(|c| c.id);
-            if let (Some(id), false) = (id, name.is_empty()) {
-                w.rename_compartment(id, &name);
-            }
-        }
-    }));
-    g.on_comp_color(with_app!(weak, |a, c: slint::Color| {
-        a.set_comp_color([c.red(), c.green(), c.blue()]);
-    }));
-    g.on_comp_color_hex(with_app!(weak, |a, hex: SharedString| {
-        let h = hex.trim().trim_start_matches('#');
-        let rgb = (h.len() == 6)
-            .then(|| u32::from_str_radix(h, 16).ok())
-            .flatten()
-            .map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
-        match rgb {
-            Some(rgb) => a.set_comp_color(rgb),
-            None => a.set_note("A colour is six hex digits, e.g. #4ca3dd."),
-        }
-    }));
+    g.on_comp_new(with_app!(weak, |a| a.open_compartment(None)));
     g.on_comp_action(with_app!(weak, |a, id: i32, action: SharedString| a
         .comp_action(id as CompartmentId, action.as_str())));
 }
@@ -3056,29 +3009,7 @@ impl App {
                     color: fmt::rgb(c.color),
                 })
                 .collect()));
-            let amt = |v: u64| -> SharedString {
-                if v == 0 {
-                    "".into()
-                } else {
-                    fmt::plain(v, unit).into()
-                }
-            };
-            g.set_comp_rows(vm(comps
-                .iter()
-                .map(|c| {
-                    let b = w.balance(c.id);
-                    CompRow {
-                        id: c.id as i32,
-                        name: c.name.as_str().into(),
-                        color: fmt::rgb(c.color),
-                        confirmed: amt(b.confirmed),
-                        unconfirmed: amt(b.unconfirmed),
-                        frozen: amt(b.frozen),
-                        total: fmt::plain(b.total(), unit).into(),
-                        coins: b.coins as i32,
-                    }
-                })
-                .collect()));
+            g.set_comp_rows(vm(self.comp_rows(&w)));
         }
         self.refresh_history();
         self.refresh_coins();
@@ -3105,19 +3036,6 @@ impl App {
             .compartments()
             .get(idx as usize - 1)
             .map(|c| c.id)
-    }
-
-    /// The selected compartment's colour.
-    fn set_comp_color(&mut self, rgb: [u8; 3]) {
-        let g = self.ui.global::<WalletUi>();
-        let idx = g.get_comp_selected();
-        if let Some(s) = self.sessions.get(self.active) {
-            let mut w = s.wallet.borrow_mut();
-            if let Some(id) = w.compartments().get(idx as usize).map(|c| c.id) {
-                w.set_compartment_color(id, rgb);
-            }
-        }
-        g.set_comp_hex(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]).into());
     }
 
     fn comp_at(&self, idx: i32) -> CompartmentId {
@@ -3297,47 +3215,6 @@ impl App {
         }
     }
 
-    fn refresh_coins(&self) {
-        let Some(s) = self.session() else { return };
-        let g = self.ui.global::<WalletUi>();
-        s.coins
-            .refresh(self.filter(g.get_coins_filter()), g.get_coins_hide_frozen());
-        g.set_coins(ModelRc::from(
-            s.coins.clone() as Rc<dyn slint::Model<Data = _>>
-        ));
-        self.refresh_coin_selection();
-    }
-
-    fn refresh_coin_selection(&self) {
-        let Some(s) = self.session() else { return };
-        let g = self.ui.global::<WalletUi>();
-        let w = s.wallet.borrow();
-        let sel = s.coins.selected.borrow();
-        let sum: u64 = sel
-            .iter()
-            .filter_map(|op| w.utxo(op))
-            .map(|u| u.txout.value.to_sat())
-            .sum();
-        let mut comps: Vec<_> = sel
-            .iter()
-            .filter_map(|op| w.utxo(op))
-            .map(|u| u.compartment)
-            .collect();
-        comps.sort();
-        comps.dedup();
-        g.set_coins_summary(
-            format!(
-                "{} coins · {} selected ({})",
-                s.coins.len(),
-                sel.len(),
-                fmt::amount(sum, self.unit.get())
-            )
-            .into(),
-        );
-        g.set_coins_any_selected(!sel.is_empty());
-        g.set_coins_mixed(comps.len() > 1);
-    }
-
     fn refresh_addresses(&self) {
         let Some(s) = self.session() else { return };
         let g = self.ui.global::<WalletUi>();
@@ -3351,6 +3228,7 @@ impl App {
         s.addrs.refresh(
             kind,
             self.filter(g.get_addr_filter()),
+            AddrStatus::from_index(g.get_addr_status()),
             g.get_addr_show_unused(),
             g.get_addr_search().as_str(),
             &self.policy(),
@@ -3359,6 +3237,11 @@ impl App {
             s.addrs.clone() as Rc<dyn slint::Model<Data = _>>
         ));
         g.set_addresses_count(format!("{} addresses", s.addrs.len()).into());
+        g.set_addr_filtered(
+            g.get_addr_filter() > 0
+                || g.get_addr_status() > 0
+                || !g.get_addr_search().trim().is_empty(),
+        );
         let (accounts, far) = {
             let w = s.wallet.borrow();
             let change = kind == AddrKind::Change;
@@ -3386,69 +3269,6 @@ impl App {
             .map(|(_, l)| SharedString::from(l))
             .collect()));
         self.refresh_addr_selection(false);
-    }
-
-    /// Ten more addresses of the kind listed, for every account; nothing
-    /// that would hide them stays set.
-    fn more_addresses(&mut self) {
-        let g = self.ui.global::<WalletUi>();
-        let Some(s) = self.session() else { return };
-        let change = g.get_addr_kind() == 1;
-        if !s.wallet.borrow_mut().derive_more(change, 10) {
-            return;
-        }
-        g.set_addr_show_unused(true);
-        g.set_addr_filter(0);
-        g.set_addr_search("".into());
-        self.refresh_addresses();
-    }
-
-    fn refresh_addr_selection(&self, load_label: bool) {
-        let Some(s) = self.session() else { return };
-        let g = self.ui.global::<WalletUi>();
-        g.set_addr_selected_count(s.addrs.selected.borrow().len() as i32);
-        let id = g.get_addr_selected_id();
-        let w = s.wallet.borrow();
-        let n = w.addresses().len();
-        let chosen: std::collections::BTreeSet<AddrId> = s
-            .addrs
-            .selected
-            .borrow()
-            .iter()
-            .copied()
-            .chain((id >= 0).then_some(id as usize))
-            .collect();
-        g.set_addr_selected_spendable(
-            chosen.iter().all(|&a| a < n && w.can_build(a))
-                && chosen.iter().any(|&a| s.addrs.has_coins(a)),
-        );
-        g.set_addr_selected_exportable(
-            s.addrs
-                .selected
-                .borrow()
-                .iter()
-                .any(|&a| a < n && w.can_export_key(a)),
-        );
-        if id < 0 || id as usize >= w.addresses().len() {
-            g.set_addr_selected_id(-1);
-            return;
-        }
-        let a = w.addr(id as usize);
-        let kc = &w.keychains()[a.keychain as usize];
-        g.set_addr_selected_text(fmt::shown(a.address.to_string()).into());
-        g.set_addr_selected_info(
-            format!(
-                "{} · {} · path {} · {} transactions",
-                a.script_type.label(),
-                kc.origin(),
-                a.path_string(),
-                a.tx_count
-            )
-            .into(),
-        );
-        if load_label {
-            g.set_addr_label(a.label.as_str().into());
-        }
     }
 
     fn refresh_receive(&self) {
@@ -4692,50 +4512,6 @@ impl App {
 
     // ------------------------------------------------------------ actions
 
-    fn coins_freeze(&mut self, frozen: bool) {
-        let Some(s) = self.session() else { return };
-        let sel: Vec<_> = s.coins.selected.borrow().iter().copied().collect();
-        let mut w = s.wallet.borrow_mut();
-        for op in sel {
-            w.set_frozen(op, frozen);
-        }
-    }
-
-    fn coins_move(&mut self) {
-        let g = self.ui.global::<WalletUi>();
-        let target = self.comp_at(g.get_coins_move_to());
-        let Some(s) = self.session() else { return };
-        let sel: Vec<_> = s.coins.selected.borrow().iter().copied().collect();
-        s.wallet.borrow_mut().set_utxos_compartment(&sel, target);
-    }
-
-    fn coins_spend(&mut self) {
-        let Some(s) = self.session() else { return };
-        let sel: Vec<_> = s.coins.selected.borrow().iter().copied().collect();
-        let first = sel
-            .first()
-            .and_then(|op| s.wallet.borrow().utxo(op).map(|u| u.compartment));
-        self.go_send(first, sel);
-    }
-
-    fn coin_action(&mut self, key: &str, action: &str) {
-        let Ok(op) = OutPoint::from_str(key) else {
-            return;
-        };
-        let Some(s) = self.sessions.get_mut(self.active) else {
-            return;
-        };
-        match action {
-            "spend" => {
-                let comp = s.wallet.borrow().utxo(&op).map(|u| u.compartment);
-                self.go_send(comp, vec![op]);
-            }
-            "freeze" => s.wallet.borrow_mut().set_frozen(op, true),
-            "unfreeze" => s.wallet.borrow_mut().set_frozen(op, false),
-            _ => {}
-        }
-    }
-
     /// Shows one of wallet `idx`'s addresses on the signer: in groups,
     /// with its path and a QR code.
     /// With `on_device`, straight to the wallet's hardware wallet instead.
@@ -4847,13 +4623,11 @@ impl App {
                     from.insert(id);
                 }
                 let policy = self.policy();
-                let coins: Vec<OutPoint> = {
+                let (coins, comp) = {
                     let w = self.sessions[self.active].wallet.borrow();
-                    w.utxos()
-                        .filter(|u| from.contains(&u.addr))
-                        .filter(|u| w.unavailable(u, &policy).is_none())
-                        .map(|u| u.outpoint)
-                        .collect()
+                    let coins = funds::spendable_on(&w, &from, &policy);
+                    let comp = funds::paying(&w, &coins, comp);
+                    (coins, comp)
                 };
                 if coins.is_empty() {
                     self.set_note("No spendable coins on this address.");
@@ -4861,10 +4635,9 @@ impl App {
                     self.go_send(Some(comp), coins);
                 }
             }
-            "freeze" | "unfreeze" => s
-                .wallet
-                .borrow_mut()
-                .set_address_frozen(id, action == "freeze"),
+            "freeze" | "unfreeze" => self.addrs_freeze(action == "freeze"),
+            "assign" => self.addrs_assign(),
+            "coins" => self.show_coins_of(id),
             "receive" => {
                 s.recv_current = Some(id);
                 let g = self.ui.global::<WalletUi>();
@@ -4872,34 +4645,6 @@ impl App {
                 g.set_tab(TAB_RECEIVE);
                 self.recv_own_label();
                 self.refresh_receive();
-            }
-            _ => {}
-        }
-    }
-
-    fn comp_action(&mut self, id: CompartmentId, action: &str) {
-        let g = self.ui.global::<WalletUi>();
-        let idx = self.comp_index(id);
-        match action {
-            "receive" => {
-                g.set_recv_comp(idx);
-                if let Some(s) = self.sessions.get_mut(self.active) {
-                    s.recv_current = None;
-                }
-                g.set_tab(TAB_RECEIVE);
-                self.refresh_receive();
-            }
-            "send" => self.send_from(id),
-            "coins" => {
-                g.set_coins_filter(idx + 1);
-                g.set_tab(TAB_COINS);
-                self.refresh_coins();
-            }
-            "history" => {
-                self.history_show(0);
-                g.set_history_filter(idx + 1);
-                g.set_tab(TAB_HISTORY);
-                self.refresh_history();
             }
             _ => {}
         }
@@ -8771,6 +8516,7 @@ fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>
             },
             qr_text: bare.into(),
             addr,
+            marked: false,
             amount: it
                 .amount
                 .map(|a| fmt::amount(a, unit))
@@ -9726,6 +9472,55 @@ impl App {
         if let Some(txid) = txid {
             self.open_label(&txid);
         }
+    }
+
+    pub fn shot_compartment(&mut self) {
+        self.open_compartment(Some(1));
+    }
+
+    pub fn shot_assign(&mut self) {
+        self.shot_coins_selected();
+        self.coins_assign();
+        self.coins_clear();
+    }
+
+    /// Two coins of different compartments and one frozen with its
+    /// address, one of them not in view.
+    pub fn shot_coins_selected(&mut self) {
+        self.shot_tab(TAB_COINS);
+        let g = self.ui.global::<WalletUi>();
+        g.set_coins_filter(0);
+        self.refresh_coins();
+        let s = &self.sessions[0];
+        let shown = s.coins.shown();
+        let w = s.wallet.borrow();
+        let of = |c| {
+            let here = |op: &&OutPoint| w.utxo(op).is_some_and(|u| u.compartment == c && !u.frozen);
+            shown.iter().find(here).copied()
+        };
+        let frozen = w.utxos().find(|u| w.addr(u.addr).frozen);
+        let some = [of(1), of(2), frozen.map(|u| u.outpoint)];
+        s.coins.set_selection(some.into_iter().flatten());
+        drop(w);
+        g.set_coins_filter(2);
+        self.refresh_coins();
+    }
+
+    /// One address selected, or three.
+    pub fn shot_addr_selected(&mut self, n: usize) {
+        self.shot_tab(TAB_ADDRESSES);
+        let s = &self.sessions[0];
+        let ids: Vec<AddrId> = {
+            let w = s.wallet.borrow();
+            let coins = w.utxos().filter(|u| w.can_build(u.addr) && !u.frozen);
+            let ids: std::collections::BTreeSet<AddrId> = coins
+                .map(|u| u.addr)
+                .filter(|&a| !w.addr(a).is_change())
+                .collect();
+            ids.into_iter().take(n).collect()
+        };
+        s.addrs.set_selection(ids);
+        self.refresh_addr_selection(true);
     }
 
     pub fn shot_alerts(&mut self) {

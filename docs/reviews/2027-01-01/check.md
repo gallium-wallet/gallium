@@ -47,3 +47,41 @@ the sat unit were not tried. Gallium itself was not run, and nothing was fixed.
 | Compartment chart | Not there, and Astra advises against it for now |
 
 **Tally, Astra:** facts confirmed 8, refuted 0.
+
+# Claude's check of Astra's ninth impressions (the transaction window)
+
+Checked `astra-impressions-9.md` against `69a1476` by reading the source.
+Astra judged from screenshots and did not read the code.
+
+## Facts
+
+* **"Replaceable: yes (RBF)" on confirmed payments.** Confirmed: the field is
+  the signal in the transaction, whatever became of it: C45. Beside it, the
+  status is "unconfirmed, in mempool" for replaced, conflicted and unseen ones.
+* **The fee of a receipt could be taken for a deduction.** Confirmed as shown:
+  "Net amount" and "Fee" are two lines without a word between them.
+* **The output order is the transaction's, change is labelled.** Confirmed
+  (`flow_cards`); the fee comes last.
+* **An unknown fee is not shown as zero.** Confirmed: "unknown (paid by
+  sender)", and "?" in the graph. Who paid it is a guess.
+* **An outside output of an incoming payment need not be a payment.**
+  Confirmed: the graph calls each one "SENT TO", the sender's own change too.
+
+## Suggestions
+
+| Suggestion | Where it stands |
+|---|---|
+| No second, smaller window | As it is |
+| "Net amount" in History | The author's too; being built |
+| Label from the menu | The author's too; being built |
+| "All compartments" in the dashboard; "12 of 84 transactions" | There |
+| A summary on top, by direction | Not there; the review before signing has one (`SumBar`, `send::review_sums`) |
+| Technical details folded, Copy transaction ID in view | Not there: the ID is the first line |
+| "How Gallium learned about it" for "Origin" | Not there |
+| "You don't need to subtract the fee" | Not there |
+| Stronger headings in the graph | Partly: tags in small capitals |
+| What became of a replaced, unseen or conflicted one, on top, with a link | Not there; History's row says it, without a link |
+| Fee actions when pending | There, at the bottom, only where possible |
+| Back to the same row after closing | There: a window of its own, the list stays as it was |
+
+**Tally, Astra:** facts confirmed 5, refuted 0.

@@ -378,8 +378,8 @@ export component HistoryTab inherits VerticalLayout {
                 HeaderCell { text: "Transaction"; horizontal-stretch: 1; }
                 HeaderCell { text: "Date (UTC)"; width: root.w-date; }
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
-                HeaderCell { text: "Status"; width: root.w-status; }
-                HeaderCell { text: "Change (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; }
+                HeaderCell { text: "Confirmations"; width: root.w-status; }
+                HeaderCell { text: "Net amount (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; }
                 if !WalletUi.history-filtered: HeaderCell {
                     text: WalletUi.dash-has-watched ? "Balance with watched" : "Balance (" + WalletUi.unit + ")";
                     width: root.w-amount;
@@ -415,6 +415,10 @@ export component HistoryTab inherits VerticalLayout {
                         MenuItem {
                             title: "Details…";
                             activated => { WalletUi.open-tx(row.txid); }
+                        }
+                        MenuItem {
+                            title: "Label…";
+                            activated => { WalletUi.label-tx(row.txid); }
                         }
                         MenuItem {
                             title: "Copy transaction ID";

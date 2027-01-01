@@ -310,6 +310,7 @@
   ],
 
   "fixes": [
+    { "text": "The Addresses page offered to spend from addresses without coins, and then did nothing. It now offers it only where there is something to spend.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "The line of the balance chart was drawn off its scale, so it did not end at your balance. The balances themselves were right.", "source": "FEATURES.md#History and display", "since": "next" },
     { "text": "A payment marked \"Not seen\" stayed marked after a restart until it was confirmed, also when the server had it. The mark now goes as soon as the server has the payment.", "source": "FEATURES.md#Sending", "since": "next" },
     { "text": "When the network dropped a block with one of your confirmed payments and another payment took its place, the balance came out wrong. It is now right.", "source": "FEATURES.md#Server trust model", "since": "next" },

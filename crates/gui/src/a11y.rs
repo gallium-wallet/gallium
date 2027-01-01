@@ -1013,6 +1013,7 @@ fn dialog_controls_have_names() {
         w.set_selected(0);
     });
     dialog!(NewWalletDialog, |_| ());
+    dialog!(LabelDialog, |_| ());
     dialog!(ShortcutsDialog, |_| ());
     let w = SettingsDialog::new().unwrap();
     w.set_adding(true);
@@ -1089,6 +1090,7 @@ fn escape_closes_dialogs() {
     escapes!(WatchDialog, on_dismiss, |_| (), true);
     escapes!(CertViewDialog, on_dismiss, |_| (), true);
     escapes!(NewWalletDialog, on_dismiss, |_| (), true);
+    escapes!(LabelDialog, on_dismiss, |_| (), true);
     // A signed transaction, and what the wizard holds, are not dropped.
     escapes!(ReviewDialog, on_cancel, |_| (), true);
     escapes!(ReviewDialog, on_cancel, |w| w.set_signed(true), false);

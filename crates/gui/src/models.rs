@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use bitcoin::OutPoint;
+use gallium_core::builder::SendPolicy;
 use gallium_core::types::CompartmentId;
 use gallium_core::wallet::{AddrId, TxKind, TxSummary, Wallet};
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
@@ -138,15 +139,12 @@ pub struct Told {
     pub icon: &'static str,
 }
 
+/// The user's label; the old default "Cancelled" counts as none.
+pub fn label(s: &TxSummary) -> &str {
+    if s.label == "Cancelled" { "" } else { &s.label }
+}
+
 pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
-    // The old default "Cancelled" label counts as none.
-    let label = |s: &TxSummary| {
-        if s.label == "Cancelled" {
-            String::new()
-        } else {
-            s.label.clone()
-        }
-    };
     let parts = w.tx_parts(&s.txid).unwrap_or_default();
     let (happened, short, mut icon) = match s.kind {
         TxKind::Incoming => ("Received bitcoin".to_string(), "Received", "↓"),
@@ -158,7 +156,7 @@ pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
         TxKind::Outgoing => ("Sent bitcoin".to_string(), "Sent", "↑"),
         TxKind::Internal => ("Transfer to yourself".to_string(), "To yourself", "⇄"),
     };
-    let mut title = label(s);
+    let mut title = label(s).to_string();
     let mut detail = Vec::new();
 
     let replaces = w
@@ -481,6 +479,8 @@ pub struct AddrModel {
     pub sort: Cell<(i32, bool)>,
     rows: RefCell<Vec<AddrId>>,
     balances: RefCell<HashMap<AddrId, u64>>,
+    /// Addresses with a coin that a payment may use now.
+    with_coins: RefCell<BTreeSet<AddrId>>,
     pub selected: RefCell<BTreeSet<AddrId>>,
     anchor: Cell<Option<AddrId>>,
     notify: ModelNotify,
@@ -494,6 +494,7 @@ impl AddrModel {
             sort: Cell::new((-1, true)),
             rows: RefCell::default(),
             balances: RefCell::default(),
+            with_coins: RefCell::default(),
             selected: RefCell::default(),
             anchor: Cell::new(None),
             notify: ModelNotify::default(),
@@ -521,8 +522,14 @@ impl AddrModel {
         filter: Option<CompartmentId>,
         show_unused: bool,
         search: &str,
+        policy: &SendPolicy,
     ) {
         let w = self.wallet.borrow();
+        *self.with_coins.borrow_mut() = w
+            .utxos()
+            .filter(|u| w.unavailable(u, policy).is_none())
+            .map(|u| u.addr)
+            .collect();
         let mut balances = HashMap::new();
         for u in w.utxos() {
             *balances.entry(u.addr).or_insert(0) += u.txout.value.to_sat();
@@ -581,6 +588,12 @@ impl AddrModel {
     }
 }
 
+impl AddrModel {
+    pub fn has_coins(&self, id: AddrId) -> bool {
+        self.with_coins.borrow().contains(&id)
+    }
+}
+
 impl Model for AddrModel {
     type Data = AddrRow;
 
@@ -614,6 +627,7 @@ impl Model for AddrModel {
             frozen: a.frozen,
             watched: !w.can_spend(id),
             spendable: w.can_build(id),
+            has_coins: self.has_coins(id),
             exportable: w.can_export_key(id),
             selected: self.selected.borrow().contains(&id),
         })

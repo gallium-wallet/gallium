@@ -208,6 +208,7 @@ pub fn run(dir: &str) {
         (App::shot_certs, "certificates.png", (900, 420)),
         (App::shot_cert_view, "certificate-view.png", (720, 900)),
         (App::shot_addr_txs, "address-txs.png", (860, 460)),
+        (App::shot_label, "label.png", (460, 200)),
     ] {
         let before = windows.borrow().len();
         f(&mut app.borrow_mut());

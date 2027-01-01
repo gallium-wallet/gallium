@@ -257,6 +257,49 @@ export component TxDialog inherits Dialog {
     }
 }
 
+// The label of a transaction, from its row's menu.
+export component LabelDialog inherits Dialog {
+    title: "Label transaction";
+    preferred-width: 460px;
+    // What it says in the list without a label, and its amount.
+    in property <string> about;
+    in-out property <string> label;
+    callback save();
+    callback dismiss();
+    escaped => { root.dismiss(); }
+    // Ready to type over the label it has.
+    public function start() {
+        field.focus();
+        field.select-all();
+    }
+    VerticalLayout {
+        padding: Theme.s4;
+        spacing: Theme.s3;
+        Muted { text: root.about; }
+        field := LineEdit {
+            accessible-label: "Label";
+            placeholder-text: "What was it for?";
+            text <=> root.label;
+            accepted => { root.save(); }
+        }
+        Muted { text: "Kept in this wallet's file only. Empty: no label."; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            Rectangle { }
+            Button {
+                text: "Cancel";
+                clicked => { root.dismiss(); }
+            }
+            Button {
+                text: "Save";
+                primary: true;
+                clicked => { root.save(); }
+            }
+        }
+    }
+}
+
 // Speeds up an unconfirmed transaction: a replacement with a higher fee
 // (RBF), a replacement paying ourselves (cancel), or a child paying for
 // both (CPFP). The preview updates as the rate changes; Review opens the

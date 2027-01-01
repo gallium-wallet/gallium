@@ -32,11 +32,11 @@ use crate::txfiles;
 use crate::{
     AboutDialog, AddrGroup, AddrLine, AddressTxDialog, AlertRow, AlertsDialog, AppMenus,
     BumpDialog, CardSlot, CertDialog, CertViewDialog, CertsDialog, ChartPoint, ChartTick, CheckRow,
-    Choice, CompRow, CosignDialog, Fact, Field, FlowCard, ImportKeysDialog, MainWindow, MenuEntry,
-    MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow, ReviewDialog, ServerRow,
-    SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog, SwitchRow, TestBackupDialog,
-    TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog, WalletTab, WalletUi,
-    WalletWizard, WatchDialog, lookup, qr,
+    Choice, CompRow, CosignDialog, Fact, Field, FlowCard, ImportKeysDialog, LabelDialog,
+    MainWindow, MenuEntry, MessageDialog, MsKey, NewWalletDialog, ProtectionRow, RecvRow,
+    ReviewDialog, ServerRow, SettingsDialog, ShortcutsDialog, SignStep, SigningTestDialog,
+    SwitchRow, TestBackupDialog, TestRow, TxDialog, TxFileDialog, WalletFileRow, WalletInfoDialog,
+    WalletTab, WalletUi, WalletWizard, WatchDialog, lookup, qr,
 };
 use gallium_core::persist::WalletData;
 use gallium_pipe::{AccountSpec, Request, Response, SeedId, Switch, Via, WalletFile, WalletId};
@@ -1068,6 +1068,7 @@ pub struct App {
     cosign_files: Vec<std::path::PathBuf>,
     bump: Option<Bump>,
     tx_dialogs: Vec<TxDialog>,
+    label_dialog: Option<LabelDialog>,
     /// Transactions of one address (double-click in Addresses).
     addr_txs: Option<AddressTxDialog>,
     message: Option<MessageDialog>,
@@ -1326,6 +1327,7 @@ pub fn start(
             cosign_files: Vec::new(),
             bump: None,
             tx_dialogs: Vec::new(),
+            label_dialog: None,
             addr_txs: None,
             message: None,
             message_no: 0,
@@ -1445,6 +1447,7 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_history_pending(with_app!(weak, |a| a.history_show(HistoryKind::PENDING)));
     g.on_chart_range_changed(with_app!(weak, |a| a.refresh_dashboard()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
+    g.on_label_tx(with_app!(weak, |a, txid: SharedString| a.open_label(txid.as_str())));
     g.on_tx_bump(with_app!(
         weak,
         |a, txid: SharedString, mode: SharedString| {
@@ -3304,6 +3307,7 @@ impl App {
             self.filter(g.get_addr_filter()),
             g.get_addr_show_unused(),
             g.get_addr_search().as_str(),
+            &self.policy(),
         );
         g.set_addresses(ModelRc::from(
             s.addrs.clone() as Rc<dyn slint::Model<Data = _>>
@@ -3360,13 +3364,17 @@ impl App {
         let id = g.get_addr_selected_id();
         let w = s.wallet.borrow();
         let n = w.addresses().len();
+        let chosen: std::collections::BTreeSet<AddrId> = s
+            .addrs
+            .selected
+            .borrow()
+            .iter()
+            .copied()
+            .chain((id >= 0).then_some(id as usize))
+            .collect();
         g.set_addr_selected_spendable(
-            s.addrs
-                .selected
-                .borrow()
-                .iter()
-                .chain((id >= 0).then_some(id as usize).as_ref())
-                .all(|&a| a < n && w.can_build(a)),
+            chosen.iter().all(|&a| a < n && w.can_build(a))
+                && chosen.iter().any(|&a| s.addrs.has_coins(a)),
         );
         g.set_addr_selected_exportable(
             s.addrs
@@ -5048,6 +5056,45 @@ impl App {
         d.set_window_title(format!("Transaction {}", fmt::short(&txid.to_string())).into());
         let _ = d.show();
         self.tx_dialogs.push(d);
+    }
+
+    /// Asks for the label of a transaction of the wallet shown.
+    fn open_label(&mut self, txid: &str) {
+        let Ok(txid) = Txid::from_str(txid) else {
+            return;
+        };
+        if let Some(d) = self.label_dialog.take() {
+            let _ = d.hide();
+        }
+        let Some(s) = self.session() else { return };
+        // The wallet itself, not its place among the tabs; not kept open.
+        let wallet = Rc::downgrade(&s.wallet);
+        let w = s.wallet.borrow();
+        let Some(sum) = w.summary(&txid) else { return };
+        let d = LabelDialog::new().expect("dialog");
+        escape_hides!(d);
+        d.set_about(
+            format!(
+                "{} UTC  ·  {}",
+                fmt::date(sum.time),
+                fmt::signed(sum.delta, self.unit.get())
+            )
+            .into(),
+        );
+        d.set_label(crate::models::label(sum).into());
+        let weak_d = d.as_weak();
+        d.on_save(with_app!(self.me, |a| {
+            let Some(d) = weak_d.upgrade() else { return };
+            if let Some(w) = wallet.upgrade() {
+                w.borrow_mut().set_tx_label(txid, d.get_label().trim());
+            }
+            let _ = d.hide();
+            a.refresh_history();
+        }));
+        drop(w);
+        let _ = d.show();
+        d.invoke_start();
+        self.label_dialog = Some(d);
     }
 
     fn open_message(&mut self, address: Option<String>) {
@@ -9687,6 +9734,17 @@ impl App {
         let g = self.ui.global::<WalletUi>();
         g.set_chart_range(if on { 0 } else { 4 });
         self.history_show(if on { HistoryKind::PENDING } else { 0 });
+    }
+
+    pub fn shot_label(&mut self) {
+        let txid = {
+            let w = self.sessions[0].wallet.borrow();
+            let t = w.history().iter().rev().find(|t| !t.label.is_empty());
+            t.map(|t| t.txid.to_string())
+        };
+        if let Some(txid) = txid {
+            self.open_label(&txid);
+        }
     }
 
     pub fn shot_alerts(&mut self) {

@@ -112,6 +112,8 @@ export struct AddrRow {
     watched: bool,
     // A transaction built here may spend from it (Wallet::can_build).
     spendable: bool,
+    // It has a coin that a payment may use now.
+    has-coins: bool,
     // The signer holds its single key (Wallet::can_export_key).
     exportable: bool,
 }

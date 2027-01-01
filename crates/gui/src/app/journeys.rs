@@ -6,7 +6,7 @@
 use std::io;
 use std::sync::mpsc::{Receiver, channel};
 
-use crate::CoinPickerDialog;
+use crate::{AddrRow, CoinPickerDialog};
 use bitcoin::psbt::Psbt;
 use gallium_core::secrets::Secrets;
 use gallium_harden::launch::Started;
@@ -294,6 +294,66 @@ fn pending_leads_to_its_rows() {
     assert_eq!(g.get_history().row_data(0).unwrap().balance, "");
     a.history_show(0);
     assert_eq!(g.get_history().row_count(), all);
+}
+
+/// Spending is offered only where there is a coin to spend: not from an
+/// empty address, nor from one whose coins are frozen.
+#[test]
+fn spend_offered_only_with_coins() {
+    let j = Journey::opened();
+    let a = j.app.borrow();
+    let g = a.ui.global::<WalletUi>();
+    let s = &a.sessions[0];
+    g.set_addr_show_unused(true);
+    a.refresh_addresses();
+    let rows = || -> Vec<AddrRow> { g.get_addresses().iter().collect() };
+    assert!(rows().iter().any(|r| r.has_coins));
+    assert!(rows().iter().any(|r| !r.has_coins && r.spendable));
+    for r in rows() {
+        assert_eq!(r.has_coins, !r.balance.is_empty(), "{}", r.address);
+    }
+    let pick = |ids: &[i32]| {
+        *s.addrs.selected.borrow_mut() = ids.iter().map(|i| *i as usize).collect();
+        g.set_addr_selected_id(ids[0]);
+        a.refresh_addr_selection(false);
+        g.get_addr_selected_spendable()
+    };
+    let paid = rows().iter().find(|r| r.has_coins).unwrap().id;
+    let empty = rows().iter().find(|r| !r.has_coins).unwrap().id;
+    assert!(pick(&[paid]));
+    assert!(!pick(&[empty]));
+    assert!(pick(&[empty, paid]));
+    s.wallet
+        .borrow_mut()
+        .set_address_frozen(paid as usize, true);
+    a.refresh_addresses();
+    assert!(!rows().iter().find(|r| r.id == paid).unwrap().has_coins);
+    assert!(!pick(&[paid]));
+}
+
+/// A label given from a row's menu is that row's title, and goes again.
+#[test]
+fn labelled_from_the_list() {
+    let j = Journey::opened();
+    let g = j.ui.global::<WalletUi>();
+    let row = || g.get_history().row_data(0).unwrap();
+    let txid = row().txid;
+    let label = |text: &str| {
+        g.invoke_label_tx(txid.clone());
+        let d = {
+            let a = j.app.borrow();
+            a.label_dialog.as_ref().expect("asked").clone_strong()
+        };
+        let before = d.get_label();
+        d.set_label(text.into());
+        press(&d, "Save");
+        assert!(!d.window().is_visible());
+        before
+    };
+    assert_eq!(label(" Rent "), "");
+    assert_eq!(row().description, "Rent");
+    assert_eq!(label(""), "Rent");
+    assert_eq!(row().description, "Received bitcoin");
 }
 
 fn spends(r: &Review) -> Vec<OutPoint> {

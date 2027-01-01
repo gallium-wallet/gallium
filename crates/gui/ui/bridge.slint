@@ -84,6 +84,7 @@ export global WalletUi {
     callback history-clear();
     callback history-pending();
     callback open-tx(string);
+    callback label-tx(string);
     // Speed up an unconfirmed transaction: "rbf", "cancel" or "cpfp".
     callback tx-bump(string, string);
     callback copy(string);
@@ -137,8 +138,9 @@ export global WalletUi {
     callback addr-filter-changed();
     callback addr-pick(int, int);
     in property <int> addr-selected-count;
-    // Every selected address can be spent from here.
-    in property <bool> addr-selected-spendable: true;
+    // Every selected address can be spent from here, and there is a coin to
+    // spend on one of them.
+    in property <bool> addr-selected-spendable;
     // At least one selected address has its key on the signer.
     in property <bool> addr-selected-exportable;
     callback addr-action(int, string);

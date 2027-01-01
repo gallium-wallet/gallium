@@ -363,7 +363,10 @@ without it).
   a payment to several, a transfer to yourself), an arrow, and below it the
   address, or for a transfer the amount moved, the coins combined and the
   fee. A transfer shows both compartments ("Default → Savings"). One column
-  has the status and confirmations. Replaced, cancelled and conflicted ones
+  ("Confirmations") has them or the status; "Net amount" is what the
+  wallet's balance went up or down by, fee included, change left out. A
+  right click opens the details, asks for a label, or copies the
+  transaction ID. Replaced, cancelled and conflicted ones
   show no change; the first two sit before their replacement, and none of
   them is pending.
 - **Finding one**: by compartment, by label, address or transaction ID, and
@@ -400,7 +403,7 @@ without it).
   Double-clicking an address lists its transactions (its share of each).
   Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
   resizable, sortable columns; "spend from" works on selected coins and
-  addresses.
+  addresses, and is offered for an address only if it has a coin to spend.
 - **Advanced options** in the wizard (a new wallet's account number and
   derivation path; a multisig's address type and vault number) are folded.
   A folded one that holds a changed value says the path in use, and the

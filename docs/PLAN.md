@@ -206,3 +206,24 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
+
+## History, what happened to my bitcoin (agreed 2027-01-01)
+
+From Astra's eighth impressions and the demo
+(`reviews/2027-01-01/check.md`), with C42 and C43 of `CODE.md` fixed on the
+way.
+
+1. **Top**: a large balance; "Available to spend" by the rules Send uses;
+   frozen, watched, pending in and out apart. "2 pending transactions" leads
+   to those rows; nothing is said when there are none.
+2. **Chart**: a title with the unit, 1M, 3M, 6M, 1Y and All, a light fill, a
+   dot at the end.
+3. **List**: two lines a row. What happened first, the arrow also beside a
+   label, "Received bitcoin" in place of a bare address, the address below.
+   Status and confirmations in one column.
+4. **Transfers**: "Everyday → Savings", the amount moved and the fee.
+5. **Filters**: All, Received, Sent, Transfers, Pending; "2 of 61
+   transactions"; Clear filters; no Balance column while filtering.
+
+Left out: a details pop-up (the transaction window has it all), filters by
+date, amount and status, a compact form of the list.

@@ -44,24 +44,45 @@ export global WalletUi {
 
     // History.
     in property <[HistoryRow]> history;
+    // "3 007 transactions", or "2 of 3 007 transactions" when filtered.
     in property <string> history-count;
+    in property <bool> history-filtered;
     // Dashboard on top of History (the whole wallet).
     in property <string> dash-balance;
-    in property <string> dash-unconfirmed;
+    // What a payment may spend now; signed elsewhere if there are no keys.
+    in property <string> dash-available;
+    in property <bool> dash-no-keys;
+    in property <int> dash-compartments;
+    // "2 pending transactions" and their amounts; "" none.
+    in property <string> dash-pending;
+    in property <string> dash-pending-in;
+    in property <string> dash-pending-out;
     in property <string> dash-frozen;
     // Coins on watched addresses (no key here): not part of the balance.
     in property <string> dash-watched;
-    in property <string> dash-txs;
+    // The list and the chart count coins of watched addresses, now or before.
+    in property <bool> dash-has-watched;
     // Balance over time: path in a 1000 × 100 viewbox, axis ticks, and one
     // hover point per column ("" path: no transactions yet).
     in property <string> chart-path;
+    // The same, closed along the bottom; and its end, 0..1 from the top.
+    in property <string> chart-area;
+    in property <float> chart-end;
+    // 1M, 3M, 6M, 1Y, All; the same for every wallet.
+    in-out property <int> chart-range: 4;
+    callback chart-range-changed();
     in property <[ChartTick]> chart-y-ticks;
     in property <[ChartTick]> chart-x-ticks;
     in property <[ChartPoint]> chart-points;
     in-out property <int> history-filter: 0;
+    // All, Received, Sent, Transfers, Pending.
+    in-out property <int> history-kind: 0;
     in-out property <string> history-search;
     in-out property <int> history-selected: -1;
     callback history-filter-changed();
+    // Every transaction; every pending one.
+    callback history-clear();
+    callback history-pending();
     callback open-tx(string);
     // Speed up an unconfirmed transaction: "rbf", "cancel" or "cpfp".
     callback tx-bump(string, string);

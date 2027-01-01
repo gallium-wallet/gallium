@@ -21,7 +21,7 @@ use gallium_core::wallet::{AddrId, Flow, Owner, RESTORE_GAP, Wallet};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::fmt::{self, Unit};
-use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryModel, Shared};
+use crate::models::{AddrKind, AddrModel, CoinsModel, HistoryKind, HistoryModel, Shared};
 use gallium_core::checks::Check;
 
 use crate::sending::Sending;
@@ -432,6 +432,7 @@ mod send;
 struct UiState {
     tab: i32,
     history_filter: i32,
+    history_kind: i32,
     history_search: SharedString,
     history_selected: i32,
     coins_filter: i32,
@@ -473,6 +474,7 @@ impl Default for UiState {
         UiState {
             tab: 0,
             history_filter: 0,
+            history_kind: 0,
             history_search: SharedString::new(),
             history_selected: -1,
             coins_filter: 0,
@@ -516,6 +518,7 @@ impl UiState {
         UiState {
             tab: g.get_tab(),
             history_filter: g.get_history_filter(),
+            history_kind: g.get_history_kind(),
             history_search: g.get_history_search(),
             history_selected: g.get_history_selected(),
             coins_filter: g.get_coins_filter(),
@@ -557,6 +560,7 @@ impl UiState {
         g.set_recv_gap("".into());
         g.set_tab(self.tab);
         g.set_history_filter(self.history_filter);
+        g.set_history_kind(self.history_kind);
         g.set_history_search(self.history_search.clone());
         g.set_history_selected(self.history_selected);
         g.set_coins_filter(self.coins_filter);
@@ -1436,7 +1440,10 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_copy(with_app!(weak, |a, text: SharedString| a.copy(text.as_str())));
 
     // History.
-    g.on_history_filter_changed(with_app!(weak, |a| a.refresh_history()));
+    g.on_history_filter_changed(with_app!(weak, |a| a.history_filtered()));
+    g.on_history_clear(with_app!(weak, |a| a.history_show(0)));
+    g.on_history_pending(with_app!(weak, |a| a.history_show(HistoryKind::PENDING)));
+    g.on_chart_range_changed(with_app!(weak, |a| a.refresh_dashboard()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
     g.on_tx_bump(with_app!(
         weak,
@@ -3104,13 +3111,44 @@ impl App {
         let g = self.ui.global::<WalletUi>();
         s.history.refresh(
             self.filter(g.get_history_filter()),
+            HistoryKind::from_index(g.get_history_kind()),
             g.get_history_search().as_str(),
         );
         g.set_history(ModelRc::from(
             s.history.clone() as Rc<dyn slint::Model<Data = _>>
         ));
-        g.set_history_count(format!("{} transactions", s.history.len()).into());
+        let all = s.wallet.borrow().history().len();
+        let whole = s.history.whole();
+        g.set_history_filtered(!whole);
+        g.set_history_count(
+            format!(
+                "{}{} transaction{}",
+                if whole {
+                    String::new()
+                } else {
+                    format!("{} of ", fmt::count(s.history.len() as u64))
+                },
+                fmt::count(all as u64),
+                if all == 1 { "" } else { "s" }
+            )
+            .into(),
+        );
         self.refresh_dashboard();
+    }
+
+    /// Another filter: the rows are others, so none of them is selected.
+    fn history_filtered(&self) {
+        self.ui.global::<WalletUi>().set_history_selected(-1);
+        self.refresh_history();
+    }
+
+    /// Every transaction of `kind`, whatever was searched or filtered.
+    fn history_show(&self, kind: i32) {
+        let g = self.ui.global::<WalletUi>();
+        g.set_history_filter(0);
+        g.set_history_search(SharedString::new());
+        g.set_history_kind(kind);
+        self.history_filtered();
     }
 
     /// The summary and balance chart on top of History (whole wallet).
@@ -3121,26 +3159,38 @@ impl App {
         let w = s.wallet.borrow();
         let b = w.total_balance();
         g.set_dash_balance(fmt::amount(b.total(), unit).into());
-        // Replaced and conflicted transactions never confirm: not pending.
-        let pending: Vec<_> = w
-            .history()
-            .iter()
-            .filter(|t| t.height.is_none() && t.replaced_by.is_none() && !t.conflicted)
-            .collect();
-        let pending_sum: i64 = pending.iter().map(|t| t.delta).sum();
-        g.set_dash_unconfirmed(
-            if pending.is_empty() {
-                "none".to_string()
+        // What a payment may spend now, by the rules it is made by.
+        let policy = self.policy();
+        let available = w
+            .utxos()
+            .filter(|u| w.unavailable(u, &policy).is_none())
+            .fold(0u64, |a, u| a.saturating_add(u.txout.value.to_sat()));
+        g.set_dash_available(fmt::amount(available, unit).into());
+        // A wallet without keys: its payments are signed elsewhere.
+        g.set_dash_no_keys(w.is_watch_only());
+        g.set_dash_compartments(w.compartments().len() as i32);
+        g.set_dash_has_watched(w.history_has_watched());
+        // In and out apart: added up, they could come to nothing.
+        let (mut count, mut incoming, mut outgoing) = (0, 0i64, 0i64);
+        for t in w.history().iter().filter(|t| crate::models::pending(t)) {
+            count += 1;
+            if t.delta < 0 {
+                outgoing = outgoing.saturating_add(t.delta);
             } else {
-                format!(
-                    "{}  ({} transaction{})",
-                    fmt::signed(pending_sum, unit),
-                    pending.len(),
-                    if pending.len() == 1 { "" } else { "s" }
-                )
+                incoming = incoming.saturating_add(t.delta);
             }
-            .into(),
-        );
+        }
+        g.set_dash_pending(match count {
+            0 => SharedString::new(),
+            1 => "1 pending transaction".into(),
+            n => format!("{n} pending transactions").into(),
+        });
+        let some = |v: i64| match v {
+            0 => SharedString::new(),
+            v => fmt::signed(v, unit).into(),
+        };
+        g.set_dash_pending_in(some(incoming));
+        g.set_dash_pending_out(some(outgoing));
         g.set_dash_frozen(if b.frozen > 0 {
             fmt::amount(b.frozen, unit).into()
         } else {
@@ -3151,14 +3201,19 @@ impl App {
         } else {
             SharedString::new()
         });
-        g.set_dash_txs(fmt::count(w.history().len() as u64).into());
         let now = if w.demo {
             self.chain.borrow().tip_time()
         } else {
             gallium_chain::electrum::now().max(w.tip_time())
         };
-        match crate::chart::build(w.history(), now, unit) {
+        let days = crate::chart::RANGES
+            .get(g.get_chart_range() as usize)
+            .copied()
+            .flatten();
+        match crate::chart::build(w.history(), now, days, unit) {
             Some(c) => {
+                g.set_chart_area(c.area.into());
+                g.set_chart_end(c.end);
                 g.set_chart_path(c.path.into());
                 g.set_chart_y_ticks(vm(c
                     .y_ticks
@@ -4567,7 +4622,7 @@ impl App {
                     if !label.trim().is_empty() {
                         w.set_tx_label(tx.compute_txid(), label.trim());
                     }
-                    text += " It is in History as “not seen”, and its coins are kept for it: to use them for something else, cancel it there.";
+                    text += " It is in History as “Not seen”, and its coins are kept for it: to use them for something else, cancel it there.";
                     r.dialog.set_unsure(true);
                 }
                 r.dialog.set_error(text.into());
@@ -4781,6 +4836,7 @@ impl App {
                 self.refresh_coins();
             }
             "history" => {
+                self.history_show(0);
                 g.set_history_filter(idx + 1);
                 g.set_tab(TAB_HISTORY);
                 self.refresh_history();
@@ -4852,6 +4908,7 @@ impl App {
                 color,
                 mixed: false,
                 description: description.into(),
+                detail: SharedString::new(),
                 icon: SharedString::new(),
                 amount: fmt::plain_signed(delta, unit).into(),
                 negative: delta < 0,
@@ -8830,6 +8887,8 @@ impl App {
             .inject_history(gallium_chain::demo::generate_history(
                 &ours, 3000, tip, time,
             ));
+        self.tick();
+        self.shot_transfer();
         // A watched address (no key here) with a coin, received last.
         let spk = {
             let mut w = self.sessions[0].wallet.borrow_mut();
@@ -8857,6 +8916,52 @@ impl App {
         self.shot_dust();
         self.tick();
         self.tick();
+        let mut w = self.sessions[0].wallet.borrow_mut();
+        for (sats, label) in [
+            (15_000_000, "Design contract"),
+            (760_000, "Bike sold"),
+            (3_300_000, "Bought for savings"),
+        ] {
+            let txid = w.history().iter().rev().find(|t| t.delta == sats);
+            if let Some(txid) = txid.map(|t| t.txid) {
+                w.set_tx_label(txid, label);
+            }
+        }
+    }
+
+    /// 0.25 BTC from the first compartment to the second, in a block.
+    fn shot_transfer(&mut self) {
+        let mut w = self.sessions[0].wallet.borrow_mut();
+        let (kc, savings) = (w.keychains()[0].id, w.compartments()[1].id);
+        let Some(id) = w.reveal(kc, false, savings) else {
+            return;
+        };
+        let draft = w.build(&SendRequest {
+            compartment: w.compartments()[0].id,
+            coins: CoinChoice::Auto,
+            recipients: vec![gallium_core::builder::Recipient {
+                address: w.addr(id).address.clone(),
+                amount: Some(Amount::from_sat(25_000_000)),
+            }],
+            fee_rate: 2.0,
+            rbf: true,
+            allow_mixing: false,
+            policy: self.policy(),
+        });
+        drop(w);
+        let mut c = self.chain.borrow_mut();
+        match draft {
+            Ok(d) => {
+                let (height, time) = (c.height(), c.tip_time());
+                c.inject_history(vec![gallium_chain::demo::GenTx {
+                    tx: d.psbt.unsigned_tx,
+                    parents: Vec::new(),
+                    height,
+                    time,
+                }]);
+            }
+            Err(e) => eprintln!("shots: no transfer: {e}"),
+        }
     }
 
     pub fn shot_tab(&mut self, tab: i32) {
@@ -9575,6 +9680,13 @@ impl App {
         if let Some(id) = id {
             self.open_addr_txs(id);
         }
+    }
+
+    /// History by its pending rows, and the chart's last month; or not.
+    pub fn shot_history_pending(&self, on: bool) {
+        let g = self.ui.global::<WalletUi>();
+        g.set_chart_range(if on { 0 } else { 4 });
+        self.history_show(if on { HistoryKind::PENDING } else { 0 });
     }
 
     pub fn shot_alerts(&mut self) {

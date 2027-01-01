@@ -226,6 +226,17 @@ fn lists_work_by_keyboard() {
     let i = g.get_history_selected();
     assert!((1..199).contains(&i), "{i}");
 
+    // The buttons above the list say which one is on.
+    let pending = control(
+        &w,
+        AccessibleRole::RadioButton,
+        "Show transactions: Pending",
+    );
+    assert_eq!(pending.accessible_checked(), Some(false));
+    pending.invoke_accessible_default_action();
+    assert_eq!(g.get_history_kind(), 4);
+    assert_eq!(pending.accessible_checked(), Some(true));
+
     // Coins are ticked with Space; the arrows alone leave the ticks alone.
     g.set_tab(4);
     let picks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

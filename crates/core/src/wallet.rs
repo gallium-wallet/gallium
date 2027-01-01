@@ -196,6 +196,23 @@ pub struct TxSummary {
     pub server_dropped: bool,
 }
 
+/// What a transaction moved, beyond its [`TxSummary`], as far as it can be
+/// told (see [`Wallet::tx_parts`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TxParts {
+    /// Compartments of our coins it spent, and of what it paid to our
+    /// addresses, change aside.
+    pub from: Vec<CompartmentId>,
+    pub to: Vec<CompartmentId>,
+    /// Payments to others; 0 if others paid in too (whose they are cannot
+    /// be told then).
+    pub recipients: usize,
+    /// Paid to our own addresses, change aside.
+    pub to_self: u64,
+    pub inputs: usize,
+    pub outputs: usize,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Balance {
     pub confirmed: u64,
@@ -1131,6 +1148,63 @@ impl Wallet {
 
     pub fn summary(&self, txid: &Txid) -> Option<&TxSummary> {
         self.history_index.get(txid).map(|&i| &self.history[i])
+    }
+
+    /// What a transaction of the history moved. Change is what goes to a
+    /// change address, or back to an address it spent from. Compartments are
+    /// those the coins are in now.
+    pub fn tx_parts(&self, txid: &Txid) -> Option<TxParts> {
+        let t = self.txs.get(txid)?;
+        let mut p = TxParts {
+            inputs: t.tx.input.len(),
+            outputs: t.tx.output.len(),
+            ..TxParts::default()
+        };
+        let (mut from, mut to) = (BTreeSet::new(), BTreeSet::new());
+        let mut spent_from = BTreeSet::new();
+        let mut all_ours = true;
+        for (i, inp) in t.tx.input.iter().enumerate() {
+            let op = inp.previous_output;
+            let addr = match self.outputs.get(&op) {
+                Some(&(addr, _)) => Some(addr),
+                // Its parent lost a double spend too.
+                None => t
+                    .prevouts
+                    .get(i)
+                    .and_then(|o| o.as_ref())
+                    .and_then(|o| self.by_spk.get(&o.script_pubkey).copied()),
+            };
+            match addr {
+                Some(addr) => {
+                    from.insert(self.coin_compartment(&op, addr));
+                    spent_from.insert(addr);
+                }
+                None => all_ours = false,
+            }
+        }
+        for (vout, o) in t.tx.output.iter().enumerate() {
+            match self.by_spk.get(&o.script_pubkey) {
+                Some(&addr) if self.addrs[addr].is_change() || spent_from.contains(&addr) => {}
+                Some(&addr) => {
+                    to.insert(self.coin_compartment(&OutPoint::new(*txid, vout as u32), addr));
+                    p.to_self = p.to_self.saturating_add(o.value.to_sat());
+                }
+                None if all_ours && !o.script_pubkey.is_op_return() => p.recipients += 1,
+                None => {}
+            }
+        }
+        p.from = from.into_iter().collect();
+        p.to = to.into_iter().collect();
+        Some(p)
+    }
+
+    /// Whether the history counts coins that [`Balance::total`] leaves out:
+    /// those of watched addresses of a wallet with keys.
+    pub fn history_has_watched(&self) -> bool {
+        self.addrs
+            .iter()
+            .enumerate()
+            .any(|(id, a)| a.tx_count > 0 && !self.can_build(id))
     }
 
     pub fn utxos(&self) -> impl Iterator<Item = &Utxo> {

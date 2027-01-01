@@ -45,7 +45,7 @@ impl HistoryModel {
         })
     }
 
-    pub fn refresh(&self, filter: Option<CompartmentId>, search: &str) {
+    pub fn refresh(&self, filter: Option<CompartmentId>, kind: HistoryKind, search: &str) {
         let w = self.wallet.borrow();
         let q = search.trim().to_lowercase();
         let h = w.history();
@@ -53,7 +53,7 @@ impl HistoryModel {
             .rev()
             .filter(|&i| {
                 let s = &h[i];
-                if filter.is_some_and(|c| !s.compartments.contains(&c)) {
+                if !kind.has(s) || filter.is_some_and(|c| !s.compartments.contains(&c)) {
                     return false;
                 }
                 q.is_empty()
@@ -64,24 +64,59 @@ impl HistoryModel {
                         .is_some_and(|c| c.to_lowercase().contains(&q))
             })
             .collect();
-        self.show_balance.set(filter.is_none() && q.is_empty());
+        self.show_balance
+            .set(filter.is_none() && kind == HistoryKind::All && q.is_empty());
         self.notify.reset();
     }
 
     pub fn len(&self) -> usize {
         self.rows.borrow().len()
     }
+
+    /// Every transaction is listed, with the balance after each.
+    pub fn whole(&self) -> bool {
+        self.show_balance.get()
+    }
 }
 
-/// What a transaction did, as History says it, with the user's label first
-/// (the old default "Cancelled" label counts as none).
-fn plain(s: &TxSummary) -> String {
-    let who = s.counterparty.as_deref().unwrap_or_default();
-    match s.kind {
-        TxKind::Incoming => format!("↓ {who}"),
-        TxKind::Outgoing => format!("↑ {who}"),
-        TxKind::Internal => "Internal transfer".into(),
+/// Which transactions History lists, as its buttons say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistoryKind {
+    #[default]
+    All,
+    Received,
+    Sent,
+    Transfers,
+    Pending,
+}
+
+impl HistoryKind {
+    pub const PENDING: i32 = 4;
+
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => Self::Received,
+            2 => Self::Sent,
+            3 => Self::Transfers,
+            Self::PENDING => Self::Pending,
+            _ => Self::All,
+        }
     }
+
+    fn has(self, s: &TxSummary) -> bool {
+        match self {
+            Self::All => true,
+            Self::Received => s.kind == TxKind::Incoming,
+            Self::Sent => s.kind == TxKind::Outgoing,
+            Self::Transfers => s.kind == TxKind::Internal,
+            Self::Pending => pending(s),
+        }
+    }
+}
+
+/// Still to confirm. Replaced and conflicted ones never will.
+pub fn pending(s: &TxSummary) -> bool {
+    s.height.is_none() && s.replaced_by.is_none() && !s.conflicted
 }
 
 /// A replacement that pays only this wallet: a cancel.
@@ -91,85 +126,138 @@ fn replaced_by_cancel(w: &Wallet, s: &TxSummary) -> bool {
         .is_some_and(|r| r.kind != TxKind::Outgoing)
 }
 
-/// The symbol before a description: ✕ cancelled (the coins came back),
-/// ↩ the cancel that brought them back. Drawn in the bundled font (the
-/// system font lacks both).
-fn tx_icon(w: &Wallet, s: &TxSummary) -> &'static str {
-    if s.replaced_by.is_some() {
-        return if replaced_by_cancel(w, s) { "✕" } else { "" };
-    }
-    let replaced_something = w
-        .history()
-        .iter()
-        .any(|o| o.replaced_by == Some(s.txid) && o.txid != s.txid);
-    if replaced_something && s.kind != TxKind::Outgoing {
-        "↩"
-    } else {
-        ""
-    }
+/// What History says of a transaction.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Told {
+    /// The user's label, or what happened.
+    pub title: String,
+    /// Below it: to or from whom, the amount of a transfer, its fee.
+    pub detail: String,
+    /// ↓ received, ↑ sent, ⇄ to oneself, ✕ cancelled (the coins came back),
+    /// ↩ the cancel that brought them back.
+    pub icon: &'static str,
 }
 
-pub fn describe(w: &Wallet, s: &TxSummary) -> String {
-    let label = if s.label == "Cancelled" {
-        ""
-    } else {
-        s.label.as_str()
-    };
-    let what = if label.is_empty() {
-        plain(s)
-    } else {
-        label.to_string()
-    };
-    // Replaced by one of ours: what happened instead.
-    if s.replaced_by.is_some() {
-        return if replaced_by_cancel(w, s) {
-            format!("{what} · cancelled, the coins came back")
+pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
+    // The old default "Cancelled" label counts as none.
+    let label = |s: &TxSummary| {
+        if s.label == "Cancelled" {
+            String::new()
         } else {
-            format!("{what} · replaced by a higher fee")
-        };
-    }
-    // The one that replaced others: what it replaced.
-    let old = w
+            s.label.clone()
+        }
+    };
+    let parts = w.tx_parts(&s.txid).unwrap_or_default();
+    let (happened, short, mut icon) = match s.kind {
+        TxKind::Incoming => ("Received bitcoin".to_string(), "Received", "↓"),
+        TxKind::Outgoing if parts.recipients > 1 => (
+            format!("Payment to {} recipients", parts.recipients),
+            "Sent",
+            "↑",
+        ),
+        TxKind::Outgoing => ("Sent bitcoin".to_string(), "Sent", "↑"),
+        TxKind::Internal => ("Transfer to yourself".to_string(), "To yourself", "⇄"),
+    };
+    let mut title = label(s);
+    let mut detail = Vec::new();
+
+    let replaces = w
         .history()
         .iter()
         .find(|o| o.replaced_by == Some(s.txid) && o.txid != s.txid);
-    match old {
-        Some(o) if s.kind != TxKind::Outgoing => {
-            let theirs = if o.label.is_empty() || o.label == "Cancelled" {
-                plain(o)
-            } else {
-                o.label.clone()
-            };
-            if label.is_empty() {
-                format!("Cancel of {theirs} · coins back to you")
-            } else {
-                label.to_string()
+    if s.replaced_by.is_some() {
+        if replaced_by_cancel(w, s) {
+            icon = "✕";
+            detail.push("Cancelled, the coins came back".to_string());
+        } else {
+            detail.push("Replaced by a higher fee".to_string());
+        }
+    } else if let Some(old) = replaces {
+        if s.kind == TxKind::Outgoing {
+            detail.push("Fee raised".to_string());
+        } else {
+            icon = "↩";
+            detail.push("The coins came back".to_string());
+            if title.is_empty() {
+                let old = label(old);
+                title = if old.is_empty() {
+                    "Cancel of a payment".to_string()
+                } else {
+                    format!("Cancel of {old}")
+                };
             }
         }
-        Some(_) => format!("{what} · fee raised"),
-        None => what,
+    }
+    if title.is_empty() {
+        title = happened;
+    } else if icon != "↩" {
+        detail.push(short.to_string());
+    }
+
+    if s.kind == TxKind::Internal {
+        if icon != "↩" {
+            if parts.inputs > 1 && parts.outputs == 1 {
+                detail.push(format!("{} coins combined into one", parts.inputs));
+            }
+            if parts.to_self > 0 {
+                detail.push(format!("{} moved", fmt::amount(parts.to_self, unit)));
+            }
+        }
+        if let Some(fee) = s.fee {
+            detail.push(format!("fee {}", fmt::sats(fee)));
+        }
+    } else if let Some(who) = &s.counterparty {
+        detail.push(if parts.recipients > 1 {
+            format!("{who} and {} more", parts.recipients - 1)
+        } else {
+            who.clone()
+        });
+    }
+    Told {
+        title,
+        detail: detail.join(" · "),
+        icon,
     }
 }
 
+/// The compartment of a transaction, and its colour: of a transfer, from
+/// where to where.
+fn compartment(w: &Wallet, s: &TxSummary) -> (SharedString, slint::Color) {
+    let parts = w.tx_parts(&s.txid).unwrap_or_default();
+    let first = parts.from.first().or(s.compartments.first());
+    let (name, color) = comp_style(w, first.copied().unwrap_or(0));
+    let others: Vec<_> = parts
+        .to
+        .iter()
+        .filter(|c| !parts.from.contains(c))
+        .collect();
+    let name = match (s.kind, others.as_slice()) {
+        (TxKind::Internal, [to]) => format!("{name} → {}", comp_style(w, **to).0).into(),
+        (TxKind::Internal, [_, _, ..]) => format!("{name} → {} compartments", others.len()).into(),
+        _ => name,
+    };
+    (name, color)
+}
+
 /// A transaction's status text and state (0 unconfirmed, 1 confirming,
-/// 2 final, 3 problem), as History shows it.
+/// 2 final, 3 problem), as the lists show it.
 pub fn status(w: &Wallet, s: &TxSummary) -> (String, i32) {
     let conf = w.confirmations(s.height);
     match conf {
         _ if s.replaced_by.is_some() => (
             if replaced_by_cancel(w, s) {
-                "cancelled"
+                "Cancelled"
             } else {
-                "replaced"
+                "Replaced"
             }
             .to_string(),
             2,
         ),
-        _ if s.conflicted => ("conflicted".to_string(), 3),
-        0 if s.server_dropped => ("not seen".to_string(), 3),
-        0 => ("unconfirmed".to_string(), 0),
-        1..=5 => (format!("{conf}/6"), 1),
-        _ => ("✓".to_string(), 2),
+        _ if s.conflicted => ("Conflicted".to_string(), 3),
+        0 if s.server_dropped => ("Not seen".to_string(), 3),
+        0 => ("Pending".to_string(), 0),
+        1..=5 => (format!("{conf} of 6"), 1),
+        _ => (format!("✓ {}", fmt::count(conf as u64)), 2),
     }
 }
 
@@ -185,10 +273,8 @@ impl Model for HistoryModel {
         let s = w.history().get(*self.rows.borrow().get(row)?)?;
         let unit = self.unit.get();
         let (status, state) = status(&w, s);
-        let first = s.compartments.first().copied().unwrap_or(0);
-        let (compartment, color) = comp_style(&w, first);
-        // The whole address: the cell elides it only in a narrow window.
-        let description = fmt::shown(describe(&w, s));
+        let (compartment, color) = compartment(&w, s);
+        let told = tell(&w, s, unit);
         Some(HistoryRow {
             txid: s.txid.to_string().into(),
             date: fmt::date(s.time).into(),
@@ -197,15 +283,22 @@ impl Model for HistoryModel {
             confirmations: if s.replaced_by.is_some() || s.conflicted {
                 SharedString::new()
             } else {
-                w.confirmations(s.height).to_string().into()
+                fmt::count(w.confirmations(s.height) as u64).into()
             },
             compartment,
             color,
             mixed: s.mixed,
-            description: description.into(),
-            icon: tx_icon(&w, s).into(),
-            amount: fmt::plain_signed(s.delta, unit).into(),
-            negative: s.delta < 0,
+            description: told.title.into(),
+            // The whole address: elided only in a narrow window.
+            detail: fmt::shown(told.detail).into(),
+            icon: told.icon.into(),
+            // One that lost to another changed nothing.
+            amount: if s.conflicted {
+                "—".into()
+            } else {
+                fmt::plain_signed(s.delta, unit).into()
+            },
+            negative: !s.conflicted && s.delta < 0,
             balance: if self.show_balance.get() {
                 fmt::plain(s.balance_after.max(0) as u64, unit).into()
             } else {
@@ -534,6 +627,92 @@ impl Model for AddrModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gallium_core::events::{ChainEvent, TxStatus};
+    use gallium_core::types::{Chain, ScriptType};
+
+    /// Each kind of transaction as a row: what happened without a label, and
+    /// beside one; a transfer's amount; the buttons above the list.
+    #[test]
+    fn history_rows_say_what_happened() {
+        use bitcoin::hashes::Hash;
+        use bitcoin::{Amount, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness};
+        let seed = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let (mut w, _) =
+            Wallet::from_mnemonic("t", Chain::Mainnet, seed, "", &[ScriptType::P2wpkh]).unwrap();
+        let savings = w.add_compartment("Savings");
+        let kc = w.keychains()[0].id;
+        let mut ours = |change, c| {
+            let id = w.reveal(kc, change, c).unwrap();
+            w.addr(id).spk.clone()
+        };
+        let (here, there, back) = (ours(false, 0), ours(false, savings), ours(true, 0));
+        let other = ScriptBuf::from_hex("0014751e76e8199196d454941c45d1b3a323f1433bd6").unwrap();
+        let tx = |from: OutPoint, outs: &[(&ScriptBuf, u64)]| Transaction {
+            version: bitcoin::transaction::Version::TWO,
+            lock_time: bitcoin::absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: from,
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+                witness: Witness::new(),
+            }],
+            output: outs
+                .iter()
+                .map(|(spk, v)| TxOut {
+                    value: Amount::from_sat(*v),
+                    script_pubkey: (*spk).clone(),
+                })
+                .collect(),
+        };
+        let foreign = OutPoint::new(Txid::from_byte_array([1; 32]), 0);
+        let got = tx(foreign, &[(&here, 100_000)]);
+        w.apply(vec![ChainEvent::Tx {
+            tx: got.clone(),
+            parents: vec![],
+            status: TxStatus::Mempool,
+            seen: 1,
+        }]);
+        let moved = tx(
+            OutPoint::new(got.compute_txid(), 0),
+            &[(&there, 30_000), (&back, 69_500)],
+        );
+        w.record_own(&moved, &[got.output[0].clone()], 2);
+        let paid = tx(
+            OutPoint::new(moved.compute_txid(), 1),
+            &[(&other, 20_000), (&other, 10_000), (&back, 39_000)],
+        );
+        w.record_own(&paid, &[moved.output[1].clone()], 3);
+
+        let told =
+            |w: &Wallet, t: &Transaction| tell(w, w.summary(&t.compute_txid()).unwrap(), Unit::Sat);
+        let t = told(&w, &got);
+        assert_eq!((t.title.as_str(), t.icon), ("Received bitcoin", "↓"));
+        assert!(t.detail.starts_with("bc1q"), "{}", t.detail);
+        let t = told(&w, &moved);
+        assert_eq!((t.title.as_str(), t.icon), ("Transfer to yourself", "⇄"));
+        assert_eq!(t.detail, "30 000 sat moved · fee 500 sat");
+        let (name, _) = compartment(&w, w.summary(&moved.compute_txid()).unwrap());
+        assert!(name.ends_with(" → Savings"), "{name}");
+        let t = told(&w, &paid);
+        assert_eq!((t.title.as_str(), t.icon), ("Payment to 2 recipients", "↑"));
+        assert!(t.detail.ends_with(" and 1 more"), "{}", t.detail);
+        // A label takes the title; what happened stays, arrow included.
+        w.set_tx_label(got.compute_txid(), "Salary");
+        let t = told(&w, &got);
+        assert_eq!((t.title.as_str(), t.icon), ("Salary", "↓"));
+        assert!(t.detail.starts_with("Received · bc1q"), "{}", t.detail);
+
+        let w = Rc::new(RefCell::new(w));
+        let m = HistoryModel::new(w, Rc::new(Cell::new(Unit::Sat)));
+        for (kind, n) in [(0, 3), (1, 1), (2, 1), (3, 1), (HistoryKind::PENDING, 3)] {
+            m.refresh(None, HistoryKind::from_index(kind), "");
+            assert_eq!(m.len(), n, "{kind}");
+            assert_eq!(m.whole(), kind == 0);
+        }
+        // The last one's balance: what is left.
+        m.refresh(None, HistoryKind::All, "");
+        assert_eq!(m.row_data(0).unwrap().balance, "69 000");
+    }
 
     #[test]
     fn list_selection() {

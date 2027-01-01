@@ -187,7 +187,7 @@
   },
 
   "screenshots_note": {
-    "text": "**Much easier to read and use since 1.2.1:** sending, receiving, setting up wallets and vaults, backups and the wallet's information were all redesigned.",
+    "text": "**Much easier to read and use since 1.2.1:** sending, receiving, the history, setting up wallets and vaults, backups and the wallet's information were all redesigned.",
     "source": "FEATURES.md#History and display"
   },
 
@@ -196,7 +196,7 @@
     { "file": "shots/picker.png", "title": "Choose the coins", "caption": "Tick the ones to spend and see the new fee and change at once. Only those are spent.", "kind": "app", "group": "Pay and get paid", "since": "next" },
     { "file": "shots/review.png", "title": "Review before signing", "caption": "Where every coin goes: from Savings, change back to Savings, payment and fee.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "next" },
     { "file": "shots/receive.png", "title": "Receive", "caption": "The address, its QR code and whether it was used, with the ways to check it beside Copy.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "next" },
-    { "file": "shots/history.png", "title": "History", "caption": "Balance over time, unconfirmed, frozen and watched coins, and 3 000 transactions that scroll without delay.", "kind": "app", "group": "Pay and get paid" },
+    { "file": "shots/history.png", "title": "History", "caption": "What you have, what you can spend now, and what happened in each transaction.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "next" },
     { "file": "shots/tx.png", "title": "Transaction flow", "caption": "Inputs, payment, change and fee of any transaction, with QR codes.", "kind": "app", "group": "Pay and get paid" },
     { "file": "shots/new-hw-3-connect.png", "title": "Connect a hardware wallet", "caption": "What to do on the device, step by step, with more help folded below.", "kind": "app", "group": "Set up a wallet or a vault", "look": "new", "since": "next" },
     { "file": "shots/new-2-type.png", "title": "A new wallet", "caption": "The steps are down the side. Each choice says what it is good for.", "kind": "app", "group": "Set up a wallet or a vault", "look": "new", "since": "next" },
@@ -254,7 +254,7 @@
     { "area": "Wallets", "title": "A clearer way to set up any wallet", "text": "Every new or imported wallet has its steps down the side. Hardware wallets have numbered instructions, seeds and devices a card that says how they stand.", "source": "FEATURES.md#Wallets", "since": "next" },
     { "area": "Multisig", "title": "A vault set up step by step", "text": "First how many keys and how many must sign, then a card for each key, a review, and last your vault's setup file to save or copy, with what you need to restore the vault.", "source": "FEATURES.md#Multisig", "since": "next" },
     { "area": "Multisig", "title": "Test your vault's backup", "text": "Pick the setup file you saved or paste the descriptor: Gallium says whether it is the setup of your open vault, or what differs. It does not test the backups of the keys.", "source": "FEATURES.md#Multisig", "since": "next" },
-    { "area": "Everyday", "title": "Much easier to read and use", "text": "Sending, receiving, setting up wallets and vaults, backups and the wallet's information were all redesigned: one thing at a time, in plain words, with what matters first.", "source": "FEATURES.md#History and display", "since": "next" },
+    { "area": "Everyday", "title": "Much easier to read and use", "text": "Sending, receiving, the history, setting up wallets and vaults, backups and the wallet's information were all redesigned: one thing at a time, in plain words, with what matters first.", "source": "FEATURES.md#History and display", "since": "next" },
     { "area": "Everyday", "title": "Better instructions for moving to other wallets", "text": "Gallium is completely open and transparent, and does not lock you in. Choose Sparrow, Electrum, Bitcoin Core or another, and get the steps, the public keys to copy and the first addresses to compare.", "source": "FEATURES.md#Key storage", "since": "next" },
     { "area": "Everyday", "title": "Know what your wallet file gives away", "text": "Without a password, Gallium says whether whoever finds the file could spend your coins or only see them.", "source": "FEATURES.md#History and display", "since": "next" },
     { "area": "Multisig", "title": "See what you checked, and when", "text": "A vault's Information window lists each device and key file with the day it last passed the signing test, and the day your saved setup last matched.", "source": "FEATURES.md#History and display", "since": "next" },
@@ -275,6 +275,7 @@
     { "area": "Hardware wallets", "title": "Keycard Shell", "text": "Accounts, signing, messages and multisig keys over QR codes, read with the camera; nothing is plugged in. Not tested with a real one yet.", "source": "FEATURES.md#Keycard Shell", "since": "1.2.0" },
     { "area": "Hardware wallets", "title": "Keycard", "text": "Accounts, signing, messages and multisig keys with the card on an NFC reader, its PIN typed on the signer. Taproot with a card of version 4. Not tested with a real one yet.", "source": "FEATURES.md#Keycard", "since": "1.2.0" },
     { "area": "Hardware wallets", "title": "Keycard: older cards only if you allow them", "text": "Version 3 cards cannot prove that the card taking your PIN is the one that was checked. The signer refuses them unless you accept that in its Settings, and then warns at every PIN.", "source": "FEATURES.md#Keycard", "since": "next" },
+    { "area": "Everyday", "title": "A clearer History page", "text": "How much you can spend now, what is still pending, and a chart of the last month, year or everything. Each transaction says what happened: received, sent, or moved between your own compartments.", "source": "FEATURES.md#History and display", "since": "next" },
     { "area": "Everyday", "title": "A clearer Receive page", "text": "The address, its QR code and whether it was used are together, with the ways to check it on the signer or your hardware wallet beside Copy. A label stays with the address it was given to.", "source": "FEATURES.md#History and display", "since": "next" },
     { "area": "Everyday", "title": "How to pay from the other wallet too", "text": "Public keys only show your coins there. The export page also says what each of your keys needs to pay from it: its words or Shamir shares, or the hardware wallet itself.", "source": "FEATURES.md#History and display", "since": "next" },
     { "area": "Everyday", "title": "What you need to restore a wallet", "text": "When you make a wallet, and later in its Information window, Gallium lists what to keep: the words, the passphrase, the path if it is unusual, or for a vault the descriptor and enough of the keys. It shows no secret.", "source": "FEATURES.md#Wallets", "since": "next" },
@@ -309,7 +310,8 @@
   ],
 
   "fixes": [
-    { "text": "A payment marked \"not seen\" stayed marked after a restart until it was confirmed, also when the server had it. The mark now goes as soon as the server has the payment.", "source": "FEATURES.md#Sending", "since": "next" },
+    { "text": "The line of the balance chart was drawn off its scale, so it did not end at your balance. The balances themselves were right.", "source": "FEATURES.md#History and display", "since": "next" },
+    { "text": "A payment marked \"Not seen\" stayed marked after a restart until it was confirmed, also when the server had it. The mark now goes as soon as the server has the payment.", "source": "FEATURES.md#Sending", "since": "next" },
     { "text": "When the network dropped a block with one of your confirmed payments and another payment took its place, the balance came out wrong. It is now right.", "source": "FEATURES.md#Server trust model", "since": "next" },
     { "text": "Wallets imported from a hardware wallet now look for old-style (Legacy) accounts too, and every account in a device's export is listed, whether or not the ones before it were used.", "source": "FEATURES.md#Wallets", "since": "next" },
     { "text": "On Linux, turning the signer's screen reader off from the app now has to be confirmed on the signer.", "source": "FEATURES.md#Hardware wallets", "since": "next" },

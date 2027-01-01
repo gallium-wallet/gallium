@@ -259,6 +259,43 @@ fn broadcast() {
     assert_eq!(j.history(), before + 1);
 }
 
+/// The pending payment leads to its row, whatever was searched; clearing
+/// brings back the list and its balances.
+#[test]
+fn pending_leads_to_its_rows() {
+    let mut j = Journey::opened();
+    let (review, files) = j.reviewing();
+    j.signed(&review, &files);
+    press(&review, "Broadcast");
+    let all = j.history();
+    let a = j.app.borrow();
+    a.refresh_history();
+    let g = a.ui.global::<WalletUi>();
+    let pending = {
+        let w = a.sessions[0].wallet.borrow();
+        w.history()
+            .iter()
+            .filter(|t| crate::models::pending(t))
+            .count()
+    };
+    assert!(pending > 0 && g.get_dash_pending().starts_with(&pending.to_string()));
+    assert!(!g.get_dash_pending_out().is_empty());
+    assert!(!g.get_history_filtered());
+    g.set_history_search("nothing like it".into());
+    a.history_filtered();
+    assert_eq!(g.get_history().row_count(), 0);
+    a.history_show(HistoryKind::PENDING);
+    assert_eq!(g.get_history().row_count(), pending);
+    assert!(g.get_history_filtered());
+    assert!(
+        g.get_history_count()
+            .starts_with(&format!("{pending} of {all} "))
+    );
+    assert_eq!(g.get_history().row_data(0).unwrap().balance, "");
+    a.history_show(0);
+    assert_eq!(g.get_history().row_count(), all);
+}
+
 fn spends(r: &Review) -> Vec<OutPoint> {
     let mut v: Vec<_> = r
         .psbt

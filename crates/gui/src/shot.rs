@@ -31,7 +31,8 @@ impl Platform for ShotPlatform {
 
 const SCALE: f32 = 2.0;
 
-fn save(win: &MinimalSoftwareWindow, size: (u32, u32), path: &Path) {
+/// The window as pixels, and their width and height.
+fn draw(win: &MinimalSoftwareWindow, size: (u32, u32)) -> (Vec<Rgb8Pixel>, u32, u32) {
     let (w, h) = (
         (size.0 as f32 * SCALE) as u32,
         (size.1 as f32 * SCALE) as u32,
@@ -49,6 +50,11 @@ fn save(win: &MinimalSoftwareWindow, size: (u32, u32), path: &Path) {
             r.render(&mut buf, w as usize);
         });
     }
+    (buf, w, h)
+}
+
+fn save(win: &MinimalSoftwareWindow, size: (u32, u32), path: &Path) {
+    let (buf, w, h) = draw(win, size);
     let file = std::fs::File::create(path).expect("create png");
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgb);
@@ -94,6 +100,11 @@ pub fn run(dir: &str) {
         app.borrow_mut().shot_tab(tab);
         save(&main(), main_size, &dir.join(format!("{name}.png")));
     }
+    app.borrow_mut().shot_tab(0);
+    app.borrow().shot_history_pending(true);
+    save(&main(), (960, 560), &dir.join("history-pending.png"));
+    app.borrow().shot_history_pending(false);
+    app.borrow_mut().shot_tab(5);
     app.borrow().shot_app_menu();
     save(&main(), main_size, &dir.join("app-menu.png"));
     escape(&main());
@@ -276,4 +287,67 @@ pub fn run(dir: &str) {
     save(&main(), main_size, &dir.join("start.png"));
     app.borrow().shot_app_menu();
     save(&main(), main_size, &dir.join("app-menu-start.png"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::WalletUi;
+    use slint::ComponentHandle;
+
+    /// The balance line lies on the grid it is read by, at every size: a
+    /// line at the top of the axis is on its top line.
+    #[test]
+    fn the_balance_line_is_on_its_grid() {
+        let windows = Rc::new(RefCell::new(Vec::new()));
+        slint::platform::set_platform(Box::new(ShotPlatform {
+            windows: windows.clone(),
+            start: Instant::now(),
+        }))
+        .unwrap();
+        let ui = crate::MainWindow::new().unwrap();
+        ui.set_wallets(slint::ModelRc::new(slint::VecModel::from(vec![
+            crate::WalletTab::default(),
+        ])));
+        let g = ui.global::<WalletUi>();
+        let tick = |pos: f32| crate::ChartTick {
+            pos,
+            label: "1".into(),
+        };
+        g.set_chart_y_ticks(slint::ModelRc::new(slint::VecModel::from(vec![
+            tick(0.0),
+            tick(1.0),
+        ])));
+        g.set_chart_points(slint::ModelRc::new(slint::VecModel::from(vec![
+            crate::ChartPoint::default(),
+        ])));
+        // At the top of the axis for the first half, then at the bottom.
+        g.set_chart_path("M 0 0 L 500 0 L 500 100 L 1000 100".into());
+        g.set_chart_area("M 0 0 L 500 0 L 500 100 L 1000 100 L 0 100 Z".into());
+        g.set_chart_end(1.0);
+        ui.show().unwrap();
+        for size in [(960, 560), (1240, 780), (2200, 900)] {
+            let (buf, w, _) = draw(&windows.borrow()[0], size);
+            let w = w as usize;
+            let rows: Vec<&[Rgb8Pixel]> = buf.chunks(w).collect();
+            // The line: blue, and longer than anything else of that colour.
+            let blue = |p: &Rgb8Pixel| p.b > 150 && p.r < 100;
+            let run = |row: &[Rgb8Pixel]| row.iter().filter(|p| blue(p)).count() > w / 5;
+            let lines: Vec<usize> = (0..rows.len()).filter(|y| run(rows[*y])).collect();
+            let (top, bottom) = (lines[0], *lines.last().unwrap());
+            assert!(bottom - top > 150, "{size:?}: {top} to {bottom}");
+            // Where the line is at the bottom, the grid's top line is bare.
+            let right = (0..w).rfind(|x| blue(&rows[bottom - 1][*x])).unwrap();
+            let left = (0..w).find(|x| blue(&rows[top + 1][*x])).unwrap();
+            let x = left + (right - left) * 3 / 4;
+            let paper = rows[(top + bottom) / 2][x];
+            let grid = (top - 16..bottom - 16)
+                .find(|y| rows[*y][x] != paper)
+                .expect("a grid line");
+            assert!(
+                grid.abs_diff(top) <= 4,
+                "{size:?}: grid at {grid}, line at {top}"
+            );
+        }
+    }
 }

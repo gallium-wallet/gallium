@@ -453,6 +453,53 @@ export component SubTab inherits Rectangle {
     }
 }
 
+// A choice of a few words side by side, one of them chosen.
+export component Segments inherits Rectangle {
+    // What is chosen, for a screen reader: said before each word.
+    in property <string> label;
+    in property <[string]> names;
+    in property <int> current;
+    callback picked(int);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 26px;
+    border-radius: 6px;
+    background: Theme.header;
+    HorizontalLayout {
+        padding: 2px;
+        for name[i] in root.names: part := Rectangle {
+            property <bool> active: root.current == i;
+            border-radius: 5px;
+            background: self.active ? Theme.card : ta.has-hover ? Theme.stripe : transparent;
+            border-width: self.active ? 1px : 0;
+            border-color: Theme.line;
+            accessible-role: radio-button;
+            accessible-label: root.label + " " + name;
+            accessible-checkable: true;
+            accessible-checked: self.active;
+            accessible-action-default => { root.picked(i); }
+            Press {
+                radius: 5px;
+                pressed => { root.picked(i); }
+            }
+            ta := TouchArea {
+                clicked => { root.picked(i); }
+            }
+            HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                Text {
+                    accessible-role: none;
+                    text: name;
+                    font-weight: part.active ? 600 : 400;
+                    color: part.active ? Theme.accent : Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
 export component TableHeader inherits Rectangle {
     height: Theme.row-height;
     background: Theme.header;

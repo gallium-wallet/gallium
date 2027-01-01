@@ -1,36 +1,42 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, RowBase, RowKeys, Say, TableHeader, Swatch, Muted } from "widgets.slint";
+import { Cell, Glyph, HeaderCell, LinkText, Muted, Press, RowBase, RowKeys, Say, Segments, Swatch, TableHeader } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
-    in property <bool> big;
     in property <color> color: Theme.text;
-    spacing: Theme.s3;
+    spacing: Theme.s2;
     Text {
         text: root.label;
         color: Theme.muted;
-        width: 110px;
         vertical-alignment: center;
+        horizontal-stretch: 1;
     }
     Text {
         text: root.value;
         color: root.color;
-        font-size: root.big ? Theme.font-large : Theme.font;
-        font-weight: root.big ? 600 : 400;
+        horizontal-alignment: right;
         vertical-alignment: center;
     }
 }
 
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
 // Balance over time, with axes and a hover crosshair.
 component BalanceChart inherits Rectangle {
-    property <length> axis-w: 86px;
-    property <length> axis-h: 18px;
+    // Room for "200 000 000" sat, or "0.00005" BTC.
+    property <length> axis-w: WalletUi.unit == "BTC" ? 58px : 86px;
+    property <length> axis-h: 21px;
     property <length> plot-x: root.axis-w;
     property <length> plot-y: 6px;
-    property <length> plot-w: root.width - root.axis-w;
+    property <length> plot-w: root.width - root.axis-w - 5px;
     property <length> plot-h: root.height - root.axis-h - 6px;
     property <bool> has-data: WalletUi.chart-path != "" && WalletUi.chart-points.length > 0;
     property <int> hover: ta.has-hover && root.has-data
@@ -71,13 +77,15 @@ component BalanceChart inherits Rectangle {
     for t in WalletUi.chart-x-ticks: Text {
         visible: root.has-data;
         x: root.plot-x + root.plot-w * t.pos - (t.pos == 0 ? 0 : t.pos == 1 ? 80px : 40px);
-        y: root.height - root.axis-h;
+        y: root.height - 18px;
         width: 80px;
         text: t.label;
         color: Theme.muted;
         font-size: Theme.font-small;
         horizontal-alignment: t.pos == 0 ? left : t.pos == 1 ? right : center;
     }
+    // `fill`: on the scale of the grid in both directions (by default a path
+    // keeps its proportions, and the line leaves the grid).
     if root.has-data: Path {
         x: root.plot-x;
         y: root.plot-y;
@@ -85,9 +93,31 @@ component BalanceChart inherits Rectangle {
         height: root.plot-h;
         viewbox-width: 1000;
         viewbox-height: 100;
+        fit: fill;
+        commands: WalletUi.chart-area;
+        fill: Theme.accent.transparentize(0.88);
+    }
+    // Slint keeps half the stroke free on each side: given back here.
+    if root.has-data: Path {
+        x: root.plot-x - 1px;
+        y: root.plot-y - 1px;
+        width: root.plot-w + 2px;
+        height: root.plot-h + 2px;
+        viewbox-width: 1000;
+        viewbox-height: 100;
+        fit: fill;
         commands: WalletUi.chart-path;
         stroke: Theme.accent;
         stroke-width: 2px;
+    }
+    // The balance now.
+    if root.has-data: Rectangle {
+        x: root.plot-x + root.plot-w - 4px;
+        y: root.plot-y + root.plot-h * WalletUi.chart-end - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.accent;
     }
     if root.hover >= 0: Rectangle {
         x: root.plot-x + WalletUi.chart-points[root.hover].x * root.plot-w;
@@ -132,81 +162,210 @@ component BalanceChart inherits Rectangle {
     }
 }
 
-// Sparrow-style summary of the whole wallet.
+// The whole wallet, whatever the list below is filtered by.
 component Dashboard inherits HorizontalLayout {
-    spacing: Theme.s6;
-    height: 150px;
-    VerticalLayout {
-        width: 360px;
-        spacing: Theme.s2;
-        alignment: center;
-        Stat {
-            label: "Balance";
-            value: WalletUi.dash-balance;
-            big: true;
-        }
-        Stat {
-            label: "Unconfirmed";
-            value: WalletUi.dash-unconfirmed;
-            color: WalletUi.dash-unconfirmed == "none" ? Theme.muted : Theme.pending;
-        }
-        if WalletUi.dash-frozen != "": Stat {
-            label: "Frozen";
-            value: WalletUi.dash-frozen;
-            color: Theme.frozen;
-        }
-        if WalletUi.dash-watched != "": Stat {
-            label: "Watched";
-            value: WalletUi.dash-watched;
-            color: Theme.muted;
-        }
-        Stat {
-            label: "Transactions";
-            value: WalletUi.dash-txs;
+    spacing: Theme.s3;
+    Card {
+        width: 372px;
+        VerticalLayout {
+            padding: Theme.s3;
+            spacing: 5px;
+            alignment: start;
+            HorizontalLayout {
+                Text {
+                    text: "Wallet balance";
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                }
+                if WalletUi.dash-compartments > 1: Muted {
+                    text: "All compartments";
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: WalletUi.dash-balance;
+                font-size: Theme.font-figure;
+                font-weight: 600;
+            }
+            Stat {
+                label: WalletUi.dash-no-keys ? "Available, signed elsewhere" : "Available to spend";
+                value: WalletUi.dash-available;
+            }
+            if WalletUi.dash-frozen != "": Stat {
+                label: "Frozen";
+                value: WalletUi.dash-frozen;
+                color: Theme.frozen;
+            }
+            if WalletUi.dash-watched != "": Stat {
+                label: "Watched, not in the balance";
+                value: WalletUi.dash-watched;
+                color: Theme.muted;
+            }
+            if WalletUi.dash-pending-in != "": Stat {
+                label: "Pending in";
+                value: WalletUi.dash-pending-in;
+                color: Theme.pending;
+            }
+            if WalletUi.dash-pending-out != "": Stat {
+                label: "Pending out";
+                value: WalletUi.dash-pending-out;
+                color: Theme.pending;
+            }
+            if WalletUi.dash-pending != "": Rectangle {
+                height: 28px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.pending.transparentize(0.5);
+                background: Theme.pending.transparentize(pa.has-hover ? 0.8 : 0.88);
+                accessible-role: button;
+                accessible-label: "Show " + WalletUi.dash-pending;
+                accessible-action-default => { WalletUi.history-pending(); }
+                Press {
+                    radius: 6px;
+                    pressed => { WalletUi.history-pending(); }
+                }
+                pa := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { WalletUi.history-pending(); }
+                }
+                HorizontalLayout {
+                    padding-left: Theme.s2;
+                    padding-right: Theme.s2;
+                    Text {
+                        accessible-role: none;
+                        text: WalletUi.dash-pending;
+                        color: Theme.pending;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        accessible-role: none;
+                        text: "›";
+                        color: Theme.pending;
+                        font-size: Theme.font-large;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
     }
-    BalanceChart {
+    Card {
         horizontal-stretch: 1;
+        VerticalLayout {
+            padding: Theme.s3;
+            spacing: Theme.s2;
+            HorizontalLayout {
+                spacing: Theme.s2;
+                Text {
+                    text: "Balance over time · " + WalletUi.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Muted {
+                    text: WalletUi.dash-has-watched ? "with watched coins" : "";
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+                Segments {
+                    label: "Balance over";
+                    names: ["1M", "3M", "6M", "1Y", "All"];
+                    current: WalletUi.chart-range;
+                    picked(i) => {
+                        WalletUi.chart-range = i;
+                        WalletUi.chart-range-changed();
+                    }
+                }
+            }
+            BalanceChart {
+                min-height: 124px;
+                vertical-stretch: 1;
+            }
+        }
+    }
+}
+
+// Status and confirmations. Quiet once there are six.
+component StatusCell inherits Rectangle {
+    in property <string> text;
+    in property <int> state;
+    property <color> ink: root.state == 3 ? Theme.negative : root.state == 2 ? Theme.muted : Theme.pending;
+    Rectangle {
+        x: 0;
+        width: min(parent.width, words.preferred-width + 14px);
+        height: 20px;
+        border-radius: 5px;
+        background: root.state == 2 ? transparent : root.ink.transparentize(0.86);
+        words := Text {
+            accessible-role: none;
+            x: 7px;
+            width: parent.width - 14px;
+            text: root.text;
+            color: root.ink;
+            font-weight: root.state == 2 ? 400 : 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
 export component HistoryTab inherits VerticalLayout {
-    property <length> w-status: 86px;
-    property <length> w-conf: 56px;
+    property <length> w-status: 104px;
     // Amount columns sized for "+0.48 000 000" in mono, so a whole taproot
-    // address fits in Description at the default window width.
+    // address fits below the description at the default window width.
     property <length> w-amount: 132px;
     property <length> w-date: 130px;
-    property <length> w-comp: 150px;
+    property <length> w-comp: 160px;
+    property <length> row-size: 44px;
     padding: Theme.s3;
     spacing: Theme.s2;
 
     Dashboard { }
-    Rectangle {
-        height: 1px;
-        background: Theme.line;
-    }
 
     HorizontalLayout {
         spacing: Theme.s2;
         ComboBox {
             accessible-label: "Compartment";
-            width: 200px;
+            width: 160px;
             model: WalletUi.compartment-filter-names;
             current-index <=> WalletUi.history-filter;
             selected => { WalletUi.history-filter-changed(); }
         }
         LineEdit {
             accessible-label: "Search label, address or transaction ID";
-            width: 280px;
+            min-width: 120px;
+            max-width: 280px;
+            horizontal-stretch: 1;
             placeholder-text: "Search label, address or txid";
             text <=> WalletUi.history-search;
             edited => { WalletUi.history-filter-changed(); }
         }
-        Rectangle { }
         Muted {
             text: WalletUi.history-count;
+            wrap: no-wrap;
             vertical-alignment: center;
+        }
+        if WalletUi.history-filtered: VerticalLayout {
+            alignment: center;
+            LinkText {
+                text: "Clear filters";
+                clicked => { WalletUi.history-clear(); }
+            }
+        }
+        Rectangle { }
+        VerticalLayout {
+            alignment: center;
+            Segments {
+                label: "Show transactions:";
+                names: ["All", "Received", "Sent", "Transfers", "Pending"];
+                current: WalletUi.history-kind;
+                picked(i) => {
+                    WalletUi.history-kind = i;
+                    WalletUi.history-filter-changed();
+                }
+            }
         }
     }
 
@@ -216,20 +375,32 @@ export component HistoryTab inherits VerticalLayout {
                 padding-left: Theme.s2;
                 padding-right: Theme.s2 + 12px;
                 spacing: Theme.s3;
-                HeaderCell { text: "Status"; width: root.w-status; }
-                HeaderCell { text: "Conf."; width: root.w-conf; numeric: true; }
+                HeaderCell { text: "Transaction"; horizontal-stretch: 1; }
                 HeaderCell { text: "Date (UTC)"; width: root.w-date; }
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
-                HeaderCell { text: "Description"; horizontal-stretch: 1; }
-                HeaderCell { text: "Amount"; width: root.w-amount; numeric: true; }
-                HeaderCell { text: "Balance"; width: root.w-amount; numeric: true; }
+                HeaderCell { text: "Status"; width: root.w-status; }
+                HeaderCell { text: "Change (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; }
+                if !WalletUi.history-filtered: HeaderCell {
+                    text: WalletUi.dash-has-watched ? "Balance with watched" : "Balance (" + WalletUi.unit + ")";
+                    width: root.w-amount;
+                    numeric: true;
+                }
             }
+        }
+        // Without rows, the list says why.
+        if WalletUi.history.length == 0: Muted {
+            accessible-live-region: polite;
+            text: WalletUi.history-filtered ? "No transactions match." : "No transactions yet.";
+            height: 60px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
         keys := RowKeys {
             vertical-stretch: 1;
             label: "Transactions";
             has-menu: true;
             count: WalletUi.history.length;
+            row-size: root.row-size;
             offset <=> list.content-y;
             view: list.visible-height;
             moved(i, shift) => { WalletUi.history-selected = i; }
@@ -239,7 +410,7 @@ export component HistoryTab inherits VerticalLayout {
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.history: row-menu := ContextMenuArea {
-                    height: Theme.row-height;
+                    height: root.row-size;
                     Menu {
                         MenuItem {
                             title: "Details…";
@@ -263,8 +434,9 @@ export component HistoryTab inherits VerticalLayout {
                         }
                     }
                     RowBase {
-                        label: row.amount + " " + WalletUi.unit + Say.part("", row.description) + Say.part("", row.icon == "✕" ? "cancelled" : row.icon == "↩" ? "a cancel" : "")
-                                + Say.part("", row.date) + Say.part("", row.state == 2 ? "confirmed" : row.state == 1 ? row.status + " confirmations" : row.status)
+                        height: root.row-size;
+                        label: (row.amount == "—" ? "No change" : row.amount + " " + WalletUi.unit) + Say.part("", row.description) + Say.part("", row.detail)
+                                + Say.part("", row.date) + Say.part("", row.confirmations != "" && (row.state == 1 || row.state == 2) ? row.confirmations + " confirmations" : row.status)
                                 + Say.part("", row.mixed ? "mixed compartments" : row.compartment) + Say.part("balance", row.balance);
                         marked: keys.marked == i;
                         put => { keys.put(i); }
@@ -280,14 +452,36 @@ export component HistoryTab inherits VerticalLayout {
                         double-clicked => { WalletUi.open-tx(row.txid); }
                         HorizontalLayout {
                             padding-left: Theme.s2;
-                            padding-right: Theme.s2;
+                            // As the header: clear of the scroll bar.
+                            padding-right: Theme.s2 + 12px;
                             spacing: Theme.s3;
-                            Cell {
-                                width: root.w-status;
-                                text: row.status;
-                                color: row.state == 3 ? Theme.negative : (row.state == 0 ? Theme.pending : (row.state == 1 ? Theme.warning : Theme.muted));
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: Theme.s2 + 2px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        property <color> ink: row.icon == "↓" ? Theme.positive : row.icon == "↑" ? Theme.frozen : Theme.muted;
+                                        width: 28px;
+                                        height: 28px;
+                                        border-radius: 7px;
+                                        background: self.ink.transparentize(0.88);
+                                        Glyph {
+                                            text: row.icon;
+                                            color: parent.ink;
+                                            font-size: Theme.font-large;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Cell { text: row.description; font-weight: 600; }
+                                    if row.detail != "": Cell { text: row.detail; dim: true; font-size: Theme.font-small; }
+                                }
                             }
-                            Cell { width: root.w-conf; text: row.confirmations; numeric: true; dim: true; }
                             Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
                             HorizontalLayout {
                                 width: root.w-comp;
@@ -302,22 +496,14 @@ export component HistoryTab inherits VerticalLayout {
                                     color: row.mixed ? Theme.warning : Theme.text;
                                 }
                             }
-                            HorizontalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 4px;
-                                if row.icon != "": Glyph {
-                                    text: row.icon;
-                                    color: row.icon == "✕" ? Theme.muted : Theme.positive;
-                                }
-                                Cell { text: row.description; horizontal-stretch: 1; }
-                            }
+                            StatusCell { width: root.w-status; text: row.status; state: row.state; }
                             Cell {
                                 width: root.w-amount;
                                 text: row.amount;
                                 numeric: true;
-                                color: row.negative ? Theme.negative : Theme.positive;
+                                color: row.amount == "—" ? Theme.muted : row.negative ? Theme.negative : Theme.positive;
                             }
-                            Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
+                            if !WalletUi.history-filtered: Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
                         }
                     }
                 }

@@ -498,6 +498,80 @@ fn pay(to: &str, sats: Option<u64>, coins: CoinChoice) -> SendRequest {
 
 const SOMEONE: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
+/// What History says a transaction moved: a transfer's amount without its
+/// change, from which compartment to which, and how many were paid.
+#[test]
+fn tx_parts_leave_change_out() {
+    let mut w = test_wallet();
+    let savings = w.add_compartment("Savings");
+    let kc = w.keychains()[0].id;
+    let a = w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+    let b = w.reveal(kc, false, savings).unwrap();
+    let change = w.reveal(kc, true, DEFAULT_COMPARTMENT).unwrap();
+    let spk = |w: &Wallet, id: AddrId| w.addr(id).spk.clone();
+    let (sa, sb, sc) = (spk(&w, a), spk(&w, b), spk(&w, change));
+    let someone = Address::from_str(SOMEONE)
+        .unwrap()
+        .assume_checked()
+        .script_pubkey();
+    let coin = fund(&mut w, &sa, 100_000, 1);
+    let p = w.tx_parts(&coin.txid).unwrap();
+    assert_eq!((p.to_self, p.recipients), (100_000, 0));
+    assert_eq!((p.from, p.to), (vec![], vec![DEFAULT_COMPARTMENT]));
+
+    let try_with = |more: Option<OutPoint>, outs: &[(&ScriptBuf, u64)]| {
+        let mut w = test_wallet_full().0;
+        let savings = w.add_compartment("Savings");
+        w.reveal(kc, false, DEFAULT_COMPARTMENT).unwrap();
+        w.reveal(kc, false, savings).unwrap();
+        w.reveal(kc, true, DEFAULT_COMPARTMENT).unwrap();
+        let coin = fund(&mut w, &sa, 100_000, 1);
+        let mut tx = spend_of(coin, 1);
+        if let Some(op) = more {
+            tx.input.push(TxIn {
+                previous_output: op,
+                ..tx.input[0].clone()
+            });
+        }
+        tx.output = outs
+            .iter()
+            .map(|(spk, v)| TxOut {
+                value: Amount::from_sat(*v),
+                script_pubkey: (*spk).clone(),
+            })
+            .collect();
+        let prevouts = vec![
+            TxOut {
+                value: Amount::from_sat(100_000),
+                script_pubkey: someone.clone(),
+            };
+            tx.input.len()
+        ];
+        let txid = tx.compute_txid();
+        w.record_own(&tx, &prevouts, 5);
+        w.tx_parts(&txid).unwrap()
+    };
+    // To savings, with change.
+    let p = try_with(None, &[(&sb, 30_000), (&sc, 69_000)]);
+    assert_eq!((p.to_self, p.recipients), (30_000, 0));
+    assert_eq!((p.from, p.to), (vec![DEFAULT_COMPARTMENT], vec![savings]));
+    // Back to the address it came from: change, as with a single key.
+    let p = try_with(None, &[(&sa, 99_000)]);
+    assert_eq!((p.to_self, p.to), (0, vec![]));
+    // To two others, and a note that pays nobody.
+    let note = ScriptBuf::new_op_return([1, 2, 3]);
+    let outs = [
+        (&someone, 10_000),
+        (&someone, 20_000),
+        (&note, 0),
+        (&sc, 69_000),
+    ];
+    assert_eq!(try_with(None, &outs).recipients, 2);
+    // Somebody else's coin in it: who paid whom is not known.
+    let theirs = OutPoint::new(Txid::from_byte_array([9; 32]), 0);
+    assert_eq!(try_with(Some(theirs), &outs).recipients, 0);
+}
+
 /// A payment a server was given and did not answer: its coins are kept for
 /// it, it can be cancelled (also in a watch-only wallet), and a server that
 /// has it ends the doubt.

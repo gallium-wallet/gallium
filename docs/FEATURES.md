@@ -298,7 +298,7 @@ without it).
   often as wanted, or the next server by name when several are on, and to
   copy the raw signed transaction (a loaded one was pasted). If a server did
   not answer it says that the payment may be on its way all the same, and
-  records it: History shows it as "not seen" until a server has it, and its
+  records it: History shows it as "Not seen" until a server has it, and its
   coins stay kept for it unless it is cancelled there (`record_unsure`). A
   server that has the transaction already counts as sent; otherwise the
   txid it returns must equal the computed one.
@@ -349,11 +349,27 @@ without it).
 - **Tabs** per open wallet (+ follows the open tabs, a new wallet's tab
   comes forward); in each: History, Send, Receive (Receiving/Change
   sub-tabs), Addresses, Coins, Compartments.
-- **History** opens with a dashboard (balance, unconfirmed, frozen,
-  watched, count) and a balance-over-time step chart (240 columns, min/max
-  per column, hover tooltip). Rows show a confirmations column; replaced
-  and cancelled transactions sit before their replacement and are not
-  pending.
+- **History** opens with the whole wallet, whatever the list is filtered
+  by: the balance, what is available to spend (the coins a payment may use
+  now; "signed elsewhere" in a wallet without keys), frozen and watched
+  coins, and what is pending in and out, each only if there is any. "2
+  pending transactions" leads to those rows.
+- **Balance over time**: a step chart (240 columns, min/max per column,
+  hover tooltip) of the last month, 3 or 6 months, year, or everything; a
+  shorter range opens with the balance before it. Where watched coins were
+  ever received, the chart and the balance column count them, and say so;
+  the wallet balance does not.
+- **A transaction in the list**: its label or what happened (received, sent,
+  a payment to several, a transfer to yourself), an arrow, and below it the
+  address, or for a transfer the amount moved, the coins combined and the
+  fee. A transfer shows both compartments ("Default → Savings"). One column
+  has the status and confirmations. Replaced, cancelled and conflicted ones
+  show no change; the first two sit before their replacement, and none of
+  them is pending.
+- **Finding one**: by compartment, by label, address or transaction ID, and
+  by All, Received, Sent, Transfers or Pending. It says how many of all are
+  shown, and "Clear filters" shows all again; the balance after each
+  transaction is there only for the whole list.
 - **Flow view** for every transaction and for review: inputs (compartment,
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.

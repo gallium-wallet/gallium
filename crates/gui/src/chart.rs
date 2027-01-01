@@ -31,6 +31,10 @@ pub struct Point {
 
 pub struct Chart {
     pub path: String,
+    /// The same, closed along the bottom.
+    pub area: String,
+    /// The balance now: 0..1 from the top.
+    pub end: f32,
     pub y_ticks: Vec<Tick>,
     pub x_ticks: Vec<Tick>,
     pub points: Vec<Point>,
@@ -60,11 +64,14 @@ fn nice_step(max: u64, n: u64) -> u64 {
         .unwrap_or(10 * p)
 }
 
+/// The ranges to choose from, as in the window: 1M, 3M, 6M, 1Y and All.
+pub const RANGES: [Option<u64>; 5] = [Some(30), Some(91), Some(182), Some(365), None];
+
 /// The chart for `history` (oldest first, as the wallet keeps it), up to
-/// `now`. None without transactions.
-pub fn build(history: &[TxSummary], now: u64, unit: Unit) -> Option<Chart> {
+/// `now`: of the last `days`, or (also where the history is shorter) from
+/// the first transaction. None without transactions.
+pub fn build(history: &[TxSummary], now: u64, days: Option<u64>, unit: Unit) -> Option<Chart> {
     let first = history.first()?;
-    let start_balance = first.balance_after - first.delta;
     // Times are not strictly ordered (unconfirmed ones use first-seen):
     // keep them monotonic so the line never goes back in time.
     let mut t = first.time;
@@ -75,13 +82,22 @@ pub fn build(history: &[TxSummary], now: u64, unit: Unit) -> Option<Chart> {
             t
         })
         .collect();
-    let t0 = first.time;
-    let t1 = now.max(*times.last()?).max(t0 + 3600);
+    let t1 = now.max(*times.last()?).max(first.time + 3600);
+    let t0 = days.map_or(first.time, |d| {
+        t1.saturating_sub(d * 86_400).max(first.time)
+    });
+    // The balance the range opens with: of the last one before it.
+    let skip = times.partition_point(|&t| t < t0);
+    let start_balance = match skip.checked_sub(1) {
+        Some(i) => history[i].balance_after,
+        None => first.balance_after - first.delta,
+    };
+    let (history, times) = (&history[skip..], &times[skip..]);
     let span = (t1 - t0) as f64;
     let col_of = |t: u64| (((t - t0) as f64 / span * COLUMNS as f64) as usize).min(COLUMNS - 1);
 
     let mut cols: Vec<Option<Column>> = vec![None; COLUMNS];
-    for (s, &t) in history.iter().zip(&times) {
+    for (s, &t) in history.iter().zip(times) {
         let c = cols[col_of(t)].get_or_insert(Column {
             min: s.balance_after,
             max: s.balance_after,
@@ -148,6 +164,7 @@ pub fn build(history: &[TxSummary], now: u64, unit: Unit) -> Option<Chart> {
         }
     }
     path += &format!(" L {VIEW_W} {:.2}", y(level));
+    let area = format!("{path} L {VIEW_W} {VIEW_H} L 0 {VIEW_H} Z");
 
     let y_ticks = (0..=y_max / step)
         .map(|k| Tick {
@@ -175,6 +192,8 @@ pub fn build(history: &[TxSummary], now: u64, unit: Unit) -> Option<Chart> {
         .collect();
     Some(Chart {
         path,
+        area,
+        end: (y(level) / VIEW_H) as f32,
         y_ticks,
         x_ticks,
         points,
@@ -222,7 +241,7 @@ mod tests {
 
     #[test]
     fn empty_history_has_no_chart() {
-        assert!(build(&[], 1000, Unit::Sat).is_none());
+        assert!(build(&[], 1000, None, Unit::Sat).is_none());
     }
 
     #[test]
@@ -230,7 +249,7 @@ mod tests {
         let day = 86_400;
         let t0 = 1_761_436_800; // 26 Oct 2025
         let h = [tx(t0, 210_000, 210_000), tx(t0 + 2 * day, -25_044, 184_956)];
-        let c = build(&h, t0 + 60 * day, Unit::Sat).unwrap();
+        let c = build(&h, t0 + 60 * day, None, Unit::Sat).unwrap();
         assert!(c.path.starts_with("M 0 100.00"));
         assert!(c.path.ends_with(" L 1000 38.35"));
         // 0, 100 000, 200 000, 300 000 sat.
@@ -244,11 +263,36 @@ mod tests {
     }
 
     #[test]
+    fn a_range_opens_with_the_balance_before_it() {
+        let day = 86_400;
+        let t0 = 1_761_436_800;
+        let h = [
+            tx(t0, 300_000, 300_000),
+            tx(t0 + 100 * day, -100_000, 200_000),
+        ];
+        // The payment of day 100 is inside the last 30 days of day 110.
+        let c = build(&h, t0 + 110 * day, Some(30), Unit::Sat).unwrap();
+        assert!(c.path.starts_with("M 0 0.00"), "{}", c.path);
+        assert!(c.points[0].tip.contains("300 000 sat"));
+        assert!(c.points.last().unwrap().tip.contains("200 000 sat"));
+        assert!((c.end - 1.0 / 3.0).abs() < 0.001);
+        // Nothing in the last 30 days of day 200: the balance, level.
+        let c = build(&h, t0 + 200 * day, Some(30), Unit::Sat).unwrap();
+        assert_eq!(c.path, "M 0 0.00 L 1000 0.00");
+        assert!(c.points[0].tip.contains("200 000 sat"));
+        // Longer than the history: all of it.
+        let all = build(&h, t0 + 110 * day, None, Unit::Sat).unwrap();
+        let year = build(&h, t0 + 110 * day, Some(365), Unit::Sat).unwrap();
+        assert_eq!(year.path, all.path);
+        assert!(all.path.starts_with("M 0 100.00"));
+    }
+
+    #[test]
     fn many_transactions_stay_bounded() {
         let h: Vec<TxSummary> = (0..200_000u64)
             .map(|i| tx(1_700_000_000 + i * 60, 1, (i + 1) as i64))
             .collect();
-        let c = build(&h, 1_700_000_000 + 200_000 * 60, Unit::Btc).unwrap();
+        let c = build(&h, 1_700_000_000 + 200_000 * 60, None, Unit::Btc).unwrap();
         // At most a handful of segments per column, whatever the history.
         assert!(c.path.matches('L').count() <= 4 * COLUMNS + 1);
         assert_eq!(c.points.len(), COLUMNS);

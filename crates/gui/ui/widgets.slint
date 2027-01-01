@@ -330,18 +330,15 @@ export component HeaderCell inherits Text {
     overflow: elide;
 }
 
-// The line between two columns, in the gap before the right one. Dragging
-// it moves that border alone: what one column gains the other gives up. The
-// mouse is followed in window coordinates, so the line moving with the
-// column does not disturb the drag.
+// The line after a column, in the gap before the next. Dragging it changes
+// that column alone: those on the right keep their width and move along, as
+// in a file browser. The mouse is followed in window coordinates, so
+// columns moving under it do not disturb the drag.
 component ColumnResizer inherits Rectangle {
-    // The column on its right, and the one on its left.
     in-out property <length> size;
-    in property <length> before;
-    callback before-resized(length);
-    property <length> min: 32px;
+    // A drag begins; `size` is to be the column's width now.
+    callback grabbed();
     property <length> start;
-    property <length> start-before;
     property <length> start-x;
     width: 7px;
     Rectangle {
@@ -355,25 +352,42 @@ component ColumnResizer inherits Rectangle {
         mouse-cursor: col-resize;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
+                root.grabbed();
                 root.start = root.size;
-                root.start-before = root.before;
                 root.start-x = self.absolute-position.x + self.mouse-x;
             }
         }
         moved => {
             if self.pressed {
-                let by = self.absolute-position.x + self.mouse-x - root.start-x;
-                let right = Math.max(Math.min(0px, root.min - root.start-before), Math.min(by, Math.max(0px, root.start - root.min)));
-                root.size = root.start - right;
-                root.before-resized(root.start-before + right);
+                root.size = Math.max(32px, root.start + self.absolute-position.x + self.mouse-x - root.start-x);
             }
         }
     }
 }
 
+// A column header whose width can be dragged (see `ColumnResizer`).
+export component ResizableHeader inherits Rectangle {
+    in property <string> text;
+    in property <bool> numeric;
+    in-out property <length> size;
+    callback grabbed();
+    HeaderCell {
+        x: 0;
+        width: parent.width;
+        height: 100%;
+        text: root.text;
+        numeric: root.numeric;
+    }
+    ColumnResizer {
+        x: parent.width + 3px;
+        height: parent.height;
+        size <=> root.size;
+        grabbed => { root.grabbed(); }
+    }
+}
+
 // A clickable column header showing the sort direction; with `resizable`,
-// the line before it can be dragged (see `ColumnResizer`): `before` is the
-// width of the column on the line's left, `before-resized` its new one.
+// its width (`size`) can be dragged (see `ColumnResizer`).
 export component SortHeader inherits Rectangle {
     in property <string> text;
     in property <bool> numeric;
@@ -382,8 +396,7 @@ export component SortHeader inherits Rectangle {
     in property <bool> ascending: true;
     in property <bool> resizable;
     in-out property <length> size;
-    in property <length> before;
-    callback before-resized(length);
+    callback grabbed();
     callback sort(int);
     accessible-role: button;
     accessible-label: "Sort by " + root.text;
@@ -406,11 +419,10 @@ export component SortHeader inherits Rectangle {
         clicked => { root.sort(root.column); }
     }
     if root.resizable: ColumnResizer {
-        x: -9px;
+        x: parent.width + 3px;
         height: parent.height;
         size <=> root.size;
-        before: root.before;
-        before-resized(w) => { root.before-resized(w); }
+        grabbed => { root.grabbed(); }
     }
 }
 

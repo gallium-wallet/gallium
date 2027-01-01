@@ -10,6 +10,21 @@ export component CoinsTab inherits VerticalLayout {
     property <length> w-notes: 176px;
     property <length> w-amount: 140px;
     property <length> row-size: Theme.tall-row;
+    // The first column fills what the others leave (0px) until a width is
+    // dragged. From then on each keeps its own, and a list wider than the
+    // window scrolls sideways, its header with it.
+    property <length> w-first;
+    property <length> total: root.w-first == 0px ? 0px : 2 * Theme.s2 + 12px + root.w-first
+        + (Theme.tick-width + Theme.s3) + (70px + Theme.s3) + (Theme.s3 + root.w-comp) + (Theme.s3 + root.w-amount) + (Theme.s3 + root.w-conf) + (Theme.s3 + root.w-notes)
+        + (root.wide ? Theme.s3 + root.w-type : 0px);
+    function keep-widths() {
+        if root.w-first == 0px {
+            root.w-first = first.width;
+        }
+    }
+    changed total => {
+        list.content-x = Math.max(list.content-x, Math.min(0px, header.width - root.total));
+    }
     // In a narrow window the address keeps its place instead.
     property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
@@ -62,8 +77,12 @@ export component CoinsTab inherits VerticalLayout {
     }
 
     VerticalLayout {
-        TableHeader {
+        header := TableHeader {
+            min-width: 0px;
+            clip: true;
             Columns {
+                x: list.content-x;
+                width: root.total > 0px ? root.total : parent.width;
                 HeaderCell { text: ""; width: Theme.tick-width; }
                 // Both are in the first column.
                 SortHeader {
@@ -77,6 +96,9 @@ export component CoinsTab inherits VerticalLayout {
                 first := SortHeader {
                     text: "Address";
                     horizontal-stretch: 1;
+                    resizable: true;
+                    grabbed => { root.keep-widths(); }
+                    size <=> root.w-first;
                     column: 1;
                     sort-column: WalletUi.coins-sort-col;
                     ascending: WalletUi.coins-sort-asc;
@@ -86,8 +108,8 @@ export component CoinsTab inherits VerticalLayout {
                     text: "Compartment";
                     width: root.w-comp;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-comp;
-                    before: first.width;
                     column: 2;
                     sort-column: WalletUi.coins-sort-col;
                     ascending: WalletUi.coins-sort-asc;
@@ -97,9 +119,8 @@ export component CoinsTab inherits VerticalLayout {
                     text: "Amount (" + WalletUi.unit + ")";
                     width: root.w-amount;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-amount;
-                    before: root.w-comp;
-                    before-resized(w) => { root.w-comp = w; }
                     numeric: true;
                     column: 3;
                     sort-column: WalletUi.coins-sort-col;
@@ -110,9 +131,8 @@ export component CoinsTab inherits VerticalLayout {
                     text: "Confirmations";
                     width: root.w-conf;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-conf;
-                    before: root.w-amount;
-                    before-resized(w) => { root.w-amount = w; }
                     column: 4;
                     sort-column: WalletUi.coins-sort-col;
                     ascending: WalletUi.coins-sort-asc;
@@ -122,9 +142,8 @@ export component CoinsTab inherits VerticalLayout {
                     text: "Type";
                     width: root.w-type;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-type;
-                    before: root.w-conf;
-                    before-resized(w) => { root.w-conf = w; }
                     column: 5;
                     sort-column: WalletUi.coins-sort-col;
                     ascending: WalletUi.coins-sort-asc;
@@ -134,9 +153,8 @@ export component CoinsTab inherits VerticalLayout {
                     text: "Notes";
                     width: root.w-notes;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-notes;
-                    before: root.wide ? root.w-type : root.w-conf;
-                    before-resized(w) => { if root.wide { root.w-type = w; } else { root.w-conf = w; } }
                     column: 6;
                     sort-column: WalletUi.coins-sort-col;
                     ascending: WalletUi.coins-sort-asc;
@@ -156,10 +174,12 @@ export component CoinsTab inherits VerticalLayout {
             toggled(i) => { WalletUi.coin-pick(i, 1); }
             opened(i) => { WalletUi.coin-pick(i, 1); }
             list := ListView {
+                content-width: Math.max(self.visible-width, root.total - (header.width - self.visible-width));
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.coins: row-menu := ContextMenuArea {
                     height: root.row-size;
+                    width: list.content-width;
                     // A right click selects its row, or keeps a selection it
                     // is in: these are for what is selected.
                     Menu {
@@ -218,6 +238,8 @@ export component CoinsTab inherits VerticalLayout {
                         picked(m) => { WalletUi.coin-pick(i, m); }
                         double-clicked => { WalletUi.coin-action(row.key, "tx"); }
                         Columns {
+                            x: 0;
+                            width: root.total > 0px ? root.total - (header.width - list.visible-width) : parent.width;
                             TickBox { ticked: row.selected; }
                             MainCell { title: row.title; address: row.address; also: row.also; }
                             CompartmentCell { width: root.w-comp; name: row.compartment; tint: row.color; }

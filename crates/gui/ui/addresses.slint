@@ -11,6 +11,22 @@ export component AddressesTab inherits VerticalLayout {
     property <length> w-txs: 90px;
     property <length> w-balance: 130px;
     property <length> row-size: Theme.tall-row;
+    // The first column fills what the others leave (0px) until a width is
+    // dragged. From then on each keeps its own, and a list wider than the
+    // window scrolls sideways, its header with it.
+    property <length> w-first;
+    property <length> total: root.w-first == 0px ? 0px : 2 * Theme.s2 + 12px + root.w-first
+        + (Theme.tick-width + Theme.s3) + (70px + Theme.s3) + (Theme.s3 + root.w-comp) + (Theme.s3 + root.w-txs) + (Theme.s3 + root.w-balance) + (Theme.s3 + root.w-path)
+        + (root.wide ? Theme.s3 + root.w-keychain : 0px)
+        + (root.wide ? Theme.s3 + root.w-type : 0px);
+    function keep-widths() {
+        if root.w-first == 0px {
+            root.w-first = first.width;
+        }
+    }
+    changed total => {
+        list.content-x = Math.max(list.content-x, Math.min(0px, header.width - root.total));
+    }
     // In a narrow window the address keeps its place instead.
     property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
@@ -83,8 +99,12 @@ export component AddressesTab inherits VerticalLayout {
 
     VerticalLayout {
         vertical-stretch: 1;
-        TableHeader {
+        header := TableHeader {
+            min-width: 0px;
+            clip: true;
             Columns {
+                x: list.content-x;
+                width: root.total > 0px ? root.total : parent.width;
                 HeaderCell { text: ""; width: Theme.tick-width; }
                 // Both are in the first column.
                 SortHeader {
@@ -98,6 +118,9 @@ export component AddressesTab inherits VerticalLayout {
                 first := SortHeader {
                     text: "Address";
                     horizontal-stretch: 1;
+                    resizable: true;
+                    grabbed => { root.keep-widths(); }
+                    size <=> root.w-first;
                     column: 3;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -107,8 +130,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Compartment";
                     width: root.w-comp;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-comp;
-                    before: first.width;
                     column: 4;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -118,9 +141,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Transactions";
                     width: root.w-txs;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-txs;
-                    before: root.w-comp;
-                    before-resized(w) => { root.w-comp = w; }
                     column: 5;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -131,9 +153,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Balance (" + WalletUi.unit + ")";
                     width: root.w-balance;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-balance;
-                    before: root.w-txs;
-                    before-resized(w) => { root.w-txs = w; }
                     column: 6;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -144,9 +165,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Account";
                     width: root.w-keychain;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-keychain;
-                    before: root.w-balance;
-                    before-resized(w) => { root.w-balance = w; }
                     column: 0;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -156,9 +176,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Path";
                     width: root.w-path;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-path;
-                    before: root.wide ? root.w-keychain : root.w-balance;
-                    before-resized(w) => { if root.wide { root.w-keychain = w; } else { root.w-balance = w; } }
                     column: 1;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -168,9 +187,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Type";
                     width: root.w-type;
                     resizable: true;
+                    grabbed => { root.keep-widths(); }
                     size <=> root.w-type;
-                    before: root.w-path;
-                    before-resized(w) => { root.w-path = w; }
                     column: 2;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -190,10 +208,12 @@ export component AddressesTab inherits VerticalLayout {
             toggled(i) => { WalletUi.addr-pick(i, 1); }
             opened(i) => { WalletUi.addr-action(WalletUi.addresses[i].id, "txs"); }
             list := ListView {
+                content-width: Math.max(self.visible-width, root.total - (header.width - self.visible-width));
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.addresses: row-menu := ContextMenuArea {
                     height: root.row-size;
+                    width: list.content-width;
                     // A right click selects its row, or keeps a selection it
                     // is in. What is for one address is not offered for several.
                     Menu {
@@ -282,6 +302,8 @@ export component AddressesTab inherits VerticalLayout {
                         picked(m) => { WalletUi.addr-pick(i, m); }
                         double-clicked => { WalletUi.addr-action(row.id, "txs"); }
                         Columns {
+                            x: 0;
+                            width: root.total > 0px ? root.total - (header.width - list.visible-width) : parent.width;
                             TickBox { ticked: row.selected; }
                             MainCell { title: row.label; address: row.address; frozen: row.frozen; dim: row.fresh; }
                             CompartmentCell { width: root.w-comp; name: row.compartment; tint: row.color; }

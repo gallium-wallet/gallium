@@ -439,8 +439,10 @@ without it).
   last used one it says that a restored wallet does not look that far.
   Double-clicking an address lists its transactions (its share of each).
   Addresses and Coins select like desktop lists (click, Ctrl/⌘, Shift,
-  right-click) or by the checkbox of a row, and sort by any column; the line
-  between two columns moves that border alone. History, Addresses and Coins
+  right-click) or by the checkbox of a row, and sort by any column.
+  In History, Addresses and Coins the line after a column changes that
+  column's width alone: those on its right move along, and a list wider
+  than the window scrolls sideways with its header. History, Addresses and Coins
   share their rows' height and look; "spend from" works on selected coins and
   addresses, and is offered for an address only if it has a coin to spend.
 - **Advanced options** in the wizard (a new wallet's account number and

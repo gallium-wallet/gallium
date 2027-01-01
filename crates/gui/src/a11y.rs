@@ -259,7 +259,7 @@ fn lists_work_by_keyboard() {
 }
 
 /// A click on an address's checkbox adds it to those selected, one beside
-/// it picks it alone; and the line between two columns moves only that border.
+/// it picks it alone; and the line after a column changes that column alone.
 #[test]
 fn address_rows_and_columns_by_mouse() {
     use slint::LogicalPosition;
@@ -298,8 +298,8 @@ fn address_rows_and_columns_by_mouse() {
     drag(at.x + 100.0, y, at.x + 100.0);
     assert_eq!(*picks.borrow(), [(0, 1), (0, 0)]);
 
-    // Only the two columns beside the line change, and no further than one
-    // of them can be seen.
+    // Only the column before the line changes; those after it keep their
+    // width and move along.
     let heads = || {
         [
             "Address",
@@ -318,23 +318,63 @@ fn address_rows_and_columns_by_mouse() {
         let h = control(&w, AccessibleRole::Button, "Sort by Address");
         h.absolute_position().y + h.size().height / 2.0
     };
-    let close = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0;
+    // The line before column `i`, moved by `dx`; what each column did.
+    let pull = |i: usize, dx: f32| {
+        let before = heads();
+        let x = before[i].0 - 6.0;
+        drag(x, y, x + dx);
+        let after = heads();
+        [0, 1, 2, 3, 4].map(|k| {
+            let moved = after[k].0 - before[k].0;
+            (
+                moved.round() as i32,
+                (after[k].1 - before[k].1).round() as i32,
+            )
+        })
+    };
+    assert_eq!(
+        pull(3, -20.0),
+        [(0, 0), (0, 0), (0, -20), (-20, 0), (-20, 0)]
+    );
+    assert_eq!(
+        pull(1, -50.0),
+        [(0, -50), (-50, 0), (-50, 0), (-50, 0), (-50, 0)]
+    );
+    // Wider than the window, the last ones are out of sight; back, all are
+    // as they were. None gets narrower than can be seen.
     let before = heads();
-    drag(before[3].0 - 7.0, y, before[3].0 - 27.0);
-    let after = heads();
-    for i in [0, 1, 4] {
-        assert!(close(after[i], before[i]), "{i}: {after:?} {before:?}");
-    }
-    assert!(close(after[2], (before[2].0, before[2].1 - 20.0)));
-    assert!(close(after[3], (before[3].0 - 20.0, before[3].1 + 20.0)));
-    drag(after[3].0 - 7.0, y, 0.0);
-    assert!((heads()[2].1 - 32.0).abs() < 1.0);
-    // The first column gives what the second takes.
-    let before = heads();
-    drag(before[1].0 - 7.0, y, before[1].0 - 37.0);
-    let after = heads();
-    assert!(close(after[0], (before[0].0, before[0].1 - 30.0)));
-    assert!(close(after[2], before[2]));
+    let x = before[2].0 - 6.0;
+    let compartment = || {
+        let h = control(&w, AccessibleRole::Button, "Sort by Compartment");
+        (h.absolute_position().x, h.size().width)
+    };
+    drag(x, y, x + 300.0);
+    assert_eq!(compartment(), (before[1].0, before[1].1 + 300.0));
+    // The rows reach as far as the last column.
+    let wide = w.window().size().width as f32 / w.window().scale_factor();
+    assert!(row.size().width > wide, "{} {wide}", row.size().width);
+    // The list scrolls sideways to them, its header with it.
+    let scroll = |delta_x: f32| {
+        let position = LogicalPosition::new(at.x + 100.0, at.y + size.height / 2.0);
+        w.window().dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x,
+            delta_y: 0.0,
+        });
+    };
+    let first = || row.absolute_position().x;
+    let (row_at, head_at) = (first(), compartment().0);
+    scroll(-100.0);
+    assert_eq!(
+        (first(), compartment().0),
+        (row_at - 100.0, head_at - 100.0)
+    );
+    scroll(100.0);
+    assert_eq!((first(), compartment().0), (row_at, head_at));
+    drag(x + 300.0, y, x);
+    assert_eq!(heads(), before);
+    pull(2, -900.0);
+    assert!((compartment().1 - 32.0).abs() < 1.0);
 }
 
 /// In a transaction's flow, an address is copied by a right click

@@ -1,7 +1,7 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Columns, CompartmentCell, Glyph, HeaderCell, LinkText, MainCell, Muted, Press, RowBase, RowKeys, Say, Segments, StatusCell, TableHeader, TxIcon } from "widgets.slint";
+import { Cell, Columns, CompartmentCell, Glyph, LinkText, MainCell, Muted, Press, ResizableHeader, RowBase, RowKeys, Say, Segments, StatusCell, TableHeader, TxIcon } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
@@ -292,9 +292,25 @@ export component HistoryTab inherits VerticalLayout {
     // Amount columns sized for "+0.48 000 000" in mono, so a whole taproot
     // address fits below the description at the default window width.
     property <length> w-amount: 132px;
+    property <length> w-balance: 132px;
     property <length> w-date: 130px;
     property <length> w-comp: 160px;
     property <length> row-size: Theme.tall-row;
+    // The first column fills what the others leave (0px) until a width is
+    // dragged. From then on each keeps its own, and a list wider than the
+    // window scrolls sideways, its header with it.
+    property <length> w-first;
+    property <length> total: root.w-first == 0px ? 0px : 2 * Theme.s2 + 12px + root.w-first
+        + (Theme.s3 + root.w-date) + (Theme.s3 + root.w-comp) + (Theme.s3 + root.w-status) + (Theme.s3 + root.w-amount)
+        + (WalletUi.history-balances ? Theme.s3 + root.w-balance : 0px);
+    function keep-widths() {
+        if root.w-first == 0px {
+            root.w-first = first.width;
+        }
+    }
+    changed total => {
+        list.content-x = Math.max(list.content-x, Math.min(0px, header.width - root.total));
+    }
     padding: Theme.s3;
     spacing: Theme.s2;
 
@@ -346,16 +362,22 @@ export component HistoryTab inherits VerticalLayout {
     }
 
     VerticalLayout {
-        TableHeader {
+        header := TableHeader {
+            min-width: 0px;
+            clip: true;
             Columns {
-                HeaderCell { text: "Transaction"; horizontal-stretch: 1; }
-                HeaderCell { text: "Date (UTC)"; width: root.w-date; }
-                HeaderCell { text: "Compartment"; width: root.w-comp; }
-                HeaderCell { text: "Confirmations"; width: root.w-status; }
-                HeaderCell { text: "Net amount (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; }
-                if WalletUi.history-balances: HeaderCell {
+                x: list.content-x;
+                width: root.total > 0px ? root.total : parent.width;
+                first := ResizableHeader { text: "Transaction"; horizontal-stretch: 1; size <=> root.w-first; grabbed => { root.keep-widths(); } }
+                ResizableHeader { text: "Date (UTC)"; width: root.w-date; size <=> root.w-date; grabbed => { root.keep-widths(); } }
+                ResizableHeader { text: "Compartment"; width: root.w-comp; size <=> root.w-comp; grabbed => { root.keep-widths(); } }
+                ResizableHeader { text: "Confirmations"; width: root.w-status; size <=> root.w-status; grabbed => { root.keep-widths(); } }
+                ResizableHeader { text: "Net amount (" + WalletUi.unit + ")"; width: root.w-amount; numeric: true; size <=> root.w-amount; grabbed => { root.keep-widths(); } }
+                if WalletUi.history-balances: ResizableHeader {
                     text: WalletUi.history-balance-title;
-                    width: root.w-amount;
+                    width: root.w-balance;
+                    size <=> root.w-balance;
+                    grabbed => { root.keep-widths(); }
                     numeric: true;
                 }
             }
@@ -380,10 +402,12 @@ export component HistoryTab inherits VerticalLayout {
             toggled(i) => { WalletUi.history-selected = i; }
             opened(i) => { WalletUi.open-tx(WalletUi.history[i].txid); }
             list := ListView {
+                content-width: Math.max(self.visible-width, root.total - (header.width - self.visible-width));
                 // `keys` is the list for screen readers.
                 accessible-role: none;
                 for row[i] in WalletUi.history: row-menu := ContextMenuArea {
                     height: root.row-size;
+                    width: list.content-width;
                     Menu {
                         MenuItem {
                             title: "Details…";
@@ -428,6 +452,8 @@ export component HistoryTab inherits VerticalLayout {
                         clicked => { WalletUi.history-selected = i; }
                         double-clicked => { WalletUi.open-tx(row.txid); }
                         Columns {
+                            x: 0;
+                            width: root.total > 0px ? root.total - (header.width - list.visible-width) : parent.width;
                             HorizontalLayout {
                                 horizontal-stretch: 1;
                                 spacing: Theme.s2 + 2px;
@@ -451,7 +477,7 @@ export component HistoryTab inherits VerticalLayout {
                                 numeric: true;
                                 color: row.amount == "—" ? Theme.muted : row.negative ? Theme.negative : Theme.positive;
                             }
-                            if WalletUi.history-balances: Cell { width: root.w-amount; text: row.balance; numeric: true; dim: true; }
+                            if WalletUi.history-balances: Cell { width: root.w-balance; text: row.balance; numeric: true; dim: true; }
                         }
                     }
                 }

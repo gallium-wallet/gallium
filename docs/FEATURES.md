@@ -367,7 +367,7 @@ without it).
   key) and an optional label; on the right the address chosen, with its QR
   code, whether any transaction was seen on it, copying it, and showing it
   on the signer or on a hardware wallet with a screen that has the wallet or
-  one of the vault's keys. Its type, account, number, key origin and
+  one of the vault's keys. Its type, account, address index, key origin and
   compartment are folded; Sign message is there only where one key signs. A
   label belongs to its address: a new one gets only what was typed for it,
   never the label of the address shown before. Below, the compartment's
@@ -899,7 +899,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   `<config>/Gallium/signer/ledger.json`. Coldcard: kept on it on first use
   (see "Coldcard"). The wallet file's `key_devices`
   (fingerprint → device) is set only by the signer. "Sign on Trezor [fp]"
-  and "Show on Trezor [fp]" per device key.
+  and "Verify on Trezor [fp]" per device key.
 - **On Passport** (QR, no pipe change): the key is read with the camera
   from Passport's Manage Account → Connect Wallet → Sparrow → Multisig
   export (`hw_qr::ur::multisig_key`: a `bytes` code of Coldcard's generic
@@ -912,7 +912,7 @@ Gallium runs as two processes, and a third that only does Bluetooth
   Passport's Import from QR, then the first address as a code for its
   Verify Address. Signing: review as that key, PSBT out as animated
   `crypto-psbt` codes, signed PSBT read back, signatures checked and taken
-  as for USB devices. "Show on Passport [fp]": the address as a code for
+  as for USB devices. "Verify on Passport [fp]": the address as a code for
   Verify Address. The PSBT carries no global xpubs.
 - **On Keycard Shell** (QR): the same, with its own menu steps; the key
   comes as a `crypto-account` (`hw_qr::ur::multisig_key`), for mainnet
@@ -945,7 +945,7 @@ All devices are driven by the signer (USB, camera, NFC reader); the main
 app knows device ids and names only (`core::types::DEVICES`: passport,
 keycard-shell, keycard, bitbox02, trezor, ledger, coldcard, tapsigner, tangem). The device screen is the trust
 anchor; a TAPSIGNER, a Tangem card and a Keycard have none (`core::types::has_screen`), so their wallets
-offer no "Show on …". The signer's
+offer no "Verify on …". The signer's
 review and policy always come first, and every signature a device returns
 is checked against the PSBT's own sighash (`core::device::check_signatures`)
 for exactly the reviewed transaction before it is kept. Only signatures
@@ -1091,7 +1091,7 @@ its USB port.
 - **Messages**: `btc-sign-request` out, `btc-signature` back, matched by
   a random request id and checked against the address; not for taproot.
 - **Addresses**: its Verify address finds only those of account 0 on
-  mainnet; for others the signer offers no code to check, and "Show on
+  mainnet; for others the signer offers no code to check, and "Verify on
   Keycard Shell" says why. A multisig's are checked in its own menu.
 
 ### BitBox02 (pipe 8)

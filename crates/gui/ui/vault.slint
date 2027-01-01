@@ -476,6 +476,8 @@ export component Fold inherits Press {
 export component Facts inherits VerticalLayout {
     in property <[Fact]> facts;
     in property <color> tint: Theme.muted;
+    // Paths and numbers, to be compared.
+    in property <bool> mono;
     spacing: Theme.s2;
     for h in root.facts: HorizontalLayout {
         spacing: Theme.s3;
@@ -489,6 +491,7 @@ export component Facts inherits VerticalLayout {
         Text {
             accessible-label: h.key + ": " + h.value;
             text: h.value;
+            font-family: root.mono ? Theme.mono : "";
             color: root.tint;
             wrap: word-wrap;
             horizontal-stretch: 1;

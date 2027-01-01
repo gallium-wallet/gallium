@@ -190,20 +190,20 @@ export component ReceiveTab inherits VerticalLayout {
                         if WalletUi.recv-devices.length > 0: HorizontalLayout {
                             alignment: start;
                             if WalletUi.recv-devices.length == 1: Button {
-                                text: "Show on " + WalletUi.recv-devices[0];
+                                text: "Verify on " + WalletUi.recv-devices[0];
                                 clicked => { WalletUi.recv-show-device(0); }
                             }
                             if WalletUi.recv-devices.length > 1: devices := ContextMenuArea {
                                 enabled: false;
                                 Menu {
                                     for d[i] in WalletUi.recv-devices: MenuItem {
-                                        title: "Show on " + d;
+                                        title: "Verify on " + d;
                                         activated => { WalletUi.recv-show-device(i); }
                                     }
                                 }
                                 HorizontalLayout {
                                     Button {
-                                        text: "Show on a device…";
+                                        text: "Verify on a device…";
                                         clicked => { devices.show({ x: 0, y: self.height }); }
                                     }
                                 }
@@ -229,7 +229,7 @@ export component ReceiveTab inherits VerticalLayout {
                         clicked => { WalletUi.recv-sign(); }
                     }
                 }
-                if root.details: Facts { facts: WalletUi.recv-details; }
+                if root.details: Facts { facts: WalletUi.recv-details; mono: true; }
             }
         }
     }

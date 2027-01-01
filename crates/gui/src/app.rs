@@ -3374,7 +3374,7 @@ impl App {
                     facts.push(("Account", kc.name.clone()));
                 }
                 if let AddrPath::Derived { index, .. } = a.path {
-                    facts.push(("Number", index.to_string()));
+                    facts.push(("Address index", index.to_string()));
                 }
                 facts.push(("Key origin", path));
                 facts.push(("Compartment", comp.to_string()));

@@ -167,11 +167,11 @@ export component AddressesTab inherits VerticalLayout {
                             activated => { WalletUi.addr-action(row.id, "show"); }
                         }
                         if WalletUi.addr-device != "": MenuItem {
-                            title: "Show on " + WalletUi.addr-device;
+                            title: "Verify on " + WalletUi.addr-device;
                             activated => { WalletUi.addr-action(row.id, "device"); }
                         }
                         for dev[k] in WalletUi.addr-key-devices: MenuItem {
-                            title: "Show on " + dev;
+                            title: "Verify on " + dev;
                             activated => { WalletUi.addr-action(row.id, "key:" + k); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.spendable: MenuItem {

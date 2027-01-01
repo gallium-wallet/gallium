@@ -414,13 +414,21 @@ without it).
   ID" is always in view. Right-clicking an address of the wallet there leads
   to it on the Addresses page.
 - **Explorer** (`gui/src/app/explore.rs`, `chain::explore`): "Explore" in the
-  menu of a transaction in History opens a window of its own that walks the
-  chain from there, one transaction at a time, in the same flow view. ‹
-  beside an input goes to the transaction its coin came from, › beside an
-  output to the one that spent it; the coin one came by, and the one last
-  followed, stand out in colour and are scrolled to. Back, Forward and Home
-  (where it started), and a search by transaction ID. Several can be open;
-  each is resized, maximized and scrolled by itself.
+  menu of a transaction in History opens a window of its own, where a tree of
+  transactions grows from there, each in the same flow view. ‹ beside an
+  input adds the transaction its coin came from, › beside an output the one
+  that spent it, and a line connects the two; pressed again, it leads there.
+  What is drawn stays where it is, unless more is shown of a transaction
+  above it. Every coin that connects two transactions stands out in colour.
+  - The tree is dragged or scrolled along, and zoomed from 10 to 200 % by a
+    pinch (touchpads on macOS, touchscreens), Ctrl (⌘) and the wheel, or
+    buttons; "Show all" fits it into the window. With the keyboard: arrow
+    keys, +, − and 0.
+  - A click on a transaction picks it: its amounts, fee, size, block and ID
+    are at the top. Back and Forward go through those picked, Home to where
+    it started, and a transaction ID can be searched: what is connected to
+    nothing drawn goes below the rest. Several explorers can be open, each
+    resized and maximized by itself.
   - The wallet's own transactions are shown from the wallet, and so is what
     became of its own coins, without asking anyone. Any other transaction is asked of one server, the one that has been
     asked about the first transaction already, on a connection of its own;
@@ -434,8 +442,9 @@ without it).
     history of its address, up to 500 transactions; for a busier address, or
     where the server refuses, it says so. An output not spent yet has a
     faint ›, which looks again.
-  - At most 100 inputs and 100 outputs are drawn, the wallet's own and the
-    coins followed first; it says how many there are. With inputs from more
+  - A transaction with many inputs or outputs begins with 8 of each, the
+    coins followed and the wallet's own first; a card says how many more
+    there are, and its + draws 20 more, up to 100. With inputs from more
     than 500 transactions the fee is not known.
 - **Receive**: on the left the compartment, account (or the type of a new
   key) and an optional label; on the right the address chosen, with its QR

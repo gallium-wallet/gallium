@@ -23,7 +23,7 @@ export component FieldRow inherits HorizontalLayout {
     }
 }
 
-export component FlowScroll inherits ScrollView {
+component FlowScroll inherits ScrollView {
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
     in property <bool> interactive: true;
@@ -31,30 +31,15 @@ export component FlowScroll inherits ScrollView {
     callback find-address(int);
     callback show-address(int);
     callback copy(string);
-    // See FlowView.
-    in property <bool> steps;
-    callback step(bool, int);
-    // The scroll bars lie over what scrolls: kept off the arrows.
-    property <length> bar: root.steps ? 14px : 0px;
-    // Brings a card to the middle, as far as it goes, and its side into view;
-    // i < 0: back to the top left.
-    public function reveal(input: bool, i: int) {
-        root.content-x = i < 0 || input ? 0px : Math.min(0px, root.visible-width - root.content-width);
-        root.content-y = i < 0 ? 0px : -Math.clamp(fv.middle(input, i) - root.visible-height / 2, 0px, Math.max(0px, root.content-height - root.visible-height));
-    }
     // A narrow window scrolls sideways: addresses are never cut off.
-    content-width: max(self.visible-width, fv.min-width + root.bar);
-    content-height: fv.height + root.bar;
+    content-width: max(self.visible-width, fv.min-width);
+    content-height: fv.height;
     fv := FlowView {
-        x: 0;
-        y: 0;
-        width: max(root.visible-width - root.bar, self.min-width);
+        width: max(root.visible-width, self.min-width);
         inputs: root.inputs;
         outputs: root.outputs;
         interactive: root.interactive;
         linked: root.linked;
-        steps: root.steps;
-        step(back, io) => { root.step(back, io); }
         find-address(id) => { root.find-address(id); }
         show-address(id) => { root.show-address(id); }
         copy(address) => { root.copy(address); }

@@ -206,12 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## The explorer as a tree (agreed 2027-01-01)
-
-The explorer (`FEATURES.md`, "History and display") shows one transaction at
-a time. Instead:
-
-- An arrow loads the transaction before or after and connects it to what is
-  already drawn: the tree grows, nothing in it goes away or moves.
-- Pan and zoom.

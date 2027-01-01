@@ -1150,70 +1150,208 @@ fn exploring_the_chain() {
     };
     assert!(d.window().is_visible());
     let paid = SharedString::from(paid.to_string());
-    let marked = |cards: slint::ModelRc<crate::FlowCard>| -> Vec<i32> {
+    let marked = |at: usize, back: bool| -> Vec<i32> {
+        let n = d.get_nodes().row_data(at).expect("drawn");
+        let cards = if back { n.inputs } else { n.outputs };
         let marked = cards.iter().filter(|c| c.marked);
         marked.map(|c| c.io).collect()
     };
+    let places = || -> Vec<(f32, f32)> { d.get_nodes().iter().map(|n| (n.x, n.y)).collect() };
     let may = |d: &crate::ExplorerDialog| (d.get_can_back(), d.get_can_forward(), d.get_can_home());
+    let short = crate::fmt::short;
     assert_eq!(d.get_txid(), paid);
     assert_eq!(d.get_message(), "From your wallet.");
     assert_eq!(may(&d), (false, false, false));
-    assert!(marked(d.get_inputs()).is_empty() && marked(d.get_outputs()).is_empty());
+    assert_eq!(places(), [(0.0, 0.0)]);
+    assert!(marked(0, true).is_empty() && marked(0, false).is_empty());
 
     // The wallet's own new coin is not asked about.
     let w = j.app.borrow().sessions[0].wallet.clone();
-    let mine = (0..d.get_outputs().row_count())
+    let mine = (0..4)
         .find(|i| {
-            let op = OutPoint::new(paid.parse().unwrap(), *i as u32);
+            let op = OutPoint::new(paid.parse().unwrap(), *i);
             w.borrow().utxo(&op).is_some()
         })
         .expect("a coin");
     press(
         &d,
-        &format!("Not spent yet, look again, output {}", mine + 1),
+        &format!(
+            "Not spent yet, look again, output {} of {}",
+            mine + 1,
+            short(&paid)
+        ),
     );
     assert!(d.get_message().contains("not spent yet"));
     assert_eq!(d.get_txid(), paid);
 
-    // Back to where its coin came from: outside the wallet.
-    press(&d, "Previous transaction, input 1");
+    // Back to where its coin came from: outside the wallet. It joins the one
+    // there, which stays where it was.
+    press(
+        &d,
+        &format!("Previous transaction, input 1 of {}", short(&paid)),
+    );
     j.until("the one before", |_| d.get_txid() != paid);
     let before = d.get_txid();
     assert_eq!(d.get_heading(), "A transaction outside your wallet");
     assert!(d.get_status().starts_with('✓') || d.get_status().contains("of 6"));
-    assert_eq!(marked(d.get_outputs()), [0], "the coin one came by");
+    assert_eq!(d.get_nodes().row_count(), 2);
+    assert_eq!(places()[0], (0.0, 0.0));
+    assert!(places()[1].0 < 0.0, "to the left");
+    assert_eq!((marked(1, false), marked(0, true)), (vec![0], vec![0]));
+    let links: Vec<_> = d.get_links().iter().collect();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].y0, links[0].y1, "level with each other");
     assert_eq!(may(&d), (true, false, true));
 
     // Nothing before it on the demo chain: it stays, and says so.
-    press(&d, "Previous transaction, input 1");
+    let earlier = format!("Previous transaction, input 1 of {}", short(&before));
+    press(&d, &earlier);
     j.until("said", |_| d.get_problem());
     assert_eq!(d.get_txid(), before);
-    press(&d, "Previous transaction, input 1");
+    press(&d, &earlier);
 
-    // On again by the same coin, which gives up the lookup.
-    press(&d, "Next transaction, output 1");
+    // On again by the same coin, which gives up the lookup: to the one drawn
+    // already.
+    press(
+        &d,
+        &format!("Next transaction, output 1 of {}", short(&before)),
+    );
     assert_eq!(d.get_txid(), paid);
-    assert_eq!(marked(d.get_inputs()), [0]);
+    assert_eq!(d.get_nodes().row_count(), 2);
     press(&d, "Back");
     assert_eq!(d.get_txid(), before);
     press(&d, "Back");
     assert_eq!(d.get_txid(), paid);
-    assert_eq!(marked(d.get_inputs()), [0], "the coin one left by");
     assert_eq!(may(&d), (false, true, false));
     press(&d, "Forward");
     assert_eq!(d.get_txid(), before);
     press(&d, "Home");
     assert_eq!(d.get_txid(), paid);
 
-    // A typed ID; nonsense changes nothing.
+    // A click on a transaction picks it, one beside them nothing.
+    let (x, y) = places()[1];
+    d.invoke_hit(x + 5.0, y + 5.0);
+    assert_eq!(d.get_txid(), before);
+    d.invoke_hit(x - 5.0, y - 5.0);
+    assert_eq!(d.get_txid(), before);
+
+    // A typed ID: one drawn is gone to, nonsense changes nothing, and one
+    // that has nothing to do with the others is drawn apart from them.
     d.set_txid("bc1qnonsense".into());
     press(&d, "Search");
     assert!(d.get_problem());
-    d.set_txid(format!(" {before} ").into());
+    d.set_txid(format!(" {paid} ").into());
     press(&d, "Search");
-    assert_eq!(d.get_txid(), before);
+    assert_eq!(d.get_txid(), paid);
     assert!(!d.get_problem());
-    assert!(marked(d.get_outputs()).is_empty(), "come by no coin");
+    let apart = {
+        let (old, new) = (paid.as_str(), before.as_str());
+        let w = w.borrow();
+        let linked = |t: &gallium_core::wallet::WalletTx| {
+            let ours = t.txid.to_string();
+            let near = |o: &OutPoint| [old, new].contains(&o.txid.to_string().as_str());
+            ours == old || ours == new || t.tx.input.iter().any(|i| near(&i.previous_output))
+        };
+        let ids = w.history().iter().map(|s| s.txid);
+        ids.filter_map(|t| w.tx(&t))
+            .find(|t| !linked(t))
+            .expect("another")
+            .txid
+            .to_string()
+    };
+    d.set_txid(apart.as_str().into());
+    press(&d, "Search");
+    assert_eq!(d.get_txid(), apart.as_str());
+    assert_eq!(d.get_nodes().row_count(), 3);
+    assert_eq!(d.get_links().row_count(), 1);
+
+    // The wallet's whole history in one tree: nothing lies over anything.
+    let all: Vec<String> = {
+        let w = w.borrow();
+        w.history().iter().map(|s| s.txid.to_string()).collect()
+    };
+    for t in &all {
+        d.set_txid(t.as_str().into());
+        press(&d, "Search");
+        assert_eq!(d.get_txid(), t.as_str());
+    }
+    let nodes: Vec<crate::TxNode> = d.get_nodes().iter().collect();
+    assert!(nodes.len() >= all.len());
+    for (i, a) in nodes.iter().enumerate() {
+        for b in &nodes[..i] {
+            let apart =
+                a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+            assert!(apart, "{} over {}", a.id, b.id);
+        }
+    }
+
+    // A large one: drawn in part, more when asked for, and what is hidden
+    // once it is followed. What is below it makes room.
+    let of = |inputs: Vec<OutPoint>, outputs: u64| bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: inputs
+            .into_iter()
+            .map(|previous_output| bitcoin::TxIn {
+                previous_output,
+                ..Default::default()
+            })
+            .collect(),
+        output: (0..outputs)
+            .map(|i| bitcoin::TxOut {
+                value: bitcoin::Amount::from_sat(1000 + i),
+                script_pubkey: w.borrow().addresses()[0].spk.clone(),
+            })
+            .collect(),
+    };
+    let coin = |txid, vout| OutPoint::new(txid, vout);
+    let far = Txid::from_str(&"7".repeat(64)).unwrap();
+    let large = of((0..30).map(|i| coin(far, i)).collect(), 150);
+    let next = of(vec![coin(large.compute_txid(), 140)], 1);
+    let (l, n) = (
+        large.compute_txid().to_string(),
+        next.compute_txid().to_string(),
+    );
+    for t in [large, next] {
+        j.app.borrow_mut().explorer_knows(t);
+    }
+    let first = d.get_nodes().row_count();
+    d.set_txid(l.as_str().into());
+    press(&d, "Search");
+    // Another below it in its column.
+    let below = of(vec![coin(far, 99)], 1);
+    let b = below.compute_txid().to_string();
+    j.app.borrow_mut().explorer_knows(below);
+    d.set_txid(b.as_str().into());
+    press(&d, "Search");
+    let cards = |back: bool| -> Vec<(i32, i32)> {
+        let n = d.get_nodes().row_data(first).unwrap();
+        let cards = if back { n.inputs } else { n.outputs };
+        cards.iter().map(|c| (c.io, c.step)).collect()
+    };
+    assert_eq!(cards(true).len(), 9);
+    assert_eq!(cards(true)[8], (-2, 4));
+    assert_eq!(cards(false).len(), 10);
+    assert_eq!(cards(false)[8..], [(-2, 4), (-1, 0)]);
+    d.set_txid(n.as_str().into());
+    press(&d, "Search");
+    let links = d.get_links().row_count();
+    d.invoke_step(first as i32 + 2, true, 0);
+    assert_eq!(d.get_txid(), l.as_str());
+    assert_eq!(d.get_links().row_count(), links + 1);
+    assert_eq!(cards(false)[8].0, 140);
+    for more in [20, 40, 60, 80, 91, 91] {
+        d.invoke_step(first as i32, false, -2);
+        assert_eq!(cards(false).len(), 9 + more + 2);
+        assert!(cards(false).iter().any(|c| c.0 == 140));
+        let (a, b) = (
+            d.get_nodes().row_data(first).unwrap(),
+            d.get_nodes().row_data(first + 1).unwrap(),
+        );
+        assert_eq!(a.x, b.x);
+        assert!(a.y + a.h < b.y, "room for {more} more");
+    }
+    assert_eq!(cards(false)[100], (-2, 0), "no more than 100");
 
     // It goes with its wallet.
     let at = place_of(&j.app.borrow().sessions, key).unwrap();

@@ -1,14 +1,14 @@
-//! The block explorer: from a transaction of the wallet along the chain, one
-//! transaction at a time.
+//! The block explorer: from a transaction of the wallet along the chain, as a
+//! tree that grows by every transaction gone to.
 //!
 //! What the wallet has is shown from the wallet. Anything else is asked of
 //! one server (`gallium_chain::explore`), and what spent an output only when
 //! the user follows it. All that was loaded stays in [`Graph`], which knows
-//! nothing of what is shown: [`Explorer::trail`] does.
+//! nothing of what is drawn: that is [`Explorer::drawn`].
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
@@ -17,22 +17,37 @@ use bitcoin::{OutPoint, ScriptBuf, Transaction, TxOut, Txid};
 use gallium_chain::explore::{self, Looked, Place};
 use gallium_chain::net::Target;
 use gallium_core::wallet::{Flow, FlowItem, Owner, Wallet};
-use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use super::{App, field, flow_cards_of, paid_by_us, vm, wallet_of};
 use crate::fmt::{self, Unit};
-use crate::{ExplorerDialog, Field, FlowCard, models};
+use crate::{ExplorerDialog, Field, FlowCard, TxLink, TxNode, models};
 
 /// Longest wait for one lookup.
 const LIMIT: Duration = Duration::from_secs(60);
-/// The most inputs, and outputs, drawn.
+/// How many inputs, and outputs, are drawn at first, by how many more when
+/// asked for, and the most.
+const FIRST_CARDS: usize = 8;
+const MORE_CARDS: usize = 20;
 const MAX_CARDS: usize = 100;
+
+// The tree's measures, unzoomed (px): a transaction's width and what is above
+// its flow, and the gaps between transactions. Those of the flow are
+// `FlowView`'s.
+const WIDTH: f32 = 1008.0;
+const HEAD: f32 = 52.0;
+const COLUMN: f32 = WIDTH + 160.0;
+const GAP: f32 = 40.0;
+const CARD_GAP: f32 = 8.0;
 
 /// `FlowCard::step`.
 const NO_STEP: i32 = 0;
 const STEP: i32 = 1;
 const LOOKING: i32 = 2;
 const UNSPENT: i32 = 3;
+const MORE: i32 = 4;
+/// `FlowCard::io` of the card for those not drawn.
+const REST: i32 = -2;
 
 /// The transactions loaded from a server, and which spent what.
 #[derive(Default)]
@@ -53,11 +68,65 @@ impl Graph {
     }
 }
 
-/// A transaction shown, and the coins one came to it and went on by.
-struct Stop {
+/// A transaction of the tree: its place, and which of its inputs and outputs
+/// are drawn (in order).
+struct Drawn {
     txid: Txid,
-    came: Option<OutPoint>,
-    left: Option<OutPoint>,
+    column: i32,
+    y: f32,
+    height: f32,
+    card: f32,
+    ins: Vec<usize>,
+    outs: Vec<usize>,
+    /// Whether a card for the others is below them.
+    more: (bool, bool),
+}
+
+impl Drawn {
+    fn x(&self) -> f32 {
+        self.column as f32 * COLUMN
+    }
+
+    /// The middle of the card of an input (`back`) or output, if it is drawn.
+    fn middle(&self, back: bool, io: usize) -> Option<f32> {
+        let row = (if back { &self.ins } else { &self.outs })
+            .iter()
+            .position(|i| *i == io)?;
+        // The fee is below the outputs.
+        let ins = self.ins.len() + usize::from(self.more.0);
+        let outs = self.outs.len() + usize::from(self.more.1) + 1;
+        let n = if back { ins } else { outs };
+        let top = (ins.max(outs) - n) as f32 / 2.0;
+        Some(self.y + HEAD + (top + row as f32) * (self.card + CARD_GAP) + self.card / 2.0)
+    }
+}
+
+/// Where in its column a transaction fits closest to `want`, as nothing
+/// drawn moves for it. `taken`: (y, height) of those there.
+fn free_place(taken: &[(f32, f32)], want: f32, height: f32) -> f32 {
+    let fits = |y: f32| {
+        let apart = |(at, h): &(f32, f32)| y >= at + h + GAP - 0.5 || y + height + GAP - 0.5 <= *at;
+        taken.iter().all(apart)
+    };
+    let beside = taken
+        .iter()
+        .flat_map(|(at, h)| [at + h + GAP, at - GAP - height]);
+    [want]
+        .into_iter()
+        .chain(beside)
+        .filter(|y| fits(*y))
+        .min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs()))
+        .unwrap_or(want)
+}
+
+/// The way one came to a transaction: from which one drawn, by its input
+/// (`back`) or output `io`, and the coin.
+#[derive(Clone, Copy)]
+struct Via {
+    from: usize,
+    back: bool,
+    io: usize,
+    coin: OutPoint,
 }
 
 #[derive(Clone)]
@@ -72,10 +141,8 @@ type Answer = Result<Option<Looked>, String>;
 /// A lookup on its way.
 struct Search {
     want: Want,
-    /// The coin it follows, if it is not a typed ID.
-    via: Option<OutPoint>,
-    /// The arrow pressed: of which input (true) or output.
-    arrow: Option<(bool, i32)>,
+    /// The arrow it follows, if it is not a typed ID.
+    via: Option<Via>,
     rx: Receiver<Answer>,
 }
 
@@ -90,9 +157,12 @@ pub(super) struct Explorer {
     /// asked about the first transaction already.
     server: String,
     graph: Graph,
-    home: Txid,
-    /// Never empty; `at` is the one shown.
-    trail: Vec<Stop>,
+    /// Never empty; the first is where it started. Same rows in `rows`.
+    drawn: Vec<Drawn>,
+    rows: Rc<VecModel<TxNode>>,
+    /// Those picked, of `drawn`. Never empty; `at` is the one the top of the
+    /// window is about.
+    trail: Vec<usize>,
     at: usize,
     search: Option<Search>,
     /// The wallet's version it shows.
@@ -132,14 +202,15 @@ fn fee(s: &Shown) -> Option<u64> {
         .try_fold(paid, |left, v| left.checked_sub(v))
 }
 
-/// Which of `n` inputs or outputs to draw: all, or the first ones, with
+/// Which `most` of `n` inputs or outputs to draw: all, or the first ones, with
 /// those in `keep` before any other.
-fn drawn(n: usize, keep: &BTreeSet<usize>) -> Vec<usize> {
-    if n <= MAX_CARDS {
+fn part_of(n: usize, keep: &BTreeSet<usize>, most: usize) -> Vec<usize> {
+    // A card for a single one left out would take its place.
+    if n <= most + 1 {
         return (0..n).collect();
     }
     let others = (0..n).filter(|i| !keep.contains(i));
-    let mut v: Vec<usize> = keep.iter().copied().chain(others).take(MAX_CARDS).collect();
+    let mut v: Vec<usize> = keep.iter().copied().chain(others).take(most).collect();
     v.sort_unstable();
     v
 }
@@ -157,51 +228,81 @@ fn onward(w: &Wallet, g: &Graph, coin: &OutPoint, out: &TxOut) -> i32 {
     }
 }
 
-/// The cards, and what was left out of them.
+/// The wallet's own among them.
+fn mine(items: &[FlowItem]) -> impl Iterator<Item = usize> {
+    let is_mine = |i: &usize| matches!(items[*i].owner, Owner::Mine { .. });
+    (0..items.len()).filter(is_mine)
+}
+
+/// The items drawn, and one for all others, if any.
+fn with_rest(items: &[FlowItem], drawn: &[usize]) -> Vec<FlowItem> {
+    let mut v: Vec<FlowItem> = drawn.iter().map(|i| items[*i].clone()).collect();
+    if drawn.len() < items.len() {
+        let shown: BTreeSet<usize> = drawn.iter().copied().collect();
+        let others = (0..items.len()).filter(|i| !shown.contains(i));
+        v.push(FlowItem {
+            address: None,
+            amount: others
+                .map(|i| items[i].amount)
+                .try_fold(0u64, |a, v| a.checked_add(v?)),
+            owner: Owner::External,
+            label: String::new(),
+        });
+    }
+    v
+}
+
+/// The cards of a transaction of the tree; `linked`: whether a coin connects
+/// it to another one.
 fn cards(
     w: &Wallet,
     g: &Graph,
     s: &Shown,
-    stop: &Stop,
+    d: &Drawn,
+    linked: &dyn Fn(&OutPoint) -> bool,
     unit: Unit,
-) -> (Vec<FlowCard>, Vec<FlowCard>, String) {
+) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let whole = w.flow_of(s.tx, s.prevouts, fee(s));
-    let marked = |coin: OutPoint| [stop.came, stop.left].contains(&Some(coin));
-    let spends = |i: usize| s.tx.input[i].previous_output;
-    let coin = |i: usize| OutPoint::new(stop.txid, i as u32);
-    let pick = |items: &[FlowItem], coin: &dyn Fn(usize) -> OutPoint| {
-        let is_marked: Vec<usize> = (0..items.len()).filter(|i| marked(coin(*i))).collect();
-        let mine = (0..items.len()).filter(|i| matches!(items[*i].owner, Owner::Mine { .. }));
-        let keep = is_marked.iter().copied().chain(mine).take(MAX_CARDS);
-        drawn(items.len(), &keep.collect())
-    };
     let paid = !s.tx.is_coinbase() && paid_by_us(&whole);
-    let (ins, outs) = (pick(&whole.inputs, &spends), pick(&whole.outputs, &coin));
     let part = Flow {
-        inputs: ins.iter().map(|i| whole.inputs[*i].clone()).collect(),
-        outputs: outs.iter().map(|i| whole.outputs[*i].clone()).collect(),
+        inputs: with_rest(&whole.inputs, &d.ins),
+        outputs: with_rest(&whole.outputs, &d.outs),
         ..whole
     };
     let (mut a, mut b) = flow_cards_of(w, &part, paid, unit);
-    for (c, i) in a.iter_mut().zip(&ins) {
+    for (c, i) in a.iter_mut().zip(&d.ins) {
+        let coin = s.tx.input[*i].previous_output;
         c.io = *i as i32;
-        c.marked = marked(spends(*i));
+        c.marked = linked(&coin);
         c.step = STEP;
-        if spends(*i).is_null() {
+        if coin.is_null() {
             c.step = NO_STEP;
             c.tag = "Newly mined coins".into();
             c.amount = "".into();
         }
     }
-    for (c, i) in b.iter_mut().zip(&outs) {
+    for (c, i) in b.iter_mut().zip(&d.outs) {
+        let coin = OutPoint::new(d.txid, *i as u32);
         c.io = *i as i32;
-        c.marked = marked(coin(*i));
-        c.step = onward(w, g, &coin(*i), &s.tx.output[*i]);
+        c.marked = linked(&coin);
+        c.step = onward(w, g, &coin, &s.tx.output[*i]);
         if s.tx.output[*i].script_pubkey.is_op_return() {
             c.icon = "".into();
             c.tag = "Data, no payment (OP_RETURN)".into();
         }
     }
+    let rest = |cards: &mut [FlowCard], shown: usize, of: usize, what: &str| {
+        if shown < of
+            && let Some(c) = cards.get_mut(shown)
+        {
+            c.io = REST;
+            c.icon = "".into();
+            c.tag = format!("{} more {what}", fmt::count((of - shown) as u64)).into();
+            c.step = if shown < MAX_CARDS { MORE } else { NO_STEP };
+        }
+    };
+    rest(&mut a, d.ins.len(), s.tx.input.len(), "inputs");
+    rest(&mut b, d.outs.len(), s.tx.output.len(), "outputs");
     // The fee's card stays last.
     if let Some(c) = b.last_mut() {
         c.io = -1;
@@ -211,20 +312,7 @@ fn cards(
             c.note = "none".into();
         }
     }
-    let (n, m) = (s.tx.input.len(), s.tx.output.len());
-    let part = |shown: usize, of: usize, what: &str| {
-        (shown < of).then(|| format!("{shown} of {} {what}", fmt::count(of as u64)))
-    };
-    let left_out: Vec<String> = [part(ins.len(), n, "inputs"), part(outs.len(), m, "outputs")]
-        .into_iter()
-        .flatten()
-        .collect();
-    let left_out = if left_out.is_empty() {
-        String::new()
-    } else {
-        format!("Drawn: {}.", left_out.join(" and "))
-    };
-    (a, b, left_out)
+    (a, b)
 }
 
 fn figures(s: &Shown, unit: Unit) -> Vec<Field> {
@@ -260,8 +348,9 @@ fn figures(s: &Shown, unit: Unit) -> Vec<Field> {
     ]
 }
 
-/// What can change while it is shown.
-fn fill_top(d: &ExplorerDialog, w: &Wallet, txid: &Txid, s: &Shown, unit: Unit) {
+/// A transaction's row in the tree, without its place and flow: heading,
+/// block and date, and status, which can change while it is drawn.
+fn about(w: &Wallet, txid: &Txid, s: &Shown, unit: Unit) -> TxNode {
     let block = |h: u32| format!("Block {}", fmt::count(h as u64));
     let (heading, about, (status, state)) = match (s.place, w.summary(txid)) {
         (None, Some(sum)) => {
@@ -299,8 +388,6 @@ fn fill_top(d: &ExplorerDialog, w: &Wallet, txid: &Txid, s: &Shown, unit: Unit) 
             (heading.to_string(), about, status)
         }
     };
-    d.set_heading(heading.into());
-    d.set_about(about.into());
     let counted = s.place.is_some()
         || w.summary(txid)
             .is_some_and(|t| t.replaced_by.is_none() && !t.conflicted && t.height.is_some());
@@ -309,8 +396,14 @@ fn fill_top(d: &ExplorerDialog, w: &Wallet, txid: &Txid, s: &Shown, unit: Unit) 
     } else {
         status
     };
-    d.set_status(status.into());
-    d.set_state(state);
+    TxNode {
+        id: fmt::short(&txid.to_string()).into(),
+        heading: heading.into(),
+        about: about.into(),
+        status: status.into(),
+        state,
+        ..Default::default()
+    }
 }
 
 /// An error in one line, whatever a server put into it.
@@ -324,44 +417,262 @@ impl Explorer {
         self.dialog.set_problem(problem);
     }
 
-    /// Draws the transaction the trail is at.
-    fn show(&mut self, w: &Wallet) {
-        self.search = None;
-        let stop = &self.trail[self.at];
-        let Some(s) = find(w, &self.graph, &stop.txid) else {
+    fn current(&self) -> usize {
+        self.trail[self.at]
+    }
+
+    /// Whether a coin is drawn on both its ends: where it came from, and
+    /// where it went.
+    fn links(&self, w: &Wallet) -> Vec<(OutPoint, TxLink)> {
+        let at: HashMap<Txid, &Drawn> = self.drawn.iter().map(|d| (d.txid, d)).collect();
+        let mut v = Vec::new();
+        for to in &self.drawn {
+            let Some(s) = find(w, &self.graph, &to.txid) else {
+                continue;
+            };
+            for i in &to.ins {
+                let coin = s.tx.input[*i].previous_output;
+                let Some(from) = at.get(&coin.txid) else {
+                    continue;
+                };
+                if let (Some(y0), Some(y1)) =
+                    (from.middle(false, coin.vout as usize), to.middle(true, *i))
+                {
+                    let (x0, x1) = (from.x() + WIDTH, to.x());
+                    v.push((coin, TxLink { x0, y0, x1, y1 }));
+                }
+            }
+        }
+        v
+    }
+
+    /// Draws the cards of `which`, and all connections.
+    fn draw(&mut self, w: &Wallet, which: &BTreeSet<usize>) {
+        // Their heights first, which depend on what is drawn of them.
+        let links: BTreeSet<OutPoint> = self.links(w).into_iter().map(|(c, _)| c).collect();
+        for i in which {
+            let d = &self.drawn[*i];
+            // One of the wallet's that it dropped since stays as it was.
+            let Some(s) = find(w, &self.graph, &d.txid) else {
+                continue;
+            };
+            let linked = |c: &OutPoint| links.contains(c);
+            let (ins, outs) = cards(w, &self.graph, &s, d, &linked, self.unit);
+            let row = TxNode {
+                x: d.x(),
+                y: d.y,
+                w: WIDTH,
+                h: d.height,
+                inputs: vm(ins),
+                outputs: vm(outs),
+                ..about(w, &d.txid, &s, self.unit)
+            };
+            if *i < self.rows.row_count() {
+                self.rows.set_row_data(*i, row);
+            } else {
+                self.rows.push(row);
+            }
+        }
+        let links = self.links(w).into_iter().map(|(_, l)| l).collect();
+        self.dialog.set_links(vm::<TxLink>(links));
+        let edge = |f: &dyn Fn(&Drawn) -> f32, pick: fn(f32, f32) -> f32| {
+            self.drawn.iter().map(f).reduce(pick).unwrap_or(0.0)
+        };
+        self.dialog.set_left(edge(&|d| d.x(), f32::min));
+        self.dialog.set_right(edge(&|d| d.x() + WIDTH, f32::max));
+        self.dialog.set_top(edge(&|d| d.y, f32::min));
+        self.dialog.set_bottom(edge(&|d| d.y + d.height, f32::max));
+    }
+
+    /// Sets the heights that go with what is drawn of `i`.
+    fn measure(&mut self, w: &Wallet, i: usize) {
+        let d = &self.drawn[i];
+        let Some(s) = find(w, &self.graph, &d.txid) else {
+            return;
+        };
+        let more = (
+            d.ins.len() < s.tx.input.len(),
+            d.outs.len() < s.tx.output.len(),
+        );
+        let (_, outs) = cards(w, &self.graph, &s, d, &|_| false, self.unit);
+        // As FlowView has it.
+        let lines = outs.last().map_or(1, |c| c.rows.max(1));
+        let d = &mut self.drawn[i];
+        d.card = 34.0 + lines as f32 * 19.0;
+        d.more = more;
+        let ins = d.ins.len() + usize::from(more.0);
+        let outs = d.outs.len() + usize::from(more.1) + 1;
+        d.height = HEAD + ins.max(outs) as f32 * (d.card + CARD_GAP);
+    }
+
+    /// Those connected to `i`, and itself.
+    fn around(&self, w: &Wallet, i: usize) -> BTreeSet<usize> {
+        let here = self.drawn[i].txid;
+        let spends = |txid: &Txid, of: &Txid| {
+            find(w, &self.graph, txid)
+                .is_some_and(|s| s.tx.input.iter().any(|i| i.previous_output.txid == *of))
+        };
+        let near = |d: &Drawn| d.txid == here || spends(&d.txid, &here) || spends(&here, &d.txid);
+        (0..self.drawn.len())
+            .filter(|i| near(&self.drawn[*i]))
+            .collect()
+    }
+
+    /// More of `i` is drawn: what is below it in its column makes room.
+    fn grow(&mut self, w: &Wallet, i: usize) {
+        self.measure(w, i);
+        let mut changed = self.around(w, i);
+        let (column, mut y) = (self.drawn[i].column, self.drawn[i].y);
+        let mut below: Vec<usize> = (0..self.drawn.len())
+            .filter(|o| self.drawn[*o].column == column && self.drawn[*o].y >= y)
+            .collect();
+        below.sort_by(|a, b| self.drawn[*a].y.total_cmp(&self.drawn[*b].y));
+        for o in below {
+            let d = &mut self.drawn[o];
+            if d.y < y {
+                d.y = y;
+                changed.insert(o);
+            }
+            y = d.y + d.height + GAP;
+        }
+        self.draw(w, &changed);
+    }
+
+    /// Draws an input or output of `i` that was left out.
+    fn uncover(&mut self, w: &Wallet, i: usize, back: bool, io: usize) {
+        let d = &mut self.drawn[i];
+        let shown = if back { &mut d.ins } else { &mut d.outs };
+        if let Err(at) = shown.binary_search(&io) {
+            shown.insert(at, io);
+            self.grow(w, i);
+        }
+    }
+
+    /// Draws more of the inputs (`back`) or outputs of `i`.
+    fn more(&mut self, w: &Wallet, i: usize, back: bool) {
+        let d = &self.drawn[i];
+        let Some(s) = find(w, &self.graph, &d.txid) else {
+            return;
+        };
+        let (shown, n) = if back {
+            (&d.ins, s.tx.input.len())
+        } else {
+            (&d.outs, s.tx.output.len())
+        };
+        let most = (shown.len() + MORE_CARDS).min(MAX_CARDS.max(shown.len()));
+        let v = part_of(n, &shown.iter().copied().collect(), most);
+        let d = &mut self.drawn[i];
+        *(if back { &mut d.ins } else { &mut d.outs }) = v;
+        self.stop_search();
+        self.grow(w, i);
+    }
+
+    /// Adds a transaction to the tree, beside the one it was followed from,
+    /// or else one it is connected to, or else below all.
+    fn add(&mut self, w: &Wallet, txid: Txid, via: Option<Via>) -> Option<usize> {
+        let s = find(w, &self.graph, &txid)?;
+        let flow = w.flow_of(s.tx, s.prevouts, None);
+        // The ends of its coins at others drawn: (which, the other's input?,
+        // the other's, its own).
+        let mut ends: Vec<(usize, bool, usize, usize)> = Vec::new();
+        for (o, d) in self.drawn.iter().enumerate() {
+            for (i, input) in s.tx.input.iter().enumerate() {
+                let coin = input.previous_output;
+                if coin.txid == d.txid {
+                    ends.push((o, false, coin.vout as usize, i));
+                }
+            }
+            if let Some(other) = find(w, &self.graph, &d.txid) {
+                for (i, input) in other.tx.input.iter().enumerate() {
+                    let coin = input.previous_output;
+                    if coin.txid == txid && (coin.vout as usize) < s.tx.output.len() {
+                        ends.push((o, true, i, coin.vout as usize));
+                    }
+                }
+            }
+        }
+        // The one followed first.
+        let followed = |e: &(usize, bool, usize, usize)| {
+            via.is_some_and(|v| (v.from, v.back, v.io) == (e.0, e.1, e.2))
+        };
+        ends.sort_by_key(|e| !followed(e));
+        let pick = |items: &[FlowItem], back: bool| {
+            let linked = ends.iter().filter(|e| e.1 != back).map(|e| e.3);
+            let mut keep = BTreeSet::new();
+            for i in linked.chain(mine(items)) {
+                if keep.len() == FIRST_CARDS {
+                    break;
+                }
+                keep.insert(i);
+            }
+            part_of(items.len(), &keep, FIRST_CARDS)
+        };
+        let mut new = Drawn {
+            txid,
+            column: 0,
+            y: 0.0,
+            height: 0.0,
+            card: 0.0,
+            ins: pick(&flow.inputs, true),
+            outs: pick(&flow.outputs, false),
+            more: (false, false),
+        };
+        // Beside the other one, its card level with the other's.
+        let beside = ends.iter().find_map(|(o, back, theirs, own)| {
+            let level = self.drawn[*o].middle(*back, *theirs)?;
+            Some((*o, *back, level, *own))
+        });
+        if let Some((o, back, ..)) = beside {
+            new.column = self.drawn[o].column + if back { -1 } else { 1 };
+        }
+        let i = self.drawn.len();
+        self.drawn.push(new);
+        self.measure(w, i);
+        let (new, others) = self.drawn.split_last_mut()?;
+        let want = match beside {
+            Some((_, back, level, own)) => level - new.middle(!back, own).unwrap_or(0.0),
+            None => {
+                let ends = others.iter().map(|d| d.y + d.height + GAP);
+                ends.reduce(f32::max).unwrap_or(0.0)
+            }
+        };
+        let taken: Vec<(f32, f32)> = others
+            .iter()
+            .filter(|d| d.column == new.column)
+            .map(|d| (d.y, d.height))
+            .collect();
+        new.y = free_place(&taken, want, new.height);
+        self.draw(w, &self.around(w, i));
+        Some(i)
+    }
+
+    /// Brings the top of the window to the transaction picked, and the view
+    /// too if it is to be seen whole (`go`: by way of which of its cards).
+    fn show(&mut self, w: &Wallet, go: Option<Option<(bool, usize)>>) {
+        self.stop_search();
+        let i = self.current();
+        let d = &self.dialog;
+        d.set_current(i as i32);
+        d.set_can_back(self.at > 0);
+        d.set_can_forward(self.at + 1 < self.trail.len());
+        d.set_can_home(i != 0);
+        let here = &self.drawn[i];
+        if let (Some(card), Some(row)) = (go, self.rows.row_data(i)) {
+            let y = card.and_then(|(back, io)| here.middle(back, io));
+            // Of one too tall to be seen whole, its beginning.
+            let y = y.unwrap_or(here.y + (here.height / 2.0).min(300.0));
+            d.invoke_reveal(row, y, self.drawn.len() > 1);
+        }
+        let id = here.txid.to_string();
+        d.set_window_title(format!("Explorer: {}", fmt::short(&id)).into());
+        d.set_txid(id.into());
+        let Some(s) = find(w, &self.graph, &here.txid) else {
             // It was the wallet's, and the wallet dropped it since.
             self.say("The wallet no longer has this transaction.", true);
             return;
         };
-        let d = &self.dialog;
-        let id = stop.txid.to_string();
-        d.set_window_title(format!("Explorer: {}", fmt::short(&id)).into());
-        d.set_txid(id.into());
-        fill_top(d, w, &stop.txid, &s, self.unit);
         d.set_sums(vm(figures(&s, self.unit)));
-        let (ins, outs, left_out) = cards(w, &self.graph, &s, stop, self.unit);
-        // The connection last used comes into view.
-        let row = |cards: &[FlowCard], back: bool| {
-            let coin = stop.left.or(stop.came)?;
-            let at = |c: &FlowCard| {
-                let i = usize::try_from(c.io).ok()?;
-                Some(if back {
-                    s.tx.input[i].previous_output
-                } else {
-                    OutPoint::new(stop.txid, i as u32)
-                })
-            };
-            cards.iter().position(|c| at(c) == Some(coin))
-        };
-        let (from, to) = (row(&ins, true), row(&outs, false));
-        d.set_inputs(vm(ins));
-        d.set_outputs(vm(outs));
-        d.set_left_out(left_out.into());
-        d.set_can_back(self.at > 0);
-        d.set_can_forward(self.at + 1 < self.trail.len());
-        d.set_can_home(stop.txid != self.home);
-        d.invoke_reveal(from.is_some(), from.or(to).map_or(-1, |i| i as i32));
-        let about = if s.place.is_none() {
+        let from = if s.place.is_none() {
             "From your wallet.".to_string()
         } else {
             format!(
@@ -369,45 +680,97 @@ impl Explorer {
                 self.server
             )
         };
-        self.say(about, false);
+        self.say(from, false);
+        self.refresh(w);
+    }
+
+    /// What can change while it is drawn.
+    fn refresh(&mut self, w: &Wallet) {
+        for (i, d) in self.drawn.iter().enumerate() {
+            let (Some(s), Some(row)) = (find(w, &self.graph, &d.txid), self.rows.row_data(i))
+            else {
+                continue;
+            };
+            let now = about(w, &d.txid, &s, self.unit);
+            if (&now.heading, &now.about, &now.status, now.state)
+                != (&row.heading, &row.about, &row.status, row.state)
+            {
+                self.rows.set_row_data(
+                    i,
+                    TxNode {
+                        heading: now.heading,
+                        about: now.about,
+                        status: now.status,
+                        state: now.state,
+                        ..row
+                    },
+                );
+            }
+        }
+        if let Some(row) = self.rows.row_data(self.current()) {
+            self.dialog.set_heading(row.heading);
+            self.dialog.set_about(row.about);
+            self.dialog.set_status(row.status);
+            self.dialog.set_state(row.state);
+        }
         self.seen = w.version();
     }
 
-    /// On to `txid`, which is there to be shown.
-    fn arrive(&mut self, w: &Wallet, txid: Txid, via: Option<OutPoint>) {
-        let now = &mut self.trail[self.at];
-        if now.txid != txid {
-            now.left = via;
+    /// Picks `i`; `go`: see [`Self::show`].
+    fn pick(&mut self, w: &Wallet, i: usize, go: Option<Option<(bool, usize)>>) {
+        if self.current() != i {
             self.trail.truncate(self.at + 1);
-            self.trail.push(Stop {
-                txid,
-                came: via,
-                left: None,
-            });
+            self.trail.push(i);
             self.at += 1;
         }
-        self.show(w);
+        self.show(w, go);
     }
 
-    /// The arrow pressed, of an input (`back`) or output.
-    fn set_step(&self, (back, io): (bool, i32), step: i32) {
-        let cards: ModelRc<FlowCard> = if back {
-            self.dialog.get_inputs()
-        } else {
-            self.dialog.get_outputs()
+    /// On to `txid`, which is there to be drawn.
+    fn arrive(&mut self, w: &Wallet, txid: Txid, via: Option<Via>) {
+        self.stop_search();
+        // Its own end of the coin followed.
+        let own = via.and_then(|v| {
+            if v.back {
+                return Some((false, v.coin.vout as usize));
+            }
+            let s = find(w, &self.graph, &txid)?;
+            let spends = |i: &bitcoin::TxIn| i.previous_output == v.coin;
+            Some((true, s.tx.input.iter().position(spends)?))
+        });
+        let there = self.drawn.iter().position(|d| d.txid == txid);
+        let i = match there {
+            Some(i) => {
+                if let Some((back, io)) = own {
+                    self.uncover(w, i, back, io);
+                }
+                Some(i)
+            }
+            None => self.add(w, txid, via),
         };
-        if let Some(row) = cards.iter().position(|c| c.io == io)
-            && let Some(mut c) = cards.row_data(row)
+        if let Some(i) = i {
+            self.pick(w, i, Some(own));
+        }
+    }
+
+    /// The arrow followed.
+    fn set_step(&self, via: &Via, step: i32) {
+        let Some(row) = self.rows.row_data(via.from) else {
+            return;
+        };
+        let cards = if via.back { row.inputs } else { row.outputs };
+        if let Some(at) = cards.iter().position(|c| c.io == via.io as i32)
+            && let Some(mut c) = cards.row_data(at)
         {
             c.step = step;
-            cards.set_row_data(row, c);
+            cards.set_row_data(at, c);
         }
     }
 
     /// Gives up the lookup on its way, if there is one.
     fn stop_search(&mut self) {
-        if let Some(arrow) = self.search.take().and_then(|s| s.arrow) {
-            self.set_step(arrow, STEP);
+        if let Some(via) = self.search.take().and_then(|s| s.via) {
+            self.set_step(&via, STEP);
         }
     }
 }
@@ -446,18 +809,40 @@ impl App {
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let d = ExplorerDialog::new().expect("dialog");
         escape_hides!(d);
-        d.window().set_size(slint::LogicalSize::new(1080.0, 700.0));
+        d.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
         d.on_back(with_app!(self.me, |a| a.explorer_move(id, -1)));
         d.on_forward(with_app!(self.me, |a| a.explorer_move(id, 1)));
         d.on_home(with_app!(self.me, |a| a.explorer_home(id)));
         d.on_search(with_app!(self.me, |a, text: SharedString| a
             .explorer_search(id, text.as_str())));
-        d.on_step(with_app!(self.me, |a, back: bool, io: i32| a
-            .explorer_step(id, back, io)));
+        d.on_step(with_app!(self.me, |a, at: i32, back: bool, io: i32| a
+            .explorer_step(id, at, back, io)));
+        d.on_picked(with_app!(self.me, |a, at: i32| {
+            a.explorer(id, |e, w| {
+                if let Some(at) = usize::try_from(at).ok().filter(|i| *i < e.drawn.len()) {
+                    e.pick(w, at, None);
+                }
+            });
+        }));
+        d.on_hit(with_app!(self.me, |a, x: f32, y: f32| {
+            a.explorer(id, |e, w| {
+                let in_it = |d: &Drawn| {
+                    (d.x()..d.x() + WIDTH).contains(&x) && (d.y..d.y + d.height).contains(&y)
+                };
+                if let Some(i) = e.drawn.iter().position(in_it) {
+                    e.pick(w, i, None);
+                }
+            });
+        }));
         d.on_copy_txid(with_app!(self.me, |a| a.explorer_copy(id)));
         d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
         d.on_find_address(with_app!(self.me, |a, addr: i32| a.find_address(key, addr)));
         d.on_show_address(with_app!(self.me, |a, addr: i32| a.show_flow_address(key, addr)));
+        // Nothing moves by itself in a test or a picture.
+        #[cfg(any(test, feature = "screenshot"))]
+        d.set_glide_time(0);
+        let rows = Rc::new(VecModel::default());
+        d.set_nodes(rows.clone().into());
         let _ = d.show();
         let mut e = Explorer {
             dialog: d,
@@ -466,17 +851,15 @@ impl App {
             unit,
             server,
             graph: Graph::default(),
-            home: txid,
-            trail: vec![Stop {
-                txid,
-                came: None,
-                left: None,
-            }],
+            drawn: Vec::new(),
+            rows,
+            trail: vec![0],
             at: 0,
             search: None,
             seen: 0,
         };
-        e.show(&w);
+        e.add(&w, txid, None);
+        e.show(&w, Some(None));
         drop(w);
         self.explorers.push(e);
     }
@@ -492,17 +875,17 @@ impl App {
         self.explorer(id, |e, w| {
             if let Some(at) = e.at.checked_add_signed(by).filter(|i| *i < e.trail.len()) {
                 e.at = at;
-                e.show(w);
+                e.show(w, Some(None));
             }
         });
     }
 
     fn explorer_home(&mut self, id: u64) {
-        self.explorer(id, |e, w| e.arrive(w, e.home, None));
+        self.explorer(id, |e, w| e.pick(w, 0, Some(None)));
     }
 
     fn explorer_copy(&mut self, id: u64) {
-        if let Some(txid) = self.explorer(id, |e, _| e.trail[e.at].txid) {
+        if let Some(txid) = self.explorer(id, |e, _| e.drawn[e.current()].txid) {
             self.copy(&txid.to_string());
         }
     }
@@ -517,26 +900,39 @@ impl App {
             });
             return;
         };
-        self.explorer_go(id, Want::Tx(txid), None, None);
+        self.explorer_go(id, Want::Tx(txid), None);
     }
 
-    /// An arrow: to the transaction an input's coin came from, or the one
-    /// that spent an output.
-    fn explorer_step(&mut self, id: u64, back: bool, io: i32) {
-        let Ok(i) = usize::try_from(io) else { return };
+    /// An arrow of the transaction `at`: to the one an input's coin came from,
+    /// or the one that spent an output, or to more of them.
+    fn explorer_step(&mut self, id: u64, at: i32, back: bool, io: i32) {
+        let Ok(from) = usize::try_from(at) else {
+            return;
+        };
         let next = self.explorer(id, |e, w| {
-            let txid = e.trail[e.at].txid;
+            let txid = e.drawn.get(from)?.txid;
+            if io == REST {
+                e.more(w, from, back);
+                return None;
+            }
+            let i = usize::try_from(io).ok()?;
+            let via = |coin| Via {
+                from,
+                back,
+                io: i,
+                coin,
+            };
             let tx = find(w, &e.graph, &txid)?.tx;
             if back {
                 let coin = tx.input.get(i)?.previous_output;
-                return Some((Want::Tx(coin.txid), coin));
+                return Some((Want::Tx(coin.txid), via(coin)));
             }
             let coin = OutPoint::new(txid, u32::try_from(i).ok()?);
             let known = w
                 .spender(&coin)
                 .or_else(|| e.graph.spent.get(&coin).copied().flatten());
             if let Some(next) = known {
-                return Some((Want::Tx(next), coin));
+                return Some((Want::Tx(next), via(coin)));
             }
             if w.utxo(&coin).is_some() {
                 // A coin of the wallet, which would know.
@@ -545,22 +941,16 @@ impl App {
                 return None;
             }
             let spk = tx.output.get(i)?.script_pubkey.clone();
-            Some((Want::Spender(coin, spk), coin))
+            Some((Want::Spender(coin, spk), via(coin)))
         });
-        if let Some((want, coin)) = next.flatten() {
-            self.explorer_go(id, want, Some(coin), Some((back, io)));
+        if let Some((want, via)) = next.flatten() {
+            self.explorer_go(id, want, Some(via));
         }
     }
 
-    /// Shows what is wanted if it is there, or asks for it. `via`: the coin
-    /// followed, `arrow`: of which input (true) or output.
-    fn explorer_go(
-        &mut self,
-        id: u64,
-        want: Want,
-        via: Option<OutPoint>,
-        arrow: Option<(bool, i32)>,
-    ) {
+    /// Goes to what is wanted if it is there, or asks for it. `via`: the
+    /// arrow followed.
+    fn explorer_go(&mut self, id: u64, want: Want, via: Option<Via>) {
         let there = self.explorer(id, |e, w| {
             e.stop_search();
             if let Want::Tx(t) = &want
@@ -602,16 +992,11 @@ impl App {
             }
         };
         self.explorer(id, |e, _| {
-            if let Some(arrow) = arrow {
-                e.set_step(arrow, LOOKING);
+            if let Some(via) = &via {
+                e.set_step(via, LOOKING);
             }
             e.say(format!("Asking {}…", e.server), false);
-            e.search = Some(Search {
-                want,
-                via,
-                arrow,
-                rx,
-            });
+            e.search = Some(Search { want, via, rx });
         });
     }
 
@@ -631,11 +1016,7 @@ impl App {
             if let Some(a) = answer {
                 e.answered(&w, a);
             } else if e.seen != w.version() {
-                e.seen = w.version();
-                let txid = e.trail[e.at].txid;
-                if let Some(s) = find(&w, &e.graph, &txid) {
-                    fill_top(&e.dialog, &w, &txid, &s, e.unit);
-                }
+                e.refresh(&w);
             }
         }
     }
@@ -643,23 +1024,23 @@ impl App {
 
 impl Explorer {
     fn answered(&mut self, w: &Wallet, a: Answer) {
-        let Some(Search {
-            want, via, arrow, ..
-        }) = self.search.take()
-        else {
+        let Some(Search { want, via, .. }) = self.search.take() else {
             return;
         };
         match a {
             Ok(Some(l)) => {
                 let txid = self.graph.add(l);
+                if let Some(via) = &via {
+                    self.set_step(via, STEP);
+                }
                 self.arrive(w, txid, via);
             }
             Ok(None) => {
                 if let Want::Spender(coin, _) = want {
                     self.graph.spent.insert(coin, None);
                 }
-                if let Some(arrow) = arrow {
-                    self.set_step(arrow, UNSPENT);
+                if let Some(via) = &via {
+                    self.set_step(via, UNSPENT);
                 }
                 self.say(
                     format!("Not spent yet, as far as {} knows.", self.server),
@@ -667,12 +1048,25 @@ impl Explorer {
                 );
             }
             Err(why) => {
-                if let Some(arrow) = arrow {
-                    self.set_step(arrow, STEP);
+                if let Some(via) = &via {
+                    self.set_step(via, STEP);
                 }
                 self.say(format!("Could not look it up: {}.", tidy(&why)), true);
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// As if a server had told the first explorer about it.
+    pub(super) fn explorer_knows(&mut self, tx: Transaction) {
+        let prevouts = vec![None; tx.input.len()];
+        self.explorers[0].graph.add(Looked {
+            tx,
+            prevouts,
+            place: Place::Mempool,
+        });
     }
 }
 
@@ -691,9 +1085,25 @@ impl App {
         }
     }
 
+    /// The whole tree, from where it started on in every direction.
+    pub fn shot_explorer_all(&mut self) {
+        let Some(id) = self.explorers.last().map(|e| e.id) else {
+            return;
+        };
+        for (back, io) in [(true, 1), (true, 2), (false, 0), (false, 1), (false, 2)] {
+            self.explorer_home(id);
+            self.shot_explorer_step(back, io);
+        }
+        self.explorer_home(id);
+        if let Some(e) = self.explorers.last() {
+            e.dialog.invoke_fit();
+        }
+    }
+
+    /// An arrow of the one picked.
     pub fn shot_explorer_step(&mut self, back: bool, io: i32) {
-        if let Some(id) = self.explorers.last().map(|e| e.id) {
-            self.explorer_step(id, back, io);
+        if let Some((id, at)) = self.explorers.last().map(|e| (e.id, e.current())) {
+            self.explorer_step(id, at as i32, back, io);
             self.tick_explorers();
         }
     }
@@ -707,14 +1117,35 @@ mod tests {
     #[test]
     fn drawn_in_part() {
         let none = BTreeSet::new();
-        assert_eq!(drawn(3, &none), [0, 1, 2]);
-        assert_eq!(drawn(MAX_CARDS, &none).len(), MAX_CARDS);
-        let v = drawn(5000, &BTreeSet::from([7, 4321]));
-        assert_eq!(v.len(), MAX_CARDS);
-        assert!(v.is_sorted());
-        assert!(v.contains(&7) && v.contains(&4321) && v.contains(&0));
+        assert_eq!(part_of(3, &none, 8), [0, 1, 2]);
+        assert_eq!(part_of(9, &none, 8).len(), 9, "no card for one more");
+        assert_eq!(part_of(10, &none, 8).len(), 8);
+        let v = part_of(5000, &BTreeSet::from([7, 4321]), 8);
+        assert_eq!(v, [0, 1, 2, 3, 4, 5, 7, 4321]);
         let all: BTreeSet<usize> = (0..5000).collect();
-        assert_eq!(drawn(5000, &all).len(), MAX_CARDS);
+        assert_eq!(part_of(5000, &all, MAX_CARDS).len(), MAX_CARDS);
+    }
+
+    /// A transaction takes the free place nearest to its connection, never
+    /// over another.
+    #[test]
+    fn places_never_overlap() {
+        assert_eq!(free_place(&[], 12.0, 100.0), 12.0);
+        let mut taken: Vec<(f32, f32)> = Vec::new();
+        for (i, want) in [0.0, 10.0, -10.0, 500.0, 90.0, 250.0, 0.0, 0.0]
+            .into_iter()
+            .enumerate()
+        {
+            let height = 100.0 + 70.0 * (i % 3) as f32;
+            let y = free_place(&taken, want, height);
+            for (at, h) in &taken {
+                assert!(y >= at + h + GAP - 1.0 || y + height + GAP - 1.0 <= *at);
+            }
+            taken.push((y, height));
+        }
+        // Just beside it, on the nearer side.
+        assert_eq!(free_place(&[(0.0, 100.0)], 90.0, 50.0), 140.0);
+        assert_eq!(free_place(&[(0.0, 100.0)], -20.0, 50.0), -90.0);
     }
 
     #[test]

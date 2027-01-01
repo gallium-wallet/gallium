@@ -811,6 +811,7 @@ export component FieldLabel inherits Text {
 
 component FlowCardView inherits Rectangle {
     in property <FlowCard> card;
+    in property <float> zoom: 1;
     // The address can be clicked to show it on the signer.
     in property <bool> interactive;
     // An address of the wallet can be looked up on the Addresses page.
@@ -819,14 +820,14 @@ component FlowCardView inherits Rectangle {
     callback show-address(int);
     callback expand-qr();
     callback copy(string);
-    border-radius: 6px;
+    border-radius: 6px * root.zoom;
     border-width: root.card.marked ? 2px : 1px;
     border-color: root.card.marked ? Theme.accent : Theme.line;
     background: Theme.card;
     clip: true;
     Rectangle {
         x: 0;
-        width: 4px;
+        width: 4px * root.zoom;
         background: root.card.color;
     }
     ContextMenuArea {
@@ -842,23 +843,24 @@ component FlowCardView inherits Rectangle {
                 activated => { root.find-address(root.card.addr); }
             }
         }
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 8px;
+        // Too small to read: only its colour.
+        if root.zoom >= 0.3: HorizontalLayout {
+            padding-left: 10px * root.zoom;
+            padding-right: 10px * root.zoom;
+            padding-top: 6px * root.zoom;
+            padding-bottom: 6px * root.zoom;
+            spacing: 8px * root.zoom;
             if root.card.qr-text != "": Rectangle {
-                width: 44px;
-                height: 44px;
+                width: 44px * root.zoom;
+                height: 44px * root.zoom;
                 y: (parent.height - self.height) / 2;
                 background: white;
                 border-radius: 2px;
                 Image {
-                    x: 2px;
-                    y: 2px;
-                    width: parent.width - 4px;
-                    height: parent.height - 4px;
+                    x: 2px * root.zoom;
+                    y: 2px * root.zoom;
+                    width: parent.width - 4px * root.zoom;
+                    height: parent.height - 4px * root.zoom;
                     source: root.card.qr;
                     image-rendering: pixelated;
                 }
@@ -873,12 +875,13 @@ component FlowCardView inherits Rectangle {
                 }
             }
             VerticalLayout {
-                spacing: 2px;
+                spacing: 2px * root.zoom;
                 HorizontalLayout {
-                    spacing: 5px;
-                    if root.card.icon != "": Glyph { text: root.card.icon; color: Theme.muted; }
+                    spacing: 5px * root.zoom;
+                    if root.card.icon != "": Glyph { text: root.card.icon; color: Theme.muted; font-size: Theme.font * root.zoom; }
                     Text {
                         text: root.card.tag;
+                        font-size: Theme.font * root.zoom;
                         font-weight: 600;
                         overflow: elide;
                         horizontal-stretch: 1;
@@ -886,15 +889,18 @@ component FlowCardView inherits Rectangle {
                     Text {
                         text: root.card.amount;
                         font-family: Theme.mono;
-                        font-size: Theme.font;
+                        font-size: Theme.font * root.zoom;
                         horizontal-alignment: right;
                     }
                 }
                 if root.card.lines.length > 0: Rectangle {
+                    // Letters get no narrower than whole pixels: small, an
+                    // address must not push the amount out of its card.
+                    min-width: 0px;
                     property <bool> clickable: root.interactive && root.card.addr >= 0;
                     AddressView {
                         lines: root.card.lines;
-                        size: 12px;
+                        size: 12px * root.zoom;
                         hover: parent.clickable && aa.has-hover;
                     }
                     aa := TouchArea {
@@ -905,7 +911,7 @@ component FlowCardView inherits Rectangle {
                 }
                 if root.card.note != "": Text {
                     text: root.card.note;
-                    font-size: Theme.font-small;
+                    font-size: Theme.font-small * root.zoom;
                     color: Theme.muted;
                     overflow: elide;
                 }
@@ -916,25 +922,27 @@ component FlowCardView inherits Rectangle {
 }
 
 // ‹ beside an input, › beside an output, in the explorer: to the transaction
-// its coin came from, or the one that spent it.
+// its coin came from, or the one that spent it; + for those not drawn.
 component StepArrow inherits Rectangle {
     in property <bool> back;
     in property <FlowCard> card;
+    // The transaction it belongs to, for its name.
+    in property <string> owner;
+    in property <float> zoom: 1;
     callback clicked();
-    property <string> which: root.back ? "input " + (root.card.io + 1) : "output " + (root.card.io + 1);
-    width: 26px;
-    height: 44px;
-    border-radius: 6px;
+    property <string> which: (root.back ? "input " : "output ") + (root.card.io + 1) + " of " + root.owner;
+    border-radius: 6px * root.zoom;
     border-width: 1px;
     border-color: root.card.marked ? Theme.accent : Theme.line;
     background: ta.has-hover ? Theme.line : Theme.card;
     accessible-role: button;
-    accessible-label: root.card.step == 2 ? "Looking for the next transaction, " + root.which
+    accessible-label: root.card.step == 4 ? (root.back ? "Show more inputs of " : "Show more outputs of ") + root.owner
+        : root.card.step == 2 ? "Looking for the next transaction, " + root.which
         : root.card.step == 3 ? "Not spent yet, look again, " + root.which
         : (root.back ? "Previous transaction, " : "Next transaction, ") + root.which;
     accessible-action-default => { root.clicked(); }
     Press {
-        radius: 6px;
+        radius: 6px * root.zoom;
         pressed => { root.clicked(); }
     }
     ta := TouchArea {
@@ -942,9 +950,9 @@ component StepArrow inherits Rectangle {
         clicked => { root.clicked(); }
     }
     Glyph {
-        text: root.card.step == 2 ? "…" : root.back ? "‹" : "›";
+        text: root.card.step == 4 ? "+" : root.card.step == 2 ? "…" : root.back ? "‹" : "›";
         color: root.card.step == 3 ? Theme.faint : root.card.marked ? Theme.accent : Theme.text;
-        font-size: Theme.font-title;
+        font-size: Theme.font-title * root.zoom;
         horizontal-alignment: center;
     }
 }
@@ -964,36 +972,39 @@ export component FlowView inherits Rectangle {
     // out.
     in property <bool> steps;
     callback step(bool, int);
-    property <length> edge: root.steps ? 34px : 0px;
-    // The middle of a card, for scrolling to it.
-    public pure function middle(input: bool, i: int) -> length {
+    // The transaction, for the arrows' names.
+    in property <string> owner;
+    // Everything is drawn this many times its size.
+    in property <float> zoom: 1;
+    property <length> edge: root.steps ? 34px * root.zoom : 0px;
+    pure function middle(input: bool, i: int) -> length {
         return (input ? root.in-top : root.out-top) + i * (root.card-h + root.gap) + root.card-h / 2;
     }
     // The fee is always among the outputs.
-    property <length> card-h: 34px + max(1, root.outputs[0].rows) * 19px;
-    property <length> gap: 8px;
+    property <length> card-h: (34px + max(1, root.outputs[0].rows) * 19px) * root.zoom;
+    property <length> gap: 8px * root.zoom;
     property <int> rows: max(root.inputs.length, root.outputs.length);
     property <length> col-w: (root.width - 2 * root.edge) * 0.4;
     property <length> mid-x: root.width / 2;
     property <length> mid-y: root.height / 2;
-    property <length> bar-w: 6px;
+    property <length> bar-w: 6px * root.zoom;
     // Stacks are centred, so the first band's offset is half the stack.
-    property <length> bar-half: max(-root.inputs[0].offset, -root.outputs[0].offset) * 1px;
+    property <length> bar-half: max(-root.inputs[0].offset, -root.outputs[0].offset) * 1px * root.zoom;
     property <length> in-top: (root.rows - root.inputs.length) * (root.card-h + root.gap) / 2;
     property <length> out-top: (root.rows - root.outputs.length) * (root.card-h + root.gap) / 2;
     property <image> big-qr;
     property <string> big-text;
     property <length> big-y;
     // Narrower, a line of an address would not fit its card.
-    min-width: 900px + 2 * root.edge;
+    min-width: 900px * root.zoom + 2 * root.edge;
     height: root.rows * (root.card-h + root.gap);
 
     for c[i] in root.inputs: Path {
         property <float> x0: (root.edge + root.col-w) / 1px;
         property <float> x1: (root.mid-x - root.bar-w / 2) / 1px;
         property <float> xc: (self.x0 + self.x1) / 2;
-        property <float> y0: (root.in-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
-        property <float> y1: root.mid-y / 1px + c.offset;
+        property <float> y0: (root.in-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band * root.zoom / 2;
+        property <float> y1: root.mid-y / 1px + c.offset * root.zoom;
         x: 0;
         y: 0;
         width: root.width;
@@ -1007,11 +1018,11 @@ export component FlowView inherits Rectangle {
             control-2-x: xc; control-2-y: y1;
             x: x1; y: y1;
         }
-        LineTo { x: x1; y: y1 + c.band; }
+        LineTo { x: x1; y: y1 + c.band * root.zoom; }
         CubicTo {
-            control-1-x: xc; control-1-y: y1 + c.band;
-            control-2-x: xc; control-2-y: y0 + c.band;
-            x: x0; y: y0 + c.band;
+            control-1-x: xc; control-1-y: y1 + c.band * root.zoom;
+            control-2-x: xc; control-2-y: y0 + c.band * root.zoom;
+            x: x0; y: y0 + c.band * root.zoom;
         }
         Close { }
     }
@@ -1019,8 +1030,8 @@ export component FlowView inherits Rectangle {
         property <float> x0: (root.mid-x + root.bar-w / 2) / 1px;
         property <float> x1: (root.width - root.edge - root.col-w) / 1px;
         property <float> xc: (self.x0 + self.x1) / 2;
-        property <float> y0: root.mid-y / 1px + c.offset;
-        property <float> y1: (root.out-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band / 2;
+        property <float> y0: root.mid-y / 1px + c.offset * root.zoom;
+        property <float> y1: (root.out-top + i * (root.card-h + root.gap) + root.card-h / 2) / 1px - c.band * root.zoom / 2;
         x: 0;
         y: 0;
         width: root.width;
@@ -1034,11 +1045,11 @@ export component FlowView inherits Rectangle {
             control-2-x: xc; control-2-y: y1;
             x: x1; y: y1;
         }
-        LineTo { x: x1; y: y1 + c.band; }
+        LineTo { x: x1; y: y1 + c.band * root.zoom; }
         CubicTo {
-            control-1-x: xc; control-1-y: y1 + c.band;
-            control-2-x: xc; control-2-y: y0 + c.band;
-            x: x0; y: y0 + c.band;
+            control-1-x: xc; control-1-y: y1 + c.band * root.zoom;
+            control-2-x: xc; control-2-y: y0 + c.band * root.zoom;
+            x: x0; y: y0 + c.band * root.zoom;
         }
         Close { }
     }
@@ -1052,6 +1063,7 @@ export component FlowView inherits Rectangle {
     }
     for c[i] in root.inputs: FlowCardView {
         card: c;
+        zoom: root.zoom;
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }
@@ -1070,6 +1082,7 @@ export component FlowView inherits Rectangle {
     }
     for c[i] in root.outputs: FlowCardView {
         card: c;
+        zoom: root.zoom;
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }
@@ -1090,9 +1103,11 @@ export component FlowView inherits Rectangle {
         for c[i] in root.inputs: Rectangle {
             x: 0;
             y: root.middle(true, i) - self.height / 2;
-            width: 26px;
-            height: 44px;
+            width: 26px * root.zoom;
+            height: 44px * root.zoom;
             if c.step != 0: StepArrow {
+                owner: root.owner;
+                zoom: root.zoom;
                 back: true;
                 card: c;
                 clicked => { root.step(true, c.io); }
@@ -1101,9 +1116,11 @@ export component FlowView inherits Rectangle {
         for c[i] in root.outputs: Rectangle {
             x: parent.width - self.width;
             y: root.middle(false, i) - self.height / 2;
-            width: 26px;
-            height: 44px;
+            width: 26px * root.zoom;
+            height: 44px * root.zoom;
             if c.step != 0: StepArrow {
+                owner: root.owner;
+                zoom: root.zoom;
                 card: c;
                 clicked => { root.step(false, c.io); }
             }

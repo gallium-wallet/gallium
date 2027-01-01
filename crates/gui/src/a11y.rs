@@ -390,10 +390,17 @@ fn flow_addresses_are_copied() {
         ..Default::default()
     };
     macro_rules! copies {
-        ($t:ident) => {{
+        ($t:ident) => {
+            copies!($t, |w, ins, outs| {
+                w.set_inputs(ins);
+                w.set_outputs(outs);
+            })
+        };
+        ($t:ident, $fill:expr) => {{
             let w = $t::new().unwrap();
-            w.set_inputs(vm(vec![card("from", "bc1qfrom")]));
-            w.set_outputs(vm(vec![card("to", "bc1qto"), card("fee", "")]));
+            let fill: &dyn Fn(&$t, ModelRc<FlowCard>, ModelRc<FlowCard>) = &$fill;
+            let to = vec![card("to", "bc1qto"), card("fee", "")];
+            fill(&w, vm(vec![card("from", "bc1qfrom")]), vm(to));
             let copied = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
             w.on_copy({
                 let copied = copied.clone();
@@ -435,76 +442,163 @@ fn flow_addresses_are_copied() {
         }};
     }
     copies!(TxDialog);
-    copies!(ExplorerDialog);
+    copies!(ExplorerDialog, |w, inputs, outputs| {
+        let node = TxNode {
+            w: 1008.0,
+            h: 212.0,
+            inputs,
+            outputs,
+            ..Default::default()
+        };
+        w.set_right(node.w);
+        w.set_bottom(node.h);
+        w.set_nodes(vm(vec![node.clone()]));
+        w.invoke_reveal(node, 100.0, false);
+    });
     copies!(ReviewDialog);
 }
 
-/// The explorer's arrows say which input or output they are of, where the
-/// mouse finds them too; the connection come by is scrolled to, both ways.
+/// The explorer's arrows say which input or output of which transaction they
+/// are of, and the mouse finds them where they are drawn, at any zoom; the
+/// view is dragged, scrolled and zoomed around the pointer.
 #[test]
-fn explorer_arrows() {
+fn explorer_tree() {
     i_slint_backend_testing::init_no_event_loop();
     let w = ExplorerDialog::new().unwrap();
-    let cards = |n: i32, step| {
+    w.set_glide_time(0);
+    let cards = |n: i32| {
         let card = |io| FlowCard {
             io,
-            step,
+            step: 1,
             rows: 2,
             addr: -1,
             ..Default::default()
         };
         vm((0..n).map(card).collect::<Vec<_>>())
     };
-    w.set_inputs(cards(2, 1));
-    w.set_outputs(cards(40, 1));
+    // As `app::explore` measures them: 72 px a card, 8 px between.
+    let node = |id: &str, x: f32, n: i32| TxNode {
+        id: id.into(),
+        x,
+        w: 1008.0,
+        h: 52.0 + n as f32 * 80.0,
+        inputs: cards(1),
+        outputs: cards(n),
+        ..Default::default()
+    };
+    let nodes = [node("aaaa", 0.0, 3), node("bbbb", 1168.0, 2)];
+    w.set_right(1168.0 + 1008.0);
+    w.set_bottom(nodes[0].h);
+    w.set_nodes(vm(nodes.to_vec()));
     let steps = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     w.on_step({
         let steps = steps.clone();
-        move |back, io| steps.borrow_mut().push((back, io))
+        move |at, back, io| steps.borrow_mut().push((at, back, io))
+    });
+    let hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    w.on_hit({
+        let hits = hits.clone();
+        move |x, y| hits.borrow_mut().push((x, y))
     });
     open(&w);
-    let size = slint::LogicalSize::new(700.0, 500.0);
-    w.window().set_size(size);
-    let click = |e: &ElementHandle| {
-        let (at, size) = (e.absolute_position(), e.size());
-        let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + 10.0);
-        let button = slint::platform::PointerEventButton::Left;
-        w.window()
-            .dispatch_event(WindowEvent::PointerPressed { position, button });
-        w.window()
-            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    w.window().set_size(slint::LogicalSize::new(1000.0, 700.0));
+    let button = slint::platform::PointerEventButton::Left;
+    let at = |x, y| slint::LogicalPosition::new(x, y);
+    let send = |e| w.window().dispatch_event(e);
+    let middle = |e: &ElementHandle| {
+        let (p, s) = (e.absolute_position(), e.size());
+        at(p.x + s.width / 2.0, p.y + s.height / 2.0)
     };
-    let inside = |e: &ElementHandle| {
-        let (at, s) = (e.absolute_position(), e.size());
-        at.x >= 0.0 && at.y >= 0.0 && at.x + s.width <= size.width && at.y + s.height <= size.height
+    let click = |position| {
+        send(WindowEvent::PointerPressed { position, button });
+        send(WindowEvent::PointerReleased { position, button });
     };
     let arrow = |name: &str| control(&w, AccessibleRole::Button, name);
-    for (back, row, name) in [
-        (false, 39, "Next transaction, output 40"),
-        (false, 20, "Next transaction, output 21"),
-        (true, 1, "Previous transaction, input 2"),
-    ] {
-        w.invoke_reveal(back, row);
-        let e = arrow(name);
-        assert!(inside(&e), "{name}: {:?}", e.absolute_position());
-        if !back {
-            // The window's padding, then the scroll bar.
-            let right = e.absolute_position().x + e.size().width;
-            assert!(right <= size.width - 16.0 - 14.0, "under the bar: {right}");
+    for zoom_out in [false, true] {
+        if zoom_out {
+            click(middle(&arrow("Zoom out")));
+            click(middle(&arrow("Zoom out")));
+            assert!((w.get_zoom() - 0.512).abs() < 0.001);
         }
-        click(&e);
-        assert_eq!(steps.borrow_mut().pop(), Some((back, row)), "{name}");
+        for (n, back, io, name) in [
+            (0, false, 2, "Next transaction, output 3 of aaaa"),
+            (1, true, 0, "Previous transaction, input 1 of bbbb"),
+            (1, false, 1, "Next transaction, output 2 of bbbb"),
+        ] {
+            w.invoke_reveal(nodes[n].clone(), 100.0, true);
+            click(middle(&arrow(name)));
+            assert_eq!(
+                steps.borrow_mut().pop(),
+                Some((n as i32, back, io)),
+                "{name}"
+            );
+        }
     }
-    // What is out of view is not listed.
-    let first = || {
-        ElementHandle::find_by_accessible_label(&w, "Next transaction, output 1")
-            .any(|e| inside(&e))
+    assert!(
+        hits.borrow().is_empty(),
+        "an arrow is not a click beside it"
+    );
+
+    // The view: what the pointer is on stays there, or goes with it.
+    let name = "Previous transaction, input 1 of bbbb";
+    w.invoke_reveal(nodes[1].clone(), 100.0, false);
+    let place = || middle(&arrow(name));
+    let here = place();
+    let near = |a: slint::LogicalPosition, x: f32, y: f32| {
+        assert!(
+            (a.x - x).abs() < 1.5 && (a.y - y).abs() < 1.5,
+            "{a:?}, not {x} {y}"
+        );
     };
-    assert!(!first());
-    w.invoke_reveal(false, -1);
-    assert!(!first(), "on the right");
-    w.invoke_reveal(false, 0);
-    assert!(first());
+    let scroll = |delta_x, delta_y| {
+        send(WindowEvent::PointerScrolled {
+            position: here,
+            delta_x,
+            delta_y,
+        });
+    };
+    scroll(-30.0, 20.0);
+    near(place(), here.x - 30.0, here.y + 20.0);
+    scroll(30.0, -20.0);
+    near(place(), here.x, here.y);
+    let ctrl = || SharedString::from(slint::platform::Key::Control);
+    for (turn, closer) in [(120.0, true), (-60.0, false)] {
+        let before = w.get_zoom();
+        send(WindowEvent::KeyPressed { text: ctrl() });
+        scroll(0.0, turn);
+        send(WindowEvent::KeyReleased { text: ctrl() });
+        assert_eq!(w.get_zoom() > before, closer);
+        near(place(), here.x, here.y);
+    }
+
+    // A drag from the space between the two; a click there is told.
+    let from = at(here.x - 50.0, here.y);
+    send(WindowEvent::PointerPressed {
+        position: from,
+        button,
+    });
+    for by in [10.0, 25.0, 40.0] {
+        let position = at(from.x + by, from.y + by);
+        send(WindowEvent::PointerMoved { position });
+    }
+    send(WindowEvent::PointerReleased {
+        position: at(from.x + 40.0, from.y + 40.0),
+        button,
+    });
+    near(place(), here.x + 40.0, here.y + 40.0);
+    assert!(hits.borrow().is_empty(), "a drag picks nothing");
+    click(from);
+    let (x, _) = hits.borrow_mut().pop().expect("a click");
+    assert!(x > 1008.0 && x < 1168.0, "{x}");
+
+    // The keys, once it was clicked.
+    let was = place();
+    press(&w, slint::platform::Key::LeftArrow);
+    near(place(), was.x + 60.0, was.y);
+    press(&w, "0");
+    assert!(w.get_zoom() < 0.5, "all of it: {}", w.get_zoom());
+    arrow("Previous transaction, input 1 of aaaa");
+    arrow("Next transaction, output 2 of bbbb");
 }
 
 /// Every kind of sweep offered ends in the sweep (`App::wizard_finish`
@@ -1142,8 +1236,14 @@ fn dialog_controls_have_names() {
             rows: 2,
             ..Default::default()
         };
-        w.set_inputs(vm(vec![card(0, 1), card(1, 2)]));
-        w.set_outputs(vm(vec![card(0, 1), card(1, 3), card(-1, 0)]));
+        w.set_nodes(vm(vec![TxNode {
+            heading: "Sent bitcoin".into(),
+            w: 1008.0,
+            h: 292.0,
+            inputs: vm(vec![card(0, 1), card(1, 2)]),
+            outputs: vm(vec![card(0, 1), card(1, 3), card(-2, 4), card(-1, 0)]),
+            ..Default::default()
+        }]));
     });
     dialog!(CompartmentDialog, |_| ());
     dialog!(AssignDialog, |_| ());

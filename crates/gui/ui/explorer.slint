@@ -1,25 +1,268 @@
-// The block explorer: one transaction at a time, drawn as everywhere else,
-// with arrows to the ones before and after it.
-import { Button, LineEdit } from "std-widgets.slint";
+// The block explorer: transactions as a tree that grows by their arrows,
+// each drawn as everywhere else.
+import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Field, FlowCard } from "types.slint";
-import { Dialog, Muted, SectionTitle, StatusCell, SumBar } from "widgets.slint";
-import { FlowScroll } from "dialogs.slint";
+import { Field, TxLink, TxNode } from "types.slint";
+import { Dialog, FlowView, Muted, Press, SectionTitle, StatusCell, SumBar } from "widgets.slint";
+
+// A transaction of the tree: what it is, over its flow.
+component TxNodeView inherits Rectangle {
+    in property <TxNode> node;
+    in property <float> zoom;
+    in property <bool> current;
+    callback picked();
+    callback step(bool, int);
+    callback copy(string);
+    callback show-address(int);
+    callback find-address(int);
+    border-radius: 10px * root.zoom;
+    border-width: root.current ? 2px : 1px;
+    border-color: root.current ? Theme.accent : Theme.line;
+    background: Palette.background;
+    Rectangle {
+        x: 12px * root.zoom;
+        y: 8px * root.zoom;
+        width: root.width - 2 * self.x;
+        height: 36px * root.zoom;
+        accessible-role: button;
+        accessible-label: root.node.heading + ", " + root.node.id + (root.node.status != "" ? ", " + root.node.status : "");
+        accessible-action-default => { root.picked(); }
+        Press { pressed => { root.picked(); } }
+        // Too small to read below that.
+        if root.zoom >= 0.3: VerticalLayout {
+            HorizontalLayout {
+                spacing: 8px * root.zoom;
+                Text {
+                    accessible-role: none;
+                    text: root.node.heading;
+                    font-size: Theme.font * root.zoom;
+                    font-weight: 700;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    accessible-role: none;
+                    text: root.node.status;
+                    font-size: Theme.font * root.zoom;
+                    color: root.node.state == 3 ? Theme.negative : root.node.state == 2 ? Theme.muted : Theme.pending;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px * root.zoom;
+                Text {
+                    accessible-role: none;
+                    text: root.node.about;
+                    font-size: Theme.font-small * root.zoom;
+                    color: Theme.muted;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    accessible-role: none;
+                    text: root.node.id;
+                    font-family: Theme.mono;
+                    font-size: Theme.font-small * root.zoom;
+                    color: Theme.muted;
+                }
+            }
+        }
+    }
+    FlowView {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width;
+        zoom: root.zoom;
+        linked: true;
+        steps: true;
+        owner: root.node.id;
+        inputs: root.node.inputs;
+        outputs: root.node.outputs;
+        step(back, io) => { root.step(back, io); }
+        copy(address) => { root.copy(address); }
+        show-address(id) => { root.show-address(id); }
+        find-address(id) => { root.find-address(id); }
+    }
+}
+
+// The tree: dragged or scrolled along, zoomed by a pinch, Ctrl (⌘) and the
+// wheel, or the keyboard.
+component TxTree inherits Rectangle {
+    in property <[TxNode]> nodes;
+    in property <[TxLink]> links;
+    in property <int> current;
+    // What is drawn lies within; the middle of the view never leaves it.
+    in property <float> left;
+    in property <float> top;
+    in property <float> right;
+    in property <float> bottom;
+    // How long the view takes to move to another transaction.
+    in property <duration> glide-time;
+    callback picked(int);
+    // A click at a place of the tree.
+    callback hit(float, float);
+    callback step(int, bool, int);
+    callback copy(string);
+    callback show-address(int);
+    callback find-address(int);
+
+    out property <float> zoom: 0.8;
+    // The place of the tree in the middle of the view.
+    property <float> cx;
+    property <float> cy;
+    property <bool> glide;
+    animate cx, cy { duration: root.glide ? root.glide-time : 0ms; easing: ease-in-out; }
+    property <float> from-x;
+    property <float> from-y;
+    property <float> from-zoom;
+    property <float> view-w: root.width / 1px / root.zoom;
+    property <float> view-h: root.height / 1px / root.zoom;
+    clip: true;
+    background: Theme.header;
+    border-radius: 6px;
+
+    pure function sx(x: float) -> length { return root.width / 2 + (x - root.cx) * root.zoom * 1px; }
+    pure function sy(y: float) -> length { return root.height / 2 + (y - root.cy) * root.zoom * 1px; }
+    function look-at(x: float, y: float) {
+        root.cx = Math.clamp(x, root.left, root.right);
+        root.cy = Math.clamp(y, root.top, root.bottom);
+    }
+    public function pan(dx: length, dy: length) {
+        root.glide = false;
+        root.look-at(root.cx - dx / 1px / root.zoom, root.cy - dy / 1px / root.zoom);
+    }
+    // What is at (x, y) of the view stays there.
+    public function zoom-to(to: float, x: length, y: length) {
+        root.glide = false;
+        fixed-x = root.cx + (x - root.width / 2) / 1px / root.zoom;
+        fixed-y = root.cy + (y - root.height / 2) / 1px / root.zoom;
+        root.zoom = Math.clamp(to, 0.1, 2);
+        root.look-at(fixed-x - (x - root.width / 2) / 1px / root.zoom, fixed-y - (y - root.height / 2) / 1px / root.zoom);
+    }
+    property <float> fixed-x;
+    property <float> fixed-y;
+    public function zoom-by(by: float) {
+        root.zoom-to(root.zoom * by, root.width / 2, root.height / 2);
+    }
+    public function fit() {
+        root.glide = false;
+        root.zoom = Math.clamp(Math.min(root.width / 1px / (root.right - root.left + 40), root.height / 1px / (root.bottom - root.top + 40)), 0.1, 1);
+        root.look-at((root.left + root.right) / 2, (root.top + root.bottom) / 2);
+    }
+    // Moves no further than it takes to see the place whole; along a side
+    // longer than the view, `y` comes to the middle. Without a glide, what is
+    // there comes to the middle at once.
+    public function reveal(n: TxNode, y: float, glide: bool) {
+        root.glide = glide;
+        root.cx = !glide || n.w + 40 > root.view-w ? n.x + n.w / 2
+            : Math.clamp(root.cx, n.x + n.w + 20 - root.view-w / 2, n.x - 20 + root.view-w / 2);
+        root.cy = n.h + 40 > root.view-h ? y : !glide ? n.y + n.h / 2
+            : Math.clamp(root.cy, n.y + n.h + 20 - root.view-h / 2, n.y - 20 + root.view-h / 2);
+    }
+
+    keys := FocusScope {
+        accessible-role: groupbox;
+        accessible-label: "Transactions. Arrow keys move the view, plus and minus zoom, 0 shows all";
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow { root.pan(60px, 0px); return accept; }
+            if e.text == Key.RightArrow { root.pan(-60px, 0px); return accept; }
+            if e.text == Key.UpArrow { root.pan(0px, 60px); return accept; }
+            if e.text == Key.DownArrow { root.pan(0px, -60px); return accept; }
+            if e.text == "+" || e.text == "=" { root.zoom-by(1.25); return accept; }
+            if e.text == "-" { root.zoom-by(0.8); return accept; }
+            if e.text == "0" { root.fit(); return accept; }
+            return reject;
+        }
+        pinch := ScaleRotateGestureHandler {
+            started => { root.from-zoom = root.zoom; }
+            updated => { root.zoom-to(root.from-zoom * self.scale, self.center.x, self.center.y); }
+            ta := TouchArea {
+                mouse-cursor: self.pressed ? grabbing : grab;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        root.from-x = self.mouse-x / 1px;
+                        root.from-y = self.mouse-y / 1px;
+                    }
+                }
+                moved => {
+                    root.pan(self.mouse-x - root.from-x * 1px, self.mouse-y - root.from-y * 1px);
+                    root.from-x = self.mouse-x / 1px;
+                    root.from-y = self.mouse-y / 1px;
+                }
+                clicked => {
+                    keys.focus();
+                    // Not the end of a drag.
+                    if Math.abs(self.mouse-x - self.pressed-x) < 4px && Math.abs(self.mouse-y - self.pressed-y) < 4px {
+                        root.hit(root.cx + (self.mouse-x - root.width / 2) / 1px / root.zoom, root.cy + (self.mouse-y - root.height / 2) / 1px / root.zoom);
+                    }
+                }
+                scroll-event(e) => {
+                    if e.modifiers.control {
+                        root.zoom-to(root.zoom * Math.pow(1.002, e.delta-y / 1px), self.mouse-x, self.mouse-y);
+                    } else if e.modifiers.shift && e.delta-x == 0 {
+                        root.pan(e.delta-y, 0px);
+                    } else {
+                        root.pan(e.delta-x, e.delta-y);
+                    }
+                    return accept;
+                }
+                for l in root.links: Path {
+                    property <float> ax: root.sx(l.x0) / 1px;
+                    property <float> ay: root.sy(l.y0) / 1px;
+                    property <float> bx: root.sx(l.x1) / 1px;
+                    property <float> by: root.sy(l.y1) / 1px;
+                    property <float> bend: Math.max(80 * root.zoom, Math.abs(self.bx - self.ax) / 2);
+                    // Slint fits the viewbox within the stroke's halves.
+                    x: -self.stroke-width / 2;
+                    y: -self.stroke-width / 2;
+                    width: root.width + self.stroke-width;
+                    height: root.height + self.stroke-width;
+                    viewbox-width: root.width / 1px;
+                    viewbox-height: root.height / 1px;
+                    stroke: Theme.accent;
+                    stroke-width: Math.max(1.5px, 4px * root.zoom);
+                    MoveTo { x: ax; y: ay; }
+                    CubicTo {
+                        control-1-x: ax + bend; control-1-y: ay;
+                        control-2-x: bx - bend; control-2-y: by;
+                        x: bx; y: by;
+                    }
+                }
+                for n[i] in root.nodes: Rectangle {
+                    x: root.sx(n.x);
+                    y: root.sy(n.y);
+                    width: n.w * root.zoom * 1px;
+                    height: n.h * root.zoom * 1px;
+                    // Only what is in view is made.
+                    if self.x < root.width && self.y < root.height && self.x + self.width > 0 && self.y + self.height > 0: TxNodeView {
+                        node: n;
+                        zoom: root.zoom;
+                        current: i == root.current;
+                        picked => { root.picked(i); }
+                        step(back, io) => { root.step(i, back, io); }
+                        copy(address) => { root.copy(address); }
+                        show-address(id) => { root.show-address(id); }
+                        find-address(id) => { root.find-address(id); }
+                    }
+                }
+            }
+        }
+    }
+}
 
 export component ExplorerDialog inherits Dialog {
     in property <string> window-title: "Explorer";
     title: root.window-title;
     callback dismiss();
     escaped => { root.dismiss(); }
-    preferred-width: 1080px;
-    preferred-height: 700px;
-    // Smaller than the flow: that scrolls.
+    preferred-width: 1280px;
+    preferred-height: 800px;
     min-width: 620px;
     min-height: 420px;
     in property <bool> can-back;
     in property <bool> can-forward;
     in property <bool> can-home;
-    // The transaction shown, until another ID is typed over it.
+    // The transaction picked, until another ID is typed over it: what the
+    // top of the window is about.
     in-out property <string> txid;
     in property <string> heading;
     in property <string> about;
@@ -27,10 +270,15 @@ export component ExplorerDialog inherits Dialog {
     in property <string> status;
     in property <int> state;
     in property <[Field]> sums;
-    in property <[FlowCard]> inputs;
-    in property <[FlowCard]> outputs;
-    // Inputs or outputs left out of the drawing.
-    in property <string> left-out;
+    in property <[TxNode]> nodes;
+    in property <[TxLink]> links;
+    in property <int> current;
+    // See TxTree.
+    in property <float> left;
+    in property <float> top;
+    in property <float> right;
+    in property <float> bottom;
+    in property <duration> glide-time: 250ms;
     // What is being looked up, what came of it, or where this is from.
     in property <string> message;
     in property <bool> problem;
@@ -38,14 +286,21 @@ export component ExplorerDialog inherits Dialog {
     callback forward();
     callback home();
     callback search(string);
-    callback step(bool, int);
+    callback picked(int);
+    // A click at a place of the tree.
+    callback hit(float, float);
+    callback step(int, bool, int);
     callback copy-txid();
     callback copy(string);
     callback show-address(int);
     callback find-address(int);
-    public function reveal(input: bool, i: int) {
-        flow.reveal(input, i);
+    public function reveal(n: TxNode, y: float, glide: bool) {
+        tree.reveal(n, y, glide);
     }
+    public function fit() {
+        tree.fit();
+    }
+    out property <float> zoom: tree.zoom;
 
     VerticalLayout {
         padding: Theme.s4;
@@ -100,19 +355,24 @@ export component ExplorerDialog inherits Dialog {
             }
         }
         SumBar { sums: root.sums; }
-        flow := FlowScroll {
+        tree := TxTree {
             vertical-stretch: 1;
             min-height: 160px;
-            linked: true;
-            steps: true;
-            inputs: root.inputs;
-            outputs: root.outputs;
-            step(back, io) => { root.step(back, io); }
+            nodes: root.nodes;
+            links: root.links;
+            current: root.current;
+            left: root.left;
+            top: root.top;
+            right: root.right;
+            bottom: root.bottom;
+            glide-time: root.glide-time;
+            picked(i) => { root.picked(i); }
+            hit(x, y) => { root.hit(x, y); }
+            step(i, back, io) => { root.step(i, back, io); }
             find-address(id) => { root.find-address(id); }
             show-address(id) => { root.show-address(id); }
             copy(address) => { root.copy(address); }
         }
-        if root.left-out != "": Muted { text: root.left-out; }
         HorizontalLayout {
             spacing: Theme.s3;
             Text {
@@ -123,6 +383,30 @@ export component ExplorerDialog inherits Dialog {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
+            VerticalLayout { alignment: center; HorizontalLayout {
+                spacing: Theme.s2;
+                Button {
+                    text: "−";
+                    accessible-label: "Zoom out";
+                    clicked => { tree.zoom-by(0.8); }
+                }
+                Text {
+                    text: Math.round(tree.zoom * 100) + " %";
+                    color: Theme.muted;
+                    width: 44px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "+";
+                    accessible-label: "Zoom in";
+                    clicked => { tree.zoom-by(1.25); }
+                }
+                Button {
+                    text: "Show all";
+                    clicked => { tree.fit(); }
+                }
+            } }
             VerticalLayout {
                 alignment: center;
                 Button {

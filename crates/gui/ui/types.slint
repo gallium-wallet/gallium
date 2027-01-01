@@ -178,18 +178,43 @@ export struct FlowCard {
     addr: int,
     amount: string,
     color: color,
-    // The one the window was opened for; in the explorer, the connections
-    // one came and went by.
+    // The one the window was opened for; in the explorer, those connected to
+    // another transaction drawn.
     marked: bool,
     // In the explorer: which input or output of the transaction it is (-1:
-    // the fee), and the way on from it: 0 none, 1 to the transaction before
-    // or after, 2 being looked for, 3 not spent when last looked for.
+    // the fee, -2: those not drawn), and the way on from it: 0 none, 1 to the
+    // transaction before or after, 2 being looked for, 3 not spent when last
+    // looked for, 4 more of them.
     io: int,
     step: int,
     // The ribbon: its thickness and where it joins the centre bar,
     // relative to the bar's middle (px).
     band: float,
     offset: float,
+}
+
+// A transaction in the explorer's tree: its place and size (px, unzoomed),
+// what is known of it (`status`, `state`: see HistoryRow) and its flow.
+export struct TxNode {
+    id: string,
+    heading: string,
+    about: string,
+    status: string,
+    state: int,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    inputs: [FlowCard],
+    outputs: [FlowCard],
+}
+
+// A connection in the tree: from an output's arrow to an input's.
+export struct TxLink {
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
 }
 
 // A chart axis label at `pos` (0..1 along the axis).

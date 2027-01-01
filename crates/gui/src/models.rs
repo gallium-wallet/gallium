@@ -793,6 +793,7 @@ impl AddrModel {
 
 impl AddrModel {
     /// The addresses listed, in the list's order.
+    #[cfg(feature = "screenshot")]
     pub fn shown(&self) -> Vec<AddrId> {
         self.rows.borrow().clone()
     }

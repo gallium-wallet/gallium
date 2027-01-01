@@ -386,12 +386,19 @@ class Site:
             names.add(name)
             self.copies.append((src, f"img/{name}"))
             badge = self.badge(self.since(s, what)) if "since" in s else ""
+            if badge and s.get("look") == "new":  # there before, redesigned
+                badge = render("badge.html", kind="new", text="New look")
             groups.setdefault(self.need(s, "group", what), []).append(
                 render("shot.html", src=f"img/{name}", kind=s.get("kind", "app"),
                        title=self.need(s, "title", what), badge=badge,
                        caption=inline(self.need(s, "caption", what))))
         return "".join(render("shot-group.html", group=g, shots="".join(shots))
                        for g, shots in groups.items())
+
+    def shots_note(self):
+        note = self.data.get("screenshots_note") or {}
+        self.source(note, "screenshots_note")
+        return inline(self.need(note, "text", "screenshots_note"))
 
     def features(self):
         areas = {}
@@ -625,6 +632,7 @@ class Site:
             why=self.why(),
             separation=self.separation(),
             shots=self.shots(),
+            shots_note=self.shots_note(),
             features=self.features(),
             hardware=tested,
             untested=render("untested.html", devices=untested) if untested else "",

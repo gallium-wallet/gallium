@@ -141,6 +141,7 @@ class Site(unittest.TestCase):
     def test_screenshots_in_their_groups(self):
         s = self.site(screenshots=[
             {"file": "a.png", "title": "A", "caption": "a", "group": "One", "since": "next"},
+            {"file": "d.png", "title": "D", "caption": "d", "group": "Two", "since": "next", "look": "new"},
             {"file": "b.png", "title": "B", "caption": "b", "group": "Two"},
             {"file": "c.png", "title": "C", "caption": "c", "group": "One"}])
         page = s.shots()
@@ -148,6 +149,7 @@ class Site(unittest.TestCase):
         order = [page.index(x) for x in ("One", "<strong>A", "<strong>C", "Two", "<strong>B")]
         self.assertEqual(order, sorted(order))
         self.assertEqual(page.count("next release"), 1)
+        self.assertEqual(page.count("New look"), 1)
 
     def test_since_is_next_or_a_release(self):
         s = self.site()

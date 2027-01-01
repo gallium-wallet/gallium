@@ -206,3 +206,8 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
+
+## History, small changes (agreed 2027-01-01)
+
+- Right click on a transaction: "Label…", beside Details and Copy.
+- The "Status" column is called "Confirmations", "Change" "Net change".

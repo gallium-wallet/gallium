@@ -165,6 +165,9 @@ pub struct Told {
     pub happened: String,
     /// Below it: to or from whom, the amount of a transfer, its fee.
     pub detail: String,
+    /// After it: the address, and what follows that.
+    pub address: String,
+    pub more: String,
     /// ↓ received, ↑ sent, ⇄ to oneself, ✕ cancelled (the coins came back),
     /// ↩ the cancel that brought them back.
     pub icon: &'static str,
@@ -189,6 +192,7 @@ pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
     };
     let mut title = label(s).to_string();
     let mut detail = Vec::new();
+    let (mut address, mut more) = (String::new(), String::new());
 
     let replaces = w
         .history()
@@ -234,16 +238,17 @@ pub fn tell(w: &Wallet, s: &TxSummary, unit: Unit) -> Told {
             detail.push(format!("fee {}", fmt::sats(fee)));
         }
     } else if let Some(who) = &s.counterparty {
-        detail.push(if parts.recipients > 1 {
-            format!("{who} and {} more", parts.recipients - 1)
-        } else {
-            who.clone()
-        });
+        address = who.clone();
+        if parts.recipients > 1 {
+            more = format!(" and {} more", parts.recipients - 1);
+        }
     }
     Told {
         title,
         happened,
         detail: detail.join(" · "),
+        address,
+        more,
         icon,
     }
 }
@@ -323,7 +328,9 @@ impl Model for HistoryModel {
             mixed: s.mixed,
             description: told.title.into(),
             // The whole address: elided only in a narrow window.
-            detail: fmt::shown(told.detail).into(),
+            detail: told.detail.into(),
+            address: fmt::shown(told.address).into(),
+            more: told.more.into(),
             icon: told.icon.into(),
             // One that lost to another changed nothing.
             amount: if s.conflicted {
@@ -744,7 +751,7 @@ pub(crate) mod tests {
             |w: &Wallet, t: &Transaction| tell(w, w.summary(&t.compute_txid()).unwrap(), Unit::Sat);
         let t = told(&w, &got);
         assert_eq!((t.title.as_str(), t.icon), ("Received bitcoin", "↓"));
-        assert!(t.detail.starts_with("bc1q"), "{}", t.detail);
+        assert!(t.detail.is_empty() && t.address.starts_with("bc1q"));
         let t = told(&w, &moved);
         assert_eq!((t.title.as_str(), t.icon), ("Transfer to yourself", "⇄"));
         assert_eq!(t.detail, "30 000 sat moved · fee 500 sat");
@@ -752,12 +759,13 @@ pub(crate) mod tests {
         assert!(name.ends_with(" → Savings"), "{name}");
         let t = told(&w, &paid);
         assert_eq!((t.title.as_str(), t.icon), ("Payment to 2 recipients", "↑"));
-        assert!(t.detail.ends_with(" and 1 more"), "{}", t.detail);
+        assert_eq!(t.more, " and 1 more");
         // A label takes the title; what happened stays, arrow included.
         w.set_tx_label(got.compute_txid(), "Salary");
         let t = told(&w, &got);
         assert_eq!((t.title.as_str(), t.icon), ("Salary", "↓"));
-        assert!(t.detail.starts_with("Received · bc1q"), "{}", t.detail);
+        assert_eq!(t.detail, "Received");
+        assert!(t.address.starts_with("bc1q"));
 
         let w = Rc::new(RefCell::new(w));
         let m = HistoryModel::new(w, Rc::new(Cell::new(Unit::Sat)));

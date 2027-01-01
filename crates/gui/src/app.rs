@@ -4969,6 +4969,8 @@ impl App {
                 mixed: false,
                 description: description.into(),
                 detail: SharedString::new(),
+                address: SharedString::new(),
+                more: SharedString::new(),
                 icon: SharedString::new(),
                 amount: fmt::plain_signed(delta, unit).into(),
                 negative: delta < 0,

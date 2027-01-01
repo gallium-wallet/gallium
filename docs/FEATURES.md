@@ -361,7 +361,7 @@ without it).
   the wallet balance does not.
 - **A transaction in the list**: its label or what happened (received, sent,
   a payment to several, a transfer to yourself), an arrow, and below it the
-  address, or for a transfer the amount moved, the coins combined and the
+  address (monospace), or for a transfer the amount moved, the coins combined and the
   fee. A transfer shows both compartments ("Default → Savings"). One column
   ("Confirmations") has them or the status; "Net amount" is what the
   wallet's balance went up or down by, fee included, change left out. A

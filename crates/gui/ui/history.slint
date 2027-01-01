@@ -415,7 +415,7 @@ export component HistoryTab inherits VerticalLayout {
                     }
                     RowBase {
                         height: root.row-size;
-                        label: (row.amount == "—" ? "No change" : row.amount + " " + WalletUi.unit) + Say.part("", row.description) + Say.part("", row.detail)
+                        label: (row.amount == "—" ? "No change" : row.amount + " " + WalletUi.unit) + Say.part("", row.description) + Say.part("", row.detail) + Say.part("", row.address + row.more)
                                 + Say.part("", row.date) + Say.part("", row.confirmations != "" && (row.state == 1 || row.state == 2) ? row.confirmations + " confirmations" : row.status)
                                 + Say.part("", row.mixed ? "mixed compartments" : row.compartment) + Say.part("balance", row.balance);
                         marked: keys.marked == i;
@@ -447,7 +447,13 @@ export component HistoryTab inherits VerticalLayout {
                                     alignment: center;
                                     spacing: 1px;
                                     Cell { text: row.description; font-weight: 600; }
-                                    if row.detail != "": Cell { text: row.detail; dim: true; font-size: Theme.font-small; }
+                                    if row.detail != "" && row.address == "": Cell { text: row.detail; dim: true; font-size: Theme.font-small; }
+                                    if row.address != "": HorizontalLayout {
+                                        alignment: start;
+                                        if row.detail != "": Cell { text: row.detail + " ·"; dim: true; font-size: Theme.font-small; min-width: self.preferred-width + 4px; }
+                                        Cell { text: row.address; dim: true; font-family: Theme.mono; font-size: Theme.font-small; }
+                                        if row.more != "": Cell { text: row.more; dim: true; font-size: Theme.font-small; min-width: self.preferred-width; }
+                                    }
                                 }
                             }
                             Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }

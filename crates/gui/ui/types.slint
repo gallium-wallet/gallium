@@ -39,6 +39,9 @@ export struct HistoryRow {
     // The label, or what happened; to or from whom, or what was moved.
     description: string,
     detail: string,
+    // After it: an address, and what follows that.
+    address: string,
+    more: string,
     // "↓" received, "↑" sent, "⇄" to oneself, "✕" cancelled, "↩" a cancel:
     // drawn in the bundled font.
     icon: string,

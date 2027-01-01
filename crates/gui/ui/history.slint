@@ -1,7 +1,7 @@
 import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, Glyph, HeaderCell, LinkText, Muted, Press, RowBase, RowKeys, Say, Segments, StatusCell, Swatch, TableHeader, TxIcon } from "widgets.slint";
+import { Cell, Columns, CompartmentCell, Glyph, HeaderCell, LinkText, MainCell, Muted, Press, RowBase, RowKeys, Say, Segments, StatusCell, TableHeader, TxIcon } from "widgets.slint";
 
 component Stat inherits HorizontalLayout {
     in property <string> label;
@@ -294,7 +294,7 @@ export component HistoryTab inherits VerticalLayout {
     property <length> w-amount: 132px;
     property <length> w-date: 130px;
     property <length> w-comp: 160px;
-    property <length> row-size: 44px;
+    property <length> row-size: Theme.tall-row;
     padding: Theme.s3;
     spacing: Theme.s2;
 
@@ -347,10 +347,7 @@ export component HistoryTab inherits VerticalLayout {
 
     VerticalLayout {
         TableHeader {
-            HorizontalLayout {
-                padding-left: Theme.s2;
-                padding-right: Theme.s2 + 12px;
-                spacing: Theme.s3;
+            Columns {
                 HeaderCell { text: "Transaction"; horizontal-stretch: 1; }
                 HeaderCell { text: "Date (UTC)"; width: root.w-date; }
                 HeaderCell { text: "Compartment"; width: root.w-comp; }
@@ -430,11 +427,7 @@ export component HistoryTab inherits VerticalLayout {
                         selected: WalletUi.history-selected == i;
                         clicked => { WalletUi.history-selected = i; }
                         double-clicked => { WalletUi.open-tx(row.txid); }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            // As the header: clear of the scroll bar.
-                            padding-right: Theme.s2 + 12px;
-                            spacing: Theme.s3;
+                        Columns {
                             HorizontalLayout {
                                 horizontal-stretch: 1;
                                 spacing: Theme.s2 + 2px;
@@ -442,33 +435,14 @@ export component HistoryTab inherits VerticalLayout {
                                     alignment: center;
                                     TxIcon { icon: row.icon; }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    spacing: 1px;
-                                    Cell { text: row.description; font-weight: 600; }
-                                    if row.detail != "" && row.address == "": Cell { text: row.detail; dim: true; font-size: Theme.font-small; }
-                                    if row.address != "": HorizontalLayout {
-                                        alignment: start;
-                                        if row.detail != "": Cell { text: row.detail + " ·"; dim: true; font-size: Theme.font-small; min-width: self.preferred-width + 4px; }
-                                        Cell { text: row.address; dim: true; font-family: Theme.mono; font-size: Theme.font-small; }
-                                        if row.more != "": Cell { text: row.more; dim: true; font-size: Theme.font-small; min-width: self.preferred-width; }
-                                    }
-                                }
+                                MainCell { title: row.description; detail: row.detail; address: row.address; more: row.more; }
                             }
                             Cell { width: root.w-date; text: row.date; numeric: true; horizontal-alignment: left; }
-                            HorizontalLayout {
+                            CompartmentCell {
                                 width: root.w-comp;
-                                spacing: Theme.s1 + 2px;
-                                alignment: start;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Swatch { tint: row.color; }
-                                }
-                                Cell {
-                                    text: row.mixed ? "⚠ mixed" : row.compartment;
-                                    color: row.mixed ? Theme.warning : Theme.text;
-                                }
+                                name: row.mixed ? "⚠ mixed" : row.compartment;
+                                tint: row.color;
+                                warning: row.mixed;
                             }
                             StatusCell { width: root.w-status; text: row.status; state: row.state; }
                             Cell {

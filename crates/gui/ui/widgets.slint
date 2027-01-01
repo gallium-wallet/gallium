@@ -240,6 +240,86 @@ export component Cell inherits Text {
     color: root.dim ? Theme.muted : Theme.text;
 }
 
+// The checkbox of a list's row, which says itself that it is selected and
+// takes the clicks on it (`RowBase.tick-width`).
+export component TickBox inherits Rectangle {
+    in property <bool> ticked;
+    width: Theme.tick-width;
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: root.ticked ? Theme.accent : Theme.faint;
+        background: root.ticked ? Theme.accent : transparent;
+        if root.ticked: Text {
+            accessible-role: none;
+            text: "✓";
+            color: white;
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// What the lists of History, Addresses and Coins share, so that they look
+// the same: the columns of a row and of its header (clear of the scroll
+// bar), what a row is about, and its compartment.
+export component Columns inherits HorizontalLayout {
+    padding-left: Theme.s2;
+    padding-right: Theme.s2 + 12px;
+    spacing: Theme.s3;
+}
+
+// Two lines, or one in the middle: a title, and below it details in words
+// or an address.
+export component MainCell inherits VerticalLayout {
+    in property <string> title;
+    // Before the address, after it, and the address's own label.
+    in property <string> detail;
+    in property <string> address;
+    in property <string> more;
+    in property <string> also;
+    in property <bool> frozen;
+    // An address without a title is the row's main text, unless `dim`.
+    in property <bool> dim;
+    horizontal-stretch: 1;
+    alignment: center;
+    spacing: 1px;
+    if root.title != "": Cell { text: root.title; font-weight: 600; }
+    if root.detail != "" && root.address == "": Cell { text: root.detail; dim: true; font-size: Theme.font-small; }
+    if root.address != "": HorizontalLayout {
+        alignment: start;
+        if root.frozen: Glyph { text: "❄ "; color: Theme.frozen; font-size: Theme.font-small; }
+        if root.detail != "": Cell { text: root.detail + " ·"; dim: true; font-size: Theme.font-small; min-width: self.preferred-width + 4px; }
+        Cell {
+            text: root.address;
+            font-family: Theme.mono;
+            font-size: Theme.font-small;
+            color: root.frozen ? Theme.frozen : root.title != "" || root.dim ? Theme.muted : Theme.text;
+        }
+        if root.more != "": Cell { text: root.more; dim: true; font-size: Theme.font-small; min-width: self.preferred-width; }
+        if root.also != "": Cell { text: "  “" + root.also + "”"; dim: true; font-size: Theme.font-small; }
+    }
+}
+
+export component CompartmentCell inherits HorizontalLayout {
+    in property <string> name;
+    in property <color> tint;
+    in property <bool> warning;
+    spacing: Theme.s1 + 2px;
+    VerticalLayout {
+        alignment: center;
+        Swatch { tint: root.tint; }
+    }
+    Cell {
+        horizontal-stretch: 1;
+        text: root.name;
+        color: root.warning ? Theme.warning : Theme.text;
+    }
+}
+
 export component HeaderCell inherits Text {
     in property <bool> numeric;
     font-size: Theme.font-small;
@@ -250,21 +330,22 @@ export component HeaderCell inherits Text {
     overflow: elide;
 }
 
-// A drag handle on the right edge of a column header (or, with
-// `left-handle`, on its left edge): dragging it changes `size` (the
-// column's width). Columns right of the one that stretches are laid out
-// from the right, so their handle is on the left and dragging it left
-// widens them. The mouse is followed in window coordinates, so the handle
-// moving with the column does not disturb the drag.
-export component ColumnResizer inherits Rectangle {
+// The line between two columns, in the gap before the right one. Dragging
+// it moves that border alone: what one column gains the other gives up. The
+// mouse is followed in window coordinates, so the line moving with the
+// column does not disturb the drag.
+component ColumnResizer inherits Rectangle {
+    // The column on its right, and the one on its left.
     in-out property <length> size;
-    in property <length> min: 32px;
-    in property <bool> left-handle;
+    in property <length> before;
+    callback before-resized(length);
+    property <length> min: 32px;
     property <length> start;
+    property <length> start-before;
     property <length> start-x;
     width: 7px;
     Rectangle {
-        x: root.left-handle ? 1px : parent.width - 2px;
+        x: 1px;
         y: 5px;
         width: 1px;
         height: parent.height - 10px;
@@ -275,42 +356,24 @@ export component ColumnResizer inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.start = root.size;
+                root.start-before = root.before;
                 root.start-x = self.absolute-position.x + self.mouse-x;
             }
         }
         moved => {
             if self.pressed {
-                root.size = Math.max(root.min, root.start + (root.left-handle ? -1 : 1) * (self.absolute-position.x + self.mouse-x - root.start-x));
+                let by = self.absolute-position.x + self.mouse-x - root.start-x;
+                let right = Math.max(Math.min(0px, root.min - root.start-before), Math.min(by, Math.max(0px, root.start - root.min)));
+                root.size = root.start - right;
+                root.before-resized(root.start-before + right);
             }
         }
     }
 }
 
-// A column header whose width can be dragged.
-export component ResizableHeader inherits Rectangle {
-    in property <string> text;
-    in property <bool> numeric;
-    in property <bool> left-handle;
-    in-out property <length> size;
-    width: root.size;
-    HeaderCell {
-        x: root.left-handle ? 8px : 0;
-        width: parent.width - 8px;
-        height: 100%;
-        text: root.text;
-        numeric: root.numeric;
-    }
-    ColumnResizer {
-        x: root.left-handle ? 0 : parent.width - self.width;
-        height: parent.height;
-        left-handle: root.left-handle;
-        size <=> root.size;
-    }
-}
-
 // A clickable column header showing the sort direction; with `resizable`,
-// its width (`size`) can be dragged (see `ColumnResizer` for
-// `left-handle`).
+// the line before it can be dragged (see `ColumnResizer`): `before` is the
+// width of the column on the line's left, `before-resized` its new one.
 export component SortHeader inherits Rectangle {
     in property <string> text;
     in property <bool> numeric;
@@ -318,8 +381,9 @@ export component SortHeader inherits Rectangle {
     in property <int> sort-column: -1;
     in property <bool> ascending: true;
     in property <bool> resizable;
-    in property <bool> left-handle;
     in-out property <length> size;
+    in property <length> before;
+    callback before-resized(length);
     callback sort(int);
     accessible-role: button;
     accessible-label: "Sort by " + root.text;
@@ -330,8 +394,8 @@ export component SortHeader inherits Rectangle {
     }
     HeaderCell {
         accessible-role: none;
-        x: root.resizable && root.left-handle ? 8px : 0;
-        width: root.resizable ? parent.width - 8px : parent.width;
+        x: 0;
+        width: parent.width;
         height: 100%;
         numeric: root.numeric;
         text: root.sort-column == root.column ? (root.numeric ? (root.ascending ? "▲ " : "▼ ") + root.text : root.text + (root.ascending ? " ▲" : " ▼")) : root.text;
@@ -342,10 +406,11 @@ export component SortHeader inherits Rectangle {
         clicked => { root.sort(root.column); }
     }
     if root.resizable: ColumnResizer {
-        x: root.left-handle ? 0 : parent.width - self.width;
+        x: -9px;
         height: parent.height;
-        left-handle: root.left-handle;
         size <=> root.size;
+        before: root.before;
+        before-resized(w) => { root.before-resized(w); }
     }
 }
 
@@ -357,6 +422,9 @@ export component SortHeader inherits Rectangle {
 export component RowBase inherits Rectangle {
     in property <int> index;
     in property <bool> selected;
+    // How far its checkbox reaches from the left (0: it has none). A click
+    // there toggles the row alone, like Ctrl/⌘-click.
+    in property <length> tick-width;
     // A compartment's colour behind the row (transparent: none).
     in property <color> tint: transparent;
     callback clicked();
@@ -397,16 +465,22 @@ export component RowBase inherits Rectangle {
         : root.tint.alpha > 0
             ? root.tint.transparentize(Math.mod(root.index, 2) == 1 ? 0.8 : 0.84)
             : (Math.mod(root.index, 2) == 1 ? Theme.stripe : transparent);
-    TouchArea {
+    // Under the pointer.
+    if ta.has-hover && !root.selected: Rectangle { background: Theme.hover; }
+    ta := TouchArea {
         clicked => { root.clicked(); }
-        double-clicked => { root.double-clicked(); }
+        double-clicked => {
+            if self.mouse-x >= root.tick-width {
+                root.double-clicked();
+            }
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.put();
                 if e.button == PointerEventButton.right {
                     root.picked(4);
                 } else if e.button == PointerEventButton.left {
-                    root.picked((e.modifiers.control || e.modifiers.meta ? 1 : 0) + (e.modifiers.shift ? 2 : 0));
+                    root.picked((e.modifiers.control || e.modifiers.meta || (self.mouse-x < root.tick-width && !e.modifiers.shift) ? 1 : 0) + (e.modifiers.shift ? 2 : 0));
                 }
             }
         }

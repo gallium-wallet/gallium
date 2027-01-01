@@ -463,11 +463,36 @@ pub fn coin_title(w: &Wallet, u: &Utxo) -> (String, String) {
     (title, also)
 }
 
+/// How it is frozen, watched only, newly mined, its address reused.
+fn coin_notes(w: &Wallet, u: &Utxo) -> String {
+    let a = w.addr(u.addr);
+    let mut notes = Vec::new();
+    match (w.coin_frozen(&u.outpoint), a.frozen) {
+        (true, true) => notes.push("Coin and address frozen"),
+        (true, _) => notes.push("Frozen"),
+        (_, true) => notes.push("Address frozen"),
+        _ => {}
+    }
+    if !w.can_spend(u.addr) {
+        notes.push("watched only");
+    }
+    if !gallium_core::types::mature(u.coinbase, u.height, w.tip()) {
+        notes.push("newly mined");
+    }
+    if a.tx_count > 1 {
+        notes.push(if a.frozen { "reused" } else { "address reused" });
+    }
+    notes.join(", ")
+}
+
 pub struct CoinsModel {
     wallet: Shared<Wallet>,
     unit: Rc<Cell<Unit>>,
     rows: RefCell<Vec<OutPoint>>,
     pub selected: RefCell<BTreeSet<OutPoint>>,
+    /// Column to sort by and whether upwards: label, address, compartment,
+    /// amount, confirmations, type, notes.
+    pub sort: Cell<(i32, bool)>,
     anchor: Cell<Option<OutPoint>>,
     notify: ModelNotify,
 }
@@ -479,6 +504,7 @@ impl CoinsModel {
             unit,
             rows: RefCell::default(),
             selected: RefCell::default(),
+            sort: Cell::new((3, false)),
             anchor: Cell::new(None),
             notify: ModelNotify::default(),
         })
@@ -533,7 +559,26 @@ impl CoinsModel {
             })
             .filter(|u| q.is_empty() || found(u))
             .collect();
-        coins.sort_by_key(|u| std::cmp::Reverse(u.txout.value));
+        // Equal ones: the largest first.
+        coins.sort_by_key(|u| (std::cmp::Reverse(u.txout.value), u.outpoint));
+        let (col, asc) = self.sort.get();
+        let text = |t: String| (t.is_empty(), t.to_lowercase(), 0);
+        let number = |n: u64| (false, String::new(), n);
+        // Without a label or notes: after those with.
+        let key = |u: &&Utxo| match col {
+            0 => text(coin_title(&w, u).0),
+            1 => (false, w.addr(u.addr).address.to_string(), 0),
+            2 => text(comp_style(&w, u.compartment).0.into()),
+            3 => number(u.txout.value.to_sat()),
+            4 => number(w.confirmations(u.height).into()),
+            5 => number(w.addr(u.addr).script_type as u64),
+            _ => text(coin_notes(&w, u)),
+        };
+        if asc {
+            coins.sort_by_cached_key(key);
+        } else {
+            coins.sort_by_cached_key(|u| std::cmp::Reverse(key(u)));
+        }
         *self.rows.borrow_mut() = coins.iter().map(|u| u.outpoint).collect();
         self.notify.reset();
     }
@@ -563,22 +608,6 @@ impl Model for CoinsModel {
         let (compartment, color) = comp_style(&w, u.compartment);
         let (status, state) = confirmed(w.confirmations(u.height));
         let (title, also) = coin_title(&w, u);
-        let mut notes = Vec::new();
-        match (w.coin_frozen(&op), a.frozen) {
-            (true, true) => notes.push("Coin and address frozen"),
-            (true, _) => notes.push("Frozen"),
-            (_, true) => notes.push("Address frozen"),
-            _ => {}
-        }
-        if !w.can_spend(u.addr) {
-            notes.push("watched only");
-        }
-        if !gallium_core::types::mature(u.coinbase, u.height, w.tip()) {
-            notes.push("newly mined");
-        }
-        if a.tx_count > 1 {
-            notes.push(if a.frozen { "reused" } else { "address reused" });
-        }
         Some(CoinRow {
             key: op.to_string().into(),
             selected: self.selected.borrow().contains(&op),
@@ -590,7 +619,7 @@ impl Model for CoinsModel {
             also: also.into(),
             status: status.into(),
             state,
-            notes: notes.join(", ").into(),
+            notes: coin_notes(&w, u).into(),
             kind: a.script_type.short().into(),
             frozen: u.frozen,
             reused: a.tx_count > 1,

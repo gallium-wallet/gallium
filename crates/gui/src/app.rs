@@ -443,6 +443,7 @@ struct UiState {
     coins_filter: i32,
     coins_kind: i32,
     coins_search: SharedString,
+    coins_sort: (i32, bool),
     addr_kind: i32,
     addr_filter: i32,
     addr_status: i32,
@@ -484,6 +485,7 @@ impl Default for UiState {
             coins_filter: 0,
             coins_kind: 0,
             coins_search: SharedString::new(),
+            coins_sort: (3, false),
             addr_kind: 0,
             addr_filter: 0,
             addr_status: 0,
@@ -527,6 +529,7 @@ impl UiState {
             coins_filter: g.get_coins_filter(),
             coins_kind: g.get_coins_kind(),
             coins_search: g.get_coins_search(),
+            coins_sort: (g.get_coins_sort_col(), g.get_coins_sort_asc()),
             addr_kind: g.get_addr_kind(),
             addr_filter: g.get_addr_filter(),
             addr_status: g.get_addr_status(),
@@ -568,6 +571,8 @@ impl UiState {
         g.set_coins_filter(self.coins_filter);
         g.set_coins_kind(self.coins_kind);
         g.set_coins_search(self.coins_search.clone());
+        g.set_coins_sort_col(self.coins_sort.0);
+        g.set_coins_sort_asc(self.coins_sort.1);
         g.set_addr_kind(self.addr_kind);
         g.set_addr_filter(self.addr_filter);
         g.set_addr_status(self.addr_status);
@@ -1497,6 +1502,7 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
             a.refresh_coin_selection();
         }
     }));
+    g.on_coins_sort(with_app!(weak, |a, col: i32| a.coins_sort(col)));
     g.on_coins_clear(with_app!(weak, |a| a.coins_clear()));
     g.on_coins_clear_filters(with_app!(weak, |a| a.coins_clear_filters()));
     g.on_coins_show_selected(with_app!(weak, |a| a.coins_show_selected()));

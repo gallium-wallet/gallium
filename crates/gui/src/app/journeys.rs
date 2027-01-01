@@ -970,6 +970,43 @@ fn coins_are_found() {
     assert!(free < all);
 }
 
+/// Sorted by any column, both ways, with the same coins.
+#[test]
+fn coins_are_sorted() {
+    let (j, coins, _) = with_two_coins();
+    let a = j.app.borrow();
+    let g = j.ui.global::<WalletUi>();
+    let wallet = a.sessions[0].wallet.clone();
+    wallet.borrow_mut().set_tx_label(coins[1].txid, "Aardvark");
+    a.refresh_coins();
+    let shown = || a.sessions[0].coins.shown();
+    let values = || -> Vec<u64> {
+        let w = wallet.borrow();
+        let of = |op| w.utxo(op).unwrap().txout.value.to_sat();
+        shown().iter().map(of).collect()
+    };
+    let all: std::collections::BTreeSet<_> = shown().into_iter().collect();
+    assert!(all.len() > 1);
+    assert!(values().is_sorted_by(|x, y| x >= y), "largest first");
+    a.coins_sort(3);
+    assert!(values().is_sorted());
+    for col in [0, 1, 2, 4, 5, 6] {
+        a.coins_sort(col);
+        assert_eq!(g.get_coins_sort_col(), col);
+        assert_eq!(g.get_coins_sort_asc(), col != 4);
+        assert_eq!(
+            shown()
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>(),
+            all
+        );
+        if col == 0 {
+            let title = g.get_coins().row_data(0).unwrap().title;
+            assert!(title.contains("Aardvark"), "{title}");
+        }
+    }
+}
+
 /// A compartment made and edited in its window; coins and addresses
 /// assigned in theirs, where cancelling changes nothing.
 #[test]

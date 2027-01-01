@@ -12,6 +12,9 @@ export global Theme {
 
     // Sizes.
     out property <length> row-height: 26px;
+    // A row of two lines: History, Addresses, Coins.
+    out property <length> tall-row: 44px;
+    out property <length> tick-width: 22px;
     out property <length> label-width: 120px;
     out property <length> amount-width: 170px;
 
@@ -32,6 +35,7 @@ export global Theme {
     out property <color> muted: Palette.foreground.transparentize(0.35);
     out property <color> faint: Palette.foreground.transparentize(0.7);
     out property <color> stripe: Palette.foreground.transparentize(0.965);
+    out property <color> hover: Palette.foreground.transparentize(0.95);
     out property <color> line: Palette.foreground.transparentize(0.88);
     out property <color> header: Palette.foreground.transparentize(0.94);
     out property <color> card: dark ? #2a2a2c : #ffffff;

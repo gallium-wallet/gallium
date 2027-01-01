@@ -1,16 +1,16 @@
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { AddressView, Cell, CompartmentName, Glyph, LinkText, Muted, Panel, RowBase, RowKeys, Say, SectionTitle, Shares, SortHeader, SubTab, SumBar, Swatch, TableHeader } from "widgets.slint";
+import { AddressView, Cell, Columns, CompartmentCell, CompartmentName, Glyph, HeaderCell, LinkText, MainCell, Muted, Panel, RowBase, RowKeys, Say, SectionTitle, Shares, SortHeader, SubTab, SumBar, TableHeader, TickBox } from "widgets.slint";
 
 export component AddressesTab inherits VerticalLayout {
     property <length> w-keychain: 170px;
     property <length> w-path: 64px;
-    property <length> w-type: 110px;
-    property <length> w-comp: 130px;
+    property <length> w-type: 72px;
+    property <length> w-comp: 122px;
     property <length> w-txs: 90px;
     property <length> w-balance: 130px;
-    property <length> row-size: 40px;
+    property <length> row-size: Theme.tall-row;
     // In a narrow window the address keeps its place instead.
     property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
@@ -84,10 +84,8 @@ export component AddressesTab inherits VerticalLayout {
     VerticalLayout {
         vertical-stretch: 1;
         TableHeader {
-            HorizontalLayout {
-                padding-left: Theme.s2;
-                padding-right: Theme.s2 + 12px;
-                spacing: Theme.s3;
+            Columns {
+                HeaderCell { text: ""; width: Theme.tick-width; }
                 // Both are in the first column.
                 SortHeader {
                     text: "Label";
@@ -97,7 +95,7 @@ export component AddressesTab inherits VerticalLayout {
                     ascending: WalletUi.addr-sort-asc;
                     sort(c) => { WalletUi.addr-sort(c); }
                 }
-                SortHeader {
+                first := SortHeader {
                     text: "Address";
                     horizontal-stretch: 1;
                     column: 3;
@@ -109,8 +107,8 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Compartment";
                     width: root.w-comp;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-comp;
+                    before: first.width;
                     column: 4;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -120,8 +118,9 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Transactions";
                     width: root.w-txs;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-txs;
+                    before: root.w-comp;
+                    before-resized(w) => { root.w-comp = w; }
                     column: 5;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -132,8 +131,9 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Balance (" + WalletUi.unit + ")";
                     width: root.w-balance;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-balance;
+                    before: root.w-txs;
+                    before-resized(w) => { root.w-txs = w; }
                     column: 6;
                     numeric: true;
                     sort-column: WalletUi.addr-sort-col;
@@ -144,8 +144,9 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Account";
                     width: root.w-keychain;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-keychain;
+                    before: root.w-balance;
+                    before-resized(w) => { root.w-balance = w; }
                     column: 0;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -155,8 +156,9 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Path";
                     width: root.w-path;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-path;
+                    before: root.wide ? root.w-keychain : root.w-balance;
+                    before-resized(w) => { if root.wide { root.w-keychain = w; } else { root.w-balance = w; } }
                     column: 1;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -166,8 +168,9 @@ export component AddressesTab inherits VerticalLayout {
                     text: "Type";
                     width: root.w-type;
                     resizable: true;
-                    left-handle: true;
                     size <=> root.w-type;
+                    before: root.w-path;
+                    before-resized(w) => { root.w-path = w; }
                     column: 2;
                     sort-column: WalletUi.addr-sort-col;
                     ascending: WalletUi.addr-sort-asc;
@@ -275,38 +278,13 @@ export component AddressesTab inherits VerticalLayout {
                         index: i;
                         selected: row.selected;
                         tint: row.color;
+                        tick-width: Theme.s2 + Theme.tick-width;
                         picked(m) => { WalletUi.addr-pick(i, m); }
                         double-clicked => { WalletUi.addr-action(row.id, "txs"); }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2;
-                            spacing: Theme.s3;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: 1px;
-                                if row.label != "": Cell { text: row.label; font-weight: 600; }
-                                HorizontalLayout {
-                                    alignment: start;
-                                    spacing: 4px;
-                                    if row.frozen: Glyph { text: "❄"; color: Theme.frozen; font-size: Theme.font-small; }
-                                    Cell {
-                                        text: row.address;
-                                        font-family: Theme.mono;
-                                        font-size: Theme.font-small;
-                                        color: row.frozen ? Theme.frozen : row.label != "" || row.fresh ? Theme.muted : Theme.text;
-                                    }
-                                }
-                            }
-                            HorizontalLayout {
-                                width: root.w-comp;
-                                spacing: Theme.s1 + 2px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Swatch { tint: row.color; }
-                                }
-                                Cell { text: row.compartment; horizontal-stretch: 1; }
-                            }
+                        Columns {
+                            TickBox { ticked: row.selected; }
+                            MainCell { title: row.label; address: row.address; frozen: row.frozen; dim: row.fresh; }
+                            CompartmentCell { width: root.w-comp; name: row.compartment; tint: row.color; }
                             Cell {
                                 width: root.w-txs;
                                 text: row.txs;
@@ -437,7 +415,6 @@ export component AddressesTab inherits VerticalLayout {
                 text: "Assign to compartment…";
                 clicked => { WalletUi.addr-action(WalletUi.addr-selected-id, "assign"); }
             }
-            Muted { text: "Ctrl/⌘-click adds or removes one, Shift-click a range."; vertical-alignment: center; }
             Rectangle { }
             Button {
                 text: "Spend from " + WalletUi.addr-selected-count + " addresses…";

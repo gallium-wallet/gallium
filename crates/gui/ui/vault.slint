@@ -503,11 +503,11 @@ export component Facts inherits VerticalLayout {
 export component Help inherits VerticalLayout {
     in property <string> title;
     in property <[Fact]> facts;
-    private property <bool> open;
+    in-out property <bool> open;
     spacing: Theme.s2;
     Fold {
         title: root.title;
         open <=> root.open;
     }
-    if root.open: Facts { facts: root.facts; }
+    if root.open: Facts { vertical-stretch: 0; facts: root.facts; }
 }

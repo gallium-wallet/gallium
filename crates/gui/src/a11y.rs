@@ -258,6 +258,85 @@ fn lists_work_by_keyboard() {
     assert_eq!(*picks.borrow(), [(0, 1), (1, 1)]);
 }
 
+/// A click on an address's checkbox adds it to those selected, one beside
+/// it picks it alone; and the line between two columns moves only that border.
+#[test]
+fn address_rows_and_columns_by_mouse() {
+    use slint::LogicalPosition;
+    use slint::platform::PointerEventButton;
+    let w = main_window();
+    let g = w.global::<WalletUi>();
+    g.set_tab(3);
+    let picks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    g.on_addr_pick({
+        let picks = picks.clone();
+        move |i, mods| picks.borrow_mut().push((i, mods))
+    });
+    let drag = |x: f32, y: f32, to: f32| {
+        let button = PointerEventButton::Left;
+        let position = LogicalPosition::new(x, y);
+        let end = LogicalPosition::new(to, y);
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        w.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: end });
+        w.window().dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button,
+        });
+    };
+    let row = ElementQuery::from_root(&w)
+        .match_descendants()
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_first()
+        .unwrap();
+    let (at, size) = (row.absolute_position(), row.size());
+    let y = at.y + size.height / 2.0;
+    drag(at.x + 15.0, y, at.x + 15.0);
+    drag(at.x + 100.0, y, at.x + 100.0);
+    assert_eq!(*picks.borrow(), [(0, 1), (0, 0)]);
+
+    // Only the two columns beside the line change, and no further than one
+    // of them can be seen.
+    let heads = || {
+        [
+            "Address",
+            "Compartment",
+            "Transactions",
+            "Balance (BTC)",
+            "Path",
+        ]
+        .map(|name| {
+            let name = format!("Sort by {name}");
+            let h = control(&w, AccessibleRole::Button, &name);
+            (h.absolute_position().x, h.size().width)
+        })
+    };
+    let y = {
+        let h = control(&w, AccessibleRole::Button, "Sort by Address");
+        h.absolute_position().y + h.size().height / 2.0
+    };
+    let close = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0;
+    let before = heads();
+    drag(before[3].0 - 7.0, y, before[3].0 - 27.0);
+    let after = heads();
+    for i in [0, 1, 4] {
+        assert!(close(after[i], before[i]), "{i}: {after:?} {before:?}");
+    }
+    assert!(close(after[2], (before[2].0, before[2].1 - 20.0)));
+    assert!(close(after[3], (before[3].0 - 20.0, before[3].1 + 20.0)));
+    drag(after[3].0 - 7.0, y, 0.0);
+    assert!((heads()[2].1 - 32.0).abs() < 1.0);
+    // The first column gives what the second takes.
+    let before = heads();
+    drag(before[1].0 - 7.0, y, before[1].0 - 37.0);
+    let after = heads();
+    assert!(close(after[0], (before[0].0, before[0].1 - 30.0)));
+    assert!(close(after[2], before[2]));
+}
+
 /// In a transaction's flow, an address is copied by a right click
 /// anywhere on its tile, and below its enlarged QR code; not the fee's.
 #[test]

@@ -28,7 +28,8 @@ export component CompartmentsTab inherits VerticalLayout {
             }
         }
     }
-    Help {
+    help := Help {
+        vertical-stretch: 0;
         title: "How compartments work";
         facts: [
             { key: "Receiving", value: "Receive into a compartment, and what arrives belongs to it." },
@@ -157,7 +158,8 @@ export component CompartmentsTab inherits VerticalLayout {
 
     Muted { text: "Frozen coins are in neither Confirmed nor Pending. The total is all three."; }
 
-    if WalletUi.comp-selected >= 0 && WalletUi.comp-selected < WalletUi.comp-rows.length: Panel {
+    // In a low window there is no room for it beside the open explanation.
+    if (!help.open || root.height > 540px) && WalletUi.comp-selected >= 0 && WalletUi.comp-selected < WalletUi.comp-rows.length: Panel {
         HorizontalLayout {
             spacing: Theme.s2;
             VerticalLayout {

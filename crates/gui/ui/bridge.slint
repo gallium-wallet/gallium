@@ -96,6 +96,10 @@ export global WalletUi {
     // models.rs, CoinKind.
     in-out property <int> coins-kind: 0;
     in-out property <string> coins-search;
+    // The column sorted by (models.rs, CoinsModel), largest amounts first.
+    in-out property <int> coins-sort-col: 3;
+    in-out property <bool> coins-sort-asc: false;
+    callback coins-sort(int);
     callback coins-filter-changed();
     callback coins-clear-filters();
     // A click on row `i` with modifier bits (1 toggle, 2 range, 4 context).

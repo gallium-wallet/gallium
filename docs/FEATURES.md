@@ -438,8 +438,10 @@ without it).
   watched and saved with the wallet, and once some are more than 20 past the
   last used one it says that a restored wallet does not look that far.
   Double-clicking an address lists its transactions (its share of each).
-  Lists select like desktop lists (click, Ctrl/⌘, Shift, right-click) with
-  resizable, sortable columns; "spend from" works on selected coins and
+  Addresses and Coins select like desktop lists (click, Ctrl/⌘, Shift,
+  right-click) or by the checkbox of a row, and sort by any column; the line
+  between two columns moves that border alone. History, Addresses and Coins
+  share their rows' height and look; "spend from" works on selected coins and
   addresses, and is offered for an address only if it has a coin to spend.
 - **Advanced options** in the wizard (a new wallet's account number and
   derivation path; a multisig's address type and vault number) are folded.

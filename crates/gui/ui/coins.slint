@@ -1,16 +1,15 @@
 import { Button, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WalletUi } from "bridge.slint";
-import { Cell, CompartmentName, Glyph, HeaderCell, LinkText, Muted, Panel, ResizableHeader, RowBase, RowKeys, Say, SectionTitle, Shares, StatusCell, Swatch, TableHeader } from "widgets.slint";
+import { Cell, Columns, CompartmentCell, CompartmentName, Glyph, HeaderCell, LinkText, MainCell, Muted, Panel, RowBase, RowKeys, Say, SectionTitle, Shares, SortHeader, StatusCell, TableHeader, TickBox } from "widgets.slint";
 
 export component CoinsTab inherits VerticalLayout {
-    property <length> w-check: 22px;
-    property <length> w-comp: 150px;
-    property <length> w-conf: 104px;
-    property <length> w-type: 100px;
-    property <length> w-notes: 180px;
+    property <length> w-comp: 140px;
+    property <length> w-conf: 116px;
+    property <length> w-type: 80px;
+    property <length> w-notes: 176px;
     property <length> w-amount: 140px;
-    property <length> row-size: 40px;
+    property <length> row-size: Theme.tall-row;
     // In a narrow window the address keeps its place instead.
     property <bool> wide: root.width > 1080px;
     padding: Theme.s3;
@@ -64,17 +63,85 @@ export component CoinsTab inherits VerticalLayout {
 
     VerticalLayout {
         TableHeader {
-            HorizontalLayout {
-                padding-left: Theme.s2;
-                padding-right: Theme.s2 + 12px;
-                spacing: Theme.s3;
-                HeaderCell { text: ""; width: root.w-check; }
-                HeaderCell { text: "Coin / Address"; horizontal-stretch: 1; }
-                ResizableHeader { text: "Compartment"; left-handle: true; size <=> root.w-comp; }
-                ResizableHeader { text: "Amount (" + WalletUi.unit + ")"; left-handle: true; numeric: true; size <=> root.w-amount; }
-                ResizableHeader { text: "Confirmations"; left-handle: true; size <=> root.w-conf; }
-                if root.wide: ResizableHeader { text: "Type"; left-handle: true; size <=> root.w-type; }
-                ResizableHeader { text: "Notes"; left-handle: true; size <=> root.w-notes; }
+            Columns {
+                HeaderCell { text: ""; width: Theme.tick-width; }
+                // Both are in the first column.
+                SortHeader {
+                    text: "Label";
+                    width: 70px;
+                    column: 0;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                first := SortHeader {
+                    text: "Address";
+                    horizontal-stretch: 1;
+                    column: 1;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                SortHeader {
+                    text: "Compartment";
+                    width: root.w-comp;
+                    resizable: true;
+                    size <=> root.w-comp;
+                    before: first.width;
+                    column: 2;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                SortHeader {
+                    text: "Amount (" + WalletUi.unit + ")";
+                    width: root.w-amount;
+                    resizable: true;
+                    size <=> root.w-amount;
+                    before: root.w-comp;
+                    before-resized(w) => { root.w-comp = w; }
+                    numeric: true;
+                    column: 3;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                SortHeader {
+                    text: "Confirmations";
+                    width: root.w-conf;
+                    resizable: true;
+                    size <=> root.w-conf;
+                    before: root.w-amount;
+                    before-resized(w) => { root.w-amount = w; }
+                    column: 4;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                if root.wide: SortHeader {
+                    text: "Type";
+                    width: root.w-type;
+                    resizable: true;
+                    size <=> root.w-type;
+                    before: root.w-conf;
+                    before-resized(w) => { root.w-conf = w; }
+                    column: 5;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
+                SortHeader {
+                    text: "Notes";
+                    width: root.w-notes;
+                    resizable: true;
+                    size <=> root.w-notes;
+                    before: root.wide ? root.w-type : root.w-conf;
+                    before-resized(w) => { if root.wide { root.w-type = w; } else { root.w-conf = w; } }
+                    column: 6;
+                    sort-column: WalletUi.coins-sort-col;
+                    ascending: WalletUi.coins-sort-asc;
+                    sort(c) => { WalletUi.coins-sort(c); }
+                }
             }
         }
         keys := RowKeys {
@@ -147,61 +214,13 @@ export component CoinsTab inherits VerticalLayout {
                         index: i;
                         selected: row.selected;
                         tint: row.color;
+                        tick-width: Theme.s2 + Theme.tick-width;
                         picked(m) => { WalletUi.coin-pick(i, m); }
                         double-clicked => { WalletUi.coin-action(row.key, "tx"); }
-                        HorizontalLayout {
-                            padding-left: Theme.s2;
-                            padding-right: Theme.s2;
-                            spacing: Theme.s3;
-                            // The checkbox toggles, like Ctrl/⌘-click.
-                            Rectangle {
-                                width: root.w-check;
-                                Rectangle {
-                                    width: 14px;
-                                    height: 14px;
-                                    border-radius: 3px;
-                                    border-width: 1px;
-                                    border-color: row.selected ? Theme.accent : Theme.faint;
-                                    background: row.selected ? Theme.accent : transparent;
-                                    if row.selected: Text {
-                                        accessible-role: none;
-                                        text: "✓";
-                                        color: white;
-                                        font-size: 11px;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                TouchArea {
-                                    clicked => { WalletUi.coin-pick(i, 1); }
-                                }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: 1px;
-                                if row.title != "": Cell { text: row.title; font-weight: 600; }
-                                HorizontalLayout {
-                                    alignment: start;
-                                    spacing: Theme.s2;
-                                    Cell {
-                                        text: row.address;
-                                        font-family: Theme.mono;
-                                        font-size: Theme.font-small;
-                                        dim: row.title != "";
-                                    }
-                                    if row.also != "": Cell { text: "“" + row.also + "”"; dim: true; font-size: Theme.font-small; }
-                                }
-                            }
-                            HorizontalLayout {
-                                width: root.w-comp;
-                                spacing: Theme.s1 + 2px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Swatch { tint: row.color; }
-                                }
-                                Cell { text: row.compartment; horizontal-stretch: 1; }
-                            }
+                        Columns {
+                            TickBox { ticked: row.selected; }
+                            MainCell { title: row.title; address: row.address; also: row.also; }
+                            CompartmentCell { width: root.w-comp; name: row.compartment; tint: row.color; }
                             Cell {
                                 width: root.w-amount;
                                 text: row.amount;

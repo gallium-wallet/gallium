@@ -300,6 +300,9 @@ impl App {
         let kind = CoinKind::from_index(g.get_coins_kind());
         let filter = self.filter(g.get_coins_filter());
         let search = g.get_coins_search();
+        s.coins
+            .sort
+            .set((g.get_coins_sort_col(), g.get_coins_sort_asc()));
         s.coins.refresh(filter, kind, &search, &self.policy());
         g.set_coins(ModelRc::from(
             s.coins.clone() as Rc<dyn slint::Model<Data = _>>
@@ -327,6 +330,19 @@ impl App {
         );
         drop(w);
         self.refresh_coin_selection();
+    }
+
+    /// Same column: the other way; a new one: numbers start largest first.
+    pub(super) fn coins_sort(&self, col: i32) {
+        let g = self.ui.global::<WalletUi>();
+        let asc = if g.get_coins_sort_col() == col {
+            !g.get_coins_sort_asc()
+        } else {
+            !matches!(col, 3 | 4)
+        };
+        g.set_coins_sort_col(col);
+        g.set_coins_sort_asc(asc);
+        self.refresh_coins();
     }
 
     pub(super) fn refresh_coin_selection(&self) {

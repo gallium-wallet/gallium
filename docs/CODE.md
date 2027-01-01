@@ -67,3 +67,17 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: Claude (2026-12-29).
 - **Finding**: What `cargo fuzz run` ends with is dropped (`|| true`); only inputs left in `artifacts/<target>/` make the script fail. A target that does not compile, or cannot start, prints its error and `make fuzz` still ends with 0.
 - **Defensive Improvement**: Build the target first (`cargo fuzz build`), outside of `|| true`, so that `set -e` stops there.
+
+## Windows of the app
+
+### C44 — Open windows remember their wallet by its place among the tabs
+- **Source**: `crates/gui/src/app.rs` (`open_tx`: `let session = self.active`; the `session: usize` of the review and of speeding up; the closing of a wallet, `self.sessions.remove(i)`).
+- **Found by**: Claude, adding a label to the History menu (2027-01-01).
+- **Finding**: Closing a wallet moves the ones after it one place down. A review of the closed wallet itself is closed with it; a review of a later one, and every transaction window, stays open with the old number. From then on it means the next wallet, or none: a label saved in such a transaction window goes into another wallet's file, with the transaction's ID, and a review asks another wallet to sign, or does nothing. Read in the code, not tried. What is signed is still decided by the signer, which shows its own review.
+- **Defensive Improvement**: Keep the wallet itself (a `Weak` reference, as `open_label` does) or its file name instead of the number, and close a wallet's windows with it; with a test that closes the first of two wallets while a window of the second is open.
+
+### C45 — The transaction window says "in mempool" and "yes (RBF)" where neither helps
+- **Source**: `crates/gui/src/app.rs` (`open_tx`, the fields "Status" and "Replaceable").
+- **Found by**: "Replaceable", Astra (`docs/reviews/2027-01-01/astra-impressions-9.md`); "Status", Claude while checking it (2027-01-01).
+- **Finding**: Any transaction without a block is said to be "unconfirmed, in mempool", also one that was replaced, cancelled or conflicted, or that no server has; History tells these apart. "Replaceable" is only whether the transaction signals BIP125 (`is_explicitly_rbf`): it stays "yes (RBF)" after the payment confirmed, when nothing can replace it, and can be "no" where "Increase fee…" is offered (`Wallet::bump_options` does not ask for the signal).
+- **Defensive Improvement**: Take the status from `models::status`, and call the other what it is, "Signals RBF", among the technical details.

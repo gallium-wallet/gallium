@@ -272,6 +272,34 @@ impl OpenWallet {
         self.allowed.extend(ids);
     }
 
+    /// Whether `address` is watched by itself and can be removed.
+    pub fn can_unwatch(&self, address: &str) -> Result<(), String> {
+        let id = KeyId::Address {
+            address: address.into(),
+        };
+        if !self.allowed.contains(&id) {
+            return Err("this address is not watched".into());
+        }
+        if self.allowed.iter().all(|k| *k == id) {
+            return Err(gallium_core::persist::LAST_WATCHED.into());
+        }
+        Ok(())
+    }
+
+    /// Takes a watched address out: the app may not list it again. It has no
+    /// key, so nothing that can be spent is lost.
+    pub fn unwatch(&mut self, address: &str) -> Result<(), String> {
+        self.can_unwatch(address)?;
+        let id = KeyId::Address {
+            address: address.into(),
+        };
+        // Not in the file yet if it was added just now.
+        self.public.drop_watched(address);
+        self.file_keys.retain(|k| *k != id);
+        self.allowed.retain(|k| *k != id);
+        Ok(())
+    }
+
     /// The vault's secrets plus those of the unlocked key files.
     pub fn secrets(&self) -> Option<Result<Secrets, String>> {
         let mut s = match self.vault.unlocked()? {
@@ -1880,13 +1908,45 @@ mod tests {
         k.address = Some("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into());
         d.keychains.push(k);
         assert!(w.update(d).is_err());
-        w.update(good).unwrap();
+        w.update(good.clone()).unwrap();
         let (path, _) = ws.find(&list[0].file).unwrap();
         let back = open(&path, &list[0].file, Some("pw"), ws.kdf()).unwrap();
         assert_eq!(
             back.wallet().unwrap().addresses().len(),
             wallet.addresses().len()
         );
+
+        // The signer takes the address out: then the app saves without it,
+        // and cannot bring it back. The account stays.
+        let watched = "1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA";
+        assert!(
+            w.unwatch("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+                .is_err()
+        );
+        let mut less = good.clone();
+        assert!(less.drop_watched(watched) && !less.drop_watched(watched));
+        assert!(w.update(less.clone()).is_err(), "not by the app alone");
+        w.unwatch(watched).unwrap();
+        assert!(w.unwatch(watched).is_err());
+        assert!(w.update(good).is_err());
+        w.update(less).unwrap();
+        gallium_store::save(&w.path, &w.file_data().unwrap(), w.key.as_ref()).unwrap();
+        let back = open(&path, &list[0].file, Some("pw"), ws.kdf()).unwrap();
+        assert_eq!(back.public().keychains.len(), 1);
+
+        // What a wallet has last is not taken from it.
+        let mut last = create_watch_only(
+            &dir,
+            ws.kdf(),
+            "One",
+            Chain::Mainnet,
+            &items[1..],
+            ScriptType::P2pkh,
+            546,
+            None,
+        )
+        .unwrap();
+        assert!(last.unwatch(watched).unwrap_err().contains("delete"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -5,7 +5,7 @@
 //! A cache from another backend (e.g. the demo chain, when the wallet is
 //! later opened on mainnet) is dropped and resynced, never mixed in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use base64::Engine;
@@ -21,7 +21,7 @@ use crate::events::TxStatus;
 use crate::keys::{AddrPath, KeychainId, KeychainKind};
 use crate::secrets::{Secrets, SecretsData};
 use crate::types::{Chain, Compartment, ScriptType};
-use crate::wallet::{Alert, Wallet, WalletTx};
+use crate::wallet::{Alert, Wallet, WalletError, WalletTx};
 use crate::watch::WatchItem;
 
 pub const DATA_VERSION: u32 = 2;
@@ -95,6 +95,30 @@ pub struct SealedVault {
     /// key): read once, re-sealed with slots when the wallet is opened.
     #[serde(flatten, default)]
     pub v1: Option<VaultV1>,
+}
+
+/// Why the last address is not removed.
+pub const LAST_WATCHED: &str =
+    "it is all this wallet has: delete the wallet instead (on the start screen)";
+
+impl WalletData {
+    /// Takes a single watched address (not one of an account) out of the
+    /// wallet; the chain cache goes too. False if it is not watched.
+    pub fn drop_watched(&mut self, address: &str) -> bool {
+        let here = |k: &KeychainData| k.kind == "address" && k.address.as_deref() == Some(address);
+        let Some(at) = self.keychains.iter().position(here) else {
+            return false;
+        };
+        self.keychains.remove(at);
+        // Keychains are known by their place.
+        let at = at as u32;
+        self.addresses.retain(|a| a.keychain != at);
+        for a in self.addresses.iter_mut().filter(|a| a.keychain > at) {
+            a.keychain -= 1;
+        }
+        self.cache = None;
+        true
+    }
 }
 
 /// The key derivation of a vault written before slots.
@@ -723,6 +747,57 @@ impl Wallet {
         }
         w.recompute();
         Ok((w, legacy))
+    }
+
+    /// This wallet without a single watched address, and without what it knew
+    /// only by way of it. Ids of addresses and keychains change. Not the last
+    /// thing a wallet has: that one is to be deleted.
+    pub fn without_watched(&self, address: &str) -> Result<Wallet, WalletError> {
+        const SAME: &str = "same";
+        let mut d = self.snapshot(SAME);
+        let cache = d.cache.take();
+        if !d.drop_watched(address) {
+            return Err(WalletError::Key("this address is not watched".into()));
+        }
+        if d.keychains.is_empty() {
+            return Err(WalletError::Key(LAST_WATCHED.into()));
+        }
+        d.cache = cache;
+        let (mut w, _) = Wallet::restore(&d, SAME).map_err(|e| WalletError::Key(e.to_string()))?;
+        let ours = |o: &TxOut| w.by_spk.contains_key(&o.script_pubkey);
+        let pays = |t: &WalletTx| t.tx.output.iter().any(ours);
+        let gone: HashSet<Txid> = w
+            .txs
+            .values()
+            .filter(|t| {
+                let spends = t.tx.input.iter().zip(&t.prevouts).any(|(i, p)| {
+                    let from = i.previous_output;
+                    let parent = w.txs.get(&from.txid);
+                    let known = parent.and_then(|t| t.tx.output.get(from.vout as usize));
+                    known.or(p.as_ref()).is_some_and(ours)
+                });
+                !spends && !pays(t)
+            })
+            .map(|t| t.txid)
+            .collect();
+        // Coins that were on it.
+        let coins: HashSet<OutPoint> = self
+            .outputs
+            .iter()
+            .filter(|(_, (a, _))| self.addrs[*a].address.to_string() == address)
+            .map(|(op, _)| *op)
+            .collect();
+        w.txs.retain(|t, _| !gone.contains(t));
+        w.tx_labels.retain(|t, _| !gone.contains(t));
+        w.alerts
+            .retain(|a| a.txid.is_none_or(|t| !gone.contains(&t)));
+        w.frozen.retain(|o| !coins.contains(o));
+        w.seen_utxos.retain(|o| !coins.contains(o));
+        w.utxo_compartment.retain(|o, _| !coins.contains(o));
+        // Whoever follows this wallet sees that it changed.
+        w.version = self.version;
+        w.recompute();
+        Ok(w)
     }
 
     /// The last change address of each account that a transaction in `cache`

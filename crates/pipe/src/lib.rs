@@ -39,7 +39,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version; both sides must use the same one.
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 37;
 
 /// Longest accepted name in [`Request::Hello`].
 pub const MAX_NAME: usize = 64;
@@ -192,6 +192,13 @@ pub enum Request {
         wallet: WalletId,
         items: Vec<String>,
         script_type: String,
+    },
+    /// *Device*: takes a single watched address out of a wallet, after
+    /// showing it: the next save leaves it out. Answered with
+    /// [`Response::WatchRemoved`].
+    RemoveWatch {
+        wallet: WalletId,
+        address: String,
     },
     /// *Device*: the seed words (and passphrase) are typed on the signer
     /// and checked. The signer keeps the seed (in memory, one at a time)
@@ -682,6 +689,8 @@ pub enum Response {
         keychains: Vec<gallium_core::persist::KeychainData>,
         errors: Vec<String>,
     },
+    /// The address of [`Request::RemoveWatch`] is not watched any more.
+    WatchRemoved,
     /// A seed is kept on the signer as `seed`: its master fingerprint
     /// (with the passphrase, if one was typed) and, for a typed seed, the
     /// standard accounts 0 to 4 of every script type.

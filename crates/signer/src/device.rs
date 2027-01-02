@@ -1233,6 +1233,7 @@ impl Device {
                 | Request::DeviceAccounts { .. }
                 | Request::CreateWatchOnly { .. }
                 | Request::AddWatch { .. }
+                | Request::RemoveWatch { .. }
                 | Request::OpenWallet { .. }
                 | Request::RenameWallet { .. }
                 | Request::DeleteWallet { .. }
@@ -1292,6 +1293,7 @@ impl Device {
                 | Request::ShowSeed { wallet }
                 | Request::AddAccount { wallet, .. }
                 | Request::AddWatch { wallet, .. }
+                | Request::RemoveWatch { wallet, .. }
                 | Request::ImportKeys { wallet, .. }
                 | Request::NewKey { wallet, .. }
                 | Request::SignMessage { wallet, .. }
@@ -1490,6 +1492,7 @@ impl Device {
                 items,
                 script_type,
             } => self.add_watch(id, wallet, items, script_type),
+            Request::RemoveWatch { wallet, address } => self.remove_watch(id, wallet, address),
             Request::OpenWallet { file, .. } => self.open(id, file),
             Request::RenameWallet { file, name } => self.rename(id, file, name),
             Request::DeleteWallet { file } => self.delete(id, file),
@@ -3761,6 +3764,26 @@ private keys.",
                         Some(result(true, &format!("Watching {n} more."))),
                     )
                 }
+                Err(e) => d.finish(call, failed(e), None),
+            }
+        });
+        Ok(())
+    }
+
+    /// Takes a watched address out of its wallet.
+    fn remove_watch(&mut self, call: u64, wallet: WalletId, addr: String) -> Result<(), String> {
+        self.wallets.get(wallet)?.can_unwatch(&addr)?;
+        let body = "Its coins are not touched.";
+        let pages = vec![address("STOP WATCHING", "", &addr, body, false)];
+        self.bring_to_front();
+        self.pages(call, pages, move |d, call| {
+            // The app saves the wallet without it, as it does one added.
+            match d.wallets.get_mut(wallet).and_then(|w| w.unwatch(&addr)) {
+                Ok(()) => d.finish(
+                    call,
+                    Response::WatchRemoved,
+                    Some(result(true, "Not watched\nany more.")),
+                ),
                 Err(e) => d.finish(call, failed(e), None),
             }
         });

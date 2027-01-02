@@ -136,6 +136,8 @@ export struct AddrRow {
     has-coins: bool,
     // The signer holds its single key (Wallet::can_export_key).
     exportable: bool,
+    // Watched by itself, not as one of an account: it can be taken out again.
+    removable: bool,
 }
 
 export struct RecvRow {
@@ -196,6 +198,8 @@ export struct FlowCard {
     color: color,
     // An address of the wallet, its change included.
     mine: bool,
+    // Of the wallet, watched by itself (see AddrRow.removable).
+    removable: bool,
     // What the user's lists of known addresses say of it, a line each.
     marks: [AddrMark],
     // The one the window was opened for; in the explorer, those connected to

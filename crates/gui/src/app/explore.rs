@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use bitcoin::{Address, OutPoint, ScriptBuf, Transaction, TxOut, Txid};
 use gallium_chain::explore::{self, Listed, Looked, Place};
 use gallium_chain::net::Target;
+use gallium_core::events::TxStatus;
 use gallium_core::wallet::{Flow, FlowItem, Owner, Wallet, WalletTx};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -642,6 +643,23 @@ impl Explorer {
             }
         }
         self.tell_listed();
+    }
+
+    /// The wallet is about to lose some of its transactions: those drawn stay.
+    fn keep(&mut self, w: &Wallet) {
+        for d in &self.drawn {
+            if let Some(t) = w.tx(&d.txid) {
+                let place = match t.status {
+                    TxStatus::Mempool => Place::Mempool,
+                    TxStatus::Confirmed { height, time } => Place::Block { height, time },
+                };
+                self.graph.add(Looked {
+                    tx: t.tx.clone(),
+                    prevouts: t.prevouts.clone(),
+                    place,
+                });
+            }
+        }
     }
 
     /// Draws everything anew: whose the addresses are has changed.
@@ -1373,6 +1391,15 @@ impl App {
             [one] => self.explorer_go(id, Want::Tx(one.txid), None),
             _ => {
                 self.explorer(id, |e, _| e.list_address(address, all));
+            }
+        }
+    }
+
+    /// See [`Explorer::keep`].
+    pub(super) fn explorers_keep(&mut self, key: u64) {
+        for e in self.explorers.iter_mut().filter(|e| e.wallet == key) {
+            if let Some(s) = wallet_of(&self.sessions, key) {
+                e.keep(&s.wallet.borrow());
             }
         }
     }

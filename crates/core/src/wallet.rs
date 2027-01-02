@@ -306,7 +306,7 @@ pub struct Wallet {
     /// Every output we ever received: outpoint → (address, value).
     pub(crate) outputs: HashMap<OutPoint, (AddrId, u64)>,
     balances: HashMap<CompartmentId, Balance>,
-    version: u64,
+    pub(crate) version: u64,
 }
 
 impl Wallet {
@@ -652,15 +652,14 @@ impl Wallet {
                     return Err(WalletError::Duplicate);
                 }
                 let id = self.keychains.len() as KeychainId;
-                let n = self
-                    .keychains
-                    .iter()
-                    .filter(|k| matches!(k.kind, KeychainKind::Watched { .. }))
-                    .count()
-                    + 1;
+                // One may have been removed.
+                let name = (1..)
+                    .map(|n| format!("Watched address #{n}"))
+                    .find(|n| self.keychains.iter().all(|k| k.name != *n))
+                    .expect("a free number");
                 self.keychains.push(Keychain {
                     id,
-                    name: format!("Watched address #{n}"),
+                    name,
                     kind: KeychainKind::Watched {
                         address: address.clone(),
                     },

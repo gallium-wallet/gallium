@@ -215,6 +215,12 @@ SegWit.
   address and each address before adding it (Wallet → Watch xpubs or
   addresses…, or a right click on an address that is not the wallet's in a
   transaction or the explorer: "Watch this address…", which asks first).
+  A single watched address is taken out again the same way ("Stop
+  watching…" on its row in Addresses, "Stop watching this address…" on its
+  card), after asking and a confirmation on the signer: with it go its
+  label and the transactions that were only its own. Not while a payment of
+  the wallet is on review, not one address of a watched xpub, and not the
+  last thing a wallet has (delete the wallet instead).
   Watch-only wallets build unsigned transactions; they are
   spent by Copy PSBT / Paste signed PSBT, or by files (see "Sending").
 - **Watched addresses in a wallet with keys** have no key: their coins

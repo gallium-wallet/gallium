@@ -458,7 +458,8 @@ fn flow_addresses_are_copied() {
     copies!(ReviewDialog);
 }
 
-/// The other menu item of an address that is not the wallet's: to watch it.
+/// The last menu item of an address that is not the wallet's, to watch it, and
+/// of one watched, to stop that.
 #[test]
 fn flow_addresses_are_watched() {
     i_slint_backend_testing::init_no_event_loop();
@@ -472,7 +473,11 @@ fn flow_addresses_are_watched() {
         ($t:ident, $fill:expr) => {{
             let w = $t::new().unwrap();
             let fill: &dyn Fn(&$t, ModelRc<FlowCard>, ModelRc<FlowCard>) = &$fill;
-            let to = vec![card("bc1qown", 3), card("", -1)];
+            let watched = FlowCard {
+                removable: true,
+                ..card("bc1qwatched", 4)
+            };
+            let to = vec![card("bc1qown", 3), watched, card("", -1)];
             fill(&w, vm(vec![card("bc1qtheirs", -1)]), vm(to));
             let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
             w.on_watch({
@@ -482,8 +487,8 @@ fn flow_addresses_are_watched() {
             open(&w);
             let tiles: Vec<_> =
                 ElementHandle::find_by_element_type_name(&w, "FlowCardView").collect();
-            assert_eq!(tiles.len(), 3);
-            for tile in &tiles {
+            assert_eq!(tiles.len(), 4);
+            for (tile, n) in tiles.iter().zip([2, 2, 3, 2]) {
                 let at = tile.absolute_position();
                 let position = slint::LogicalPosition::new(at.x + 30.0, at.y + 30.0);
                 let button = slint::platform::PointerEventButton::Right;
@@ -491,11 +496,18 @@ fn flow_addresses_are_watched() {
                     .dispatch_event(WindowEvent::PointerPressed { position, button });
                 w.window()
                     .dispatch_event(WindowEvent::PointerReleased { position, button });
-                for key in [Key::DownArrow, Key::DownArrow, Key::Return] {
-                    press(&w, key);
+                // The last item: after "Show in Addresses" for one watched.
+                for _ in 0..n {
+                    press(&w, Key::DownArrow);
                 }
+                press(&w, Key::Return);
             }
-            assert_eq!(*asked.borrow(), ["bc1qtheirs"], "{}", stringify!($t));
+            assert_eq!(
+                *asked.borrow(),
+                ["bc1qtheirs", "bc1qwatched"],
+                "{}",
+                stringify!($t)
+            );
         }};
     }
     watches!(TxDialog, |w, inputs, outputs| {

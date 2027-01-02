@@ -1598,6 +1598,90 @@ fn watched_addresses() {
     assert!(r.is_watch_only());
 }
 
+/// A watched address is taken out with all that was only its own; the rest of
+/// the wallet, before and after it in the file, stays as it was.
+#[test]
+fn a_watched_address_is_removed() {
+    use crate::watch::parse_item;
+    let add = |w: &mut Wallet, text: &str| {
+        let item = parse_item(text, Chain::Mainnet).unwrap();
+        w.add_watch(&item, ScriptType::P2wpkh, 0).unwrap()
+    };
+    let (gone, stays) = (
+        "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+        "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+    );
+    let mut w = test_wallet();
+    let spk = |w: &Wallet, a: &str| {
+        let all = w.addresses().iter();
+        let mut here = all.filter(|i| i.address.to_string() == a);
+        here.next().map(|i| i.spk.clone())
+    };
+    let own = w.addr(first_receive(&w, ScriptType::P2wpkh)).spk.clone();
+    let coin = fund(&mut w, &own, 50_000, 1);
+    let id = w.addr_by_spk(&own).unwrap().id;
+    w.set_address_label(id, "mine");
+    let before = (
+        w.addresses().len(),
+        w.history().len(),
+        w.total_balance().confirmed,
+    );
+
+    add(&mut w, gone);
+    add(&mut w, stays);
+    let z = "zpub6nD7dvF6ArArjskKHZLmEL9ky8FqaSti1LN5maDWGwFrqwwGTp1b6ic4EHwciFNaYDmCXcQYxXSiF9BjcLCMPcaYkVN2nQD6QjYQ8vpSR3Z";
+    let after = add(&mut w, z);
+    let spks = (spk(&w, gone).unwrap(), spk(&w, stays).unwrap());
+    let lost = fund(&mut w, &spks.0, 70_000, 2);
+    let kept = fund(&mut w, &spks.1, 80_000, 3);
+    w.set_frozen(lost, true);
+    w.set_frozen(kept, true);
+    w.set_tx_label(lost.txid, "theirs");
+    w.set_tx_label(kept.txid, "other");
+    let id = w.addr_by_spk(&spks.1).unwrap().id;
+    w.set_address_label(id, "second");
+    let last = w.keychains()[after as usize].name.clone();
+
+    let r = w.without_watched(gone).unwrap();
+    assert!(r.version() > w.version());
+    assert_eq!(spk(&r, gone), None);
+    assert!(r.tx(&lost.txid).is_none() && r.tx(&kept.txid).is_some());
+    assert!(!r.coin_frozen(&lost) && r.coin_frozen(&kept));
+    assert_eq!(r.addr_by_spk(&own).unwrap().label, "mine");
+    assert_eq!(r.addr_by_spk(&spks.1).unwrap().label, "second");
+    assert!(r.utxo(&coin).is_some());
+    assert_eq!(r.keychains().len(), w.keychains().len() - 1);
+    assert_eq!(r.keychains()[after as usize - 1].name, last);
+    for (i, k) in r.keychains().iter().enumerate() {
+        assert_eq!(k.id as usize, i);
+    }
+    let labels: Vec<String> = r.snapshot("x").tx_labels.into_iter().map(|l| l.1).collect();
+    assert_eq!(labels, ["other"]);
+
+    // The next one gets the free name, not one in use.
+    let mut r = r;
+    let id = add(&mut r, gone);
+    let names = || r.keychains().iter().map(|k| k.name.as_str());
+    let name = &r.keychains()[id as usize].name;
+    assert_eq!(names().filter(|n| n == name).count(), 1);
+
+    // All of it gone: as it was before.
+    let r = w.without_watched(gone).unwrap();
+    let r = r.without_watched(stays).unwrap();
+    assert_eq!(r.history().len(), before.1);
+    assert_eq!(r.total_balance().confirmed, before.2);
+    assert!(
+        r.addresses().len() > before.0,
+        "the account is not one address"
+    );
+    // Not its own address, nor an account's, nor the last one there is.
+    let own = r.addr_by_spk(&own).unwrap().address.to_string();
+    assert!(r.without_watched(&own).is_err());
+    let mut one = Wallet::watch_only("w", Chain::Mainnet);
+    add(&mut one, gone);
+    assert!(one.without_watched(gone).is_err());
+}
+
 #[test]
 fn spends_from_watched_addresses_are_verified() {
     use crate::watch::parse_item;

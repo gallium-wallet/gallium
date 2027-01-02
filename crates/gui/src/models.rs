@@ -849,6 +849,7 @@ impl Model for AddrModel {
             spendable: w.can_build(id),
             has_coins: self.has_coins(id),
             exportable: w.can_export_key(id),
+            removable: a.path == gallium_core::keys::AddrPath::Watched,
             selected: self.selected.borrow().contains(&id),
         })
     }

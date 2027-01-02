@@ -604,6 +604,15 @@ impl App {
         }
     }
 
+    /// Asks whether to stop watching the one address selected.
+    pub(super) fn addr_unwatch(&mut self) {
+        let Some(s) = self.session() else { return };
+        let [id] = self.chosen()[..] else { return };
+        let key = s.key;
+        let address = s.wallet.borrow().addr(id).address.to_string();
+        self.ask_to_watch(key, &address);
+    }
+
     pub(super) fn addrs_freeze(&mut self, freeze: bool) {
         let ids = self.chosen();
         let Some(s) = self.session() else { return };

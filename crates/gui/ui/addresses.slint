@@ -277,6 +277,10 @@ export component AddressesTab inherits VerticalLayout {
                             title: "Export private key…";
                             activated => { WalletUi.addr-action(row.id, "export"); }
                         }
+                        if WalletUi.addr-selected-count <= 1 && row.removable: MenuItem {
+                            title: "Stop watching…";
+                            activated => { WalletUi.addr-action(row.id, "unwatch"); }
+                        }
                         if WalletUi.addr-selected-count > 1 && WalletUi.addr-selected-exportable: MenuItem {
                             title: "Export private keys of the " + WalletUi.addr-selected-count + " selected addresses…";
                             activated => { WalletUi.addr-action(row.id, "export-selected"); }

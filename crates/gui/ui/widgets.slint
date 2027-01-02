@@ -825,7 +825,8 @@ component FlowCardView inherits Rectangle {
     callback show-address(int);
     callback expand-qr();
     callback copy(string);
-    // Not one of the wallet's: to be added to it, watch-only.
+    // Not one of the wallet's: to be added to it, watch-only; one watched:
+    // to be taken out.
     callback watch(string);
     border-radius: 6px * root.zoom;
     border-width: root.boxed ? 2px : 1px;
@@ -856,6 +857,10 @@ component FlowCardView inherits Rectangle {
             }
             if root.linked && root.card.addr < 0: MenuItem {
                 title: "Watch this address…";
+                activated => { root.watch(root.card.qr-text); }
+            }
+            if root.linked && root.card.removable: MenuItem {
+                title: "Stop watching this address…";
                 activated => { root.watch(root.card.qr-text); }
             }
         }

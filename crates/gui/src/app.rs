@@ -653,6 +653,18 @@ fn wallet_of_mut(sessions: &mut [Session], key: u64) -> Option<&mut Session> {
     sessions.iter_mut().find(|s| s.key == key)
 }
 
+fn account_ids(w: &Wallet) -> Vec<KeychainId> {
+    let accounts = w.keychains().iter().filter(|k| k.is_account());
+    accounts.map(|k| k.id).collect()
+}
+
+/// Whether the wallet watches `address` by itself, not as one of an account.
+fn is_watched(w: &Wallet, address: &str) -> bool {
+    use gallium_core::keys::AddrPath;
+    let mut all = w.addresses().iter();
+    all.any(|a| a.path == AddrPath::Watched && a.address.to_string() == address)
+}
+
 /// A new [`Session::key`].
 fn session_key() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -668,12 +680,7 @@ impl Session {
         wallet_id: Option<WalletId>,
         encrypted: bool,
     ) -> Self {
-        let recv_kcs = wallet
-            .keychains()
-            .iter()
-            .filter(|k| k.is_account())
-            .map(|k| k.id)
-            .collect();
+        let recv_kcs = account_ids(&wallet);
         let backend = backend_of(wallet.demo);
         let news = gallium_core::news::Watcher::new(&wallet, gallium_chain::demo::now());
         let news_version = wallet.version();
@@ -2562,6 +2569,9 @@ impl App {
             (Purpose::Watch { file }, Response::Watched { keychains, errors }) => {
                 self.watched(&file, &keychains, errors)
             }
+            (Purpose::Unwatch { file, address }, Response::WatchRemoved) => {
+                self.unwatched(&file, &address)
+            }
             (Purpose::Address, Response::KeysExported { count }) => self.set_note(format!(
                 "The signer shows {count} private key{} in its own window.",
                 if count == 1 { "" } else { "s" }
@@ -2597,7 +2607,7 @@ impl App {
                     Purpose::TestSigning { file, row } => {
                         self.signing_tested(&file, row, 3, format!("Not passed: {e}"))
                     }
-                    Purpose::CreateWatch | Purpose::Watch { .. } => {
+                    Purpose::CreateWatch | Purpose::Watch { .. } | Purpose::Unwatch { .. } => {
                         if let Some(d) = &self.watch {
                             d.set_busy(false);
                             d.set_message(e.as_str().into());
@@ -4596,6 +4606,9 @@ impl App {
         match action {
             "txs" => self.open_addr_txs(id),
             "sign" => self.open_message(Some(address)),
+            // The selected one, not the row's: opened from the keyboard the
+            // menu does not know its row (CODE.md C48).
+            "unwatch" => self.addr_unwatch(),
             "show" => self.show_on_signer(self.active, address, false),
             "device" => self.show_on_signer(self.active, address, true),
             k if k.starts_with("key:") => {
@@ -7813,16 +7826,25 @@ impl App {
         self.watch = Some(d);
     }
 
-    /// An address on a card, to be watched by the wallet `key`: asks first.
+    /// An address on a card, to be watched by the wallet `key`, or not any
+    /// more if it is: asks first.
     pub(super) fn ask_to_watch(&mut self, key: u64, address: &str) {
         let Some(s) = wallet_of(&self.sessions, key) else {
             return;
         };
-        let name = s.wallet.borrow().name.clone();
+        let (name, remove) = {
+            let w = s.wallet.borrow();
+            (w.name.clone(), is_watched(&w, address))
+        };
+        // A payment on review knows the wallet's addresses by their numbers.
+        if remove && self.paying_from(key) {
+            return self.set_note("Finish or close this wallet's open payment first.");
+        }
         self.open_watch(false);
         self.watch_key = Some(key);
         if let Some(d) = &self.watch {
             d.set_wallet(name.into());
+            d.set_remove(remove);
             d.set_address(address.into());
             d.set_items(address.into());
         }
@@ -7857,6 +7879,24 @@ impl App {
                 None => return,
             }
         };
+        if d.get_remove() {
+            let address = d.get_address().to_string();
+            let asked = address.clone();
+            let sent = self.wallet_call(
+                at,
+                move |wallet| Request::RemoveWatch {
+                    wallet,
+                    address: asked,
+                },
+                move |file| Purpose::Unwatch { file, address },
+            );
+            if sent {
+                d.set_busy(true);
+                d.set_ok(true);
+                d.set_message("Confirm it on the signer…".into());
+            }
+            return;
+        }
         let name = create.then(|| d.get_name().trim().to_string());
         match self.send_watch(name, at, chain, &d.get_items(), d.get_xpub_type()) {
             Ok(()) => {
@@ -7931,6 +7971,79 @@ impl App {
             }
             None => Err(String::new()),
         }
+    }
+
+    /// Whether a payment of the wallet `key` is on review.
+    fn paying_from(&self, key: u64) -> bool {
+        self.review.as_ref().is_some_and(|r| r.session == key)
+            || self.bump.as_ref().is_some_and(|b| b.session == key)
+    }
+
+    /// An address the signer took out: not watched here any more either.
+    fn unwatched(&mut self, file: &str, address: &str) {
+        let Some(at) = self.sessions.iter().position(|s| s.file == file) else {
+            return;
+        };
+        let key = self.sessions[at].key;
+        let w = self.sessions[at].wallet.borrow().without_watched(address);
+        let w = match w {
+            Ok(w) => w,
+            Err(e) => {
+                if let Some(d) = &self.watch {
+                    d.set_busy(false);
+                    d.set_ok(false);
+                    d.set_message(e.to_string().into());
+                }
+                return;
+            }
+        };
+        // What knows its addresses by their numbers, which change. Nothing
+        // can have been signed meanwhile: the signer was asking.
+        if let Some(r) = self.review.take_if(|r| r.session == key) {
+            let _ = r.dialog.hide();
+            self.close_tx_file();
+        }
+        if let Some(b) = self.bump.take_if(|b| b.session == key) {
+            let _ = b.dialog.hide();
+        }
+        self.close_picker();
+        if let Some(d) = self.assign_dialog.take() {
+            let _ = d.hide();
+        }
+        if let Some(d) = self.addr_txs.take() {
+            let _ = d.hide();
+        }
+        self.explorers_keep(key);
+        // No server is asked about it again.
+        let client = self.make_client(&w);
+        let s = &mut self.sessions[at];
+        let shown = s
+            .recv_current
+            .map(|id| s.wallet.borrow().addr(id).spk.clone());
+        s.recv_current = shown.and_then(|spk| w.addr_by_spk(&spk).map(|a| a.id));
+        s.recv_kcs = account_ids(&w);
+        s.send_coins.retain(|op| w.utxo(op).is_some());
+        s.news = gallium_core::news::Watcher::new(&w, gallium_chain::demo::now());
+        s.news_version = w.version();
+        s.client = client;
+        s.watched = 0;
+        s.ui.addr_selected_id = -1;
+        // Saved on the next tick: the file still lists the address.
+        let due = Duration::from_secs(AUTOSAVE_SECS);
+        s.last_save = s.last_save.checked_sub(due).unwrap_or(s.last_save);
+        *s.wallet.borrow_mut() = w;
+        s.addrs.set_selection([]);
+        self.close_lost_tx_windows();
+        self.redraw_explorers(key);
+        if at == self.active {
+            self.refresh_addr_selection(true);
+        }
+        if let Some(d) = self.watch.take() {
+            let _ = d.hide();
+        }
+        self.set_note("The address is not watched any more.");
+        self.refresh();
+        self.refresh_info();
     }
 
     /// Keychains the signer added: watched here too.
@@ -8634,6 +8747,8 @@ fn flow_cards_of(
                 .unwrap_or_else(|| "?".into())
                 .into(),
             color,
+            removable: matches!(it.owner, Owner::Mine { addr, .. }
+                if w.addr(addr).path == gallium_core::keys::AddrPath::Watched),
             mine: matches!(it.owner, Owner::Mine { addr, .. } if w.can_build(addr)),
             ..Default::default()
         }

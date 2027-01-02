@@ -379,6 +379,18 @@ impl App {
     }
 
     /// The open transaction windows say what is so now.
+    /// Closes those of transactions their wallet does not have any more.
+    pub(super) fn close_lost_tx_windows(&mut self) {
+        self.tx_windows.retain(|t| {
+            let stays = wallet_of(&self.sessions, t.wallet)
+                .is_some_and(|s| s.wallet.borrow().tx(&t.txid).is_some());
+            if !stays {
+                let _ = t.dialog.hide();
+            }
+            stays
+        });
+    }
+
     pub(super) fn refresh_tx_windows(&mut self) {
         let policy = self.policy();
         for t in &mut self.tx_windows {

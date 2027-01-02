@@ -206,7 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Stop watching an address (agreed 2027-01-02)
-
-- A watched address can be removed from its wallet again, after asking.

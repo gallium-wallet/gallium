@@ -1506,12 +1506,13 @@ export component ImportKeysDialog inherits Dialog {
 
 // New watch-only wallet (`create`), or more to watch in the open one.
 export component WatchDialog inherits Dialog {
-    title: root.create ? "New watch-only wallet" : root.address != "" ? "Watch this address" : "Watch xpubs or addresses";
+    title: root.create ? "New watch-only wallet" : root.remove ? "Stop watching this address" : root.address != "" ? "Watch this address" : "Watch xpubs or addresses";
     preferred-width: 720px;
     preferred-height: root.address != "" ? 260px : 520px;
     // A single address, picked elsewhere, to be confirmed, and the wallet it
-    // is added to.
+    // is added to, or (`remove`) taken out of.
     in property <string> address;
+    in property <bool> remove;
     in property <string> wallet;
     in property <bool> create;
     in-out property <string> name;
@@ -1547,7 +1548,7 @@ export component WatchDialog inherits Dialog {
             Rectangle { }
         }
         if root.address != "": SectionTitle {
-            text: "Add this address to “" + root.wallet + "”, to watch it?";
+            text: root.remove ? "Stop watching this address in “" + root.wallet + "”?" : "Add this address to “" + root.wallet + "”, to watch it?";
             wrap: word-wrap;
         }
         if root.address != "": Text {
@@ -1558,7 +1559,7 @@ export component WatchDialog inherits Dialog {
         }
         if root.address != "": Muted {
             vertical-stretch: 1;
-            text: "Its payments and balance then show in the wallet, marked as watched and apart from your own money; nothing can be spent from it. Your servers are asked about it along with your own addresses. Gallium Signer shows the address and asks you too before it is added.";
+            text: root.remove ? "It leaves the wallet, with its label, its balance and the payments that were only its own. Its coins are not touched, and you can watch it again later. Gallium Signer shows the address and asks you too." : "Its payments and balance then show in the wallet, marked as watched and apart from your own money; nothing can be spent from it. Your servers are asked about it along with your own addresses. Gallium Signer shows the address and asks you too before it is added.";
         }
         if root.address == "": Muted {
             text: "One per line: extended public keys (zpub → bc1q…, ypub → 3…, xpub → choose below), descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*), or addresses. Never paste private keys or seed words here.";
@@ -1601,7 +1602,7 @@ export component WatchDialog inherits Dialog {
                 clicked => { root.dismiss(); }
             }
             Button {
-                text: root.create ? "Create" : "Watch";
+                text: root.create ? "Create" : root.remove ? "Stop watching" : "Watch";
                 primary: true;
                 enabled: !root.busy && root.items != "" && (!root.create || root.name != "");
                 clicked => { root.submit(); }

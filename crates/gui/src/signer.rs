@@ -141,6 +141,11 @@ pub enum Purpose {
     Watch {
         file: String,
     },
+    /// An address of it not to be watched any more.
+    Unwatch {
+        file: String,
+        address: String,
+    },
 }
 
 pub struct SignerLink {

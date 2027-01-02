@@ -101,6 +101,7 @@ impl StandIn {
                         errors: Vec::new(),
                     }
                 }
+                Request::RemoveWatch { .. } => Response::WatchRemoved,
                 Request::CloseWallet { wallet } => {
                     self.closed.push(wallet);
                     Response::Closed
@@ -1663,6 +1664,8 @@ fn exploring_an_address() {
 
     // Watched: asked here first, then by the signer.
     let n = w.borrow().addresses().len();
+    let history = || -> Vec<Txid> { w.borrow().history().iter().map(|s| s.txid).collect() };
+    let before = history();
     d.invoke_watch(theirs.as_str().into());
     let ask = j.app.borrow().watch.as_ref().unwrap().clone_strong();
     assert!(ask.window().is_visible());
@@ -1687,4 +1690,35 @@ fn exploring_an_address() {
         assert!(c.addr >= 0 && !c.mine, "{}", c.tag);
         assert_eq!(c.tag, "To a watched address");
     }
+
+    // And not any more, after asking: the wallet is as it was before, what is
+    // drawn stays, and what was open beside it keeps its own addresses.
+    let own_address = w.borrow().addresses()[0].address.clone();
+    let drawn = d.get_nodes().row_count();
+    let id = w.borrow().addr_by_spk(&spk).unwrap().id;
+    // The menu may not know its row: the selection counts.
+    let session = &j.app.borrow().sessions[0].addrs.clone();
+    session.set_selection([id]);
+    j.app.borrow_mut().addr_action(0, "unwatch");
+    let ask = j.app.borrow().watch.as_ref().unwrap().clone_strong();
+    assert!(ask.get_remove());
+    press(&ask, "Stop watching");
+    j.until("not watched", |_| w.borrow().addr_by_spk(&spk).is_none());
+    assert!(!ask.window().is_visible());
+    assert_eq!(w.borrow().addresses().len(), n);
+    assert_eq!(w.borrow().addresses()[0].address, own_address);
+    assert_eq!(d.get_nodes().row_count(), drawn);
+    let nodes: Vec<crate::TxNode> = d.get_nodes().iter().collect();
+    let outputs = nodes
+        .iter()
+        .flat_map(|n| n.outputs.iter().collect::<Vec<_>>());
+    for c in outputs.filter(|c| c.qr_text == theirs.as_str()) {
+        assert!(c.addr < 0 && !c.removable, "{}", c.tag);
+    }
+    // Nothing of it comes back from the chain.
+    for _ in 0..5 {
+        j.app.borrow_mut().tick();
+    }
+    assert_eq!(history(), before);
+    assert!(w.borrow().addr_by_spk(&spk).is_none());
 }

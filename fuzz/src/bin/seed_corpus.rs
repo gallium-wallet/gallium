@@ -320,6 +320,7 @@ fn main() {
             .expect("its coin");
         let mut lines = vec![hex(first)];
         lines.extend(answers(first));
+        lines.push(serde_json::json!("status").to_string());
         lines.push(
             serde_json::json!([
                 {"tx_hash": coin.txid.to_string(), "height": 900_000},

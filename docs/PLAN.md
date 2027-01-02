@@ -207,15 +207,6 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
 
-## The explorer after the first try (agreed 2027-01-02)
-
-- It does not get stuck while a server reads a busy address.
-- The arrow of a transaction that is drawn hides it, and shows it again from
-  memory.
-- No box around connected addresses; a calmer mark of the transaction picked;
-  the window opens with the first transaction whole.
-- Addresses of the wallet, change too, stand out wherever they are drawn.
-
 ## Known addresses (agreed 2027-01-02)
 
 Addresses found in lists from outside are recognised and highlighted as such:

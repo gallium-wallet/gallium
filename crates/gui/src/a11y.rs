@@ -1519,3 +1519,22 @@ fn shortcuts_are_read_row_by_row() {
     press(&w, Key::End);
     assert_eq!(on(), Some(13));
 }
+
+/// A window whose content has a limit below the size it asks for opens as
+/// narrow as it can get, and cannot be made wider.
+#[test]
+fn windows_can_be_widened() {
+    use slint::private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner};
+    i_slint_backend_testing::init_no_event_loop();
+    macro_rules! widens {
+        ($($t:ident)*) => {$({
+            let w = $t::new().unwrap();
+            let c = WindowInner::from_pub(w.window()).component();
+            let info = ItemTreeRc::borrow_pin(&c)
+                .as_ref()
+                .layout_info(Orientation::Horizontal);
+            assert!(info.max > 10_000.0, "{}: {}", stringify!($t), info.max);
+        })*};
+    }
+    widens!(ExplorerDialog TxDialog ReviewDialog);
+}

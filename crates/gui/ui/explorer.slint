@@ -15,12 +15,26 @@ component TxNodeView inherits Rectangle {
     callback copy(string);
     callback show-address(int);
     callback find-address(int);
-    border-radius: 10px * root.zoom;
-    border-width: root.current ? 2px : 1px;
-    border-color: root.current ? Theme.accent : Theme.line;
-    background: Palette.background;
+    // The arrows sit on its edges.
+    frame := Rectangle {
+        x: 13px * root.zoom;
+        y: 0;
+        width: root.width - 2 * self.x;
+        height: root.height;
+        border-radius: 10px * root.zoom;
+        border-width: 1px;
+        border-color: root.current ? Theme.accent : Theme.line;
+        background: Palette.background;
+        clip: true;
+        if root.current: Rectangle {
+            x: 0;
+            y: 0;
+            height: 46px * root.zoom;
+            background: Theme.accent.transparentize(0.85);
+        }
+    }
     Rectangle {
-        x: 12px * root.zoom;
+        x: 25px * root.zoom;
         y: 8px * root.zoom;
         width: root.width - 2 * self.x;
         height: 36px * root.zoom;
@@ -114,6 +128,19 @@ component TxTree inherits Rectangle {
     property <float> from-x;
     property <float> from-y;
     property <float> from-zoom;
+    // Until the view is moved, the first transaction stays whole and in the
+    // middle, whatever size the window gets.
+    property <bool> moved;
+    property <TxNode> first;
+    function settle() {
+        if !root.moved && root.first.w > 0 {
+            root.zoom = Math.clamp(root.width / 1px / (root.first.w + 40), 0.3, 0.8);
+            root.cx = root.first.x + root.first.w / 2;
+            root.cy = root.first.h + 40 > root.view-h ? root.first.y - 20 + root.view-h / 2 : root.first.y + root.first.h / 2;
+        }
+    }
+    changed width => { root.settle(); }
+    changed height => { root.settle(); }
     property <float> view-w: root.width / 1px / root.zoom;
     property <float> view-h: root.height / 1px / root.zoom;
     clip: true;
@@ -128,11 +155,13 @@ component TxTree inherits Rectangle {
     }
     public function pan(dx: length, dy: length) {
         root.glide = false;
+        root.moved = true;
         root.look-at(root.cx - dx / 1px / root.zoom, root.cy - dy / 1px / root.zoom);
     }
     // What is at (x, y) of the view stays there.
     public function zoom-to(to: float, x: length, y: length) {
         root.glide = false;
+        root.moved = true;
         fixed-x = root.cx + (x - root.width / 2) / 1px / root.zoom;
         fixed-y = root.cy + (y - root.height / 2) / 1px / root.zoom;
         root.zoom = Math.clamp(to, 0.1, 2);
@@ -145,17 +174,24 @@ component TxTree inherits Rectangle {
     }
     public function fit() {
         root.glide = false;
+        root.moved = true;
         root.zoom = Math.clamp(Math.min(root.width / 1px / (root.right - root.left + 40), root.height / 1px / (root.bottom - root.top + 40)), 0.1, 1);
         root.look-at((root.left + root.right) / 2, (root.top + root.bottom) / 2);
     }
     // Moves no further than it takes to see the place whole; along a side
-    // longer than the view, `y` comes to the middle. Without a glide, what is
-    // there comes to the middle at once.
+    // longer than the view, `y` comes to the middle. Without a glide it is
+    // the first.
     public function reveal(n: TxNode, y: float, glide: bool) {
         root.glide = glide;
-        root.cx = !glide || n.w + 40 > root.view-w ? n.x + n.w / 2
+        root.moved = glide;
+        if !glide {
+            root.first = n;
+            root.settle();
+            return;
+        }
+        root.cx = n.w + 40 > root.view-w ? n.x + n.w / 2
             : Math.clamp(root.cx, n.x + n.w + 20 - root.view-w / 2, n.x - 20 + root.view-w / 2);
-        root.cy = n.h + 40 > root.view-h ? y : !glide ? n.y + n.h / 2
+        root.cy = n.h + 40 > root.view-h ? y
             : Math.clamp(root.cy, n.y + n.h + 20 - root.view-h / 2, n.y - 20 + root.view-h / 2);
     }
 
@@ -233,7 +269,7 @@ component TxTree inherits Rectangle {
                     width: n.w * root.zoom * 1px;
                     height: n.h * root.zoom * 1px;
                     // Only what is in view is made.
-                    if self.x < root.width && self.y < root.height && self.x + self.width > 0 && self.y + self.height > 0: TxNodeView {
+                    if !n.hidden && self.x < root.width && self.y < root.height && self.x + self.width > 0 && self.y + self.height > 0: TxNodeView {
                         node: n;
                         zoom: root.zoom;
                         current: i == root.current;

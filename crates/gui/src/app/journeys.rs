@@ -1165,6 +1165,11 @@ fn exploring_the_chain() {
     assert_eq!(places(), [(0.0, 0.0)]);
     assert!(marked(0, true).is_empty() && marked(0, false).is_empty());
 
+    // Its own addresses stand out among the others.
+    let outputs = d.get_nodes().row_data(0).unwrap().outputs;
+    let own: Vec<bool> = outputs.iter().map(|c| c.mine).collect();
+    assert_eq!(own.iter().filter(|m| **m).count(), 1, "{own:?}");
+
     // The wallet's own new coin is not asked about.
     let w = j.app.borrow().sessions[0].wallet.clone();
     let mine = (0..4)
@@ -1208,25 +1213,47 @@ fn exploring_the_chain() {
     press(&d, &earlier);
     j.until("said", |_| d.get_problem());
     assert_eq!(d.get_txid(), before);
-    press(&d, &earlier);
 
-    // On again by the same coin, which gives up the lookup: to the one drawn
-    // already.
+    // The same arrow hides it, from either end, and shows it again where it
+    // was; nothing is asked for that.
+    let hidden = || -> Vec<bool> { d.get_nodes().iter().map(|n| n.hidden).collect() };
+    let there = places();
     press(
         &d,
-        &format!("Next transaction, output 1 of {}", short(&before)),
+        &format!("Hide the previous transaction, input 1 of {}", short(&paid)),
     );
+    assert_eq!(hidden(), [false, true]);
     assert_eq!(d.get_txid(), paid);
-    assert_eq!(d.get_nodes().row_count(), 2);
+    assert_eq!(d.get_links().row_count(), 0);
+    assert!(marked(0, true).is_empty());
+    let asked = j.app.borrow().explorer_lookups();
+    press(
+        &d,
+        &format!("Previous transaction, input 1 of {}", short(&paid)),
+    );
+    assert_eq!(j.app.borrow().explorer_lookups(), asked);
+    assert_eq!((hidden(), places()), (vec![false, false], there.clone()));
+    assert_eq!(d.get_links().row_count(), 1);
+    press(
+        &d,
+        &format!("Hide the next transaction, output 1 of {}", short(&before)),
+    );
+    assert_eq!(hidden(), [true, false], "where it started, too");
+    press(&d, "Home");
+    assert_eq!((hidden(), places()), (vec![false, false], there));
+
+    assert_eq!(d.get_txid(), paid);
     press(&d, "Back");
     assert_eq!(d.get_txid(), before);
-    press(&d, "Back");
+    press(&d, "Forward");
+    assert_eq!(d.get_txid(), paid);
+    for _ in 0..9 {
+        if d.get_can_back() {
+            press(&d, "Back");
+        }
+    }
     assert_eq!(d.get_txid(), paid);
     assert_eq!(may(&d), (false, true, false));
-    press(&d, "Forward");
-    assert_eq!(d.get_txid(), before);
-    press(&d, "Home");
-    assert_eq!(d.get_txid(), paid);
 
     // A click on a transaction picks it, one beside them nothing.
     let (x, y) = places()[1];
@@ -1352,6 +1379,41 @@ fn exploring_the_chain() {
         assert!(a.y + a.h < b.y, "room for {more} more");
     }
     assert_eq!(cards(false)[100], (-2, 0), "no more than 100");
+
+    // A slow lookup: the rest goes on meanwhile, pressed again it is not
+    // asked again, and what it finds joins the tree without moving the view
+    // from what was gone to since.
+    d.set_txid(l.as_str().into());
+    press(&d, "Search");
+    let answer = j.app.borrow_mut().explorer_waits(3);
+    d.invoke_step(first as i32, false, 3);
+    assert_eq!(j.app.borrow().explorer_lookups(), 1);
+    assert!(d.get_message().starts_with("Asking "));
+    press(&d, "Home");
+    let drawn = d.get_nodes().row_count();
+    let spender = of(vec![coin(Txid::from_str(&l).unwrap(), 3)], 1);
+    let looked = gallium_chain::explore::Looked {
+        tx: spender,
+        prevouts: vec![None],
+        place: gallium_chain::explore::Place::Mempool,
+    };
+    answer.send(Ok(Some(looked))).unwrap();
+    j.until("it came", |_| d.get_nodes().row_count() > drawn);
+    assert_eq!(d.get_txid(), paid);
+    assert_eq!(j.app.borrow().explorer_lookups(), 0);
+    let cards = d.get_nodes().row_data(first).unwrap().outputs;
+    let card = cards.iter().find(|c| c.io == 3).unwrap();
+    assert!(card.marked && card.step == 1);
+
+    // Hidden by the one before it, both after it go too, and come back; the
+    // one that has nothing to do with them stays.
+    let visible = || d.get_nodes().iter().filter(|n| !n.hidden).count();
+    let all = visible();
+    d.invoke_step(first as i32 + 2, true, 0);
+    assert_eq!(visible(), all - 2, "the large one and the other after it");
+    assert!(d.get_message().contains("with the one behind it"));
+    d.invoke_step(first as i32 + 2, true, 0);
+    assert_eq!(visible(), all);
 
     // It goes with its wallet.
     let at = place_of(&j.app.borrow().sessions, key).unwrap();

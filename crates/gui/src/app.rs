@@ -8551,6 +8551,7 @@ fn flow_cards_of(w: &Wallet, f: &Flow, paid: bool, unit: Unit) -> (Vec<FlowCard>
                 .unwrap_or_else(|| "?".into())
                 .into(),
             color,
+            mine: matches!(it.owner, Owner::Mine { .. }),
             ..Default::default()
         }
     };

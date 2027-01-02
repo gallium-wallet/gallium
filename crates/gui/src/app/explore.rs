@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::{Rc, Weak};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bitcoin::{OutPoint, ScriptBuf, Transaction, TxOut, Txid};
 use gallium_chain::explore::{self, Looked, Place};
@@ -23,8 +23,14 @@ use super::{App, field, flow_cards_of, paid_by_us, vm, wallet_of};
 use crate::fmt::{self, Unit};
 use crate::{ExplorerDialog, Field, FlowCard, TxLink, TxNode, models};
 
-/// Longest wait for one lookup.
-const LIMIT: Duration = Duration::from_secs(60);
+/// Longest wait for one lookup. A server that reads a busy address's history
+/// does not stop when nobody waits for it any more: asked again, it would
+/// begin again.
+const LIMIT: Duration = Duration::from_secs(600);
+/// From when on it is said how long it has been.
+const LONG: u64 = 5;
+/// The most lookups on their way for one window.
+const MAX_SEARCHES: usize = 4;
 /// How many inputs, and outputs, are drawn at first, by how many more when
 /// asked for, and the most.
 const FIRST_CARDS: usize = 8;
@@ -58,6 +64,12 @@ struct Graph {
 }
 
 impl Graph {
+    /// What spent an output, as far as known here or to the wallet.
+    fn spender(&self, w: &Wallet, coin: &OutPoint) -> Option<Txid> {
+        w.spender(coin)
+            .or_else(|| self.spent.get(coin).copied().flatten())
+    }
+
     fn add(&mut self, l: Looked) -> Txid {
         let txid = l.tx.compute_txid();
         for i in &l.tx.input {
@@ -80,9 +92,15 @@ struct Drawn {
     outs: Vec<usize>,
     /// Whether a card for the others is below them.
     more: (bool, bool),
+    /// Hidden along with this one, whose arrow was pressed (or itself).
+    hidden: Option<usize>,
 }
 
 impl Drawn {
+    fn visible(&self) -> bool {
+        self.hidden.is_none()
+    }
+
     fn x(&self) -> f32 {
         self.column as f32 * COLUMN
     }
@@ -99,6 +117,12 @@ impl Drawn {
         let top = (ins.max(outs) - n) as f32 / 2.0;
         Some(self.y + HEAD + (top + row as f32) * (self.card + CARD_GAP) + self.card / 2.0)
     }
+}
+
+/// The places (y, height) in a column.
+fn taken(drawn: &[Drawn], column: i32) -> Vec<(f32, f32)> {
+    let there = drawn.iter().filter(|d| d.visible() && d.column == column);
+    there.map(|d| (d.y, d.height)).collect()
 }
 
 /// Where in its column a transaction fits closest to `want`, as nothing
@@ -129,21 +153,38 @@ struct Via {
     coin: OutPoint,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum Want {
     Tx(Txid),
     /// What spent the output, which pays the script.
     Spender(OutPoint, ScriptBuf),
 }
 
-type Answer = Result<Option<Looked>, String>;
+pub(super) type Answer = Result<Option<Looked>, String>;
 
 /// A lookup on its way.
 struct Search {
     want: Want,
     /// The arrow it follows, if it is not a typed ID.
     via: Option<Via>,
+    /// The view goes to what it finds: until the user goes elsewhere.
+    follow: bool,
+    since: Instant,
+    /// The seconds last told.
+    told: u64,
     rx: Receiver<Answer>,
+}
+
+/// What is said while a lookup is on its way.
+fn waiting(want: &Want, server: &str, secs: u64) -> String {
+    match want {
+        _ if secs < LONG => format!("Asking {server}…"),
+        Want::Spender(..) => format!(
+            "Waiting for {server} ({secs} s). To find what spent this coin it reads all that its \
+             address ever did: minutes, for a busy one, and it may answer nothing else until then."
+        ),
+        Want::Tx(_) => format!("Waiting for {server} ({secs} s). It may be busy."),
+    }
 }
 
 /// An open explorer window.
@@ -164,7 +205,7 @@ pub(super) struct Explorer {
     /// window is about.
     trail: Vec<usize>,
     at: usize,
-    search: Option<Search>,
+    searches: Vec<Search>,
     /// The wallet's version it shows.
     seen: u64,
 }
@@ -424,9 +465,10 @@ impl Explorer {
     /// Whether a coin is drawn on both its ends: where it came from, and
     /// where it went.
     fn links(&self, w: &Wallet) -> Vec<(OutPoint, TxLink)> {
-        let at: HashMap<Txid, &Drawn> = self.drawn.iter().map(|d| (d.txid, d)).collect();
+        let visible = || self.drawn.iter().filter(|d| d.visible());
+        let at: HashMap<Txid, &Drawn> = visible().map(|d| (d.txid, d)).collect();
         let mut v = Vec::new();
-        for to in &self.drawn {
+        for to in visible() {
             let Some(s) = find(w, &self.graph, &to.txid) else {
                 continue;
             };
@@ -463,6 +505,7 @@ impl Explorer {
                 y: d.y,
                 w: WIDTH,
                 h: d.height,
+                hidden: !d.visible(),
                 inputs: vm(ins),
                 outputs: vm(outs),
                 ..about(w, &d.txid, &s, self.unit)
@@ -476,12 +519,18 @@ impl Explorer {
         let links = self.links(w).into_iter().map(|(_, l)| l).collect();
         self.dialog.set_links(vm::<TxLink>(links));
         let edge = |f: &dyn Fn(&Drawn) -> f32, pick: fn(f32, f32) -> f32| {
-            self.drawn.iter().map(f).reduce(pick).unwrap_or(0.0)
+            let visible = self.drawn.iter().filter(|d| d.visible());
+            visible.map(f).reduce(pick).unwrap_or(0.0)
         };
         self.dialog.set_left(edge(&|d| d.x(), f32::min));
         self.dialog.set_right(edge(&|d| d.x() + WIDTH, f32::max));
         self.dialog.set_top(edge(&|d| d.y, f32::min));
         self.dialog.set_bottom(edge(&|d| d.y + d.height, f32::max));
+        for s in &self.searches {
+            if let Some(via) = &s.via {
+                self.set_step(via, LOOKING);
+            }
+        }
     }
 
     /// Sets the heights that go with what is drawn of `i`.
@@ -514,7 +563,7 @@ impl Explorer {
         };
         let near = |d: &Drawn| d.txid == here || spends(&d.txid, &here) || spends(&here, &d.txid);
         (0..self.drawn.len())
-            .filter(|i| near(&self.drawn[*i]))
+            .filter(|i| self.drawn[*i].visible() && near(&self.drawn[*i]))
             .collect()
     }
 
@@ -524,7 +573,10 @@ impl Explorer {
         let mut changed = self.around(w, i);
         let (column, mut y) = (self.drawn[i].column, self.drawn[i].y);
         let mut below: Vec<usize> = (0..self.drawn.len())
-            .filter(|o| self.drawn[*o].column == column && self.drawn[*o].y >= y)
+            .filter(|o| {
+                let d = &self.drawn[*o];
+                d.visible() && d.column == column && d.y >= y
+            })
             .collect();
         below.sort_by(|a, b| self.drawn[*a].y.total_cmp(&self.drawn[*b].y));
         for o in below {
@@ -563,7 +615,6 @@ impl Explorer {
         let v = part_of(n, &shown.iter().copied().collect(), most);
         let d = &mut self.drawn[i];
         *(if back { &mut d.ins } else { &mut d.outs }) = v;
-        self.stop_search();
         self.grow(w, i);
     }
 
@@ -575,7 +626,7 @@ impl Explorer {
         // The ends of its coins at others drawn: (which, the other's input?,
         // the other's, its own).
         let mut ends: Vec<(usize, bool, usize, usize)> = Vec::new();
-        for (o, d) in self.drawn.iter().enumerate() {
+        for (o, d) in self.drawn.iter().enumerate().filter(|(_, d)| d.visible()) {
             for (i, input) in s.tx.input.iter().enumerate() {
                 let coin = input.previous_output;
                 if coin.txid == d.txid {
@@ -616,6 +667,7 @@ impl Explorer {
             ins: pick(&flow.inputs, true),
             outs: pick(&flow.outputs, false),
             more: (false, false),
+            hidden: None,
         };
         // Beside the other one, its card level with the other's.
         let beside = ends.iter().find_map(|(o, back, theirs, own)| {
@@ -632,25 +684,96 @@ impl Explorer {
         let want = match beside {
             Some((_, back, level, own)) => level - new.middle(!back, own).unwrap_or(0.0),
             None => {
-                let ends = others.iter().map(|d| d.y + d.height + GAP);
+                let ends = others
+                    .iter()
+                    .filter(|d| d.visible())
+                    .map(|d| d.y + d.height + GAP);
                 ends.reduce(f32::max).unwrap_or(0.0)
             }
         };
-        let taken: Vec<(f32, f32)> = others
-            .iter()
-            .filter(|d| d.column == new.column)
-            .map(|d| (d.y, d.height))
-            .collect();
-        new.y = free_place(&taken, want, new.height);
+        new.y = free_place(&taken(others, new.column), want, new.height);
         self.draw(w, &self.around(w, i));
         Some(i)
+    }
+
+    /// Hides `i`, and what is connected to `from` only by way of it. It all
+    /// stays loaded.
+    fn hide(&mut self, w: &Wallet, i: usize, from: usize) {
+        let links = self.links(w);
+        let place = |txid: &Txid| self.drawn.iter().position(|d| d.txid == *txid);
+        let ends: Vec<(usize, usize)> = links
+            .iter()
+            .filter_map(|(coin, _)| {
+                let to = self.graph.spender(w, coin)?;
+                Some((place(&coin.txid)?, place(&to)?))
+            })
+            .collect();
+        // All one gets to from `at`, without going over `but`.
+        let reach = |at: usize, but: Option<usize>| {
+            let mut seen = BTreeSet::from([at]);
+            let mut todo = vec![at];
+            while let Some(at) = todo.pop() {
+                for (a, b) in &ends {
+                    for (here, there) in [(a, b), (b, a)] {
+                        if *here == at && Some(*there) != but && seen.insert(*there) {
+                            todo.push(*there);
+                        }
+                    }
+                }
+            }
+            seen
+        };
+        let stays = reach(from, Some(i));
+        let mut gone: BTreeSet<usize> = reach(i, None).difference(&stays).copied().collect();
+        let mut changed = gone.clone();
+        for g in &gone {
+            changed.extend(self.around(w, *g));
+        }
+        for g in &gone {
+            self.drawn[*g].hidden = Some(i);
+        }
+        self.draw(w, &changed);
+        if gone.contains(&self.current()) {
+            self.pick(w, from, None);
+        }
+        gone.remove(&i);
+        let what = match gone.len() {
+            0 => "Hidden".to_string(),
+            1 => "Hidden, with the one behind it".to_string(),
+            n => format!("Hidden, with the {n} behind it"),
+        };
+        self.say(format!("{what}: the same arrow shows it again."), false);
+    }
+
+    /// Shows `i` again, and what was hidden along with it: where it was, if
+    /// nothing else is there now.
+    fn unhide(&mut self, w: &Wallet, i: usize) {
+        let mut changed = BTreeSet::new();
+        for o in 0..self.drawn.len() {
+            let d = &self.drawn[o];
+            if d.hidden.is_some() && (o == i || d.hidden == Some(i)) {
+                let y = free_place(&taken(&self.drawn, d.column), d.y, d.height);
+                let d = &mut self.drawn[o];
+                (d.y, d.hidden) = (y, None);
+                changed.insert(o);
+            }
+        }
+        for o in changed.clone() {
+            changed.extend(self.around(w, o));
+        }
+        self.draw(w, &changed);
     }
 
     /// Brings the top of the window to the transaction picked, and the view
     /// too if it is to be seen whole (`go`: by way of which of its cards).
     fn show(&mut self, w: &Wallet, go: Option<Option<(bool, usize)>>) {
-        self.stop_search();
+        for s in &mut self.searches {
+            s.follow = false;
+        }
         let i = self.current();
+        if !self.drawn[i].visible() {
+            self.unhide(w, i);
+        }
         let d = &self.dialog;
         d.set_current(i as i32);
         d.set_can_back(self.at > 0);
@@ -726,9 +849,8 @@ impl Explorer {
         self.show(w, go);
     }
 
-    /// On to `txid`, which is there to be drawn.
-    fn arrive(&mut self, w: &Wallet, txid: Txid, via: Option<Via>) {
-        self.stop_search();
+    /// Draws `txid`, which is there to be drawn, and goes to it (`go`).
+    fn arrive(&mut self, w: &Wallet, txid: Txid, via: Option<Via>, go: bool) {
         // Its own end of the coin followed.
         let own = via.and_then(|v| {
             if v.back {
@@ -741,6 +863,9 @@ impl Explorer {
         let there = self.drawn.iter().position(|d| d.txid == txid);
         let i = match there {
             Some(i) => {
+                if !self.drawn[i].visible() {
+                    self.unhide(w, i);
+                }
                 if let Some((back, io)) = own {
                     self.uncover(w, i, back, io);
                 }
@@ -748,7 +873,7 @@ impl Explorer {
             }
             None => self.add(w, txid, via),
         };
-        if let Some(i) = i {
+        if let Some(i) = i.filter(|_| go) {
             self.pick(w, i, Some(own));
         }
     }
@@ -764,13 +889,6 @@ impl Explorer {
         {
             c.step = step;
             cards.set_row_data(at, c);
-        }
-    }
-
-    /// Gives up the lookup on its way, if there is one.
-    fn stop_search(&mut self) {
-        if let Some(via) = self.search.take().and_then(|s| s.via) {
-            self.set_step(&via, STEP);
         }
     }
 }
@@ -827,7 +945,9 @@ impl App {
         d.on_hit(with_app!(self.me, |a, x: f32, y: f32| {
             a.explorer(id, |e, w| {
                 let in_it = |d: &Drawn| {
-                    (d.x()..d.x() + WIDTH).contains(&x) && (d.y..d.y + d.height).contains(&y)
+                    d.visible()
+                        && (d.x()..d.x() + WIDTH).contains(&x)
+                        && (d.y..d.y + d.height).contains(&y)
                 };
                 if let Some(i) = e.drawn.iter().position(in_it) {
                     e.pick(w, i, None);
@@ -843,7 +963,6 @@ impl App {
         d.set_glide_time(0);
         let rows = Rc::new(VecModel::default());
         d.set_nodes(rows.clone().into());
-        let _ = d.show();
         let mut e = Explorer {
             dialog: d,
             id,
@@ -855,11 +974,12 @@ impl App {
             rows,
             trail: vec![0],
             at: 0,
-            search: None,
+            searches: Vec::new(),
             seen: 0,
         };
         e.add(&w, txid, None);
         e.show(&w, Some(None));
+        let _ = e.dialog.show();
         drop(w);
         self.explorers.push(e);
     }
@@ -923,20 +1043,30 @@ impl App {
                 coin,
             };
             let tx = find(w, &e.graph, &txid)?.tx;
+            let coin = if back {
+                tx.input.get(i)?.previous_output
+            } else {
+                OutPoint::new(txid, u32::try_from(i).ok()?)
+            };
+            // Connected to one that is drawn: that is hidden.
+            if e.links(w).iter().any(|(c, _)| *c == coin) {
+                let other = if back {
+                    coin.txid
+                } else {
+                    e.graph.spender(w, &coin)?
+                };
+                let other = e.drawn.iter().position(|d| d.txid == other)?;
+                e.hide(w, other, from);
+                return None;
+            }
             if back {
-                let coin = tx.input.get(i)?.previous_output;
                 return Some((Want::Tx(coin.txid), via(coin)));
             }
-            let coin = OutPoint::new(txid, u32::try_from(i).ok()?);
-            let known = w
-                .spender(&coin)
-                .or_else(|| e.graph.spent.get(&coin).copied().flatten());
-            if let Some(next) = known {
+            if let Some(next) = e.graph.spender(w, &coin) {
                 return Some((Want::Tx(next), via(coin)));
             }
             if w.utxo(&coin).is_some() {
                 // A coin of the wallet, which would know.
-                e.stop_search();
                 e.say("This coin is in your wallet, not spent yet.", false);
                 return None;
             }
@@ -952,11 +1082,27 @@ impl App {
     /// arrow followed.
     fn explorer_go(&mut self, id: u64, want: Want, via: Option<Via>) {
         let there = self.explorer(id, |e, w| {
-            e.stop_search();
             if let Want::Tx(t) = &want
                 && find(w, &e.graph, t).is_some()
             {
-                e.arrive(w, *t, via);
+                e.arrive(w, *t, via, true);
+                return None;
+            }
+            let same = e.searches.iter().position(|s| s.want == want);
+            if same.is_none() && e.searches.len() >= MAX_SEARCHES {
+                e.say(
+                    format!("{MAX_SEARCHES} lookups are on their way: wait for one of them."),
+                    true,
+                );
+                return None;
+            }
+            for (i, s) in e.searches.iter_mut().enumerate() {
+                s.follow = same == Some(i);
+            }
+            if let Some(i) = same {
+                // Asking again would only make a slow server slower.
+                let secs = e.searches[i].since.elapsed().as_secs();
+                e.say(waiting(&want, &e.server, secs), false);
                 return None;
             }
             Some((e.server.clone(), w.demo, w.chain))
@@ -995,8 +1141,15 @@ impl App {
             if let Some(via) = &via {
                 e.set_step(via, LOOKING);
             }
-            e.say(format!("Asking {}…", e.server), false);
-            e.search = Some(Search { want, via, rx });
+            e.say(waiting(&want, &e.server, 0), false);
+            e.searches.push(Search {
+                want,
+                via,
+                follow: true,
+                since: Instant::now(),
+                told: 0,
+                rx,
+            });
         });
     }
 
@@ -1008,14 +1161,26 @@ impl App {
                 continue;
             };
             let w = s.wallet.borrow();
-            let answer = match e.search.as_ref().map(|s| s.rx.try_recv()) {
-                Some(Ok(a)) => Some(a),
-                Some(Err(TryRecvError::Disconnected)) => Some(Err("the lookup stopped".into())),
-                Some(Err(TryRecvError::Empty)) | None => None,
-            };
-            if let Some(a) = answer {
-                e.answered(&w, a);
-            } else if e.seen != w.version() {
+            let mut i = 0;
+            while let Some(s) = e.searches.get_mut(i) {
+                let answer = match s.rx.try_recv() {
+                    Ok(a) => a,
+                    Err(TryRecvError::Disconnected) => Err("the lookup stopped".into()),
+                    Err(TryRecvError::Empty) => {
+                        let secs = s.since.elapsed().as_secs();
+                        if s.follow && secs >= LONG && secs != s.told {
+                            s.told = secs;
+                            let text = waiting(&s.want, &e.server, secs);
+                            e.say(text, false);
+                        }
+                        i += 1;
+                        continue;
+                    }
+                };
+                let s = e.searches.remove(i);
+                e.answered(&w, s, answer);
+            }
+            if e.seen != w.version() {
                 e.refresh(&w);
             }
         }
@@ -1023,17 +1188,20 @@ impl App {
 }
 
 impl Explorer {
-    fn answered(&mut self, w: &Wallet, a: Answer) {
-        let Some(Search { want, via, .. }) = self.search.take() else {
-            return;
-        };
+    fn answered(&mut self, w: &Wallet, s: Search, a: Answer) {
+        let Search {
+            want, via, follow, ..
+        } = s;
         match a {
             Ok(Some(l)) => {
                 let txid = self.graph.add(l);
                 if let Some(via) = &via {
                     self.set_step(via, STEP);
                 }
-                self.arrive(w, txid, via);
+                // What it was to be connected to may be hidden by now.
+                if follow || via.is_none_or(|v| self.drawn[v.from].visible()) {
+                    self.arrive(w, txid, via, follow);
+                }
             }
             Ok(None) => {
                 if let Want::Spender(coin, _) = want {
@@ -1042,10 +1210,12 @@ impl Explorer {
                 if let Some(via) = &via {
                     self.set_step(via, UNSPENT);
                 }
-                self.say(
-                    format!("Not spent yet, as far as {} knows.", self.server),
-                    false,
-                );
+                if follow {
+                    self.say(
+                        format!("Not spent yet, as far as {} knows.", self.server),
+                        false,
+                    );
+                }
             }
             Err(why) => {
                 if let Some(via) = &via {
@@ -1059,6 +1229,41 @@ impl Explorer {
 
 #[cfg(test)]
 impl App {
+    /// The lookups the first explorer has on their way.
+    pub(super) fn explorer_lookups(&self) -> usize {
+        self.explorers[0].searches.len()
+    }
+
+    /// As if the first explorer waited for what spent an output of the one
+    /// picked; the answer goes into what is returned.
+    pub(super) fn explorer_waits(&mut self, io: usize) -> std::sync::mpsc::Sender<Answer> {
+        let e = &mut self.explorers[0];
+        let from = e.current();
+        let coin = OutPoint::new(e.drawn[from].txid, io as u32);
+        let (tx, rx) = channel();
+        let via = Via {
+            from,
+            back: false,
+            io,
+            coin,
+        };
+        e.set_step(&via, LOOKING);
+        e.searches.push(Search {
+            want: Want::Spender(
+                coin,
+                e.graph.nodes[&coin.txid].tx.output[io]
+                    .script_pubkey
+                    .clone(),
+            ),
+            via: Some(via),
+            follow: true,
+            since: Instant::now(),
+            told: 0,
+            rx,
+        });
+        tx
+    }
+
     /// As if a server had told the first explorer about it.
     pub(super) fn explorer_knows(&mut self, tx: Transaction) {
         let prevouts = vec![None; tx.input.len()];

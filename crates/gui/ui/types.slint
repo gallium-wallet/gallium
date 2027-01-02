@@ -178,6 +178,8 @@ export struct FlowCard {
     addr: int,
     amount: string,
     color: color,
+    // An address of the wallet, its change included.
+    mine: bool,
     // The one the window was opened for; in the explorer, those connected to
     // another transaction drawn.
     marked: bool,
@@ -205,6 +207,8 @@ export struct TxNode {
     y: float,
     w: float,
     h: float,
+    // By the arrow of one beside it; kept for when it is shown again.
+    hidden: bool,
     inputs: [FlowCard],
     outputs: [FlowCard],
 }

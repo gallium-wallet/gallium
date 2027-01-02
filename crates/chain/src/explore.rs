@@ -7,9 +7,12 @@
 //! checked), in which block and when, and that nothing spent an output.
 //!
 //! Electrum servers cannot be asked what spent an output, only for the whole
-//! history of a script, which costs some of them a block read per entry. So
-//! that is asked for one output at a time, when the user wants to follow it,
-//! and a block's height and time come with the transaction instead.
+//! history of a script. electrs reads every transaction of it for that, and
+//! answers nobody else until it is done, nor does it stop when the one who
+//! asked is gone: minutes, for a busy address. So that is asked for one
+//! output at a time, when the user wants to follow it, and is to be waited
+//! for rather than asked again. A block's height and time come with the
+//! transaction instead.
 
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
@@ -108,10 +111,12 @@ pub fn load_spender(
     coin: &OutPoint,
     spk: &ScriptBuf,
 ) -> Result<Option<Looked>, String> {
-    let history = ask(&[(
-        "blockchain.scripthash.get_history",
-        json!([script_hash(spk)]),
-    )])?
+    // electrs wants it subscribed to first (it costs the same there).
+    let script = json!([script_hash(spk)]);
+    let history = ask(&[
+        ("blockchain.scripthash.subscribe", script.clone()),
+        ("blockchain.scripthash.get_history", script),
+    ])?
     .pop()
     .unwrap_or(Ok(Value::Null))
     .map_err(|_| "the server did not list the address's transactions: there may be too many")?;
@@ -268,6 +273,7 @@ mod tests {
                 .iter()
                 .map(|(method, p)| match *method {
                     "blockchain.headers.subscribe" => Ok(json!({"height": 100, "hex": ""})),
+                    "blockchain.scripthash.subscribe" => Ok(json!("status")),
                     "blockchain.scripthash.get_history" => Ok(Value::Array(
                         self.txs
                             .iter()
@@ -417,8 +423,8 @@ mod tests {
         let many: Vec<Value> = (0..2000).map(|n| entry(n, 50)).collect();
         let mut asked = 0;
         let mut busy = |reqs: &[(&'static str, Value)]| {
-            if reqs[0].0 == "blockchain.scripthash.get_history" {
-                return Ok(vec![Ok(Value::Array(many.clone()))]);
+            if reqs[0].0 == "blockchain.scripthash.subscribe" {
+                return Ok(vec![Ok(json!("status")), Ok(Value::Array(many.clone()))]);
             }
             asked += reqs.len();
             Ok(vec![Err("none".to_string()); reqs.len()])

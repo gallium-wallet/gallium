@@ -396,7 +396,9 @@ without it).
   address, amount) → outputs (external / change / own receive) and fee
   (sats, sat/vB, % of amount), drawn as a Sankey flow with QR codes.
   Each card shows the whole address in groups of 4, with its label
-  below; the cards grow with it. A right click on a card copies its
+  below; the cards grow with it. The cards of the wallet's own addresses,
+  change too, are green, in review, the Transaction window and the
+  explorer. A right click on a card copies its
   address; a click on its QR code shows the code large, with the address
   and "Copy address" below it.
 - **Transaction window** (`gui/src/app/tx.rs`): on top what it did, when,
@@ -417,9 +419,11 @@ without it).
   menu of a transaction in History opens a window of its own, where a tree of
   transactions grows from there, each in the same flow view. ‹ beside an
   input adds the transaction its coin came from, › beside an output the one
-  that spent it, and a line connects the two; pressed again, it leads there.
-  What is drawn stays where it is, unless more is shown of a transaction
-  above it. Every coin that connects two transactions stands out in colour.
+  that spent it, and a line connects the two. Pressed again, it hides that
+  one and what is connected only by way of it, and then shows them again
+  from memory. What is drawn stays where it is, unless more is shown of a
+  transaction above it. Every coin that connects two transactions stands out
+  by the colour of its arrow and ribbon.
   - The tree is dragged or scrolled along, and zoomed from 10 to 200 % by a
     pinch (touchpads on macOS, touchscreens), Ctrl (⌘) and the wheel, or
     buttons; "Show all" fits it into the window. With the keyboard: arrow
@@ -430,9 +434,10 @@ without it).
     nothing drawn goes below the rest. Several explorers can be open, each
     resized and maximized by itself.
   - The wallet's own transactions are shown from the wallet, and so is what
-    became of its own coins, without asking anyone. Any other transaction is asked of one server, the one that has been
-    asked about the first transaction already, on a connection of its own;
-    the window names it and says that it sees what is looked at.
+    became of its own coins, without asking anyone. Any other
+    transaction is asked of one server, the one that has been asked about
+    the first transaction already, on a connection of its own; the window
+    names it and says that it sees what is looked at.
   - A transaction must hash to its ID, and so must those the amounts of its
     inputs and the fee are taken from. Its block and time, and that an
     output is not spent, are the server's word, and its signatures are not
@@ -442,6 +447,11 @@ without it).
     history of its address, up to 500 transactions; for a busier address, or
     where the server refuses, it says so. An output not spent yet has a
     faint ›, which looks again.
+  - A lookup is waited for up to 10 minutes, as a server can take minutes to
+    read a busy address; from 5 seconds on the window counts them and says
+    why. Meanwhile the rest of the tree can be used. Going elsewhere does
+    not end it: what it finds joins the tree without moving the view.
+    Pressed again, it is not asked again; up to 4 are on their way at once.
   - A transaction with many inputs or outputs begins with 8 of each, the
     coins followed and the wallet's own first; a card says how many more
     there are, and its + draws 20 more, up to 100. With inputs from more

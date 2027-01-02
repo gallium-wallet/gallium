@@ -690,6 +690,9 @@ export component MixConsent inherits VerticalLayout {
 // The figures of a transaction side by side.
 export component SumBar inherits Rectangle {
     in property <[Field]> sums;
+    // Without figures yet, its empty layout would keep the whole window as
+    // narrow as it can get.
+    max-width: 100000px;
     background: Theme.stripe;
     border-radius: 8px;
     border-width: 1px;
@@ -812,6 +815,8 @@ export component FieldLabel inherits Text {
 component FlowCardView inherits Rectangle {
     in property <FlowCard> card;
     in property <float> zoom: 1;
+    // Drawn as the one that is meant.
+    in property <bool> boxed: root.card.marked;
     // The address can be clicked to show it on the signer.
     in property <bool> interactive;
     // An address of the wallet can be looked up on the Addresses page.
@@ -821,9 +826,9 @@ component FlowCardView inherits Rectangle {
     callback expand-qr();
     callback copy(string);
     border-radius: 6px * root.zoom;
-    border-width: root.card.marked ? 2px : 1px;
-    border-color: root.card.marked ? Theme.accent : Theme.line;
-    background: Theme.card;
+    border-width: root.boxed ? 2px : 1px;
+    border-color: root.boxed ? Theme.accent : root.card.mine ? Theme.mine.transparentize(0.4) : Theme.line;
+    background: root.card.mine ? Theme.card.mix(Theme.mine, 0.82) : Theme.card;
     clip: true;
     Rectangle {
         x: 0;
@@ -881,6 +886,7 @@ component FlowCardView inherits Rectangle {
                     if root.card.icon != "": Glyph { text: root.card.icon; color: Theme.muted; font-size: Theme.font * root.zoom; }
                     Text {
                         text: root.card.tag;
+                        color: root.card.mine ? Theme.mine : Theme.text;
                         font-size: Theme.font * root.zoom;
                         font-weight: 600;
                         overflow: elide;
@@ -922,7 +928,8 @@ component FlowCardView inherits Rectangle {
 }
 
 // ‹ beside an input, › beside an output, in the explorer: to the transaction
-// its coin came from, or the one that spent it; + for those not drawn.
+// its coin came from, or the one that spent it, or to hide that again; + for
+// those not drawn.
 component StepArrow inherits Rectangle {
     in property <bool> back;
     in property <FlowCard> card;
@@ -937,8 +944,9 @@ component StepArrow inherits Rectangle {
     background: ta.has-hover ? Theme.line : Theme.card;
     accessible-role: button;
     accessible-label: root.card.step == 4 ? (root.back ? "Show more inputs of " : "Show more outputs of ") + root.owner
-        : root.card.step == 2 ? "Looking for the next transaction, " + root.which
+        : root.card.step == 2 ? (root.back ? "Looking for the previous transaction, " : "Looking for the next transaction, ") + root.which
         : root.card.step == 3 ? "Not spent yet, look again, " + root.which
+        : root.card.marked ? (root.back ? "Hide the previous transaction, " : "Hide the next transaction, ") + root.which
         : (root.back ? "Previous transaction, " : "Next transaction, ") + root.which;
     accessible-action-default => { root.clicked(); }
     Press {
@@ -1064,6 +1072,8 @@ export component FlowView inherits Rectangle {
     for c[i] in root.inputs: FlowCardView {
         card: c;
         zoom: root.zoom;
+        // In the tree its arrow and ribbon show that it is connected.
+        boxed: c.marked && !root.steps;
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }
@@ -1083,6 +1093,8 @@ export component FlowView inherits Rectangle {
     for c[i] in root.outputs: FlowCardView {
         card: c;
         zoom: root.zoom;
+        // In the tree its arrow and ribbon show that it is connected.
+        boxed: c.marked && !root.steps;
         interactive: root.interactive;
         linked: root.linked;
         find-address(id) => { root.find-address(id); }

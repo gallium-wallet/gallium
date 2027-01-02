@@ -8,7 +8,7 @@ set -eu
 export LC_ALL=C
 cd "$(git rev-parse --show-toplevel)"
 rev=$(git rev-parse --verify --quiet "${2:-HEAD}^{commit}") || { echo "review: no commit ${2:-}" >&2; exit 1; }
-name=${1:-$(git describe --tags --abbrev=0 "$rev" 2>/dev/null || true)}
+name=${1:-$(git describe --tags --match 'v[0-9]*' --abbrev=0 "$rev" 2>/dev/null || true)}
 [ -n "$name" ] || { echo "review: no tag to start from: give BASE=<commit>" >&2; exit 1; }
 base=$(git rev-parse --verify --quiet "$name^{commit}") || { echo "review: no commit $name" >&2; exit 1; }
 git merge-base --is-ancestor "$base" "$rev" || { echo "review: $name is not before $rev" >&2; exit 1; }

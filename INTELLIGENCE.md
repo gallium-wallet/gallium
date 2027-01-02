@@ -63,7 +63,7 @@ These can be fetched. Only Bitcoin addresses are in them.
 |---|---|---|---|
 | `restricted-us.db` | US sanctions: OFAC's SDN list | yes | public domain |
 | `restricted-uk.db` | The UK Sanctions List | yes | Open Government Licence v3.0 |
-| `restricted-il.db` | Seizure orders of Israel's NBCTF, through OpenSanctions | yes | CC BY-NC 4.0, non-commercial use only: not offered for download, fetch it yourself |
+| `restricted-il.db` | Seizure orders of Israel's NBCTF, through OpenSanctions | yes | CC BY-NC 4.0: non-commercial use only |
 | `exchanges.db` | Exchanges | no | see below |
 | `ransomware.db` | Ransomware payments | yes | see below |
 | `scams.db` | Scams, most of them blackmail by e-mail | yes | see below |

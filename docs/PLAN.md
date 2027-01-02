@@ -219,3 +219,4 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
   explorer.
 - With something drawn already, Search becomes Add.
 - A Reset button that empties the view, after asking.
+- A right click on an address offers to add it as watch-only, after asking.

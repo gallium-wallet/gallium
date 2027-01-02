@@ -87,6 +87,7 @@ article p { margin: 0.3em 0; color: #3a3d46; }
 article h3 { font-size: 1.1rem; }
 article h4 { font-size: 1.02rem; }
 .why { border-top: 3px solid var(--amber); }
+.why.wide { grid-column: 1 / -1; }
 
 /* How it works: screenshots with arrows between them */
 .band.dark { background: var(--graphite); color: #e9e9ee; }

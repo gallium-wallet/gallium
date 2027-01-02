@@ -77,6 +77,14 @@
       "title": "Open about its weak spots",
       "text": "Free software under the GPL-3.0. The project keeps a public list of its own security issues and of what its trust model accepts; both are on this page, read straight from the repository.",
       "source": "SECURITY.md#Limits of the design"
+    },
+    {
+      "title": "A block explorer that is not a website",
+      "text": "See where your coins came from and where they went, as one picture that grows with every click. Look up any transaction or address, and mark known addresses, such as exchanges or scams, from lists you choose. It asks the server your wallet already uses, and no website.",
+      "section": "explorer",
+      "section_text": "See the explorer",
+      "source": "FEATURES.md#History and display",
+      "since": "1.3.0"
     }
   ],
 
@@ -194,7 +202,7 @@
     "parts": [
       {
         "title": "Follow the coins",
-        "text": "Right-click a transaction in your history and choose **Explore…**",
+        "text": "Click **Explore…** in a transaction's window, or right-click it in your history.",
         "points": [
           "‹ adds the transaction a coin came from, › the one it went to. Click again to hide it.",
           "Lines show which coin connects two transactions.",
@@ -210,7 +218,8 @@
         "points": [
           "An address lists its newest 500 transactions. Pick the ones you want to see.",
           "Your own addresses are looked up in your wallet, without asking anyone.",
-          "Right-click someone else's address to watch it in your wallet."
+          "Right-click someone else's address to watch it in your wallet, and again to stop.",
+          "If your server would have to read everything a stranger's address ever did, Gallium asks you first."
         ],
         "source": "FEATURES.md#History and display",
         "shot": "shots/explorer-address.png"
@@ -362,6 +371,9 @@
   ],
 
   "fixes": [
+    { "text": "In Coins and Addresses, a right click did not select its row: Freeze, Assign and, in Coins, Spend were then for the coins or addresses selected before. It now selects the row first. If you used that menu, check what you froze or assigned.", "source": "FEATURES.md#Compartments and coin control", "since": "1.3.0" },
+    { "text": "The menu of an address opened with the keyboard was for the wrong address.", "source": "FEATURES.md#History and display", "since": "1.3.0" },
+    { "text": "“Freeze address” on the Receive page froze the address selected on the Addresses page.", "source": "FEATURES.md#Compartments and coin control", "since": "1.3.0" },
     { "text": "A transaction's window starts with what you want to know: what you received or paid, the change, the fee and what left your wallet. If a payment was replaced or got stuck, it says what that means.", "source": "FEATURES.md#History and display", "since": "1.2.1" },
     { "text": "The Addresses page offered to spend from addresses without coins, and then did nothing. It now offers it only where there is something to spend.", "source": "FEATURES.md#History and display", "since": "1.2.1" },
     { "text": "The line of the balance chart was drawn off its scale, so it did not end at your balance. The balances themselves were right.", "source": "FEATURES.md#History and display", "since": "1.2.1" },

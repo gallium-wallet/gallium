@@ -320,8 +320,16 @@ class Site:
         out = []
         for i, w in enumerate(self.items("why")):
             what = f"why[{i}]"
+            # One with a section of its own on the page is a row by itself.
+            section, more = w.get("section", ""), ""
+            if section:
+                if f'id="{section}"' not in "".join(t.read_text() for t in TEMPLATES.glob("*.html")):
+                    self.problems.append(f"{what}: the page has no section {section!r}")
+                more = render("explorer-guide.html", href=f"#{section}", text=self.need(w, "section_text", what))
             out.append(render("why.html", title=self.need(w, "title", what),
                               text=inline(self.need(w, "text", what)),
+                              wide=" wide" if section else "", more=more,
+                              badge=self.badge(self.since(w, what)) if "since" in w else "",
                               source=self.source_link(self.source(w, what))))
         return "".join(out)
 

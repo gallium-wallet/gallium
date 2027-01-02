@@ -138,6 +138,17 @@ class Site(unittest.TestCase):
         self.assertEqual(s.problems, ["f: 3 panels need 2 arrows, not 1",
                                       "f.panels[0]: dist/shots/gone.png is missing (make shots)"])
 
+    def test_a_card_for_a_section(self):
+        card = {"title": "C", "text": "t", "source": "FEATURES.md#Wallets", "since": "next", "section_text": "More"}
+        s = self.site(why=[{**card, "section": "explorer"}])
+        page = s.why()
+        self.assertEqual(s.problems, [])
+        for there in ('class="why wide"', 'href="#explorer"', "More", "next release"):
+            self.assertIn(there, page)
+        s = self.site(why=[{**card, "section": "gone"}])
+        s.why()
+        self.assertEqual(s.problems, ["why[0]: the page has no section 'gone'"])
+
     def test_the_explorers_parts(self):
         part = {"title": "P", "text": "**t**", "points": ["one", "two"],
                 "source": "FEATURES.md#Wallets", "shot": "shots/gone.png",

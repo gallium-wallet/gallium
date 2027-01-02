@@ -215,3 +215,14 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 - No box around connected addresses; a calmer mark of the transaction picked;
   the window opens with the first transaction whole.
 - Addresses of the wallet, change too, stand out wherever they are drawn.
+
+## Known addresses (agreed 2027-01-02)
+
+Addresses found in lists from outside are recognised and highlighted as such:
+
+- One list of restrictions (OFAC and the like), one of known exchanges; about
+  600 000 addresses in all.
+- Gallium ships its own version of the lists. The program does not update
+  them; it tells people that they can do so by hand.
+- Stored so that an address is found fast: SQLite, if that brings no
+  problems.

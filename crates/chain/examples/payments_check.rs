@@ -564,7 +564,7 @@ fn unanswered_then_restarted(delivered: bool) {
 /// The explorer's lookups: a payment, what it spent and what spent it,
 /// waiting and confirmed.
 fn explored() {
-    use gallium_chain::explore::{Place, history, spender, transaction};
+    use gallium_chain::explore::{Place, Reply, history, spender, transaction};
     let limit = Duration::from_secs(30);
     let (mut w, s, mut c) = funded("explored");
     let pay = Pay::new(&mut w, &s);
@@ -597,18 +597,28 @@ fn explored() {
     let coin = pay.tx.input[0].previous_output;
     let before = transaction(&target(ELECTRUM), &coin.txid, limit).expect("found");
     let spk = &before.tx.output[coin.vout as usize].script_pubkey;
-    let next = spender(&target(ELECTRUM), &coin, spk, limit).expect("an answer");
-    assert_eq!(next.expect("spent").tx, pay.tx);
+    // electrs would read all the address ever did: not without leave.
+    let next = spender(&target(ELECTRUM), &coin, spk, false, limit);
+    assert!(matches!(next, Ok(Reply::Heavy)));
+    let listed = history(&target(ELECTRUM), spk, false, limit);
+    assert_eq!(listed, Ok(Reply::Heavy));
+    let next = spender(&target(ELECTRUM), &coin, spk, true, limit);
+    let Ok(Reply::Found(Some(next))) = next else {
+        panic!("not found: {next:?}");
+    };
+    assert_eq!(next.tx, pay.tx);
     for (i, o) in pay.tx.output.iter().enumerate() {
         let coin = bitcoin::OutPoint::new(pay.txid, i as u32);
-        let next = spender(&target(ELECTRUM), &coin, &o.script_pubkey, limit);
+        let next = spender(&target(ELECTRUM), &coin, &o.script_pubkey, true, limit);
         assert!(
-            next.expect("an answer").is_none(),
-            "output {i} is not spent"
+            matches!(next, Ok(Reply::Found(None))),
+            "output {i} is not spent: {next:?}"
         );
     }
     // Its address has both, the newer one first.
-    let listed = history(&target(ELECTRUM), spk, limit).expect("listed");
+    let Ok(Reply::Found(listed)) = history(&target(ELECTRUM), spk, true, limit) else {
+        panic!("not listed");
+    };
     assert_eq!(listed[0].txid, pay.txid);
     assert_eq!(listed[0].height, Some(tip));
     assert!(listed.iter().any(|l| l.txid == coin.txid));

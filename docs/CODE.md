@@ -76,12 +76,6 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 
 ## Windows of the app
 
-### C48 — The Addresses menu opened by keyboard acts on the wrong address
-- **Source**: `crates/gui/ui/addresses.slint` (`menu =>` of the row calls `addr-pick(i, 4)` before `row-menu.show`), `crates/gui/src/models.rs` (`AddressesModel::pick`: `notify.reset()`).
-- **Found by**: Claude, trying "Stop watching…" in the macOS VM (2027-01-02).
-- **Finding**: Picking the row rebuilds the list, so the menu shown belongs to a row that is gone, and its items read an empty one: "Copy address" copies nothing, and those that pass `row.id` ("Transactions…", "Receive to this address", "Spend from this address…", "Export private key…" and the others for one address) act on address number 0 of the wallet. Seen on macOS with "Copy address" and "Transactions…"; a right click gave the right address each time. "Freeze", "Assign" and "Stop watching…" use the selection and are not affected. By the code, any refresh of a list while its menu is open would do the same to a menu opened by mouse (not tried).
-- **Defensive Improvement**: Pick only a row that is not selected, as `coins.slint` does, and have the items for one address use the selection in place of `row`.
-
 ### C46 — History calls a child of a replaced transaction "Received"
 - **Source**: `crates/core/src/wallet.rs` (`recompute_once`: `my_in`, and `kind` from it).
 - **Found by**: Claude, building the new transaction window (2027-01-01).

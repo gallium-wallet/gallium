@@ -1674,12 +1674,16 @@ fn a_watched_address_is_removed() {
         r.addresses().len() > before.0,
         "the account is not one address"
     );
-    // Not its own address, nor an account's, nor the last one there is.
+    // Not its own address, nor an account's.
     let own = r.addr_by_spk(&own).unwrap().address.to_string();
     assert!(r.without_watched(&own).is_err());
     let mut one = Wallet::watch_only("w", Chain::Mainnet);
     add(&mut one, gone);
-    assert!(one.without_watched(gone).is_err());
+    // The last one there is leaves an empty wallet, to which more can come.
+    let mut one = one.without_watched(gone).unwrap();
+    assert!(one.addresses().is_empty() && one.is_watch_only());
+    add(&mut one, stays);
+    assert_eq!(one.addresses().len(), 1);
 }
 
 #[test]

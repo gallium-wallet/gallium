@@ -5,7 +5,8 @@
 //! are those of transactions that hash to their IDs, and only a transaction
 //! that really spends the coin is said to have spent it.
 //!
-//! Input: the transaction asked for (hex), then a line per answer, in the
+//! Input: a line "1" or "2" for how the server is asked (`Way`; without one:
+//! whole histories), the transaction asked for (hex), then a line per answer, in the
 //! order asked; the spender is looked for after it with the answers left, then the
 //! address's. A
 //! line is a JSON result, or `{"error": …}`; one that is not JSON, or none,
@@ -16,7 +17,7 @@ use std::collections::HashMap;
 use bitcoin::consensus::deserialize;
 use bitcoin::hex::FromHex;
 use bitcoin::{OutPoint, Transaction, Txid};
-use gallium_chain::explore::{Looked, load, load_history, load_spender};
+use gallium_chain::explore::{Looked, Way, load, load_history, load_spender};
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
 
@@ -25,6 +26,11 @@ fn read(hex: &str) -> Option<Transaction> {
 }
 
 fuzz_target!(|data: &[u8]| {
+    let (way, data) = match data {
+        [b'1', b'\n', rest @ ..] => (Way::FromBlock, rest),
+        [b'2', b'\n', rest @ ..] => (Way::Outpoint, rest),
+        _ => (Way::Whole, data),
+    };
     let mut lines = data.split(|b| *b == b'\n');
     let Some(asked) = lines
         .next()
@@ -57,10 +63,10 @@ fuzz_target!(|data: &[u8]| {
     let found = load(&mut ask, &txid);
     let coin = OutPoint::new(txid, 0);
     let next = match asked.output.first() {
-        Some(o) => load_spender(&mut ask, &coin, &o.script_pubkey),
+        Some(o) => load_spender(&mut ask, way, &coin, &o.script_pubkey),
         None => Ok(None),
     };
-    let listed = load_history(&mut ask, &bitcoin::ScriptBuf::new());
+    let listed = load_history(&mut ask, way, &bitcoin::ScriptBuf::new());
     // Bounded, whatever is listed: each lookup at most 500 and a few.
     assert!(requests <= 2100, "{requests} requests");
 

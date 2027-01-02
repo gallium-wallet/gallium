@@ -1,6 +1,6 @@
 // The block explorer: transactions as a tree that grows by their arrows,
 // each drawn as everywhere else.
-import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { AddrMark, AddrTx, Field, TxLink, TxNode } from "types.slint";
 import { Dialog, FlowView, LinkText, Muted, Press, SectionTitle, StatusCell, SumBar } from "widgets.slint";
@@ -349,6 +349,9 @@ export component ExplorerDialog inherits Dialog {
     callback reset();
     // Whether emptying the view is being asked about.
     in-out property <bool> asking;
+    // Asked before a server is made to work long ("": nothing is asked).
+    in property <string> question;
+    callback answer(/* yes */ bool, /* always */ bool);
     property <bool> empty: root.nodes.length == 0;
     callback copy-txid();
     callback copy(string);
@@ -443,6 +446,36 @@ export component ExplorerDialog inherits Dialog {
                     clicked => {
                         root.asking = false;
                         root.reset();
+                    }
+                }
+            }
+        }
+        if root.question != "": Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.warning;
+            VerticalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s2;
+                Text {
+                    accessible-live-region: polite;
+                    text: root.question;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s3;
+                    always := CheckBox {
+                        text: "Do not ask again in this window";
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "No";
+                        accessible-label: "Do not ask the server";
+                        clicked => { root.answer(false, false); }
+                    }
+                    Button {
+                        text: "Ask the server";
+                        clicked => { root.answer(true, always.checked); }
                     }
                 }
             }

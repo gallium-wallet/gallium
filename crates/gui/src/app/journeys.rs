@@ -1548,6 +1548,36 @@ fn exploring_the_chain() {
     d.invoke_step(first as i32 + 2, true, 0);
     assert_eq!(visible(), all);
 
+    // A server that would read all the address ever did: the user is asked,
+    // and nothing is asked of it without a yes.
+    let heavy = |j: &mut Journey| {
+        let answer = j.app.borrow_mut().explorer_waits(5);
+        answer.send(Ok(Found::Heavy)).unwrap();
+        j.until("the question", |_| d.get_question() != "");
+        assert!(d.get_question().starts_with("To find what spent this coin"));
+    };
+    let step = || {
+        let cards = d.get_nodes().row_data(first).unwrap().outputs;
+        cards.iter().find(|c| c.io == 5).unwrap().step
+    };
+    d.set_txid(l.as_str().into());
+    press(&d, "Add");
+    heavy(&mut j);
+    press(&d, "Do not ask the server");
+    assert_eq!((d.get_question(), step()), ("".into(), 1));
+    assert_eq!(j.app.borrow().explorer_lookups(), 0);
+    heavy(&mut j);
+    // Gone elsewhere, it is not asked any more.
+    press(&d, "Home");
+    d.set_txid(l.as_str().into());
+    press(&d, "Add");
+    assert_eq!(d.get_question(), "");
+    heavy(&mut j);
+    press(&d, "Ask the server");
+    assert_eq!(d.get_question(), "");
+    j.until("an answer", |j| j.app.borrow().explorer_lookups() == 0);
+    assert_eq!(step(), 3, "not spent");
+
     // Emptied only when that is confirmed; what was on its way then is not
     // drawn when it comes.
     press(&d, "Reset");
@@ -1696,10 +1726,7 @@ fn exploring_an_address() {
     let own_address = w.borrow().addresses()[0].address.clone();
     let drawn = d.get_nodes().row_count();
     let id = w.borrow().addr_by_spk(&spk).unwrap().id;
-    // The menu may not know its row: the selection counts.
-    let session = &j.app.borrow().sessions[0].addrs.clone();
-    session.set_selection([id]);
-    j.app.borrow_mut().addr_action(0, "unwatch");
+    j.app.borrow_mut().addr_action(id, "unwatch");
     let ask = j.app.borrow().watch.as_ref().unwrap().clone_strong();
     assert!(ask.get_remove());
     press(&ask, "Stop watching");
@@ -1721,4 +1748,175 @@ fn exploring_an_address() {
     }
     assert_eq!(history(), before);
     assert!(w.borrow().addr_by_spk(&spk).is_none());
+}
+
+/// A menu opened from the keyboard is about the row it was opened on, though
+/// opening it selects that row and the list is drawn anew.
+#[test]
+fn menus_by_keyboard() {
+    use slint::platform::{Key, WindowEvent};
+    let (j, ..) = with_two_coins();
+    let g = j.ui.global::<WalletUi>();
+    let rows = |label: &str| {
+        let mut all = ElementHandle::find_by_accessible_label(&j.ui, label);
+        let list = all.find(|e| e.accessible_role() == Some(AccessibleRole::List));
+        list.unwrap_or_else(|| panic!("no list {label:?}"))
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::ListItem)
+            .find_all()
+    };
+    let key = |k: Key| {
+        let text = SharedString::from(k);
+        j.ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text });
+    };
+    let up = |k: Key| {
+        let text = SharedString::from(k);
+        j.ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    let choose = |n: usize| {
+        for k in [Key::Control, Key::Return] {
+            key(k);
+        }
+        for k in [Key::Return, Key::Control] {
+            up(k);
+        }
+        for k in std::iter::repeat_n(Key::DownArrow, n).chain([Key::Return]) {
+            key(k);
+            up(k);
+        }
+    };
+    j.ui.window()
+        .set_size(slint::LogicalSize::new(1400.0, 900.0));
+    let _ = j.ui.show();
+
+    g.set_tab(TAB_ADDRESSES);
+    j.app.borrow_mut().refresh();
+    let row = g.get_addresses().row_data(1).unwrap();
+    assert_ne!(row.id, 0);
+    rows("Addresses")[1].invoke_accessible_default_action();
+    // After "Show on the signer" and "Copy address".
+    choose(3);
+    let txs = j.app.borrow().addr_txs.as_ref().map(|d| d.get_address());
+    assert_eq!(txs, Some(row.address));
+
+    // On Receive, "Freeze address" is for its row, whatever is selected on
+    // the Addresses page.
+    g.set_tab(TAB_RECEIVE);
+    let wallet = j.app.borrow().sessions[0].wallet.clone();
+    let frozen = |id: i32| wallet.borrow().addr(id as usize).frozen;
+    let other = {
+        let w = wallet.borrow();
+        let found = w.addresses().iter().find(|a| a.id != row.id as usize);
+        found.unwrap().id as i32
+    };
+    g.invoke_addr_action(other, "freeze-one".into());
+    assert!(frozen(other) && !frozen(row.id));
+    g.invoke_addr_action(other, "unfreeze-one".into());
+    assert!(!frozen(other));
+    // One that is not there.
+    g.invoke_addr_action(-1, "txs".into());
+}
+
+/// A right click selects its row before the menu opens, as the items go by
+/// the selection; one of several selected keeps them.
+#[test]
+fn menus_by_right_click() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    let (j, coins, _) = with_two_coins();
+    let g = j.ui.global::<WalletUi>();
+    j.ui.window()
+        .set_size(slint::LogicalSize::new(1400.0, 900.0));
+    let _ = j.ui.show();
+    let right_click = |list: &str, n: usize| {
+        let mut all = ElementHandle::find_by_accessible_label(&j.ui, list);
+        let list = all.find(|e| e.accessible_role() == Some(AccessibleRole::List));
+        let rows = list.unwrap().query_descendants();
+        let rows = rows.match_accessible_role(AccessibleRole::ListItem);
+        let at = rows.find_all()[n].absolute_position();
+        let position = slint::LogicalPosition::new(at.x + 200.0, at.y + 5.0);
+        let button = PointerEventButton::Right;
+        let w = j.ui.window();
+        w.dispatch_event(WindowEvent::PointerMoved { position });
+        w.dispatch_event(WindowEvent::PointerPressed { position, button });
+        w.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let choose = |n: usize| {
+        for k in std::iter::repeat_n(Key::DownArrow, n).chain([Key::Return]) {
+            let text = SharedString::from(k);
+            let w = j.ui.window();
+            w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            w.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+    };
+    let close = || {
+        let text = SharedString::from(Key::Escape);
+        let w = j.ui.window();
+        w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        w.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+
+    g.set_tab(TAB_ADDRESSES);
+    j.app.borrow_mut().refresh();
+    let id = |n: usize| g.get_addresses().row_data(n).unwrap().id as usize;
+    let addrs = j.app.borrow().sessions[0].addrs.clone();
+    let picked = || addrs.selected.borrow().iter().copied().collect::<Vec<_>>();
+    addrs.set_selection([id(0)]);
+    j.app.borrow().refresh_addr_selection(true);
+    right_click("Addresses", 1);
+    assert_eq!(picked(), [id(1)]);
+    choose(3);
+    let txs = j.app.borrow().addr_txs.as_ref().map(|d| d.get_address());
+    assert_eq!(txs, Some(g.get_addresses().row_data(1).unwrap().address));
+    addrs.set_selection([id(0), id(1)]);
+    j.app.borrow().refresh_addr_selection(true);
+    right_click("Addresses", 1);
+    assert_eq!(picked().len(), 2);
+    close();
+
+    g.set_tab(TAB_COINS);
+    j.app.borrow_mut().refresh();
+    let shown = j.app.borrow().sessions[0].coins.clone();
+    let of = |n: usize| shown.shown()[n];
+    assert!(shown.shown().len() >= coins.len());
+    shown.set_selection([of(0)]);
+    j.app.borrow().refresh_coin_selection();
+    right_click("Coins", 1);
+    let picked: Vec<OutPoint> = shown.selected.borrow().iter().copied().collect();
+    assert_eq!(picked, [of(1)]);
+}
+
+/// A wallet whose last address is not watched any more: every page opens,
+/// and its explorer works.
+#[test]
+fn an_empty_wallet() {
+    let j = Journey::opened();
+    let txid = {
+        let a = j.app.borrow();
+        let w = a.sessions[0].wallet.clone();
+        let txid = w.borrow().history()[0].txid;
+        *w.borrow_mut() = Wallet::watch_only("empty", CHAIN);
+        w.borrow_mut().demo = true;
+        txid
+    };
+    let g = j.ui.global::<WalletUi>();
+    j.app.borrow_mut().addr_clear();
+    for tab in 0..=5 {
+        g.set_tab(tab);
+        j.app.borrow_mut().refresh();
+    }
+    assert_eq!(g.get_addresses().row_count(), 0);
+    assert!(!g.get_recv_has_address());
+    g.invoke_recv_new();
+    g.set_send_to("tb1qkwkvwl7gescz4mdwk6wa86vfh999v5da5y6w24".into());
+    g.set_send_amount("0.001".into());
+    g.invoke_send_pay();
+    assert_ne!(g.get_send_error(), "");
+    j.app.borrow_mut().menu("explore");
+    let d = j.app.borrow().explorers[0].dialog.clone_strong();
+    d.set_txid(txid.to_string().into());
+    press(&d, "Search");
+    j.app.borrow_mut().tick();
+    assert_eq!(d.get_nodes().row_count(), 1);
 }

@@ -1735,6 +1735,10 @@ impl App {
     }
 
     fn copy(&mut self, text: &str) {
+        // From a menu whose row is gone.
+        if text.is_empty() {
+            return;
+        }
         if let Some(c) = &mut self.clipboard {
             let _ = c.set_text(text.to_string());
         }
@@ -4600,15 +4604,18 @@ impl App {
         };
         let (address, comp) = {
             let w = s.wallet.borrow();
-            let a = w.addr(id);
+            let Some(a) = w.addresses().get(id) else {
+                return;
+            };
             (a.address.to_string(), a.compartment)
         };
         match action {
             "txs" => self.open_addr_txs(id),
             "sign" => self.open_message(Some(address)),
-            // The selected one, not the row's: opened from the keyboard the
-            // menu does not know its row (CODE.md C48).
-            "unwatch" => self.addr_unwatch(),
+            "unwatch" => {
+                let key = s.key;
+                self.ask_to_watch(key, &address);
+            }
             "show" => self.show_on_signer(self.active, address, false),
             "device" => self.show_on_signer(self.active, address, true),
             k if k.starts_with("key:") => {
@@ -4685,6 +4692,12 @@ impl App {
                 }
             }
             "freeze" | "unfreeze" => self.addrs_freeze(action == "freeze"),
+            "freeze-one" | "unfreeze-one" => {
+                let mut w = s.wallet.borrow_mut();
+                if w.can_build(id) {
+                    w.set_address_frozen(id, action == "freeze-one");
+                }
+            }
             "assign" => self.addrs_assign(),
             "coins" => self.show_coins_of(id),
             "receive" => {

@@ -206,13 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## 1.3.0, before the release (agreed 2027-01-02)
-
-- The Addresses menu opened by keyboard acts on the right address (C48).
-- The last address a watch-only wallet has can be removed too: an empty
-  wallet is fine, for using the explorer alone.
-- Explorer: ask a server the shorter question where it offers one (an
-  address's history from a block on, or what spent an output); on other
-  servers ask the user before an address that is not the wallet's has its
-  whole history read. To be tried.

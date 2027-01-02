@@ -409,6 +409,26 @@ pub fn pick<K: Ord + Copy>(
     *anchor = Some(k);
 }
 
+/// Changes the selection in `set` as `change` does, and tells of the rows it
+/// changed: the list stays, and with it a menu open on one of them.
+fn reselect<K: Ord + Copy>(
+    set: &RefCell<BTreeSet<K>>,
+    rows: &RefCell<Vec<K>>,
+    notify: &ModelNotify,
+    change: impl FnOnce(&mut BTreeSet<K>, &[K]),
+) {
+    let before = set.borrow().clone();
+    change(&mut set.borrow_mut(), &rows.borrow());
+    let changed: Vec<usize> = {
+        let (rows, now) = (rows.borrow(), set.borrow());
+        let differs = |k: &K| before.contains(k) != now.contains(k);
+        (0..rows.len()).filter(|&i| differs(&rows[i])).collect()
+    };
+    for i in changed {
+        notify.row_changed(i);
+    }
+}
+
 // ------------------------------------------------------------------ coins
 
 /// Which coins Coins lists, as its list of states says.
@@ -513,15 +533,10 @@ impl CoinsModel {
     /// A click on row `index` (see [`pick`]).
     pub fn pick(&self, index: usize, mods: i32) {
         let mut anchor = self.anchor.get();
-        pick(
-            &mut self.selected.borrow_mut(),
-            &mut anchor,
-            &self.rows.borrow(),
-            index,
-            mods,
-        );
+        reselect(&self.selected, &self.rows, &self.notify, |set, rows| {
+            pick(set, &mut anchor, rows, index, mods)
+        });
         self.anchor.set(anchor);
-        self.notify.reset();
     }
 
     pub fn refresh(
@@ -698,15 +713,10 @@ impl AddrModel {
     /// A click on row `index` (see [`pick`]); returns the clicked address.
     pub fn pick(&self, index: usize, mods: i32) -> Option<AddrId> {
         let mut anchor = self.anchor.get();
-        pick(
-            &mut self.selected.borrow_mut(),
-            &mut anchor,
-            &self.rows.borrow(),
-            index,
-            mods,
-        );
+        reselect(&self.selected, &self.rows, &self.notify, |set, rows| {
+            pick(set, &mut anchor, rows, index, mods)
+        });
         self.anchor.set(anchor);
-        self.notify.reset();
         self.rows.borrow().get(index).copied()
     }
 

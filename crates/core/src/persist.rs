@@ -97,10 +97,6 @@ pub struct SealedVault {
     pub v1: Option<VaultV1>,
 }
 
-/// Why the last address is not removed.
-pub const LAST_WATCHED: &str =
-    "it is all this wallet has: delete the wallet instead (on the start screen)";
-
 impl WalletData {
     /// Takes a single watched address (not one of an account) out of the
     /// wallet; the chain cache goes too. False if it is not watched.
@@ -750,17 +746,14 @@ impl Wallet {
     }
 
     /// This wallet without a single watched address, and without what it knew
-    /// only by way of it. Ids of addresses and keychains change. Not the last
-    /// thing a wallet has: that one is to be deleted.
+    /// only by way of it. Ids of addresses and keychains change. A wallet may
+    /// be left with nothing: its explorer still works.
     pub fn without_watched(&self, address: &str) -> Result<Wallet, WalletError> {
         const SAME: &str = "same";
         let mut d = self.snapshot(SAME);
         let cache = d.cache.take();
         if !d.drop_watched(address) {
             return Err(WalletError::Key("this address is not watched".into()));
-        }
-        if d.keychains.is_empty() {
-            return Err(WalletError::Key(LAST_WATCHED.into()));
         }
         d.cache = cache;
         let (mut w, _) = Wallet::restore(&d, SAME).map_err(|e| WalletError::Key(e.to_string()))?;

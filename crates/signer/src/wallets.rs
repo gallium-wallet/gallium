@@ -280,9 +280,6 @@ impl OpenWallet {
         if !self.allowed.contains(&id) {
             return Err("this address is not watched".into());
         }
-        if self.allowed.iter().all(|k| *k == id) {
-            return Err(gallium_core::persist::LAST_WATCHED.into());
-        }
         Ok(())
     }
 
@@ -1934,7 +1931,7 @@ mod tests {
         let back = open(&path, &list[0].file, Some("pw"), ws.kdf()).unwrap();
         assert_eq!(back.public().keychains.len(), 1);
 
-        // What a wallet has last is not taken from it.
+        // The last one too: an empty wallet, saved and opened again.
         let mut last = create_watch_only(
             &dir,
             ws.kdf(),
@@ -1946,7 +1943,15 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(last.unwatch(watched).unwrap_err().contains("delete"));
+        let mut d = last.public().clone();
+        assert!(d.drop_watched(watched));
+        last.unwatch(watched).unwrap();
+        last.update(d).unwrap();
+        gallium_store::save(&last.path, &last.file_data().unwrap(), None).unwrap();
+        let file = last.path.file_name().unwrap().to_str().unwrap();
+        let back = open(&last.path, file, None, ws.kdf()).unwrap();
+        let back = back.wallet().unwrap();
+        assert!(back.is_watch_only() && back.addresses().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 

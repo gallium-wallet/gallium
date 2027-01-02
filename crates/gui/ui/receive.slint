@@ -267,6 +267,7 @@ export component ReceiveTab inherits VerticalLayout {
                 accessible-role: none;
                 for row[i] in WalletUi.recv-list: row-menu := ContextMenuArea {
                     height: Theme.row-height;
+                    // `row` is empty if the list was drawn anew meanwhile.
                     Menu {
                         MenuItem {
                             title: "Copy address";
@@ -274,11 +275,11 @@ export component ReceiveTab inherits VerticalLayout {
                         }
                         MenuItem {
                             title: "Sign / verify message…";
-                            activated => { WalletUi.addr-action(row.id, "sign"); }
+                            activated => { if row.address != "" { WalletUi.addr-action(row.id, "sign"); } }
                         }
                         MenuItem {
                             title: row.frozen ? "Unfreeze address" : "Freeze address";
-                            activated => { WalletUi.addr-action(row.id, row.frozen ? "unfreeze" : "freeze"); }
+                            activated => { if row.address != "" { WalletUi.addr-action(row.id, row.frozen ? "unfreeze-one" : "freeze-one"); } }
                         }
                     }
                     RowBase {

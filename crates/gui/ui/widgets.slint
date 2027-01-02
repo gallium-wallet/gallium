@@ -442,6 +442,10 @@ export component RowBase inherits Rectangle {
     callback clicked();
     callback double-clicked();
     callback picked(int);
+    // A right click, once the row is picked: where to open its menu. Only if
+    // the `ContextMenuArea` around it is off (`enabled: false`): one that is
+    // on takes the click for itself, and the row is not picked.
+    callback context(Point);
     in property <string> label;
     in property <bool> marked;
     in property <bool> menu-wanted;
@@ -491,6 +495,7 @@ export component RowBase inherits Rectangle {
                 root.put();
                 if e.button == PointerEventButton.right {
                     root.picked(4);
+                    root.context({ x: self.mouse-x, y: self.mouse-y });
                 } else if e.button == PointerEventButton.left {
                     root.picked((e.modifiers.control || e.modifiers.meta || (self.mouse-x < root.tick-width && !e.modifiers.shift) ? 1 : 0) + (e.modifiers.shift ? 2 : 0));
                 }

@@ -219,8 +219,9 @@ SegWit.
   watching…" on its row in Addresses, "Stop watching this address…" on its
   card), after asking and a confirmation on the signer: with it go its
   label and the transactions that were only its own. Not while a payment of
-  the wallet is on review, not one address of a watched xpub, and not the
-  last thing a wallet has (delete the wallet instead).
+  the wallet is on review, and not one address of a watched xpub. A
+  watch-only wallet can be left empty: its explorer still works, and more
+  can be watched later.
   Watch-only wallets build unsigned transactions; they are
   spent by Copy PSBT / Paste signed PSBT, or by files (see "Sending").
 - **Watched addresses in a wallet with keys** have no key: their coins
@@ -459,10 +460,17 @@ without it).
     output is not spent, are the server's word, and its signatures are not
     checked; the window says that what the server says of blocks is not
     checked.
-  - What spent an output is looked for only when its › is pressed, in the
-    history of its address, up to 500 transactions; for a busier address, or
-    where the server refuses, it says so. An output not spent yet has a
-    faint ›, which looks again.
+  - What spent an output is looked for only when its › is pressed. A server
+    with Electrum protocol 1.7 is asked just that; a Fulcrum server (Electrum
+    Cash protocol 1.5.1 or later) for what its address did from the coin's
+    block on; any other for all that the address ever did. Of a history up to
+    500 transactions are looked through; for a busier address, or where the
+    server refuses, it says so. An output not spent yet has a faint ›, which
+    looks again.
+  - Before a server of the last kind is asked for all that an address ever
+    did, for a coin or an address searched for, the window asks the user, as
+    some need minutes for a busy one; "Do not ask again in this window" is
+    for all later ones. An address of the wallet needs no asking.
   - A lookup is waited for up to 10 minutes, as a server can take minutes to
     read a busy address; from 5 seconds on the window counts them and says
     why. Meanwhile the rest of the tree can be used. Going elsewhere does

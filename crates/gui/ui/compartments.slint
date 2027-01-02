@@ -72,31 +72,32 @@ export component CompartmentsTab inherits VerticalLayout {
                 accessible-role: none;
                 for row[i] in WalletUi.comp-rows: row-menu := ContextMenuArea {
                     height: Theme.row-height;
+                    // `row` is empty if the list was drawn anew meanwhile.
                     Menu {
                         MenuItem {
                             title: "Receive here…";
-                            activated => { WalletUi.comp-action(row.id, "receive"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "receive"); } }
                         }
                         MenuItem {
                             title: "Send from here…";
-                            activated => { WalletUi.comp-action(row.id, "send"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "send"); } }
                         }
                         MenuItem {
                             title: "Show coins";
-                            activated => { WalletUi.comp-action(row.id, "coins"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "coins"); } }
                         }
                         MenuItem {
                             title: "Show addresses";
-                            activated => { WalletUi.comp-action(row.id, "addresses"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "addresses"); } }
                         }
                         MenuItem {
                             title: "Show history";
-                            activated => { WalletUi.comp-action(row.id, "history"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "history"); } }
                         }
                         MenuSeparator { }
                         MenuItem {
                             title: "Edit compartment…";
-                            activated => { WalletUi.comp-action(row.id, "edit"); }
+                            activated => { if row.name != "" { WalletUi.comp-action(row.id, "edit"); } }
                         }
                     }
                     RowBase {

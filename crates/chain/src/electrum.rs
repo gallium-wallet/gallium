@@ -1341,6 +1341,9 @@ pub struct ScriptUse {
     pub balance: i64,
 }
 
+/// An answer, by the id of its request.
+type Answer = (u64, Result<Value, String>);
+
 /// A connection of its own for a few questions, closed when dropped.
 /// Blocking; everything asked on it must be answered within its limit.
 pub(crate) struct OneShot {
@@ -1349,8 +1352,9 @@ pub(crate) struct OneShot {
     lines: Receiver<Input>,
     deadline: Instant,
     next: u64,
-    /// The answer to `server.version` (id 0) came.
-    greeted: bool,
+    /// The answer to `server.version` (id 0): the server's program and the
+    /// protocol version agreed on.
+    hello: Option<(String, String)>,
 }
 
 impl Drop for OneShot {
@@ -1361,6 +1365,16 @@ impl Drop for OneShot {
 
 impl OneShot {
     pub(crate) fn open(target: &Target, limit: Duration) -> Result<OneShot, String> {
+        OneShot::open_as(target, json!("1.4"), limit)
+    }
+
+    /// [`OneShot::open`], offering these protocol versions: one, or the
+    /// lowest and the highest.
+    pub(crate) fn open_as(
+        target: &Target,
+        versions: Value,
+        limit: Duration,
+    ) -> Result<OneShot, String> {
         let deadline = Instant::now() + limit;
         let mut target = target.clone();
         if target.isolation.is_empty() {
@@ -1383,14 +1397,49 @@ impl OneShot {
             lines,
             deadline,
             next: 0,
-            greeted: false,
+            hello: None,
         };
         thread::Builder::new()
             .name("electrum-lookup".into())
             .spawn(move || read_lines(reader, 0, tx))
             .map_err(|e| e.to_string())?;
-        c.send(&[("server.version", json!([CLIENT, "1.4"]))])?;
+        c.send(&[("server.version", json!([CLIENT, versions]))])?;
         Ok(c)
+    }
+
+    /// The server's program and the protocol version agreed on.
+    pub(crate) fn server(&mut self) -> Result<(String, String), String> {
+        loop {
+            if let Some(h) = &self.hello {
+                return Ok(h.clone());
+            }
+            self.read()?;
+        }
+    }
+
+    /// The next answer with its id; that to `server.version` is kept.
+    fn read(&mut self) -> Result<Option<Answer>, String> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let v = match self.lines.recv_timeout(left) {
+            Ok(Input::Line(_, v)) => v,
+            Ok(Input::Closed(_, e)) => return Err(e),
+            Ok(_) => return Ok(None),
+            Err(_) => return Err("the server took too long".into()),
+        };
+        let Some(id) = v.get("id").and_then(Value::as_u64) else {
+            return Ok(None);
+        };
+        let r = match v.get("error") {
+            Some(e) if !e.is_null() => Err(e.to_string()),
+            _ => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+        };
+        if id == 0 {
+            let v = r.map_err(|e| format!("server.version: {e}"))?;
+            let text = |i: usize| v.get(i).and_then(Value::as_str).unwrap_or("").to_string();
+            self.hello = Some((text(0), text(1)));
+            return Ok(None);
+        }
+        Ok(Some((id, r)))
     }
 
     /// Writes `reqs` with the next ids.
@@ -1422,26 +1471,10 @@ impl OneShot {
             self.send(chunk)?;
             let mut got: Vec<Option<Result<Value, String>>> = vec![None; chunk.len()];
             let mut missing = chunk.len();
-            while missing > 0 || !self.greeted {
-                let left = self.deadline.saturating_duration_since(Instant::now());
-                let v = match self.lines.recv_timeout(left) {
-                    Ok(Input::Line(_, v)) => v,
-                    Ok(Input::Closed(_, e)) => return Err(e),
-                    Ok(_) => continue,
-                    Err(_) => return Err("the server took too long".into()),
-                };
-                let Some(id) = v.get("id").and_then(Value::as_u64) else {
+            while missing > 0 || self.hello.is_none() {
+                let Some((id, r)) = self.read()? else {
                     continue;
                 };
-                let r = match v.get("error") {
-                    Some(e) if !e.is_null() => Err(e.to_string()),
-                    _ => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
-                };
-                if id == 0 {
-                    r.map_err(|e| format!("server.version: {e}"))?;
-                    self.greeted = true;
-                    continue;
-                }
                 let slot = id
                     .checked_sub(first)
                     .and_then(|i| got.get_mut(usize::try_from(i).ok()?));

@@ -180,6 +180,8 @@ export component CoinsTab inherits VerticalLayout {
                 for row[i] in WalletUi.coins: row-menu := ContextMenuArea {
                     height: root.row-size;
                     width: list.content-width;
+                    // See RowBase.context.
+                    enabled: false;
                     // A right click selects its row, or keeps a selection it
                     // is in: these are for what is selected.
                     Menu {
@@ -236,6 +238,7 @@ export component CoinsTab inherits VerticalLayout {
                         tint: row.color;
                         tick-width: Theme.s2 + Theme.tick-width;
                         picked(m) => { WalletUi.coin-pick(i, m); }
+                        context(at) => { row-menu.show(at); }
                         double-clicked => { WalletUi.coin-action(row.key, "tx"); }
                         Columns {
                             x: 0;

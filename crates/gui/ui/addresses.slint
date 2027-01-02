@@ -214,76 +214,80 @@ export component AddressesTab inherits VerticalLayout {
                 for row[i] in WalletUi.addresses: row-menu := ContextMenuArea {
                     height: root.row-size;
                     width: list.content-width;
+                    // See RowBase.context.
+                    enabled: false;
                     // A right click selects its row, or keeps a selection it
                     // is in. What is for one address is not offered for several.
+                    // The items go by the selection, never by `row`: opening the
+                    // menu can draw the list anew, and then `row` is empty.
                     Menu {
                         if WalletUi.addr-selected-count <= 1: MenuItem {
                             title: "Show on the signer (with QR)";
-                            activated => { WalletUi.addr-action(row.id, "show"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "show"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && WalletUi.addr-device != "": MenuItem {
                             title: "Verify on " + WalletUi.addr-device;
-                            activated => { WalletUi.addr-action(row.id, "device"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "device"); }
                         }
                         for dev[k] in WalletUi.addr-key-devices: MenuItem {
                             title: "Verify on " + dev;
                             enabled: WalletUi.addr-selected-count <= 1;
-                            activated => { WalletUi.addr-action(row.id, "key:" + k); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "key:" + k); }
                         }
                         if WalletUi.addr-selected-count <= 1: MenuItem {
                             title: "Copy address";
-                            activated => { WalletUi.copy(row.address); }
+                            activated => { WalletUi.copy(WalletUi.addr-selected-address); }
                         }
                         if WalletUi.addr-selected-count <= 1: MenuSeparator { }
                         if WalletUi.addr-selected-count <= 1: MenuItem {
                             title: "Transactions…";
-                            activated => { WalletUi.addr-action(row.id, "txs"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "txs"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.balance != "": MenuItem {
                             title: "Show coins";
-                            activated => { WalletUi.addr-action(row.id, "coins"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "coins"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && !row.watched: MenuItem {
                             title: "Receive to this address";
-                            activated => { WalletUi.addr-action(row.id, "receive"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "receive"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.has-coins: MenuItem {
                             title: "Spend from this address…";
-                            activated => { WalletUi.addr-action(row.id, "spend"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend"); }
                         }
                         if WalletUi.addr-selected-count > 1 && WalletUi.addr-selected-spendable: MenuItem {
                             title: "Spend from the " + WalletUi.addr-selected-count + " selected addresses…";
-                            activated => { WalletUi.addr-action(row.id, "spend-selected"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "spend-selected"); }
                         }
                         MenuSeparator { }
                         if WalletUi.addr-freezable > 0: MenuItem {
                             title: WalletUi.addr-selected-count > 1 ? "Freeze " + WalletUi.addr-freezable + " of the selected addresses" : "Freeze address";
-                            activated => { WalletUi.addr-action(row.id, "freeze"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "freeze"); }
                         }
                         if WalletUi.addr-unfreezable > 0: MenuItem {
                             title: WalletUi.addr-selected-count > 1 ? "Unfreeze " + WalletUi.addr-unfreezable + " of the selected addresses" : "Unfreeze address";
-                            activated => { WalletUi.addr-action(row.id, "unfreeze"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "unfreeze"); }
                         }
                         MenuItem {
                             title: WalletUi.addr-selected-count > 1 ? "Assign the " + WalletUi.addr-selected-count + " selected addresses…" : "Assign to compartment…";
-                            activated => { WalletUi.addr-action(row.id, "assign"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "assign"); }
                         }
                         MenuSeparator { }
                         if WalletUi.addr-selected-count <= 1: MenuItem {
                             title: "Sign / verify message…";
-                            activated => { WalletUi.addr-action(row.id, "sign"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "sign"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.exportable: MenuItem {
                             title: "Export private key…";
-                            activated => { WalletUi.addr-action(row.id, "export"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "export"); }
                         }
                         if WalletUi.addr-selected-count <= 1 && row.removable: MenuItem {
                             title: "Stop watching…";
-                            activated => { WalletUi.addr-action(row.id, "unwatch"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "unwatch"); }
                         }
                         if WalletUi.addr-selected-count > 1 && WalletUi.addr-selected-exportable: MenuItem {
                             title: "Export private keys of the " + WalletUi.addr-selected-count + " selected addresses…";
-                            activated => { WalletUi.addr-action(row.id, "export-selected"); }
+                            activated => { WalletUi.addr-action(WalletUi.addr-selected-id, "export-selected"); }
                         }
                     }
                     RowBase {
@@ -295,7 +299,7 @@ export component AddressesTab inherits VerticalLayout {
                         toggled => { keys.toggled(i); }
                         menu-wanted: keys.menu-row == i;
                         menu => {
-                            WalletUi.addr-pick(i, 4);
+                            if !row.selected { WalletUi.addr-pick(i, 4); }
                             row-menu.show({ x: Theme.s6, y: self.height });
                             keys.menu-shown();
                         }
@@ -304,6 +308,7 @@ export component AddressesTab inherits VerticalLayout {
                         tint: row.color;
                         tick-width: Theme.s2 + Theme.tick-width;
                         picked(m) => { WalletUi.addr-pick(i, m); }
+                        context(at) => { row-menu.show(at); }
                         double-clicked => { WalletUi.addr-action(row.id, "txs"); }
                         Columns {
                             x: 0;

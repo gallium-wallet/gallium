@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use bitcoin::{Address, OutPoint, ScriptBuf, Transaction, TxOut, Txid};
-use gallium_chain::explore::{self, Listed, Looked, Place};
+use gallium_chain::explore::{self, Listed, Looked, Place, Reply};
 use gallium_chain::net::Target;
 use gallium_core::events::TxStatus;
 use gallium_core::wallet::{Flow, FlowItem, Owner, Wallet, WalletTx};
@@ -173,6 +173,8 @@ pub(super) enum Found {
     Unspent,
     /// Newest first.
     Address(Vec<Listed>),
+    /// The server would read all the address ever did: the user is asked.
+    Heavy,
 }
 
 pub(super) type Answer = Result<Found, String>;
@@ -180,6 +182,8 @@ pub(super) type Answer = Result<Found, String>;
 /// A lookup on its way.
 struct Search {
     want: Want,
+    /// The server may read all an address ever did.
+    leave: bool,
     /// The arrow it follows, if it is not a typed ID.
     via: Option<Via>,
     /// The view goes to what it finds: until the user goes elsewhere.
@@ -193,19 +197,32 @@ struct Search {
 }
 
 /// What is said while a lookup is on its way.
-fn waiting(want: &Want, server: &str, secs: u64) -> String {
+fn waiting(want: &Want, leave: bool, server: &str, secs: u64) -> String {
     match want {
         _ if secs < LONG => format!("Asking {server}…"),
-        Want::Spender(..) => format!(
+        Want::Spender(..) if leave => format!(
             "Waiting for {server} ({secs} s). To find what spent this coin it reads all that its \
              address ever did: minutes, for a busy one, and it may answer nothing else until then."
         ),
-        Want::Address(_) => format!(
+        Want::Address(_) if leave => format!(
             "Waiting for {server} ({secs} s). It reads all that the address ever did: minutes, for \
              a busy one, and it may answer nothing else until then."
         ),
-        Want::Tx(_) => format!("Waiting for {server} ({secs} s). It may be busy."),
+        _ => format!("Waiting for {server} ({secs} s). It may be busy."),
     }
+}
+
+/// Asked before a server reads all an address ever did.
+fn may_take_long(want: &Want, server: &str) -> String {
+    let why = match want {
+        Want::Spender(..) => "To find what spent this coin",
+        _ => "To list what the address did",
+    };
+    format!(
+        "{why}, {server} has to go through everything that address ever did. For a busy address \
+         some servers need minutes, and answer nothing else meanwhile, your wallet included. Ask \
+         it all the same?"
+    )
 }
 
 /// An open explorer window.
@@ -231,6 +248,10 @@ pub(super) struct Explorer {
     listed: Vec<Listed>,
     list: Rc<VecModel<AddrTx>>,
     searches: Vec<Search>,
+    /// What the user is asked about (see [`may_take_long`]).
+    question: Option<(Want, Option<Via>)>,
+    /// The user said not to be asked again.
+    leave: bool,
     /// The wallet's version it shows.
     seen: u64,
 }
@@ -490,6 +511,7 @@ impl Explorer {
 
     /// Nothing drawn, and nothing looked up to be drawn. What is loaded stays.
     fn reset(&mut self) {
+        self.ask_user(None);
         self.forget_listed();
         self.drawn.clear();
         self.rows.set_vec(Vec::new());
@@ -1035,6 +1057,13 @@ fn spent(by: Option<Looked>) -> Found {
     by.map_or(Found::Unspent, Found::Tx)
 }
 
+fn found<T>(r: Reply<T>, as_found: impl FnOnce(T) -> Found) -> Found {
+    match r {
+        Reply::Found(t) => as_found(t),
+        Reply::Heavy => Found::Heavy,
+    }
+}
+
 /// The transactions of an address of the wallet, which knows them all.
 fn own_history(w: &Wallet, a: &Address) -> Option<Vec<Listed>> {
     let spk = a.script_pubkey();
@@ -1055,7 +1084,7 @@ fn own_history(w: &Wallet, a: &Address) -> Option<Vec<Listed>> {
 }
 
 /// The lookup, on a thread of its own.
-fn ask(target: Target, want: Want) -> Receiver<Answer> {
+fn ask(target: Target, want: Want, leave: bool) -> Receiver<Answer> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("explore".into())
@@ -1063,11 +1092,10 @@ fn ask(target: Target, want: Want) -> Receiver<Answer> {
             let _ = tx.send(match want {
                 Want::Tx(txid) => explore::transaction(&target, &txid, LIMIT).map(Found::Tx),
                 Want::Spender(coin, spk) => {
-                    explore::spender(&target, &coin, &spk, LIMIT).map(spent)
+                    explore::spender(&target, &coin, &spk, leave, LIMIT).map(|r| found(r, spent))
                 }
-                Want::Address(a) => {
-                    explore::history(&target, &a.script_pubkey(), LIMIT).map(Found::Address)
-                }
+                Want::Address(a) => explore::history(&target, &a.script_pubkey(), leave, LIMIT)
+                    .map(|r| found(r, Found::Address)),
             });
         })
         .expect("spawn lookup");
@@ -1128,6 +1156,8 @@ impl App {
                 }
             });
         }));
+        d.on_answer(with_app!(self.me, |a, yes: bool, always: bool| a
+            .explorer_answer(id, yes, always)));
         d.on_reset(with_app!(self.me, |a| {
             a.explorer(id, |e, _| e.reset());
         }));
@@ -1168,6 +1198,8 @@ impl App {
             listed: Vec::new(),
             list,
             searches: Vec::new(),
+            question: None,
+            leave: false,
             seen: 0,
         };
         match txid {
@@ -1298,6 +1330,7 @@ impl App {
     /// arrow followed.
     fn explorer_go(&mut self, id: u64, want: Want, via: Option<Via>) {
         let there = self.explorer(id, |e, w| {
+            e.ask_user(None);
             if let Want::Tx(t) = &want
                 && find(w, &e.graph, t).is_some()
             {
@@ -1324,12 +1357,19 @@ impl App {
             if let Some(i) = same {
                 // Asking again would only make a slow server slower.
                 let secs = e.searches[i].since.elapsed().as_secs();
-                e.say(waiting(&want, &e.server, secs), false);
+                e.say(waiting(&want, e.searches[i].leave, &e.server, secs), false);
                 return None;
             }
-            Some(Ok((e.server.clone(), w.demo, w.chain)))
+            // The servers read all of the wallet's own addresses anyway.
+            let leave = e.leave
+                || match &want {
+                    Want::Tx(_) => false,
+                    Want::Spender(_, spk) => w.addr_by_spk(spk).is_some(),
+                    Want::Address(a) => w.addr_by_spk(&a.script_pubkey()).is_some(),
+                };
+            Some(Ok((e.server.clone(), w.demo, w.chain, leave)))
         });
-        let (server, demo, chain) = match there.flatten() {
+        let (server, demo, chain, leave) = match there.flatten() {
             Some(Ok(ask)) => ask,
             Some(Err((a, all))) => return self.explorer_listed(id, &a, all),
             None => return,
@@ -1354,7 +1394,7 @@ impl App {
                 Ok(t) => {
                     let name = format!("{}:{}", t.host, t.port);
                     self.explorer(id, |e, _| e.server = name);
-                    ask(t, want.clone())
+                    ask(t, want.clone(), leave)
                 }
                 Err(why) => {
                     self.explorer(id, |e, _| e.say(format!("Cannot look it up: {why}."), true));
@@ -1366,9 +1406,10 @@ impl App {
             if let Some(via) = &via {
                 e.set_step(via, LOOKING);
             }
-            e.say(waiting(&want, &e.server, 0), false);
+            e.say(waiting(&want, leave, &e.server, 0), false);
             e.searches.push(Search {
                 want,
+                leave,
                 via,
                 follow: true,
                 dropped: false,
@@ -1377,6 +1418,26 @@ impl App {
                 rx,
             });
         });
+    }
+
+    /// The user's answer to [`may_take_long`].
+    fn explorer_answer(&mut self, id: u64, yes: bool, always: bool) {
+        let go = self.explorer(id, |e, _| {
+            let (want, via) = e.question.clone()?;
+            e.ask_user(None);
+            if !yes {
+                e.say("Not asked.", false);
+                return None;
+            }
+            // For this question alone, unless it is for all.
+            let before = e.leave;
+            e.leave = true;
+            Some((want, via, before || always))
+        });
+        if let Some((want, via, leave)) = go.flatten() {
+            self.explorer_go(id, want, via);
+            self.explorer(id, |e, _| e.leave = leave);
+        }
     }
 
     /// An address's transactions: the only one is gone to, of several the
@@ -1431,7 +1492,7 @@ impl App {
                         let secs = s.since.elapsed().as_secs();
                         if s.follow && secs >= LONG && secs != s.told {
                             s.told = secs;
-                            let text = waiting(&s.want, &e.server, secs);
+                            let text = waiting(&s.want, s.leave, &e.server, secs);
                             e.say(text, false);
                         }
                         i += 1;
@@ -1460,6 +1521,14 @@ impl App {
 }
 
 impl Explorer {
+    /// Shows the question whether the server may take long for it, or takes
+    /// it away.
+    fn ask_user(&mut self, about: Option<(Want, Option<Via>)>) {
+        let text = about.as_ref().map(|(w, _)| may_take_long(w, &self.server));
+        self.dialog.set_question(text.unwrap_or_default().into());
+        self.question = about;
+    }
+
     fn answered(&mut self, w: &Wallet, s: Search, a: Answer) {
         let Search {
             want,
@@ -1477,6 +1546,15 @@ impl Explorer {
                 // What it was to be connected to may be hidden by now.
                 if !dropped && (follow || via.is_none_or(|v| self.drawn[v.from].visible())) {
                     self.arrive(w, txid, via, follow);
+                }
+            }
+            Ok(Found::Heavy) => {
+                if let Some(via) = &via {
+                    self.set_step(via, STEP);
+                }
+                if follow && !dropped {
+                    self.say("", false);
+                    self.ask_user(Some((want, via)));
                 }
             }
             Ok(Found::Unspent | Found::Address(_)) => {
@@ -1533,6 +1611,7 @@ impl App {
                     .script_pubkey
                     .clone(),
             ),
+            leave: false,
             via: Some(via),
             follow: true,
             dropped: false,

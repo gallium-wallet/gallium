@@ -209,5 +209,5 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 ## Address intelligence (agreed 2027-01-02)
 
-- The ready-made lists are published on GitHub for download, as
-  `INTELLIGENCE.md` says.
+- Version 1.3.0, with the explorer and the lists in a section of their own on
+  the website, linked from its top bar.

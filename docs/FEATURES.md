@@ -491,7 +491,7 @@ without it).
   compartment are folded; Sign message is there only where one key signs. A
   label belongs to its address: a new one gets only what was typed for it,
   never the label of the address shown before. Below, the compartment's
-  addresses, newest first, with label, type and number of transactions; past
+  addresses, newest first, with label, type and how many transactions paid to each; past
   500 it says how many older ones are left to the Addresses tab.
 - Addresses grouped in 4s, first and last group emphasised. Receive and
   the flow view share the groups out evenly over the lines: legacy and

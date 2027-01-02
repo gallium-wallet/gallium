@@ -81,3 +81,9 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Found by**: Claude, building the new transaction window (2027-01-01).
 - **Finding**: What a transaction spends of ours is looked up among the outputs of transactions that count. If its parent was replaced or lost a double spend, that output is not there: `my_in` is 0, and our own child of it (a payment or a CPFP) is `TxKind::Incoming`, listed with "↓", "Received" and under the "Received" button. It is in no balance either way, and its amount is shown as "—". Read in the code, not tried.
 - **Defensive Improvement**: For a conflicted transaction, look up the owner of an input in its verified parent output (`prevouts`) too, as `tx_parts` does.
+
+### C49 — The Transactions column of Addresses leaves out what spent from an address
+- **Source**: `crates/core/src/wallet.rs` (`recompute_once`: `tx_count`), shown by `crates/gui/ui/addresses.slint`.
+- **Found by**: Claude, trying the release build of 1.3.0 (2027-01-02).
+- **Finding**: `tx_count` counts the transactions that pay to an address, not those that spend from it. An address that received once and was spent from shows 1, and its list of transactions has 2. What counts as a used address is right, as one can only be spent from after it was paid.
+- **Defensive Improvement**: Count the spending ones apart and show the sum; `tx_count` itself also decides which addresses count as used, so leave its meaning alone.

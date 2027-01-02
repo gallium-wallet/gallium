@@ -351,6 +351,7 @@ impl App {
             other.as_str(),
             None
         )));
+        d.on_explore(with_app!(self.me, |a| a.open_explorer(key, Some(txid))));
         let weak_d = d.as_weak();
         d.on_save_label(with_app!(self.me, |a| {
             if let (Some(s), Some(d)) = (wallet_of(&a.sessions, key), weak_d.upgrade()) {

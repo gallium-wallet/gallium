@@ -1819,6 +1819,55 @@ fn menus_by_keyboard() {
     g.invoke_addr_action(-1, "txs".into());
 }
 
+/// "Explore" in the Transaction window and in the one with an address's
+/// transactions: the explorer from that transaction on, in the wallet the
+/// window is of, also when another is in front or none is.
+#[test]
+fn exploring_from_the_windows() {
+    let j = Journey::opened();
+    let (key, id) = {
+        let a = j.app.borrow();
+        let w = a.sessions[0].wallet.borrow();
+        let used = w.addresses().iter().max_by_key(|a| a.tx_count).unwrap();
+        assert!(used.tx_count > 0);
+        (a.sessions[0].key, used.id)
+    };
+    j.app.borrow_mut().open_addr_txs(id);
+    let list = j.app.borrow().addr_txs.as_ref().unwrap().clone_strong();
+    let on = || {
+        ["Explore transaction…", "Open transaction"].map(|name| {
+            let mut all = ElementHandle::find_by_accessible_label(&list, name);
+            all.find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+                .and_then(|e| e.accessible_enabled())
+        })
+    };
+    assert_eq!(on(), [Some(false); 2]);
+    list.set_selected(0);
+    assert_eq!(on(), [Some(true); 2]);
+    let chosen = list.get_rows().row_data(0).unwrap().txid;
+
+    // No wallet in front.
+    let front = std::mem::replace(&mut j.app.borrow_mut().active, usize::MAX);
+    assert!(j.app.borrow().session().is_none());
+    press(&list, "Explore transaction…");
+    press(&list, "Open transaction");
+    let window = {
+        let a = j.app.borrow();
+        assert_eq!((a.explorers.len(), a.tx_windows.len()), (1, 1));
+        assert_eq!(a.explorers[0].wallet, key);
+        assert_eq!(a.explorers[0].dialog.get_txid(), chosen);
+        a.tx_windows[0].dialog.clone_strong()
+    };
+    assert_eq!(window.get_txid(), chosen);
+    press(&window, "Explore…");
+    let a = j.app.borrow();
+    assert_eq!(a.explorers.len(), 2);
+    assert_eq!(a.explorers[1].wallet, key);
+    assert_eq!(a.explorers[1].dialog.get_txid(), chosen);
+    drop(a);
+    j.app.borrow_mut().active = front;
+}
+
 /// A right click selects its row before the menu opens, as the items go by
 /// the selection; one of several selected keeps them.
 #[test]

@@ -6,12 +6,6 @@ written as direct, concise plans. No new ideas here (they go to `IDEAS.md`). Whe
 is built, it is described in `FEATURES.md` from the code and removed
 here.
 
-## More ways into the explorer, in 1.3.0 (agreed 2027-01-02)
-
-- The Transaction window gets a button that opens the explorer on it.
-- The window with an address's transactions gets one next to "Open
-  transaction", for the chosen one.
-
 ## Code hardening (agreed 2026-12-21)
 
 The fixes are in; left: run the app on Windows.

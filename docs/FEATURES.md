@@ -284,6 +284,8 @@ without it).
   now, each compartment's share, and how many the filters hide, with "Show
   selected". Double-clicking a coin opens the transaction that made it, with
   the output marked.
+- In Coins and Addresses a right click selects its row and opens the menu,
+  which is for what is selected; on one of several selected it keeps them.
 - "Assign to compartment…" for the selected coins or addresses asks in a
   window that says what it changes; nothing is sent. Coins assigned on their
   own stay where they are when their address is assigned.
@@ -426,7 +428,8 @@ without it).
   ID" is always in view. Right-clicking an address of the wallet there leads
   to it on the Addresses page.
 - **Explorer** (`gui/src/app/explore.rs`, `chain::explore`): "Explore…" in the
-  menu of a transaction in History opens a window of its own, where a tree of
+  menu of a transaction in History, and the buttons of the Transaction window
+  and of the window with an address's transactions, open a window of its own, where a tree of
   transactions grows from there (Tools → Explore… opens an empty one), each in the same flow view. ‹ beside an
   input adds the transaction its coin came from, › beside an output the one
   that spent it, and a line connects the two. Pressed again, it hides that
@@ -504,7 +507,8 @@ without it).
   (`Wallet::derive_more`), clearing filters that would hide them: they are
   watched and saved with the wallet, and once some are more than 20 past the
   last used one it says that a restored wallet does not look that far.
-  Double-clicking an address lists its transactions (its share of each).
+  Double-clicking an address lists its transactions (its share of each); the
+  chosen one opens in the Transaction window or in the explorer.
   Addresses and Coins select like desktop lists (click, Ctrl/⌘, Shift,
   right-click) or by the checkbox of a row, and sort by any column.
   In History, Addresses and Coins the line after a column changes that

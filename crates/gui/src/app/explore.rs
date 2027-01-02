@@ -1103,13 +1103,20 @@ fn ask(target: Target, want: Want, leave: bool) -> Receiver<Answer> {
 }
 
 impl App {
-    /// The explorer, from a transaction of the wallet in front on, or (None)
+    /// The explorer for the wallet in front, with nothing in it yet.
+    pub(super) fn open_empty_explorer(&mut self) {
+        if let Some(key) = self.session().map(|s| s.key) {
+            self.open_explorer(key, None);
+        }
+    }
+
+    /// The explorer, from a transaction of the wallet `key` on, or (None)
     /// with nothing in it yet.
-    pub(super) fn open_explorer(&mut self, txid: Option<Txid>) {
-        let Some(session) = self.session() else {
+    pub(super) fn open_explorer(&mut self, key: u64, txid: Option<Txid>) {
+        let Some(session) = wallet_of(&self.sessions, key) else {
             return;
         };
-        let (key, unit) = (session.key, self.unit.get());
+        let unit = self.unit.get();
         let w = session.wallet.borrow();
         let from = match txid {
             Some(t) => match w.tx(&t) {
@@ -1654,7 +1661,7 @@ impl App {
                 .map(|s| s.txid)
         };
         if txid.is_some() {
-            self.open_explorer(txid);
+            self.open_explorer(self.sessions[0].key, txid);
         }
     }
 

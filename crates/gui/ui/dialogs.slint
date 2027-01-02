@@ -64,6 +64,7 @@ export component AddressTxDialog inherits Dialog {
     in property <string> unit;
     in-out property <int> selected: -1;
     callback open-tx(string);
+    callback explore-tx(string);
     callback copy(string);
 
     VerticalLayout {
@@ -153,11 +154,17 @@ export component AddressTxDialog inherits Dialog {
             }
         }
         HorizontalLayout {
+            spacing: Theme.s2;
             Muted {
+                horizontal-stretch: 1;
                 text: root.summary;
                 vertical-alignment: center;
             }
-            Rectangle { }
+            Button {
+                text: "Explore transaction…";
+                enabled: root.selected >= 0 && root.selected < root.rows.length;
+                clicked => { root.explore-tx(root.rows[root.selected].txid); }
+            }
             Button {
                 text: "Open transaction";
                 enabled: root.selected >= 0 && root.selected < root.rows.length;
@@ -210,6 +217,8 @@ export component TxDialog inherits Dialog {
     callback show-address(int);
     callback show-tx(string);
     callback find-address(int);
+    // The block explorer, from this transaction on.
+    callback explore();
 
     VerticalLayout {
         padding: Theme.s4;
@@ -305,6 +314,10 @@ export component TxDialog inherits Dialog {
             Button {
                 text: "Copy transaction ID";
                 clicked => { root.copy(root.txid); }
+            }
+            Button {
+                text: "Explore…";
+                clicked => { root.explore(); }
             }
         }
         if root.details: VerticalLayout {

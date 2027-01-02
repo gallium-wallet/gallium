@@ -1499,8 +1499,9 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_chart_range_changed(with_app!(weak, |a| a.refresh_dashboard()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
     g.on_explore_tx(with_app!(weak, |a, txid: SharedString| {
-        if let Ok(txid) = Txid::from_str(txid.as_str()) {
-            a.open_explorer(Some(txid));
+        let key = a.session().map(|s| s.key);
+        if let (Some(key), Ok(txid)) = (key, Txid::from_str(txid.as_str())) {
+            a.open_explorer(key, Some(txid));
         }
     }));
     g.on_label_tx(with_app!(weak, |a, txid: SharedString| a.open_label(txid.as_str())));
@@ -1788,7 +1789,7 @@ impl App {
                     self.open_import()
                 }
             }
-            "explore" => self.open_explorer(None),
+            "explore" => self.open_empty_explorer(),
             "sweep" => self.open_sweep(),
             "new-watch" => self.open_watch(true),
             "new-wallet" => self.open_wizard(false),
@@ -4718,7 +4719,7 @@ impl App {
     /// with this address's share of each.
     fn open_addr_txs(&mut self, id: AddrId) {
         let Some(s) = self.session() else { return };
-        let unit = self.unit.get();
+        let (key, unit) = (s.key, self.unit.get());
         let w = s.wallet.borrow();
         let a = w.addr(id);
         let spk = a.spk.clone();
@@ -4810,10 +4811,18 @@ impl App {
         let d = self.addr_txs.get_or_insert_with(|| {
             let d = AddressTxDialog::new().expect("dialog");
             escape_hides!(d);
-            d.on_open_tx(with_app!(self.me, |a, txid: SharedString| a.open_tx(txid.as_str())));
             d.on_copy(with_app!(self.me, |a, t: SharedString| a.copy(t.as_str())));
             d
         });
+        // For this wallet, whichever is in front by then.
+        d.on_open_tx(with_app!(self.me, |a, txid: SharedString| {
+            a.open_tx_of(key, txid.as_str(), None)
+        }));
+        d.on_explore_tx(with_app!(self.me, |a, txid: SharedString| {
+            if let Ok(txid) = Txid::from_str(txid.as_str()) {
+                a.open_explorer(key, Some(txid));
+            }
+        }));
         d.set_window_title(format!("Transactions of {}", fmt::short(&address)).into());
         d.set_address(address.into());
         d.set_info(info.into());

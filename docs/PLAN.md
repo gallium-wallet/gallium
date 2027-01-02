@@ -206,8 +206,3 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
    endings of a review with its file window open.
 4. Done: backups checked against Bitcoin Core (`make backup-check`).
 5. Done: payments that go wrong, tried on regtest (`make payments-check`).
-
-## Address intelligence (agreed 2027-01-02)
-
-- Version 1.3.0, with the explorer and the lists in a section of their own on
-  the website, linked from its top bar.

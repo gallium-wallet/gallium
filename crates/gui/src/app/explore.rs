@@ -1533,8 +1533,18 @@ impl App {
     pub fn shot_explorer(&mut self) {
         let txid = {
             let w = self.sessions[0].wallet.borrow();
-            let mut h = w.history().iter().rev();
-            h.find(|s| s.kind == gallium_core::wallet::TxKind::Outgoing)
+            let sent = |s: &&gallium_core::wallet::TxSummary| {
+                s.kind == gallium_core::wallet::TxKind::Outgoing
+            };
+            // One that has something to branch into.
+            let branches = |s: &&gallium_core::wallet::TxSummary| {
+                w.tx(&s.txid)
+                    .is_some_and(|t| (2..=3).contains(&t.tx.input.len()))
+            };
+            let all = || w.history().iter().rev().filter(sent);
+            all()
+                .find(branches)
+                .or_else(|| all().next())
                 .map(|s| s.txid)
         };
         if txid.is_some() {
@@ -1571,6 +1581,51 @@ impl App {
                 e.dialog.set_txid("".into());
             }
         }
+    }
+
+    /// Another explorer, with made-up lists that know some of its addresses.
+    pub fn shot_explorer_known(&mut self) {
+        let others: Vec<String> = {
+            let Some(e) = self.explorers.last() else {
+                return;
+            };
+            let w = self.sessions[0].wallet.borrow();
+            let drawn = e.drawn.iter().filter_map(|d| find(&w, &e.graph, &d.txid));
+            drawn
+                .flat_map(|s| s.tx.output.iter())
+                .filter(|o| w.addr_by_spk(&o.script_pubkey).is_none())
+                .filter_map(|o| Address::from_script(&o.script_pubkey, w.network()).ok())
+                .map(|a| a.to_string())
+                .collect()
+        };
+        let pick = |n: usize, name| {
+            let some: BTreeSet<&str> = others.iter().take(n).map(String::as_str).collect();
+            some.into_iter().map(|a| (a, name, "")).collect::<Vec<_>>()
+        };
+        let dir = std::env::temp_dir().join(format!("gallium-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        for (file, title, color, warn, rows) in [
+            (
+                "a.db",
+                "Exchanges",
+                "blue",
+                "0",
+                pick(usize::MAX, "Example Exchange"),
+            ),
+            ("b.db", "Scams", "red", "1", pick(1, "reported by users")),
+        ] {
+            let info = [("title", title), ("color", color), ("warn", warn)];
+            gallium_intel::make(&dir.join(file), &info, &rows).expect("a list");
+        }
+        let before = self.intel.clone();
+        self.use_lists(&dir, &[]);
+        self.shot_explorer();
+        self.shot_explorer_step(true, 0);
+        if let Some(id) = self.explorers.last().map(|e| e.id) {
+            self.explorer_home(id);
+        }
+        self.intel = before;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Whether to empty it.

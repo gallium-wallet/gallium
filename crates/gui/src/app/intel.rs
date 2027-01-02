@@ -317,7 +317,6 @@ impl App {
 /// Pretend lists for the tests and pictures.
 #[cfg(any(test, feature = "screenshot"))]
 impl App {
-    #[cfg(test)]
     pub(super) fn use_lists(&mut self, dir: &Path, choices: &[ListChoice]) {
         self.intel = Rc::new(Intel::load(dir, choices));
     }

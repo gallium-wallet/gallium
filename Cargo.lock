@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-bluetooth"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "btleplug",
  "futures",
@@ -2132,7 +2132,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-camera"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-chain"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "bitcoin",
@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-core"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "bip39",
@@ -2175,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-gui"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "arboard",
  "bitcoin",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-harden"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "libc",
  "objc2 0.6.5",
@@ -2217,7 +2217,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-bitbox"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2243,7 +2243,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-cktap"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-coldcard"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "aes",
  "bip39",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-keycard"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "aes",
  "bip39",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-ledger"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-qr"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-tangem"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "aes",
  "bitcoin",
@@ -2328,7 +2328,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-hw-trezor"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bip39",
  "bitcoin",
@@ -2350,14 +2350,14 @@ dependencies = [
 
 [[package]]
 name = "gallium-intel"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "rusqlite",
 ]
 
 [[package]]
 name = "gallium-launcher"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "gallium-harden",
  "objc2 0.6.5",
@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-nfc"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-pipe"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "bitcoin",
  "gallium-core",
@@ -2386,7 +2386,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-shape"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "raw-window-handle",
  "windows",
@@ -2394,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-signer"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-store"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2452,7 +2452,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-usb"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "hidapi",
  "nusb",
@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "gallium-wayland"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "raw-window-handle",
  "wayland-backend",

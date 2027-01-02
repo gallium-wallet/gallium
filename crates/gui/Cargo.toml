@@ -44,7 +44,7 @@ windows-registry = "0.6"
 demo = []
 # Headless rendering of every window to PNG (`--screenshot DIR`), for
 # checking the layout without a display.
-screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
+screenshot = ["gallium-intel/make", "slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
 [dev-dependencies]
 gallium-intel = { workspace = true, features = ["make"] }

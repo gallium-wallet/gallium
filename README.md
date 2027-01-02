@@ -20,7 +20,7 @@ Gallium is a lightweight desktop Bitcoin wallet for macOS, Linux and Windows. A 
 - **Signer**: Hold to sign · Spending policy and approval log · Security phrase · Self-check · The signer can't change your other files (Linux) · The signer can't change your other files (macOS) · The signer can't have macOS go online for it · Typing on the signer is kept from listening programs (macOS) · The way screen readers use can be closed (Linux) · See whether your computer protects itself · The signer starts with nothing of the app's · The app is kept from your wallet files (macOS) · SELinux on Fedora · AppArmor on Ubuntu and Debian
 - **Key storage**: Encrypted wallet files · Key files on a drive · Backup / use elsewhere
 - **Multisig**: Multisig vaults · A vault set up step by step · Test your vault's backup · See what you checked, and when · Import from other wallets · Passport as a multisig key · Setup file to microSD · Setup file from a USB stick or microSD · Existing wallets as keys
-- **Everyday**: Much easier to read and use · Better instructions for moving to other wallets · Know what your wallet file gives away · A clearer History page · A clearer Receive page · How to pay from the other wallet too · What you need to restore a wallet · Message signing · Settings, redesigned · The signer's settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Load more addresses · Notifications
+- **Everyday**: Much easier to read and use · A block explorer built in · Recognize known addresses · Better instructions for moving to other wallets · Know what your wallet file gives away · A clearer History page · A clearer Receive page · How to pay from the other wallet too · What you need to restore a wallet · Message signing · Settings, redesigned · The signer's settings, redesigned · Accessibility: screen readers and full keyboard use · Sweeps start with your default fee · Copy an address from a transaction · Load more addresses · Notifications
 - **Builds**: Reproducible builds · Packages checked while you make them · Known checksums of each release · One command for every platform · Packages for Linux
 
 Every detail, written from the source code: [FEATURES.md](https://github.com/gallium-wallet/gallium/blob/main/docs/FEATURES.md).
@@ -36,7 +36,7 @@ Every detail, written from the source code: [FEATURES.md](https://github.com/gal
 - **Reproducible builds**: Computers with the same kind of processor build one commit to the same bytes, so anyone can check a build against the published source: with `make verify-release` against the known checksums of a release, or with `make verify` against a build of your own.
 - **Secrets kept short-lived**: An open wallet in the app holds public data only; in the signer, decrypted secrets stay session-encrypted until the wallet is locked or closed and are wiped (best effort).
 
-Known security issues: 11 open (5 high, 5 medium, 1 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
+Known security issues: 12 open (5 high, 5 medium, 2 low), each with its source in the code, in [SECURITY.md](https://github.com/gallium-wallet/gallium/blob/main/docs/SECURITY.md); what they mean for users in [THREATS.md](https://github.com/gallium-wallet/gallium/blob/main/docs/THREATS.md). The design and its trust model: [ARCHITECTURE.md](https://github.com/gallium-wallet/gallium/blob/main/docs/ARCHITECTURE.md).
 
 ## Hardware wallets
 
@@ -74,7 +74,7 @@ Recommended: check out the tag of a release and build that; without it you build
 ```sh
 git clone https://github.com/gallium-wallet/gallium.git
 cd gallium
-git checkout v1.2.1
+git checkout v1.3.0
 make linux-deb  # Ubuntu, Debian: a package in dist/
 make linux-rpm  # Fedora: a package in dist/
 make macos-dmg  # Mac: a disk image in dist/, for this Mac only

@@ -344,6 +344,33 @@ class Site:
                       source=self.source_link(self.source(s, "separation")),
                       programs="".join(programs), flows="".join(flows))
 
+    def explorer(self):
+        """The block explorer: a picture beside each part's text."""
+        e = self.data.get("explorer") or {}
+        parts = []
+        for i, p in enumerate(e.get("parts", [])):
+            what = f"explorer.parts[{i}]"
+            shot = self.need(p, "shot", what)
+            src = self.repo / "dist" / shot
+            if not src.is_file():
+                self.problems.append(f"{what}: dist/{shot} is missing (make shots)")
+            self.copies.append((src, f"img/{src.name}"))
+            guide = ""
+            if "guide" in p:
+                if not (REPO / p["guide"]).is_file():
+                    self.problems.append(f"{what}: {p['guide']} is missing")
+                guide = render("explorer-guide.html", text=self.need(p, "guide_text", what),
+                               href=f"{self.site('repository')}/blob/{self.site('branch') or 'main'}/{p['guide']}")
+            parts.append(render(
+                "explorer-part.html", guide=guide, title=self.need(p, "title", what), src=f"img/{src.name}",
+                points="".join(f"<li>{inline(t)}</li>" for t in p.get("points", [])),
+                text=inline(self.need(p, "text", what)),
+                source=self.source_link(self.source(p, what))))
+        return render("explorer.html", title=self.need(e, "title", "explorer"),
+                      badge=self.badge(self.since(e, "explorer")),
+                      text=inline(self.need(e, "text", "explorer")),
+                      source=self.source_link(self.source(e, "explorer")), parts="".join(parts))
+
     def flow(self, f, what):
         """Panels in a row with an arrow between each two."""
         panels, arrows = f.get("panels", []), f.get("arrows", [])
@@ -631,6 +658,7 @@ class Site:
                           if href else render("hero-build.html")),
             why=self.why(),
             separation=self.separation(),
+            explorer=self.explorer(),
             shots=self.shots(),
             shots_note=self.shots_note(),
             features=self.features(),

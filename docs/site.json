@@ -186,6 +186,52 @@
     ]
   },
 
+  "explorer": {
+    "title": "A block explorer in your wallet",
+    "text": "See where your coins came from and where they went, without pasting your transactions into a website. Gallium asks the server your wallet already uses; that server sees which transactions and addresses you look up.",
+    "source": "FEATURES.md#History and display",
+    "since": "1.3.0",
+    "parts": [
+      {
+        "title": "Follow the coins",
+        "text": "Right-click a transaction in your history and choose **Explore…**",
+        "points": [
+          "‹ adds the transaction a coin came from, › the one it went to. Click again to hide it.",
+          "Lines show which coin connects two transactions.",
+          "Your own addresses are green.",
+          "Drag the picture, and zoom in and out."
+        ],
+        "source": "FEATURES.md#History and display",
+        "shot": "shots/explorer-tree.png"
+      },
+      {
+        "title": "Look up any address",
+        "text": "Paste an address or a transaction ID, and add what you find to the picture.",
+        "points": [
+          "An address lists its newest 500 transactions. Pick the ones you want to see.",
+          "Your own addresses are looked up in your wallet, without asking anyone.",
+          "Right-click someone else's address to watch it in your wallet."
+        ],
+        "source": "FEATURES.md#History and display",
+        "shot": "shots/explorer-address.png"
+      },
+      {
+        "title": "Recognize known addresses",
+        "text": "Optional: add lists of exchanges, sanctioned or scam addresses, or your own notes, and Gallium marks those addresses in the explorer, in your transactions and before you sign.",
+        "points": [
+          "Every address is checked on your computer. Nobody is asked.",
+          "You choose the lists, their colors, and which of them warn you.",
+          "A warning never blocks a payment.",
+          "An address on no list is not known to be safe, and lists can be wrong."
+        ],
+        "guide": "INTELLIGENCE.md",
+        "guide_text": "How to get lists, or make your own",
+        "source": "FEATURES.md#History and display",
+        "shot": "shots/explorer-known.png"
+      }
+    ]
+  },
+
   "screenshots_note": {
     "text": "**Much easier to read and use since 1.2.1:** sending, receiving, the history, your coins and addresses, compartments, setting up wallets and vaults, backups and the wallet's information were all redesigned.",
     "source": "FEATURES.md#History and display"
@@ -198,7 +244,7 @@
     { "file": "shots/receive.png", "title": "Receive", "caption": "The address, its QR code and whether it was used, with the ways to check it beside Copy.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "1.2.1" },
     { "file": "shots/history.png", "title": "History", "caption": "What you have, what you can spend now, and what happened in each transaction.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "1.2.1" },
     { "file": "shots/tx.png", "title": "A transaction", "caption": "What was paid, what came back and the fee, then where every coin went, with QR codes.", "kind": "app", "group": "Pay and get paid", "look": "new", "since": "1.2.1" },
-    { "file": "shots/explorer-tree.png", "title": "Explorer", "caption": "Follow coins along the chain: every arrow adds the transaction before or after to the picture.", "kind": "app", "group": "Pay and get paid", "since": "next" },
+    { "file": "shots/explorer-tree.png", "title": "Explorer", "caption": "Follow coins along the chain: every arrow adds the transaction before or after to the picture.", "kind": "app", "group": "Pay and get paid", "since": "1.3.0" },
     { "file": "shots/new-hw-3-connect.png", "title": "Connect a hardware wallet", "caption": "What to do on the device, step by step, with more help folded below.", "kind": "app", "group": "Set up a wallet or a vault", "look": "new", "since": "1.2.1" },
     { "file": "shots/new-2-type.png", "title": "A new wallet", "caption": "The steps are down the side. Each choice says what it is good for.", "kind": "app", "group": "Set up a wallet or a vault", "look": "new", "since": "1.2.1" },
     { "file": "shots/new-ms-rule.png", "title": "A multisig vault", "caption": "First the rule, in plain words: how many keys, and how many must sign.", "kind": "app", "group": "Set up a wallet or a vault", "look": "new", "since": "1.2.1" },
@@ -257,8 +303,8 @@
     { "area": "Multisig", "title": "A vault set up step by step", "text": "First how many keys and how many must sign, then a card for each key, a review, and last your vault's setup file to save or copy, with what you need to restore the vault.", "source": "FEATURES.md#Multisig", "since": "1.2.1" },
     { "area": "Multisig", "title": "Test your vault's backup", "text": "Pick the setup file you saved or paste the descriptor: Gallium says whether it is the setup of your open vault, or what differs. It does not test the backups of the keys.", "source": "FEATURES.md#Multisig", "since": "1.2.1" },
     { "area": "Everyday", "title": "Much easier to read and use", "text": "Sending, receiving, the history, your coins and addresses, compartments, setting up wallets and vaults, backups and the wallet's information were all redesigned: one thing at a time, in plain words, with what matters first.", "source": "FEATURES.md#History and display", "since": "1.2.1" },
-    { "area": "Everyday", "title": "A block explorer built in", "text": "Right-click a transaction and choose Explore, or search for a transaction or an address: every arrow you click adds the transaction a coin came from, or the one it went to, and connects it to the picture; click again to hide it. Your own addresses are green. Drag it, zoom in and out. It asks the server you already use, which sees what you look at, and no website.", "source": "FEATURES.md#History and display", "since": "next" },
-    { "area": "Everyday", "title": "Recognize known addresses", "text": "Optional: add lists of exchanges, sanctioned or scam addresses, or your own notes, and Gallium marks them wherever they appear and can warn you before you sign. It never blocks a payment, and every address is looked up on your computer only.", "source": "FEATURES.md#History and display", "since": "next" },
+    { "area": "Everyday", "title": "A block explorer built in", "text": "Right-click a transaction and choose Explore, or search for a transaction or an address: every arrow you click adds the transaction a coin came from, or the one it went to, and connects it to the picture; click again to hide it. Your own addresses are green. Drag it, zoom in and out. It asks the server you already use, which sees what you look at, and no website.", "source": "FEATURES.md#History and display", "since": "1.3.0" },
+    { "area": "Everyday", "title": "Recognize known addresses", "text": "Optional: add lists of exchanges, sanctioned or scam addresses, or your own notes, and Gallium marks them wherever they appear and can warn you before you sign. It never blocks a payment, and every address is looked up on your computer only.", "source": "FEATURES.md#History and display", "since": "1.3.0" },
     { "area": "Everyday", "title": "Better instructions for moving to other wallets", "text": "Gallium is completely open and transparent, and does not lock you in. Choose Sparrow, Electrum, Bitcoin Core or another, and get the steps, the public keys to copy and the first addresses to compare.", "source": "FEATURES.md#Key storage", "since": "1.2.1" },
     { "area": "Everyday", "title": "Know what your wallet file gives away", "text": "Without a password, Gallium says whether whoever finds the file could spend your coins or only see them.", "source": "FEATURES.md#History and display", "since": "1.2.1" },
     { "area": "Multisig", "title": "See what you checked, and when", "text": "A vault's Information window lists each device and key file with the day it last passed the signing test, and the day your saved setup last matched.", "source": "FEATURES.md#History and display", "since": "1.2.1" },

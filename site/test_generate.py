@@ -138,6 +138,17 @@ class Site(unittest.TestCase):
         self.assertEqual(s.problems, ["f: 3 panels need 2 arrows, not 1",
                                       "f.panels[0]: dist/shots/gone.png is missing (make shots)"])
 
+    def test_the_explorers_parts(self):
+        part = {"title": "P", "text": "**t**", "points": ["one", "two"],
+                "source": "FEATURES.md#Wallets", "shot": "shots/gone.png",
+                "guide": "INTELLIGENCE.md", "guide_text": "Guide"}
+        s = self.site(explorer={"title": "E", "text": "", "source": "FEATURES.md#Wallets",
+                                "since": "next", "parts": [part]})
+        page = s.explorer()
+        self.assertEqual(s.problems, ["explorer.parts[0]: dist/shots/gone.png is missing (make shots)"])
+        for there in ('id="explorer"', "next release", "<strong>t</strong>", "<li>two</li>", "img/gone.png", "blob/main/INTELLIGENCE.md"):
+            self.assertIn(there, page)
+
     def test_screenshots_in_their_groups(self):
         s = self.site(screenshots=[
             {"file": "a.png", "title": "A", "caption": "a", "group": "One", "since": "next"},
@@ -258,7 +269,7 @@ class Site(unittest.TestCase):
 
     def test_the_real_data_file_parses(self):
         data = json.loads((g.REPO / "docs/site.json").read_text())
-        for key in ("site", "why", "separation", "features", "hardware", "screenshots", "protections"):
+        for key in ("site", "why", "separation", "explorer", "features", "hardware", "screenshots", "protections"):
             self.assertIn(key, data)
 
 

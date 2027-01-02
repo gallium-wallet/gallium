@@ -191,6 +191,11 @@ pub fn run(dir: &str) {
         save(w, (1280, 800), &dir.join("explorer-reset.png"));
     }
     let before = windows.borrow().len();
+    app.borrow_mut().shot_explorer_known();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (1280, 640), &dir.join("explorer-known.png"));
+    }
+    let before = windows.borrow().len();
     app.borrow_mut().shot_watch_address();
     if let Some(w) = windows.borrow().get(before) {
         save(w, (720, 260), &dir.join("watch-address.png"));

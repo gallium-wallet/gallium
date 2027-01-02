@@ -213,10 +213,13 @@ SegWit.
   addresses (P2PKH, P2SH treated as nested segwit, P2WPKH, P2TR). Created
   and extended through the signer, which shows each account's first
   address and each address before adding it (Wallet → Watch xpubs or
-  addresses…). Watch-only wallets build unsigned transactions; they are
+  addresses…, or a right click on an address that is not the wallet's in a
+  transaction or the explorer: "Watch this address…", which asks first).
+  Watch-only wallets build unsigned transactions; they are
   spent by Copy PSBT / Paste signed PSBT, or by files (see "Sending").
 - **Watched addresses in a wallet with keys** have no key: their coins
-  cannot be spent, frozen or received to, are marked "watched only" and
+  cannot be spent, frozen or received to, are marked "watched only" ("a
+  watched address" in the flow view, without the green of the wallet's own) and
   sit outside the balance on a "Watched" line (dashboard, status bar). An
   unconfirmed spend from one is checked against the key revealed in its
   input.
@@ -415,9 +418,9 @@ without it).
   from here or reported by the server, and copying it raw. "Copy transaction
   ID" is always in view. Right-clicking an address of the wallet there leads
   to it on the Addresses page.
-- **Explorer** (`gui/src/app/explore.rs`, `chain::explore`): "Explore" in the
+- **Explorer** (`gui/src/app/explore.rs`, `chain::explore`): "Explore…" in the
   menu of a transaction in History opens a window of its own, where a tree of
-  transactions grows from there, each in the same flow view. ‹ beside an
+  transactions grows from there (Tools → Explore… opens an empty one), each in the same flow view. ‹ beside an
   input adds the transaction its coin came from, › beside an output the one
   that spent it, and a line connects the two. Pressed again, it hides that
   one and what is connected only by way of it, and then shows them again
@@ -430,9 +433,16 @@ without it).
     keys, +, − and 0.
   - A click on a transaction picks it: its amounts, fee, size, block and ID
     are at the top. Back and Forward go through those picked, Home to where
-    it started, and a transaction ID can be searched: what is connected to
-    nothing drawn goes below the rest. Several explorers can be open, each
+    it started. A transaction ID can be searched, or added to what is drawn:
+    what is connected to nothing there goes below the rest. Several explorers can be open, each
     resized and maximized by itself.
+  - An address can be searched or added too. If it has one transaction, that
+    is drawn; of several, a panel beside the tree lists the newest 500 with
+    their blocks, each to be added by itself, and what the user's lists of
+    known addresses say of the address. The panel folds away. For an address
+    of the wallet nobody is asked.
+  - "Reset" empties the window, after asking; what was loaded is kept until
+    the window closes.
   - The wallet's own transactions are shown from the wallet, and so is what
     became of its own coins, without asking anyone. Any other
     transaction is asked of one server, the one that has been asked about
@@ -619,8 +629,9 @@ without it).
   updates one. Every lookup reads the files on this computer.
   - An address on a list gets the list's name, the name it has there and the
     list's colour on its card in the review, the Transaction window and the
-    explorer. The wallet's own addresses stay green. On several lists, one
-    that warns gives the colour.
+    explorer. The wallet's own addresses stay green. On several lists
+    each has a line, those that warn first, and the first gives the colour;
+    from six on the last line counts the others.
   - Settings → Address intelligence shows the folder and the guide's address,
     both to copy, and each list with its number of addresses, file and date.
     Each can be turned off, has one of seven colours, and warns or not. A

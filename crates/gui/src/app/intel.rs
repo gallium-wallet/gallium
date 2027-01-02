@@ -4,7 +4,7 @@
 
 use super::{App, vm};
 use crate::settings::{ListChoice, Settings};
-use crate::{IntelRow, SettingsDialog, fmt};
+use crate::{AddrMark, IntelRow, SettingsDialog, fmt};
 use gallium_core::wallet::{Flow, FlowItem};
 use gallium_intel::{Bad, Entry, List};
 use slint::{ComponentHandle, Model, SharedString};
@@ -19,6 +19,8 @@ const COLORS: [&str; 7] = ["red", "orange", "yellow", "blue", "purple", "pink", 
 const GREY: usize = 6;
 /// Warnings shown of one transaction.
 const MAX_WARNINGS: usize = 5;
+/// Lines on an address's card: every card of a transaction gets as tall.
+const MAX_MARKS: usize = 5;
 /// Addresses remembered, so that drawing them again reads no file.
 const MAX_KNOWN: usize = 20_000;
 
@@ -105,27 +107,34 @@ impl Intel {
         found
     }
 
-    /// The line for the address's card and its colour (`Theme.mark`);
-    /// nothing and 0 for one on no list.
-    pub(super) fn mark(&self, address: Option<&str>) -> (String, i32) {
+    /// The lines for the address's card, those that warn first.
+    pub(super) fn marks(&self, address: Option<&str>) -> Vec<AddrMark> {
         let hits = self.hits(address.unwrap_or_default());
-        let mut tint = 0;
-        let said: Vec<String> = hits
+        let mut marks: Vec<AddrMark> = hits
             .iter()
             .filter_map(|h| {
                 let (a, e) = (&self.lists[h.list], h.entry.as_ref().ok()?);
-                if tint == 0 {
-                    tint = color(&a.choice.color) as i32 + 1;
-                }
                 let warn = if a.choice.warn { "⚠ " } else { "" };
-                Some(if e.name.is_empty() {
+                let text = if e.name.is_empty() {
                     format!("{warn}{}", a.list.title)
                 } else {
                     format!("{warn}{}: {}", a.list.title, e.name)
+                };
+                Some(AddrMark {
+                    text: text.into(),
+                    tint: color(&a.choice.color) as i32 + 1,
                 })
             })
             .collect();
-        (said.join("  ·  "), tint)
+        if marks.len() > MAX_MARKS {
+            let more = marks.len() - (MAX_MARKS - 1);
+            marks.truncate(MAX_MARKS - 1);
+            marks.push(AddrMark {
+                text: format!("On {more} more lists").into(),
+                tint: GREY as i32 + 1,
+            });
+        }
+        marks
     }
 
     /// What the lists that warn say of a transaction, and those that could

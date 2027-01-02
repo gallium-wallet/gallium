@@ -458,6 +458,65 @@ fn flow_addresses_are_copied() {
     copies!(ReviewDialog);
 }
 
+/// The other menu item of an address that is not the wallet's: to watch it.
+#[test]
+fn flow_addresses_are_watched() {
+    i_slint_backend_testing::init_no_event_loop();
+    let card = |address: &str, addr| FlowCard {
+        qr_text: address.into(),
+        rows: 2,
+        addr,
+        ..Default::default()
+    };
+    macro_rules! watches {
+        ($t:ident, $fill:expr) => {{
+            let w = $t::new().unwrap();
+            let fill: &dyn Fn(&$t, ModelRc<FlowCard>, ModelRc<FlowCard>) = &$fill;
+            let to = vec![card("bc1qown", 3), card("", -1)];
+            fill(&w, vm(vec![card("bc1qtheirs", -1)]), vm(to));
+            let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+            w.on_watch({
+                let asked = asked.clone();
+                move |t| asked.borrow_mut().push(t.into())
+            });
+            open(&w);
+            let tiles: Vec<_> =
+                ElementHandle::find_by_element_type_name(&w, "FlowCardView").collect();
+            assert_eq!(tiles.len(), 3);
+            for tile in &tiles {
+                let at = tile.absolute_position();
+                let position = slint::LogicalPosition::new(at.x + 30.0, at.y + 30.0);
+                let button = slint::platform::PointerEventButton::Right;
+                w.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                w.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+                for key in [Key::DownArrow, Key::DownArrow, Key::Return] {
+                    press(&w, key);
+                }
+            }
+            assert_eq!(*asked.borrow(), ["bc1qtheirs"], "{}", stringify!($t));
+        }};
+    }
+    watches!(TxDialog, |w, inputs, outputs| {
+        w.set_inputs(inputs);
+        w.set_outputs(outputs);
+    });
+    watches!(ExplorerDialog, |w, inputs, outputs| {
+        let node = TxNode {
+            w: 1008.0,
+            h: 212.0,
+            inputs,
+            outputs,
+            ..Default::default()
+        };
+        w.set_right(node.w);
+        w.set_bottom(node.h);
+        w.set_nodes(vm(vec![node.clone()]));
+        w.invoke_reveal(node, 100.0, false);
+    });
+}
+
 /// The explorer's arrows say which input or output of which transaction they
 /// are of, and the mouse finds them where they are drawn, at any zoom; the
 /// view is dragged, scrolled and zoomed around the pointer.
@@ -1244,6 +1303,9 @@ fn dialog_controls_have_names() {
             outputs: vm(vec![card(0, 1), card(1, 3), card(-2, 4), card(-1, 0)]),
             ..Default::default()
         }]));
+        w.set_asking(true);
+        w.set_found("bc1qfound".into());
+        w.set_found_txs(vm(vec![Default::default()]));
     });
     dialog!(CompartmentDialog, |_| ());
     dialog!(AssignDialog, |_| ());

@@ -34,7 +34,8 @@ any download. Gallium itself never downloads or updates a list.
    On macOS, choose Go → Go to Folder… in the Finder and paste the path. On
    Fedora, copy the file there instead of moving it: a moved file keeps the
    security label of the folder it came from, and SELinux then keeps Gallium
-   from reading it.
+   from reading it. If you moved it already, run
+   `restorecon -R ~/.config/Gallium/intelligence`.
 3. **Open Settings → Address intelligence.** The list is there and in use. If
    Settings was open already, press "Look again".
 

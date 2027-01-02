@@ -564,7 +564,7 @@ fn unanswered_then_restarted(delivered: bool) {
 /// The explorer's lookups: a payment, what it spent and what spent it,
 /// waiting and confirmed.
 fn explored() {
-    use gallium_chain::explore::{Place, spender, transaction};
+    use gallium_chain::explore::{Place, history, spender, transaction};
     let limit = Duration::from_secs(30);
     let (mut w, s, mut c) = funded("explored");
     let pay = Pay::new(&mut w, &s);
@@ -607,6 +607,11 @@ fn explored() {
             "output {i} is not spent"
         );
     }
+    // Its address has both, the newer one first.
+    let listed = history(&target(ELECTRUM), spk, limit).expect("listed");
+    assert_eq!(listed[0].txid, pay.txid);
+    assert_eq!(listed[0].height, Some(tip));
+    assert!(listed.iter().any(|l| l.txid == coin.txid));
     // Back to where the coins were mined.
     let mut at = before;
     while !at.tx.is_coinbase() {

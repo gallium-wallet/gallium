@@ -31,6 +31,7 @@ component FlowScroll inherits ScrollView {
     callback find-address(int);
     callback show-address(int);
     callback copy(string);
+    callback watch(string);
     // A narrow window scrolls sideways: addresses are never cut off.
     content-width: max(self.visible-width, fv.min-width);
     content-height: fv.height;
@@ -43,6 +44,7 @@ component FlowScroll inherits ScrollView {
         find-address(id) => { root.find-address(id); }
         show-address(id) => { root.show-address(id); }
         copy(address) => { root.copy(address); }
+        watch(address) => { root.watch(address); }
     }
 }
 
@@ -202,6 +204,7 @@ export component TxDialog inherits Dialog {
     // The whole transaction, hex.
     in property <string> raw;
     callback copy(string);
+    callback watch(string);
     callback save-label();
     callback bump-fee(string);
     callback show-address(int);
@@ -281,6 +284,7 @@ export component TxDialog inherits Dialog {
             vertical-stretch: 1;
             min-height: 160px;
             linked: true;
+            watch(address) => { root.watch(address); }
             find-address(id) => { root.find-address(id); }
             inputs: root.inputs;
             outputs: root.outputs;
@@ -1502,9 +1506,13 @@ export component ImportKeysDialog inherits Dialog {
 
 // New watch-only wallet (`create`), or more to watch in the open one.
 export component WatchDialog inherits Dialog {
-    title: root.create ? "New watch-only wallet" : "Watch xpubs or addresses";
+    title: root.create ? "New watch-only wallet" : root.address != "" ? "Watch this address" : "Watch xpubs or addresses";
     preferred-width: 720px;
-    preferred-height: 520px;
+    preferred-height: root.address != "" ? 260px : 520px;
+    // A single address, picked elsewhere, to be confirmed, and the wallet it
+    // is added to.
+    in property <string> address;
+    in property <string> wallet;
     in property <bool> create;
     in-out property <string> name;
     in property <[string]> networks;
@@ -1538,15 +1546,29 @@ export component WatchDialog inherits Dialog {
             }
             Rectangle { }
         }
-        Muted {
+        if root.address != "": SectionTitle {
+            text: "Add this address to “" + root.wallet + "”, to watch it?";
+            wrap: word-wrap;
+        }
+        if root.address != "": Text {
+            accessible-label: root.address;
+            text: root.address;
+            font-family: Theme.mono;
+            wrap: char-wrap;
+        }
+        if root.address != "": Muted {
+            vertical-stretch: 1;
+            text: "Its payments and balance then show in the wallet, marked as watched and apart from your own money; nothing can be spent from it. Your servers are asked about it along with your own addresses. Gallium Signer shows the address and asks you too before it is added.";
+        }
+        if root.address == "": Muted {
             text: "One per line: extended public keys (zpub → bc1q…, ypub → 3…, xpub → choose below), descriptors such as wpkh([fingerprint/84h/0h/0h]xpub…/<0;1>/*), or addresses. Never paste private keys or seed words here.";
         }
-        TextEdit {
+        if root.address == "": TextEdit {
             accessible-label: "Keys or addresses, one per line";
             text <=> root.items;
             vertical-stretch: 1;
         }
-        HorizontalLayout {
+        if root.address == "": HorizontalLayout {
             spacing: Theme.s3;
             FieldLabel { text: "Plain xpubs derive"; width: 150px; }
             ComboBox {
@@ -1557,7 +1579,7 @@ export component WatchDialog inherits Dialog {
             }
             Rectangle { }
         }
-        Muted {
+        if root.address == "": Muted {
             text: "Gallium Signer shows each account's first address and each address before anything is added. Check them against the wallet they come from.";
         }
         Text {

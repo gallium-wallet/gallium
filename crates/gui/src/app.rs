@@ -1117,6 +1117,9 @@ pub struct App {
     setup_drives: Vec<std::path::PathBuf>,
     import: Option<ImportKeysDialog>,
     watch: Option<WatchDialog>,
+    /// The wallet (`Session::key`) an address is added to; None: the one in
+    /// front.
+    watch_key: Option<u64>,
     wizard: Option<WalletWizard>,
     /// The wizard's seed, kept on the signer, and its network.
     wiz_seed: Option<(SeedId, Chain)>,
@@ -1379,6 +1382,7 @@ pub fn start(
             tx_drives: Vec::new(),
             import: None,
             watch: None,
+            watch_key: None,
             wizard: None,
             wiz_seed: None,
             wiz_electrum: false,
@@ -1487,7 +1491,11 @@ fn wire(ui: &MainWindow, weak: &Weak<RefCell<App>>) {
     g.on_history_pending(with_app!(weak, |a| a.history_show(HistoryKind::PENDING)));
     g.on_chart_range_changed(with_app!(weak, |a| a.refresh_dashboard()));
     g.on_open_tx(with_app!(weak, |a, txid: SharedString| a.open_tx(txid.as_str())));
-    g.on_explore_tx(with_app!(weak, |a, txid: SharedString| a.open_explorer(txid.as_str())));
+    g.on_explore_tx(with_app!(weak, |a, txid: SharedString| {
+        if let Ok(txid) = Txid::from_str(txid.as_str()) {
+            a.open_explorer(Some(txid));
+        }
+    }));
     g.on_label_tx(with_app!(weak, |a, txid: SharedString| a.open_label(txid.as_str())));
     g.on_tx_bump(with_app!(
         weak,
@@ -1696,6 +1704,7 @@ impl App {
         ];
         let tools = vec![
             item("Load transaction (PSBT or hex)…", "cosign", open),
+            item("Explore…", "explore", open),
             item("Sign / verify message…", "message", true),
             item("Security alerts…", "alerts", true),
             item("Server certificates…", "certs", true),
@@ -1768,6 +1777,7 @@ impl App {
                     self.open_import()
                 }
             }
+            "explore" => self.open_explorer(None),
             "sweep" => self.open_sweep(),
             "new-watch" => self.open_watch(true),
             "new-wallet" => self.open_wizard(false),
@@ -7547,7 +7557,13 @@ impl App {
             }
             4 => {
                 let chain = Self::wizard_chain(&d);
-                match self.send_watch(Some(name), chain, &d.get_items(), d.get_xpub_type()) {
+                match self.send_watch(
+                    Some(name),
+                    self.active,
+                    chain,
+                    &d.get_items(),
+                    d.get_xpub_type(),
+                ) {
                     Ok(()) => go(&d),
                     Err(e) => fail(&d, &e),
                 }
@@ -7774,6 +7790,7 @@ impl App {
         if let Some(d) = &self.watch {
             let _ = d.hide();
         }
+        self.watch_key = None;
         let d = WatchDialog::new().expect("dialog");
         d.set_create(create);
         d.set_name("Watch-only".into());
@@ -7796,6 +7813,21 @@ impl App {
         self.watch = Some(d);
     }
 
+    /// An address on a card, to be watched by the wallet `key`: asks first.
+    pub(super) fn ask_to_watch(&mut self, key: u64, address: &str) {
+        let Some(s) = wallet_of(&self.sessions, key) else {
+            return;
+        };
+        let name = s.wallet.borrow().name.clone();
+        self.open_watch(false);
+        self.watch_key = Some(key);
+        if let Some(d) = &self.watch {
+            d.set_wallet(name.into());
+            d.set_address(address.into());
+            d.set_items(address.into());
+        }
+    }
+
     /// Checks the items here (so mistakes show without the signer), then
     /// sends them to the signer, which shows them and adds them.
     fn watch_submit(&mut self) {
@@ -7806,16 +7838,27 @@ impl App {
             return;
         }
         let create = d.get_create();
+        let at = match self.watch_key {
+            Some(key) => match place_of(&self.sessions, key) {
+                Some(at) => at,
+                None => {
+                    d.set_ok(false);
+                    d.set_message("The wallet is closed.".into());
+                    return;
+                }
+            },
+            None => self.active,
+        };
         let chain = if create {
             Chain::ALL[d.get_network().clamp(0, 3) as usize]
         } else {
-            match self.session() {
+            match self.sessions.get(at) {
                 Some(s) => s.wallet.borrow().chain,
                 None => return,
             }
         };
         let name = create.then(|| d.get_name().trim().to_string());
-        match self.send_watch(name, chain, &d.get_items(), d.get_xpub_type()) {
+        match self.send_watch(name, at, chain, &d.get_items(), d.get_xpub_type()) {
             Ok(()) => {
                 d.set_busy(true);
                 d.set_ok(true);
@@ -7831,10 +7874,11 @@ impl App {
 
     /// Checks xpubs, descriptors or addresses here, then asks the signer
     /// to watch them: in a new wallet named `name`, or (None) in the
-    /// active one. An empty error: nothing to do.
+    /// one at `at`. An empty error: nothing to do.
     fn send_watch(
         &mut self,
         name: Option<String>,
+        at: usize,
         chain: Chain,
         text: &str,
         xpub_type: i32,
@@ -7874,7 +7918,7 @@ impl App {
                 Ok(())
             }
             None if self.wallet_call(
-                self.active,
+                at,
                 move |wallet| Request::AddWatch {
                     wallet,
                     items: lines,
@@ -7911,6 +7955,9 @@ impl App {
                 }
             }
             w.recompute();
+            drop(w);
+            let key = s.key;
+            self.redraw_explorers(key);
         }
         if let Some(d) = &self.watch {
             d.set_busy(false);
@@ -8531,6 +8578,15 @@ fn flow_cards_of(
                 addr,
                 compartment,
                 change,
+            } if !w.can_build(addr) => {
+                let _ = (compartment, change);
+                let tag = if input { "From" } else { "To" };
+                ("", format!("{tag} a watched address"), grey, addr as i32)
+            }
+            Owner::Mine {
+                addr,
+                compartment,
+                change,
             } => {
                 let c = w.compartment(compartment);
                 let name = c.map(|c| c.name.as_str()).unwrap_or("?");
@@ -8555,16 +8611,14 @@ fn flow_cards_of(
                 (icon, tag.to_string(), grey, -1)
             }
         };
-        let (mark, mark_tint) = intel.mark(it.address.as_deref());
+        let marks = intel.marks(it.address.as_deref());
         let bare = fmt::shown(it.address.clone().unwrap_or_default());
         let lines = addr_lines(&bare, FLOW_GROUPS);
         FlowCard {
             icon: icon.into(),
             tag: tag.into(),
-            rows: (lines.len() + usize::from(!it.label.is_empty()) + usize::from(!mark.is_empty()))
-                as i32,
-            mark: mark.into(),
-            mark_tint,
+            rows: (lines.len() + usize::from(!it.label.is_empty()) + marks.len()) as i32,
+            marks: vm(marks),
             lines: vm(lines),
             note: it.label.as_str().into(),
             qr: if bare.is_empty() {
@@ -8580,7 +8634,7 @@ fn flow_cards_of(
                 .unwrap_or_else(|| "?".into())
                 .into(),
             color,
-            mine: matches!(it.owner, Owner::Mine { .. }),
+            mine: matches!(it.owner, Owner::Mine { addr, .. } if w.can_build(addr)),
             ..Default::default()
         }
     };

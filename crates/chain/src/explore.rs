@@ -1,5 +1,5 @@
 //! Looking up single transactions for the explorer: one by its ID, with the
-//! outputs it spends, and the one that spent an output.
+//! outputs it spends, the one that spent an output, and which an address has.
 //!
 //! Each transaction must hash to the ID asked for, so its contents, and the
 //! amounts taken from the transactions before it, are real. The rest is the
@@ -55,6 +55,14 @@ pub struct Looked {
     pub place: Place,
 }
 
+/// A transaction of an address, as the server lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub txid: Txid,
+    /// Its block; None: waiting for one.
+    pub height: Option<u32>,
+}
+
 /// Requests in, their answers out in the same order; an error ends the
 /// lookup.
 pub type Ask<'a> =
@@ -77,6 +85,13 @@ pub fn spender(
 ) -> Result<Option<Looked>, String> {
     let mut c = OneShot::open(target, limit)?;
     load_spender(&mut |r| c.ask(r), coin, spk)
+}
+
+/// The transactions paying to or spent from `spk`, newest first. Blocking,
+/// like [`transaction`].
+pub fn history(target: &Target, spk: &ScriptBuf, limit: Duration) -> Result<Vec<Listed>, String> {
+    let mut c = OneShot::open(target, limit)?;
+    load_history(&mut |r| c.ask(r), spk)
 }
 
 /// [`transaction`], whoever answers.
@@ -111,16 +126,7 @@ pub fn load_spender(
     coin: &OutPoint,
     spk: &ScriptBuf,
 ) -> Result<Option<Looked>, String> {
-    // electrs wants it subscribed to first (it costs the same there).
-    let script = json!([script_hash(spk)]);
-    let history = ask(&[
-        ("blockchain.scripthash.subscribe", script.clone()),
-        ("blockchain.scripthash.get_history", script),
-    ])?
-    .pop()
-    .unwrap_or(Ok(Value::Null))
-    .map_err(|_| "the server did not list the address's transactions: there may be too many")?;
-    let all = candidates(&history, &coin.txid);
+    let all = candidates(listed(ask, spk)?, &coin.txid);
     for ids in all[..all.len().min(MAX_CANDIDATES)].chunks(CHUNK) {
         let reqs: Vec<_> = ids.iter().map(get).collect();
         for (id, a) in ids.iter().zip(ask(&reqs)?) {
@@ -140,6 +146,48 @@ pub fn load_spender(
         ));
     }
     Ok(None)
+}
+
+/// [`history`], whoever answers.
+pub fn load_history(ask: &mut Ask, spk: &ScriptBuf) -> Result<Vec<Listed>, String> {
+    let mut all = listed(ask, spk)?;
+    all.sort_by_key(|(h, _)| std::cmp::Reverse(*h));
+    let of = |(h, txid)| Listed {
+        txid,
+        height: u32::try_from(h).ok(),
+    };
+    Ok(all.into_iter().map(of).collect())
+}
+
+/// What the server lists of a script, each transaction once, with its block
+/// or `i64::MAX` while it waits for one.
+fn listed(ask: &mut Ask, spk: &ScriptBuf) -> Result<Vec<(i64, Txid)>, String> {
+    // electrs wants it subscribed to first (it costs the same there).
+    let script = json!([script_hash(spk)]);
+    let history = ask(&[
+        ("blockchain.scripthash.subscribe", script.clone()),
+        ("blockchain.scripthash.get_history", script),
+    ])?
+    .pop()
+    .unwrap_or(Ok(Value::Null))
+    .map_err(|_| "the server did not list the address's transactions: there may be too many")?;
+    Ok(each_once(&history))
+}
+
+fn each_once(history: &Value) -> Vec<(i64, Txid)> {
+    let mut seen = HashSet::new();
+    history
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|h| {
+            let txid = Txid::from_str(h.get("tx_hash")?.as_str()?).ok()?;
+            let height = h.get("height").and_then(Value::as_i64).unwrap_or(0);
+            // 0 and -1: in the mempool.
+            let height = if height > 0 { height } else { i64::MAX };
+            seen.insert(txid).then_some((height, txid))
+        })
+        .collect()
 }
 
 fn get(txid: &Txid) -> (&'static str, Value) {
@@ -199,23 +247,9 @@ fn prevouts(ask: &mut Ask, tx: &Transaction) -> Result<Vec<Option<TxOut>>, Strin
     Ok(out)
 }
 
-/// The transactions of a script's history that can spend an output of
-/// `from`, each once: confirmed ones from its block on, oldest first, then
+/// Those of a script's transactions that can spend an output of `from`: confirmed ones from its block on, oldest first, then
 /// those waiting.
-fn candidates(history: &Value, from: &Txid) -> Vec<Txid> {
-    let mut seen = HashSet::new();
-    let mut all: Vec<(i64, Txid)> = history
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|h| {
-            let txid = Txid::from_str(h.get("tx_hash")?.as_str()?).ok()?;
-            let height = h.get("height").and_then(Value::as_i64).unwrap_or(0);
-            // 0 and -1: in the mempool.
-            let height = if height > 0 { height } else { i64::MAX };
-            seen.insert(txid).then_some((height, txid))
-        })
-        .collect();
+fn candidates(mut all: Vec<(i64, Txid)>, from: &Txid) -> Vec<Txid> {
     let start = all.iter().find(|(_, t)| t == from).map_or(0, |(h, _)| *h);
     all.retain(|(h, t)| t != from && *h >= start);
     all.sort_by_key(|(h, _)| *h);
@@ -415,7 +449,7 @@ mod tests {
             7
         ]);
         assert_eq!(
-            candidates(&history, &id(4)),
+            candidates(each_once(&history), &id(4)),
             [id(5), id(3), id(2), id(6)],
             "from block 10 on, the waiting ones last"
         );
@@ -447,5 +481,29 @@ mod tests {
         ] {
             assert_eq!(place(Some(&about), Some(tip)), Place::Unknown, "{about}");
         }
+    }
+
+    #[test]
+    fn an_addresss_transactions_newest_first() {
+        let (mut server, [first, middle, last]) = chain();
+        let mut of = |n| load_history(&mut |r| server.ask(r), &spk(n)).unwrap();
+        let listed = |t: &Transaction, height| Listed {
+            txid: t.compute_txid(),
+            height,
+        };
+        assert_eq!(of(3), [listed(&last, None), listed(&middle, Some(20))]);
+        assert_eq!(of(1), [listed(&middle, Some(20)), listed(&first, Some(10))]);
+        assert_eq!(of(9), []);
+        // Listed twice, or not with an ID.
+        let id = first.compute_txid().to_string();
+        let odd =
+            json!([{"tx_hash": id, "height": 5}, {"tx_hash": id, "height": 6}, {"height": 1}, 7]);
+        let mut ask = |_: &[(&'static str, Value)]| Ok(vec![Ok(Value::Null), Ok(odd.clone())]);
+        assert_eq!(
+            load_history(&mut ask, &spk(1)),
+            Ok(vec![listed(&first, Some(5))])
+        );
+        let mut refused = |_: &[(&'static str, Value)]| Ok(vec![Err("no".to_string())]);
+        assert!(load_history(&mut refused, &spk(1)).is_err());
     }
 }

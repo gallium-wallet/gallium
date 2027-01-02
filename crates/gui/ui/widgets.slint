@@ -825,14 +825,16 @@ component FlowCardView inherits Rectangle {
     callback show-address(int);
     callback expand-qr();
     callback copy(string);
+    // Not one of the wallet's: to be added to it, watch-only.
+    callback watch(string);
     border-radius: 6px * root.zoom;
     border-width: root.boxed ? 2px : 1px;
     border-color: root.boxed ? Theme.accent
         : root.card.mine ? Theme.mine.transparentize(0.4)
-        : root.card.mark-tint > 0 ? Theme.mark(root.card.mark-tint).transparentize(0.4)
+        : root.card.marks.length > 0 ? Theme.mark(root.card.marks[0].tint).transparentize(0.4)
         : Theme.line;
     background: root.card.mine ? Theme.card.mix(Theme.mine, 0.82)
-        : root.card.mark-tint > 0 ? Theme.card.mix(Theme.mark(root.card.mark-tint), 0.88)
+        : root.card.marks.length > 0 ? Theme.card.mix(Theme.mark(root.card.marks[0].tint), 0.88)
         : Theme.card;
     clip: true;
     Rectangle {
@@ -851,6 +853,10 @@ component FlowCardView inherits Rectangle {
             if root.linked && root.card.addr >= 0: MenuItem {
                 title: "Show in Addresses";
                 activated => { root.find-address(root.card.addr); }
+            }
+            if root.linked && root.card.addr < 0: MenuItem {
+                title: "Watch this address…";
+                activated => { root.watch(root.card.qr-text); }
             }
         }
         // Too small to read: only its colour.
@@ -926,11 +932,11 @@ component FlowCardView inherits Rectangle {
                     color: Theme.muted;
                     overflow: elide;
                 }
-                if root.card.mark != "": Text {
-                    text: root.card.mark;
+                for m in root.card.marks: Text {
+                    text: m.text;
                     font-size: Theme.font-small * root.zoom;
                     font-weight: 600;
-                    color: Theme.mark(root.card.mark-tint);
+                    color: Theme.mark(m.tint);
                     overflow: elide;
                 }
                 Rectangle { vertical-stretch: 1; }
@@ -988,6 +994,7 @@ export component FlowView inherits Rectangle {
     callback find-address(int);
     callback show-address(int);
     callback copy(string);
+    callback watch(string);
     // The explorer's: arrows at both edges, and the marked connections stand
     // out.
     in property <bool> steps;
@@ -1095,6 +1102,7 @@ export component FlowView inherits Rectangle {
         height: root.card-h;
         show-address(id) => { root.show-address(id); }
         copy(address) => { root.copy(address); }
+        watch(address) => { root.watch(address); }
         expand-qr => {
             root.big-qr = c.qr;
             root.big-text = c.qr-text;
@@ -1116,6 +1124,7 @@ export component FlowView inherits Rectangle {
         height: root.card-h;
         show-address(id) => { root.show-address(id); }
         copy(address) => { root.copy(address); }
+        watch(address) => { root.watch(address); }
         expand-qr => {
             root.big-qr = c.qr;
             root.big-text = c.qr-text;

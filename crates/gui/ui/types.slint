@@ -159,6 +159,22 @@ export struct AddrLine {
     groups: [AddrGroup],
 }
 
+// A list of known addresses that has an address, and its colour for
+// `Theme.mark`.
+export struct AddrMark {
+    text: string,
+    tint: int,
+}
+
+// A transaction of an address looked up in the explorer.
+export struct AddrTx {
+    id: string,
+    // Its block.
+    place: string,
+    // It is in the picture.
+    drawn: bool,
+}
+
 export struct FlowCard {
     // Where it goes: ↑ to someone, ↩ change, ⇄ to oneself, ↓ received.
     icon: string,
@@ -180,10 +196,8 @@ export struct FlowCard {
     color: color,
     // An address of the wallet, its change included.
     mine: bool,
-    // What the user's lists of known addresses say of it, and its colour for
-    // `Theme.mark` (0: on none).
-    mark: string,
-    mark-tint: int,
+    // What the user's lists of known addresses say of it, a line each.
+    marks: [AddrMark],
     // The one the window was opened for; in the explorer, those connected to
     // another transaction drawn.
     marked: bool,

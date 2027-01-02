@@ -342,6 +342,8 @@ impl App {
         d.set_inputs(vm(ins));
         d.set_outputs(vm(outs));
         d.on_copy(with_app!(self.me, |a, text: SharedString| a.copy(text.as_str())));
+        d.on_watch(with_app!(self.me, |a, text: SharedString| a
+            .ask_to_watch(key, text.as_str())));
         d.on_find_address(with_app!(self.me, |a, id: i32| a.find_address(key, id)));
         d.on_show_address(with_app!(self.me, |a, id: i32| a.show_flow_address(key, id)));
         d.on_show_tx(with_app!(self.me, |a, other: SharedString| a.open_tx_of(

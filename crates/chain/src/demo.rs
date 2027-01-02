@@ -21,7 +21,7 @@ use gallium_core::events::{ChainEvent, FeeEstimates, TxStatus};
 use gallium_core::types::{CompartmentId, ScriptType};
 
 use crate::ChainSource;
-use crate::explore::{Looked, Place};
+use crate::explore::{Listed, Looked, Place};
 
 /// Roughly the mainnet height when this was written, so heights look real.
 pub const DEMO_START_HEIGHT: u32 = 980_538;
@@ -212,6 +212,27 @@ impl DemoChain {
             .get(coin)
             .map(|t| self.transaction(t))
             .transpose()
+    }
+
+    /// What [`crate::explore::history`] finds on this chain.
+    pub fn history(&self, spk: &ScriptBuf) -> Result<Vec<Listed>, String> {
+        if self.offline {
+            return Err("not connected".into());
+        }
+        let here = |o: &TxOut| o.script_pubkey == *spk;
+        let mut all: Vec<Listed> = self
+            .txs
+            .iter()
+            .filter(|(_, t)| {
+                t.tx.output.iter().any(here) || self.prevouts_of(&t.tx).iter().flatten().any(here)
+            })
+            .map(|(txid, t)| Listed {
+                txid: *txid,
+                height: t.height,
+            })
+            .collect();
+        all.sort_by_key(|l| (std::cmp::Reverse(l.height.unwrap_or(u32::MAX)), l.txid));
+        Ok(all)
     }
 
     /// Roughly when block `height` was found.

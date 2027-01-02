@@ -1,11 +1,13 @@
 //! A server's answers to the explorer's lookups (`chain::explore`): one
-//! transaction with what it spends, and what spent an output. Whatever it
+//! transaction with what it spends, what spent an output, and an address's
+//! transactions. Whatever it
 //! answers, a transaction shown is the one asked for, the outputs it spends
 //! are those of transactions that hash to their IDs, and only a transaction
 //! that really spends the coin is said to have spent it.
 //!
 //! Input: the transaction asked for (hex), then a line per answer, in the
-//! order asked; the spender is looked for after it with the answers left. A
+//! order asked; the spender is looked for after it with the answers left, then the
+//! address's. A
 //! line is a JSON result, or `{"error": …}`; one that is not JSON, or none,
 //! is an error.
 #![no_main]
@@ -14,7 +16,7 @@ use std::collections::HashMap;
 use bitcoin::consensus::deserialize;
 use bitcoin::hex::FromHex;
 use bitcoin::{OutPoint, Transaction, Txid};
-use gallium_chain::explore::{Looked, load, load_spender};
+use gallium_chain::explore::{Looked, load, load_history, load_spender};
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
 
@@ -58,6 +60,7 @@ fuzz_target!(|data: &[u8]| {
         Some(o) => load_spender(&mut ask, &coin, &o.script_pubkey),
         None => Ok(None),
     };
+    let listed = load_history(&mut ask, &bitcoin::ScriptBuf::new());
     // Bounded, whatever is listed: each lookup at most 500 and a few.
     assert!(requests <= 2100, "{requests} requests");
 
@@ -73,6 +76,12 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(l) = found {
         assert_eq!(l.tx.compute_txid(), txid);
         check(&l);
+    }
+    if let Ok(l) = listed {
+        let ids: std::collections::HashSet<Txid> = l.iter().map(|t| t.txid).collect();
+        assert_eq!(ids.len(), l.len());
+        let order: Vec<u32> = l.iter().map(|t| t.height.unwrap_or(u32::MAX)).collect();
+        assert!(order.is_sorted_by(|a, b| a >= b));
     }
     if let Ok(Some(l)) = next {
         assert!(l.tx.input.iter().any(|i| i.previous_output == coin));

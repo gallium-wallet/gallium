@@ -232,7 +232,7 @@ These hold until the design changes:
 
 - **One server can hide transactions** (`chain::multi`): with one server, or in *Split* mode (each address asked of one server), that server can leave out its addresses' transactions. Only *Compare* with two or more servers prevents it.
 - **Servers learn addresses**: every address is subscribed in the clear to some server; decoys are off (`crates/gui/src/app.rs`, `decoys_per_address: 0`). Tor hides the IP address, not the wallet.
-- **A server sees what is explored** (`crates/gui/src/app/explore.rs`): each transaction opened in the explorer that is not the wallet's, and each address whose spending is followed, is asked of one server in the clear. Which block such a transaction is in, and whether an output is spent, is that server's word.
+- **A server sees what is explored** (`crates/gui/src/app/explore.rs`): each transaction opened in the explorer that is not the wallet's, each address whose spending is followed, and each address searched for that is not the wallet's, is asked of one server in the clear. Which block such a transaction is in, and whether an output is spent, is that server's word.
 - **Test networks have no SPV**: `spv::checkpoint` returns `None` off mainnet, so Testnet4/Signet confirmations are the server's word (the status line says so).
 - **Unconfirmed payments are the server's word**: shown as unconfirmed, not spent by automatic selection unless Settings allows it.
 - **Notifications leave Gallium** (`crates/gui/src/notify.rs`, off by default): the system shows them, on a locked screen too if set so, and may keep them in its own history (on Linux they pass over the session's D-Bus): that something came in or went out, when, and with "Show amounts" how much.

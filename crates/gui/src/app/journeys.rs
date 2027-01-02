@@ -14,6 +14,7 @@ use gallium_harden::spawn::Pipes;
 use gallium_pipe::{Call, Incoming, Outbox, Reply, VERSION, WalletFile};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
 
+use super::explore::Found;
 use super::*;
 
 const FILE: &str = "journey";
@@ -88,6 +89,18 @@ impl StandIn {
                     }
                 }
                 Request::SaveWallet { .. } => Response::Saved,
+                // As if its user said yes.
+                Request::AddWatch { items, .. } => {
+                    let mut w = Wallet::watch_only("", CHAIN);
+                    for i in &items {
+                        let item = gallium_core::watch::parse_item(i, CHAIN).expect("an item");
+                        w.add_watch(&item, ScriptType::P2wpkh, 0).expect("new");
+                    }
+                    Response::Watched {
+                        keychains: w.snapshot("").keychains,
+                        errors: Vec::new(),
+                    }
+                }
                 Request::CloseWallet { wallet } => {
                     self.closed.push(wallet);
                     Response::Closed
@@ -1165,6 +1178,13 @@ fn known_addresses_are_marked() {
     );
     std::fs::write(dir.join("c.db"), "no list").unwrap();
 
+    let marks = |of: &[(&str, i32)]| -> Vec<crate::AddrMark> {
+        let mark = |(text, tint): &(&str, i32)| crate::AddrMark {
+            text: (*text).into(),
+            tint: *tint,
+        };
+        of.iter().map(mark).collect()
+    };
     let seen = |j: &Journey, choices: &[ListChoice]| {
         let mut a = j.app.borrow_mut();
         a.use_lists(&dir, choices);
@@ -1180,7 +1200,7 @@ fn known_addresses_are_marked() {
                 .iter()
                 .find(|c| c.qr_text == crate::fmt::shown(addr.to_string()));
             let c = c.expect("drawn");
-            (c.mark.to_string(), c.mark_tint, c.mine)
+            (c.marks.iter().collect::<Vec<_>>(), c.mine)
         };
         let warnings: Vec<String> = d.get_warnings().iter().map(|w| w.to_string()).collect();
         let _ = d.hide();
@@ -1191,12 +1211,11 @@ fn known_addresses_are_marked() {
     assert_eq!(
         other,
         (
-            "⚠ Restricted: Somebody  ·  Shops: Corner shop".into(),
-            1,
+            marks(&[("⚠ Restricted: Somebody", 1), ("Shops: Corner shop", 4)]),
             false
         )
     );
-    assert_eq!(mine, ("Shops: Me".into(), 4, true));
+    assert_eq!(mine, (marks(&[("Shops: Me", 4)]), true));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("“Restricted”: Somebody."));
 
@@ -1211,7 +1230,7 @@ fn known_addresses_are_marked() {
         node.outputs
             .iter()
             .chain(node.inputs.iter())
-            .any(|c| c.mark_tint == 1)
+            .any(|c| c.marks.iter().any(|m| m.tint == 1))
     );
 
     // Chosen otherwise: one off, the other another colour and no warning.
@@ -1226,8 +1245,8 @@ fn known_addresses_are_marked() {
         choice("b-bad.db", true, "pink"),
     ];
     let (other, mine, warnings) = seen(&j, &chosen);
-    assert_eq!(other, ("Restricted: Somebody".into(), 6, false));
-    assert_eq!(mine, (String::new(), 0, true));
+    assert_eq!(other, (marks(&[("Restricted: Somebody", 6)]), false));
+    assert_eq!(mine, (Vec::new(), true));
     assert!(warnings.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1378,10 +1397,10 @@ fn exploring_the_chain() {
     // A typed ID: one drawn is gone to, nonsense changes nothing, and one
     // that has nothing to do with the others is drawn apart from them.
     d.set_txid("bc1qnonsense".into());
-    press(&d, "Search");
+    press(&d, "Add");
     assert!(d.get_problem());
     d.set_txid(format!(" {paid} ").into());
-    press(&d, "Search");
+    press(&d, "Add");
     assert_eq!(d.get_txid(), paid);
     assert!(!d.get_problem());
     let apart = {
@@ -1400,7 +1419,7 @@ fn exploring_the_chain() {
             .to_string()
     };
     d.set_txid(apart.as_str().into());
-    press(&d, "Search");
+    press(&d, "Add");
     assert_eq!(d.get_txid(), apart.as_str());
     assert_eq!(d.get_nodes().row_count(), 3);
     assert_eq!(d.get_links().row_count(), 1);
@@ -1412,7 +1431,7 @@ fn exploring_the_chain() {
     };
     for t in &all {
         d.set_txid(t.as_str().into());
-        press(&d, "Search");
+        press(&d, "Add");
         assert_eq!(d.get_txid(), t.as_str());
     }
     let nodes: Vec<crate::TxNode> = d.get_nodes().iter().collect();
@@ -1457,13 +1476,13 @@ fn exploring_the_chain() {
     }
     let first = d.get_nodes().row_count();
     d.set_txid(l.as_str().into());
-    press(&d, "Search");
+    press(&d, "Add");
     // Another below it in its column.
     let below = of(vec![coin(far, 99)], 1);
     let b = below.compute_txid().to_string();
     j.app.borrow_mut().explorer_knows(below);
     d.set_txid(b.as_str().into());
-    press(&d, "Search");
+    press(&d, "Add");
     let cards = |back: bool| -> Vec<(i32, i32)> {
         let n = d.get_nodes().row_data(first).unwrap();
         let cards = if back { n.inputs } else { n.outputs };
@@ -1474,7 +1493,7 @@ fn exploring_the_chain() {
     assert_eq!(cards(false).len(), 10);
     assert_eq!(cards(false)[8..], [(-2, 4), (-1, 0)]);
     d.set_txid(n.as_str().into());
-    press(&d, "Search");
+    press(&d, "Add");
     let links = d.get_links().row_count();
     d.invoke_step(first as i32 + 2, true, 0);
     assert_eq!(d.get_txid(), l.as_str());
@@ -1497,7 +1516,7 @@ fn exploring_the_chain() {
     // asked again, and what it finds joins the tree without moving the view
     // from what was gone to since.
     d.set_txid(l.as_str().into());
-    press(&d, "Search");
+    press(&d, "Add");
     let answer = j.app.borrow_mut().explorer_waits(3);
     d.invoke_step(first as i32, false, 3);
     assert_eq!(j.app.borrow().explorer_lookups(), 1);
@@ -1510,7 +1529,7 @@ fn exploring_the_chain() {
         prevouts: vec![None],
         place: gallium_chain::explore::Place::Mempool,
     };
-    answer.send(Ok(Some(looked))).unwrap();
+    answer.send(Ok(Found::Tx(looked))).unwrap();
     j.until("it came", |_| d.get_nodes().row_count() > drawn);
     assert_eq!(d.get_txid(), paid);
     assert_eq!(j.app.borrow().explorer_lookups(), 0);
@@ -1528,8 +1547,144 @@ fn exploring_the_chain() {
     d.invoke_step(first as i32 + 2, true, 0);
     assert_eq!(visible(), all);
 
+    // Emptied only when that is confirmed; what was on its way then is not
+    // drawn when it comes.
+    press(&d, "Reset");
+    press(&d, "Keep");
+    assert_eq!(visible(), all);
+    d.set_txid(l.as_str().into());
+    press(&d, "Add");
+    let answer = j.app.borrow_mut().explorer_waits(4);
+    d.invoke_step(first as i32, false, 4);
+    press(&d, "Reset");
+    press(&d, "Empty it");
+    assert_eq!(d.get_nodes().row_count(), 0);
+    assert_eq!((d.get_txid(), may(&d)), ("".into(), (false, false, false)));
+    assert_eq!(d.get_links().row_count(), 0);
+    let late = gallium_chain::explore::Looked {
+        tx: of(vec![coin(Txid::from_str(&l).unwrap(), 4)], 1),
+        prevouts: vec![None],
+        place: gallium_chain::explore::Place::Mempool,
+    };
+    answer.send(Ok(Found::Tx(late))).unwrap();
+    j.until("it came", |j| j.app.borrow().explorer_lookups() == 0);
+    assert_eq!(d.get_nodes().row_count(), 0);
+    d.set_txid(paid.clone());
+    press(&d, "Search");
+    assert_eq!((d.get_txid(), places()), (paid.clone(), vec![(0.0, 0.0)]));
+
     // It goes with its wallet.
     let at = place_of(&j.app.borrow().sessions, key).unwrap();
     j.app.borrow_mut().close_session(at);
     assert!(!d.window().is_visible());
+}
+
+/// The explorer from the Tools menu: nothing in it, until an address is
+/// looked up and its transactions are added one by one; an address on a card
+/// is watched, once that is confirmed.
+#[test]
+fn exploring_an_address() {
+    let mut j = Journey::opened();
+    j.app.borrow_mut().menu("explore");
+    let d = j.app.borrow().explorers[0].dialog.clone_strong();
+    assert!(d.window().is_visible());
+    assert_eq!(d.get_nodes().row_count(), 0);
+    let look_up = |text: &str, button: &str| {
+        d.set_txid(text.into());
+        press(&d, button);
+    };
+
+    // Of another network, and one never used.
+    look_up("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "Search");
+    assert!(d.get_problem() && d.get_message().contains("nor a"));
+    look_up("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", "Search");
+    j.until("none", |_| d.get_message().contains("no transactions"));
+    assert!(!d.get_problem());
+
+    // An address of the wallet paid twice, and one that is not its own.
+    let w = j.app.borrow().sessions[0].wallet.clone();
+    for sats in [70_000, 80_000] {
+        let to = w.borrow().addresses()[0].spk.clone();
+        let amount = bitcoin::Amount::from_sat(sats);
+        let chain = j.app.borrow().chain.clone();
+        let paid = chain.borrow_mut().incoming(&to, amount, ScriptType::P2wpkh);
+        j.until("paid", |_| w.borrow().tx(&paid).is_some());
+    }
+    let (theirs, own) = {
+        let w = w.borrow();
+        let own = w.addresses().iter().find(|a| a.tx_count > 1);
+        let own = own.expect("one used twice").address.to_string();
+        let ids: Vec<Txid> = w.history().iter().map(|s| s.txid).collect();
+        let other = ids.iter().find_map(|t| {
+            let t = w.tx(t)?;
+            let mut out = t.tx.output.iter();
+            let o = out.find(|o| w.addr_by_spk(&o.script_pubkey).is_none())?;
+            bitcoin::Address::from_script(&o.script_pubkey, w.network()).ok()
+        });
+        (other.expect("one paid").to_string(), own)
+    };
+
+    // The wallet's own is not asked about; its transactions wait to be added.
+    look_up(&own, "Search");
+    assert_eq!(j.app.borrow().explorer_lookups(), 0);
+    assert_eq!(d.get_found(), own.as_str());
+    let listed = d.get_found_txs();
+    assert!(listed.row_count() > 1);
+    assert_eq!(d.get_nodes().row_count(), 0);
+    let second = listed.row_data(1).unwrap();
+    press(&d, &format!("Add transaction {}", second.id));
+    assert_eq!(d.get_nodes().row_count(), 1);
+    assert_eq!(crate::fmt::short(&d.get_txid()), second.id.as_str());
+    let drawn: Vec<bool> = listed.iter().map(|t| t.drawn).collect();
+    assert!(drawn[1] && !drawn[0], "{drawn:?}");
+    press(&d, &format!("Show transaction {}", second.id));
+    assert_eq!(d.get_nodes().row_count(), 1);
+    // Folded away and back, as it was; another look-up opens it.
+    press(&d, "Fold the address's transactions away");
+    let add = format!("Show transaction {}", second.id);
+    let there =
+        |d: &crate::ExplorerDialog| ElementHandle::find_by_accessible_label(d, &add).count();
+    assert_eq!(there(&d), 0);
+    press(&d, "Show the address's transactions");
+    assert_eq!(there(&d), 1);
+    press(&d, "Fold the address's transactions away");
+    look_up(&own, "Add");
+    assert!(!d.get_folded());
+    press(&d, "Close the address");
+    assert_eq!((d.get_found(), listed.row_count()), ("".into(), 0));
+
+    // Somebody else's with one transaction: straight into the picture.
+    press(&d, "Reset");
+    press(&d, "Empty it");
+    look_up(&theirs, "Search");
+    j.until("found", |_| {
+        d.get_nodes().row_count() == 1 || d.get_found() != ""
+    });
+
+    // Watched: asked here first, then by the signer.
+    let n = w.borrow().addresses().len();
+    d.invoke_watch(theirs.as_str().into());
+    let ask = j.app.borrow().watch.as_ref().unwrap().clone_strong();
+    assert!(ask.window().is_visible());
+    assert_eq!(ask.get_address(), theirs.as_str());
+    assert_eq!(ask.get_wallet(), w.borrow().name.as_str());
+    assert_eq!(w.borrow().addresses().len(), n);
+    press(&ask, "Watch");
+    j.until("watched", |_| w.borrow().addresses().len() == n + 1);
+    let spk = bitcoin::Address::from_str(&theirs)
+        .unwrap()
+        .assume_checked()
+        .script_pubkey();
+    let id = w.borrow().addr_by_spk(&spk).expect("watched").clone();
+    assert_eq!(id.address.to_string(), theirs);
+    assert!(ask.get_ok() && ask.get_message().contains("Now watching 1"));
+    // Its card says so at once, and is not taken for the wallet's own money.
+    let nodes: Vec<crate::TxNode> = d.get_nodes().iter().collect();
+    let outputs = nodes
+        .iter()
+        .flat_map(|n| n.outputs.iter().collect::<Vec<_>>());
+    for c in outputs.filter(|c| c.qr_text == theirs.as_str()) {
+        assert!(c.addr >= 0 && !c.mine, "{}", c.tag);
+        assert_eq!(c.tag, "To a watched address");
+    }
 }

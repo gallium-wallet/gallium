@@ -1,9 +1,9 @@
 // The block explorer: transactions as a tree that grows by their arrows,
 // each drawn as everywhere else.
-import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Field, TxLink, TxNode } from "types.slint";
-import { Dialog, FlowView, Muted, Press, SectionTitle, StatusCell, SumBar } from "widgets.slint";
+import { AddrMark, AddrTx, Field, TxLink, TxNode } from "types.slint";
+import { Dialog, FlowView, LinkText, Muted, Press, SectionTitle, StatusCell, SumBar } from "widgets.slint";
 
 // A transaction of the tree: what it is, over its flow.
 component TxNodeView inherits Rectangle {
@@ -13,6 +13,7 @@ component TxNodeView inherits Rectangle {
     callback picked();
     callback step(bool, int);
     callback copy(string);
+    callback watch(string);
     callback show-address(int);
     callback find-address(int);
     // The arrows sit on its edges.
@@ -93,6 +94,7 @@ component TxNodeView inherits Rectangle {
         outputs: root.node.outputs;
         step(back, io) => { root.step(back, io); }
         copy(address) => { root.copy(address); }
+        watch(address) => { root.watch(address); }
         show-address(id) => { root.show-address(id); }
         find-address(id) => { root.find-address(id); }
     }
@@ -116,6 +118,7 @@ component TxTree inherits Rectangle {
     callback hit(float, float);
     callback step(int, bool, int);
     callback copy(string);
+    callback watch(string);
     callback show-address(int);
     callback find-address(int);
 
@@ -276,6 +279,7 @@ component TxTree inherits Rectangle {
                         picked => { root.picked(i); }
                         step(back, io) => { root.step(i, back, io); }
                         copy(address) => { root.copy(address); }
+                        watch(address) => { root.watch(address); }
                         show-address(id) => { root.show-address(id); }
                         find-address(id) => { root.find-address(id); }
                     }
@@ -289,7 +293,13 @@ export component ExplorerDialog inherits Dialog {
     in property <string> window-title: "Explorer";
     title: root.window-title;
     callback dismiss();
-    escaped => { root.dismiss(); }
+    escaped => {
+        if root.asking {
+            root.asking = false;
+        } else {
+            root.dismiss();
+        }
+    }
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 620px;
@@ -326,8 +336,23 @@ export component ExplorerDialog inherits Dialog {
     // A click at a place of the tree.
     callback hit(float, float);
     callback step(int, bool, int);
+    // An address looked up: what the lists say of it, its transactions, to
+    // be added one by one, and how many there are if not all are listed.
+    in property <string> found;
+    in property <[AddrMark]> found-marks;
+    in property <[AddrTx]> found-txs;
+    in property <string> found-note;
+    // The list of them folded away, to see more of the tree.
+    in-out property <bool> folded;
+    callback found-add(int);
+    callback found-close();
+    callback reset();
+    // Whether emptying the view is being asked about.
+    in-out property <bool> asking;
+    property <bool> empty: root.nodes.length == 0;
     callback copy-txid();
     callback copy(string);
+    callback watch(string);
     callback show-address(int);
     callback find-address(int);
     public function reveal(n: TxNode, y: float, glide: bool) {
@@ -359,16 +384,21 @@ export component ExplorerDialog inherits Dialog {
                 clicked => { root.home(); }
             }
             LineEdit {
-                accessible-label: "Transaction ID";
-                placeholder-text: "Transaction ID";
+                accessible-label: "Transaction ID or address";
+                placeholder-text: "Transaction ID or address";
                 horizontal-stretch: 1;
                 font-family: Theme.mono;
                 text <=> root.txid;
                 accepted(text) => { root.search(text); }
             }
             Button {
-                text: "Search";
+                text: root.empty ? "Search" : "Add";
                 clicked => { root.search(root.txid); }
+            }
+            Button {
+                text: "Reset";
+                enabled: !root.empty && !root.asking;
+                clicked => { root.asking = true; }
             }
         }
         HorizontalLayout {
@@ -390,9 +420,39 @@ export component ExplorerDialog inherits Dialog {
                 }
             }
         }
-        SumBar { sums: root.sums; }
+        if root.asking: Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.warning;
+            HorizontalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s3;
+                Text {
+                    accessible-live-region: polite;
+                    text: "Empty this explorer? All that is drawn here goes, and you start over with a search. Your wallet is not changed.";
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Keep";
+                    clicked => { root.asking = false; }
+                }
+                Button {
+                    text: "Empty it";
+                    clicked => {
+                        root.asking = false;
+                        root.reset();
+                    }
+                }
+            }
+        }
+        if !root.empty: SumBar { sums: root.sums; }
+        HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: Theme.s2;
         tree := TxTree {
-            vertical-stretch: 1;
+            horizontal-stretch: 1;
             min-height: 160px;
             nodes: root.nodes;
             links: root.links;
@@ -408,6 +468,88 @@ export component ExplorerDialog inherits Dialog {
             find-address(id) => { root.find-address(id); }
             show-address(id) => { root.show-address(id); }
             copy(address) => { root.copy(address); }
+            watch(address) => { root.watch(address); }
+        }
+        // Folded, only the button to open it again is left.
+        if root.found != "" && root.folded: VerticalLayout {
+            alignment: start;
+            Button {
+                text: "‹";
+                accessible-label: "Show the address's transactions";
+                clicked => { root.folded = false; }
+            }
+        }
+        if root.found != "" && !root.folded: Rectangle {
+            width: 330px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.card;
+            VerticalLayout {
+                padding: Theme.s3;
+                spacing: Theme.s2;
+                HorizontalLayout {
+                    spacing: Theme.s2;
+                    Text {
+                        text: "Address";
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "›";
+                        accessible-label: "Fold the address's transactions away";
+                        clicked => { root.folded = true; }
+                    }
+                    Button {
+                        text: "Close";
+                        accessible-label: "Close the address";
+                        clicked => { root.found-close(); }
+                    }
+                }
+                Text {
+                    text: root.found;
+                    font-family: Theme.mono;
+                    font-size: Theme.font-small;
+                    wrap: char-wrap;
+                }
+                for m in root.found-marks: Text {
+                    text: m.text;
+                    color: Theme.mark(m.tint);
+                    font-size: Theme.font-small;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Muted { text: root.found-note; }
+                ListView {
+                    accessible-label: "Transactions of the address";
+                    vertical-stretch: 1;
+                    for t[i] in root.found-txs: HorizontalLayout {
+                        height: 44px;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: t.id;
+                                font-family: Theme.mono;
+                                font-size: Theme.font-small;
+                            }
+                            Muted { text: t.place; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            LinkText {
+                                text: t.drawn ? "Show" : "Add";
+                                accessible-label: (t.drawn ? "Show transaction " : "Add transaction ") + t.id;
+                                clicked => { root.found-add(i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
         HorizontalLayout {
             spacing: Theme.s3;
@@ -439,6 +581,7 @@ export component ExplorerDialog inherits Dialog {
                     clicked => { tree.zoom-by(1.25); }
                 }
                 Button {
+                    enabled: !root.empty;
                     text: "Show all";
                     clicked => { tree.fit(); }
                 }
@@ -446,6 +589,7 @@ export component ExplorerDialog inherits Dialog {
             VerticalLayout {
                 alignment: center;
                 Button {
+                    enabled: !root.empty;
                     text: "Copy transaction ID";
                     clicked => { root.copy-txid(); }
                 }

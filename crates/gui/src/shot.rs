@@ -185,6 +185,15 @@ pub fn run(dir: &str) {
         save(w, (1280, 800), &dir.join("explorer-before.png"));
         app.borrow_mut().shot_explorer_all();
         save(w, (1280, 800), &dir.join("explorer-tree.png"));
+        app.borrow_mut().shot_explorer_address();
+        save(w, (1280, 800), &dir.join("explorer-address.png"));
+        app.borrow_mut().shot_explorer_ask();
+        save(w, (1280, 800), &dir.join("explorer-reset.png"));
+    }
+    let before = windows.borrow().len();
+    app.borrow_mut().shot_watch_address();
+    if let Some(w) = windows.borrow().get(before) {
+        save(w, (720, 260), &dir.join("watch-address.png"));
     }
     let before = windows.borrow().len();
     app.borrow_mut().shot_bump_tx();

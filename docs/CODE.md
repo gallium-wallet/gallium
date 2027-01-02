@@ -68,6 +68,12 @@ fixes it or the author drops it; then remove it in the fixing commit.**
 - **Finding**: What `cargo fuzz run` ends with is dropped (`|| true`); only inputs left in `artifacts/<target>/` make the script fail. A target that does not compile, or cannot start, prints its error and `make fuzz` still ends with 0.
 - **Defensive Improvement**: Build the target first (`cargo fuzz build`), outside of `|| true`, so that `set -e` stops there.
 
+### C47 — Another SELinux module can keep Gallium's policy from loading
+- **Source**: `packaging/linux/selinux/gallium.cil` (the `classpermission` names `list_dir`, `change_dir`, `read_file`, `change_file`, `passed_file`), `packaging/linux/selinux/load.sh`.
+- **Found by**: Claude, trying the lists of known addresses on Fedora (2027-01-02).
+- **Finding**: These names are global to the whole policy. A module of another program that declares one of them too makes `semodule` refuse Gallium's; the package then only prints "the SELinux policy was not loaded", and Gallium runs without it. Seen once, with a test module made for Gallium itself.
+- **Defensive Improvement**: Give the names a prefix (`gallium_list_dir` …), as the types have.
+
 ## Windows of the app
 
 ### C46 — History calls a child of a replaced transaction "Received"

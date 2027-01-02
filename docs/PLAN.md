@@ -211,3 +211,11 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 - The ready-made lists are published on GitHub for download, as
   `INTELLIGENCE.md` says.
+- An address on several lists gets a line for each on its card.
+
+## The explorer: addresses, adding, reset (agreed 2027-01-02)
+
+- An address can be searched too: its transactions can be put into the
+  explorer.
+- With something drawn already, Search becomes Add.
+- A Reset button that empties the view, after asking.

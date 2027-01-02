@@ -19,6 +19,7 @@ use gallium_chain::net::Target;
 use gallium_core::wallet::{Flow, FlowItem, Owner, Wallet};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
+use super::intel::Intel;
 use super::{App, field, flow_cards_of, paid_by_us, vm, wallet_of};
 use crate::fmt::{self, Unit};
 use crate::{ExplorerDialog, Field, FlowCard, TxLink, TxNode, models};
@@ -194,6 +195,7 @@ pub(super) struct Explorer {
     /// Its wallet (`Session::key`).
     pub(super) wallet: u64,
     unit: Unit,
+    intel: Rc<Intel>,
     /// The server asked, as `ChainSource::servers` names it: one that was
     /// asked about the first transaction already.
     server: String,
@@ -302,6 +304,7 @@ fn cards(
     d: &Drawn,
     linked: &dyn Fn(&OutPoint) -> bool,
     unit: Unit,
+    intel: &Intel,
 ) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let whole = w.flow_of(s.tx, s.prevouts, fee(s));
     let paid = !s.tx.is_coinbase() && paid_by_us(&whole);
@@ -310,7 +313,7 @@ fn cards(
         outputs: with_rest(&whole.outputs, &d.outs),
         ..whole
     };
-    let (mut a, mut b) = flow_cards_of(w, &part, paid, unit);
+    let (mut a, mut b) = flow_cards_of(w, &part, paid, unit, intel);
     for (c, i) in a.iter_mut().zip(&d.ins) {
         let coin = s.tx.input[*i].previous_output;
         c.io = *i as i32;
@@ -499,7 +502,7 @@ impl Explorer {
                 continue;
             };
             let linked = |c: &OutPoint| links.contains(c);
-            let (ins, outs) = cards(w, &self.graph, &s, d, &linked, self.unit);
+            let (ins, outs) = cards(w, &self.graph, &s, d, &linked, self.unit, &self.intel);
             let row = TxNode {
                 x: d.x(),
                 y: d.y,
@@ -543,7 +546,7 @@ impl Explorer {
             d.ins.len() < s.tx.input.len(),
             d.outs.len() < s.tx.output.len(),
         );
-        let (_, outs) = cards(w, &self.graph, &s, d, &|_| false, self.unit);
+        let (_, outs) = cards(w, &self.graph, &s, d, &|_| false, self.unit, &self.intel);
         // As FlowView has it.
         let lines = outs.last().map_or(1, |c| c.rows.max(1));
         let d = &mut self.drawn[i];
@@ -968,6 +971,7 @@ impl App {
             id,
             wallet: key,
             unit,
+            intel: self.intel.clone(),
             server,
             graph: Graph::default(),
             drawn: Vec::new(),

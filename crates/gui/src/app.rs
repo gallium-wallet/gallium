@@ -430,6 +430,7 @@ mod certs;
 mod explore;
 mod funds;
 mod info;
+mod intel;
 mod send;
 mod tx;
 
@@ -1167,6 +1168,8 @@ pub struct App {
     shortcuts: Option<ShortcutsDialog>,
     settings: Settings,
     settings_dialog: Option<SettingsDialog>,
+    /// The lists of known addresses.
+    intel: Rc<intel::Intel>,
     /// The ids of the switches shown in Settings, in their order.
     switch_ids: Vec<String>,
     /// Decisions on server certificates, shared by every connection.
@@ -1407,6 +1410,7 @@ pub fn start(
             cert_seen: Vec::new(),
             settings: settings.clone(),
             settings_dialog: None,
+            intel: Default::default(),
             switch_ids: Vec::new(),
             alerts_dialog: None,
             alert_sessions: Vec::new(),
@@ -1433,6 +1437,7 @@ pub fn start(
             a.create_wallet("Demo wallet 1".into());
         } else {
             a.signer.start();
+            a.load_intel();
             // Nothing is opened by itself: the start screen lists the
             // wallet files (the signer only reads their headers).
             a.list_wallets();
@@ -3535,12 +3540,14 @@ impl App {
                 ));
             }
             d.set_fields(vm(fields));
-            d.set_warnings(vm(draft
-                .warnings
+            d.set_warnings(vm(self
+                .intel
+                .warnings(&draft.flow)
                 .iter()
+                .chain(&draft.warnings)
                 .map(|w| SharedString::from(w.as_str()))
                 .collect()));
-            let (ins, outs) = flow_cards(&w, &draft.flow, unit);
+            let (ins, outs) = flow_cards(&w, &draft.flow, unit, &self.intel);
             d.set_inputs(vm(ins));
             d.set_outputs(vm(outs));
             d.set_label(label.into());
@@ -7932,6 +7939,10 @@ impl App {
 
     fn open_settings(&mut self) {
         let d = SettingsDialog::new().expect("dialog");
+        // Lists put into their folder since.
+        if !cfg!(feature = "screenshot") {
+            self.load_intel();
+        }
         let st = &self.settings;
         d.set_unit(st.unit_sat as i32);
         d.set_rbf(st.rbf);
@@ -8045,6 +8056,7 @@ impl App {
         d.on_signer_settings(with_app!(self.me, |a| a.signer.show_settings()));
         d.on_switch_on(with_app!(self.me, |a, i: i32, on: bool| a.set_switch(i, on)));
         d.on_save(with_app!(self.me, |a| a.save_settings()));
+        self.fill_intel(&d);
         d.set_switches_note("Asking Gallium Signer…".into());
         let _ = d.show();
         self.settings_dialog = Some(d);
@@ -8145,6 +8157,7 @@ impl App {
             privacy_key: self.settings.privacy_key.clone(),
             default_servers: self.settings.default_servers,
             certs: self.settings.certs.clone(),
+            lists: intel::choices(d, &self.settings.lists),
         };
         match st.save() {
             Ok(_) => {
@@ -8177,7 +8190,8 @@ impl App {
             let mut w = s.wallet.borrow_mut();
             w.dust_threshold = Amount::from_sat(st.dust_threshold);
         }
-        self.settings = st;
+        let before = std::mem::replace(&mut self.settings, st);
+        self.intel_saved(&before);
         if servers_changed {
             // Reconnect every non-demo wallet (new first server or proxy).
             for i in 0..self.sessions.len() {
@@ -8483,8 +8497,13 @@ pub(crate) fn addr_lines(addr: &str, most: usize) -> Vec<AddrLine> {
 const FLOW_GROUPS: usize = 8;
 
 /// Flow cards for the flow view: inputs, then outputs with the fee last.
-fn flow_cards(w: &Wallet, f: &Flow, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
-    flow_cards_of(w, f, paid_by_us(f), unit)
+fn flow_cards(
+    w: &Wallet,
+    f: &Flow,
+    unit: Unit,
+    intel: &intel::Intel,
+) -> (Vec<FlowCard>, Vec<FlowCard>) {
+    flow_cards_of(w, f, paid_by_us(f), unit, intel)
 }
 
 /// Whether all inputs are ours. Whose the others' outputs are can be told
@@ -8497,7 +8516,13 @@ fn paid_by_us(f: &Flow) -> bool {
 
 /// The same for a flow that may be a part of the transaction's; `paid`: see
 /// [`paid_by_us`], of the whole.
-fn flow_cards_of(w: &Wallet, f: &Flow, paid: bool, unit: Unit) -> (Vec<FlowCard>, Vec<FlowCard>) {
+fn flow_cards_of(
+    w: &Wallet,
+    f: &Flow,
+    paid: bool,
+    unit: Unit,
+    intel: &intel::Intel,
+) -> (Vec<FlowCard>, Vec<FlowCard>) {
     let grey = slint::Color::from_rgb_u8(0x9a, 0xa0, 0xa8);
     let fee_color = slint::Color::from_rgb_u8(0xe0, 0x7a, 0x3e);
     let card = |it: &gallium_core::wallet::FlowItem, input: bool| {
@@ -8530,12 +8555,16 @@ fn flow_cards_of(w: &Wallet, f: &Flow, paid: bool, unit: Unit) -> (Vec<FlowCard>
                 (icon, tag.to_string(), grey, -1)
             }
         };
+        let (mark, mark_tint) = intel.mark(it.address.as_deref());
         let bare = fmt::shown(it.address.clone().unwrap_or_default());
         let lines = addr_lines(&bare, FLOW_GROUPS);
         FlowCard {
             icon: icon.into(),
             tag: tag.into(),
-            rows: (lines.len() + usize::from(!it.label.is_empty())) as i32,
+            rows: (lines.len() + usize::from(!it.label.is_empty()) + usize::from(!mark.is_empty()))
+                as i32,
+            mark: mark.into(),
+            mark_tint,
             lines: vm(lines),
             note: it.label.as_str().into(),
             qr: if bare.is_empty() {
@@ -8921,6 +8950,7 @@ impl App {
     }
 
     pub fn shot_settings_page(&mut self, page: i32) {
+        self.shot_lists();
         if let Some(d) = &self.settings_dialog {
             d.set_page(page);
             // A Mac's (nothing was asked of the computer here).

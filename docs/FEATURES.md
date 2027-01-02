@@ -612,6 +612,29 @@ without it).
   on Wayland the window the click opens does, else the main window
   (`crates/wayland`), where the desktop sends an activation token with
   the click.
+- **Address intelligence** (`gui/src/app/intel.rs`, `crates/intel`;
+  for users: [`INTELLIGENCE.md`](../INTELLIGENCE.md)): optional lists of known
+  addresses, each a SQLite file the user puts into `intelligence/` in the
+  settings folder. None comes with Gallium, and the app neither downloads nor
+  updates one. Every lookup reads the files on this computer.
+  - An address on a list gets the list's name, the name it has there and the
+    list's colour on its card in the review, the Transaction window and the
+    explorer. The wallet's own addresses stay green. On several lists, one
+    that warns gives the colour.
+  - Settings → Address intelligence shows the folder and the guide's address,
+    both to copy, and each list with its number of addresses, file and date.
+    Each can be turned off, has one of seven colours, and warns or not. A
+    new list is on, with the colour and warning it suggests itself. A file
+    that cannot be used is shown with the reason.
+  - A list that warns puts a warning into the review and the Transaction
+    window, for addresses paid to and spent from, at most five and how many
+    more; it also says when such a list could not be read. Nothing is blocked.
+    The signer does not see the lists.
+  - Files are seen when Gallium starts, when Settings opens, or with "Look
+    again". A window keeps the lists it was opened with.
+  - `intelligence/fetch-lists.py` downloads public lists from their sources
+    and writes them in this format; `intelligence/csv-to-list.py` makes one of
+    a CSV file, leaving out what is not a valid Bitcoin address.
 - **Keyboard and screen readers**: every button, tab, choice card, column
   header, list and field of the app has a name and a role for screen
   readers. Tab reaches them, with a ring around the drawn ones; Space or

@@ -12,7 +12,7 @@ hand-written subset. Of `tangem-sdk-android`, `status-keycard`,
 `keycard-shell` and Coldcard's firmware no code is built in, only facts of their
 protocols are used.
 
-## Used directly (55)
+## Used directly (56)
 
 | Project | Version | License | Built in on | Address |
 |---|---|---|---|---|
@@ -44,6 +44,7 @@ protocols are used.
 | prost | 0.14.6 | [Apache-2.0](licenses/prost.txt) | all | https://github.com/tokio-rs/prost |
 | qrcode | 0.14.1 | [MIT OR Apache-2.0](licenses/qrcode.txt) | all | https://github.com/kennytm/qrcode-rust |
 | raw-window-handle | 0.6.2 | [MIT OR Apache-2.0 OR Zlib](licenses/raw-window-handle.txt) | all | https://github.com/rust-windowing/raw-window-handle |
+| rusqlite | 0.44.0 | [MIT](licenses/rusqlite.txt) | all | https://github.com/rusqlite/rusqlite |
 | rustls | 0.23.49 | [Apache-2.0 OR ISC OR MIT](licenses/rustls.txt) | all | https://github.com/rustls/rustls |
 | rxing | 0.9.4 | [Apache-2.0](licenses/rxing.txt) | all | https://github.com/rxing-core/rxing |
 | serde | 1.0.230 | [MIT OR Apache-2.0](licenses/serde.txt) | all | https://github.com/serde-rs/serde |
@@ -86,7 +87,7 @@ protocols are used.
 | Electrum (word list of its old seeds) | not pinned | [MIT](licenses/electrum.txt) | all | https://github.com/spesmilo/electrum |
 | Rust's standard library | the compiler's | [MIT OR Apache-2.0](licenses/rust-standard-library.txt) | all | https://github.com/rust-lang/rust |
 
-## Brought along by those (399)
+## Brought along by those (402)
 
 | Project | Version | License | Built in on | Address |
 |---|---|---|---|---|
@@ -209,6 +210,8 @@ protocols are used.
 | euclid | 0.22.14 | [MIT OR Apache-2.0](licenses/euclid.txt) | all | https://github.com/servo/euclid |
 | event-listener | 5.4.2 | [Apache-2.0 OR MIT](licenses/event-listener.txt) | Linux | https://github.com/smol-rs/event-listener |
 | event-listener-strategy | 0.5.4 | [Apache-2.0 OR MIT](licenses/event-listener-strategy.txt) | Linux | https://github.com/smol-rs/event-listener-strategy |
+| fallible-iterator | 0.3.0 | [MIT OR Apache-2.0](licenses/fallible-iterator.txt) | all | https://github.com/sfackler/rust-fallible-iterator |
+| fallible-streaming-iterator | 0.1.9 | [MIT OR Apache-2.0](licenses/fallible-streaming-iterator.txt) | all | https://github.com/sfackler/fallible-streaming-iterator |
 | fastrand | 2.5.0 | [Apache-2.0 OR MIT](licenses/fastrand.txt) | Linux | https://github.com/smol-rs/fastrand |
 | fdeflate | 0.3.7 | [MIT OR Apache-2.0](licenses/fdeflate.txt) | all | https://github.com/image-rs/fdeflate |
 | femtovg | 0.28.0 | [MIT OR Apache-2.0](licenses/femtovg.txt) | all | https://github.com/femtovg/femtovg |
@@ -288,6 +291,7 @@ protocols are used.
 | kurbo | 0.13.1 | [Apache-2.0 OR MIT](licenses/kurbo.txt) | all | https://github.com/linebender/kurbo |
 | libloading | 0.8.9 | [ISC](licenses/libloading.txt) | all | https://github.com/nagisa/rust_libloading/ |
 | libm | 0.2.16 | [MIT](licenses/libm.txt) | all | https://github.com/rust-lang/compiler-builtins |
+| libsqlite3-sys | 0.41.0 | [MIT](licenses/libsqlite3-sys.txt) | all | https://github.com/rusqlite/rusqlite |
 | linebender_resource_handle | 0.1.1 | [Apache-2.0 OR MIT](licenses/linebender_resource_handle.txt) | all | https://github.com/linebender/raw_resource_handle |
 | linux-raw-sys | 0.12.1 | [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT](licenses/linux-raw-sys.txt) | Linux | https://github.com/sunfishcode/linux-raw-sys |
 | linux-raw-sys | 0.4.15 | [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT](licenses/linux-raw-sys.txt) | Linux | https://github.com/sunfishcode/linux-raw-sys |
@@ -494,8 +498,8 @@ protocols are used.
 
 | License | Packages |
 |---|---|
-| MIT OR Apache-2.0 | 190 |
-| MIT | 79 |
+| MIT OR Apache-2.0 | 192 |
+| MIT | 81 |
 | Apache-2.0 OR MIT | 63 |
 | Unicode-3.0 | 22 |
 | Apache-2.0 | 16 |

@@ -53,6 +53,9 @@ profile gallium /usr/bin/gallium {
 
   owner @{HOME}/.config/Gallium/ rw,
   owner @{HOME}/.config/Gallium/settings.json* rw, # not keys/, signer/ and wallets/ beside it
+  # Lists of known addresses, put there by the user.
+  owner @{HOME}/.config/Gallium/intelligence/ rw,
+  owner @{HOME}/.config/Gallium/intelligence/*.[dD][bB] r,
 
   # A multisig's setup file, saved to a drive or read from one.
   /{media,mnt,run/media}/ r,

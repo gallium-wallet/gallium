@@ -299,6 +299,10 @@ const APP_PROFILE: &str = r##"
   (require-any
     (literal "@DIR@/settings.json")
     (literal "@DIR@/settings.json.tmp"))))
+; Lists of known addresses, put there by the user.
+(allow file-read* (subpath "@DIR@/intelligence"))
+(allow file-write-create (require-all
+  (literal "@DIR@/intelligence") (vnode-type DIRECTORY)))
 
 (allow file-read*
   (literal "/Volumes")

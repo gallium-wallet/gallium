@@ -1329,8 +1329,12 @@ fn dialog_controls_have_names() {
         name: "Camera".into(),
         ..Default::default()
     }]));
+    w.set_lists(vm(vec![crate::IntelRow {
+        title: "Exchanges".into(),
+        ..Default::default()
+    }]));
     open(&w);
-    for page in 0..5 {
+    for page in 0..6 {
         w.set_page(page);
         assert!(all_named(&w, &format!("settings {page}")) > 6);
     }

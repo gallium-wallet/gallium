@@ -335,6 +335,19 @@ fn main() {
         put("explore", "alone", lines.join("\n").as_bytes());
     }
 
+    // A list of known addresses, whole and cut short.
+    let path = std::env::temp_dir().join("gallium-seed.db");
+    let _ = std::fs::remove_file(&path);
+    gallium_intel::make(
+        &path,
+        &[("title", "Known"), ("color", "red"), ("warn", "1")],
+        &[("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "Somebody", "a note")],
+    )
+    .expect("a list");
+    let list = std::fs::read(&path).expect("read back");
+    put("intel", "list", &list);
+    put("intel", "cut", &list[..list.len() / 2]);
+
     // Watch items.
     let zpub = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
     put("watch_text", "zpub", zpub.as_bytes());

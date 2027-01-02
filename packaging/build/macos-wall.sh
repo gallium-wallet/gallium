@@ -11,7 +11,7 @@ here=$PWD
 work=$here/dist/wall-test
 dir=$work/config/Gallium
 drive=/Volumes/GALLIUMTEST
-mkdir -p "$dir/wallets"
+mkdir -p "$dir/wallets" "$dir/intelligence"
 [ ! -e "$drive" ] || { echo "$drive is in the way" >&2; exit 1; }
 clang -fobjc-arc -framework Cocoa -framework CoreServices -framework CoreText \
   packaging/macos/wall-test/wall-test.m -o "$work/wall-test"
@@ -46,7 +46,7 @@ hdiutil attach -quiet -nobrowse "$work/drive.dmg"
 trap 'hdiutil detach -quiet "$drive"' EXIT
 
 prepare() {
-  for f in "$dir/settings.json.tmp" "$dir/other" "$dir/wallets/n.gallium" \
+  for f in "$dir/settings.json.tmp" "$dir/other" "$dir/wallets/n.gallium" "$dir/intelligence/n.db" \
     "$drive/l.txt" "$drive/s.txt" "$drive/x.command" "$drive/gallium-1.psbt" \
     "$drive/My multisig 2.txt" /tmp/gallium-probe; do
     /bin/rm -f "$f"
@@ -54,6 +54,8 @@ prepare() {
   mkdir -p "$drive/Gallium Keys"
   echo '{}' >"$dir/settings.json"
   echo secret >"$dir/wallets/w.gallium"
+  echo x >"$dir/intelligence/l.db"
+  ln -sf "$dir/wallets/w.gallium" "$dir/intelligence/w.db"
   for f in a.TXT b.psbt c.json d.pdf "Gallium Keys/k.gkey"; do echo x >"$drive/$f"; done
   ln -sf "$dir/wallets/w.gallium" "$drive/link.txt"
 }

@@ -15,6 +15,7 @@ gallium-core.workspace = true
 gallium-chain.workspace = true
 gallium-pipe.workspace = true
 gallium-harden.workspace = true
+gallium-intel.workspace = true
 zeroize.workspace = true
 bitcoin.workspace = true
 qrcode.workspace = true
@@ -46,6 +47,7 @@ demo = []
 screenshot = ["slint/renderer-software", "slint/software-renderer-systemfonts", "slint/software-renderer-path", "dep:png"]
 
 [dev-dependencies]
+gallium-intel = { workspace = true, features = ["make"] }
 # Test transactions.
 gallium-hw.workspace = true
 # Slint's own test backend: the same release as `slint`, always.

@@ -1,0 +1,17 @@
+[package]
+name = "gallium-intel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# SQLite built in, without what a list has no use for.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks", "limits"] }
+
+[features]
+# Making a list, for tests and the fuzz corpus.
+make = []
+
+[lints]
+workspace = true

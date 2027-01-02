@@ -314,6 +314,12 @@ impl App {
         d.set_raw(bitcoin::consensus::encode::serialize_hex(&wtx.tx).into());
         d.set_label(models::label(sum).into());
         fill(&d, &w, &txid, &flow, unit, &self.policy());
+        d.set_warnings(vm(self
+            .intel
+            .warnings(&flow)
+            .into_iter()
+            .map(SharedString::from)
+            .collect()));
         // Back to an address it spent from is change, as `Wallet::tx_parts`
         // has it.
         let from: BTreeSet<_> = flow
@@ -329,7 +335,7 @@ impl App {
                 *change |= from.contains(addr);
             }
         }
-        let (ins, mut outs) = flow_cards(&w, &flow, unit);
+        let (ins, mut outs) = flow_cards(&w, &flow, unit, &self.intel);
         if let Some(card) = mark.and_then(|i| outs.get_mut(i as usize)) {
             card.marked = true;
         }

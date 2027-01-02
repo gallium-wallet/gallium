@@ -1119,6 +1119,119 @@ fn several_addresses() {
     assert!(!g.get_addr_filtered() && g.get_addr_show_unused());
 }
 
+/// Lists of known addresses: marked and warned of in the Transaction window
+/// and the explorer as chosen, and nothing of one that is off.
+#[test]
+fn known_addresses_are_marked() {
+    use crate::settings::ListChoice;
+    let mut j = Journey::opened();
+    let dir = std::env::temp_dir().join(format!("gallium-lists-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (key, paid, own) = {
+        let a = j.app.borrow();
+        let s = &a.sessions[0];
+        let w = s.wallet.borrow();
+        let to = &w.addresses()[0];
+        let amount = bitcoin::Amount::from_sat(70_000);
+        let mut chain = a.chain.borrow_mut();
+        let paid = chain.incoming(&to.spk, amount, ScriptType::P2wpkh);
+        (s.key, paid, to.address.to_string())
+    };
+    j.until("the payment seen", |j| {
+        let a = j.app.borrow();
+        a.sessions[0].wallet.borrow().tx(&paid).is_some()
+    });
+    let from = {
+        let a = j.app.borrow();
+        let w = a.sessions[0].wallet.borrow();
+        let flow = w.flow(&paid).unwrap();
+        let other = flow.outputs.iter().chain(&flow.inputs);
+        let mut other = other.filter_map(|i| i.address.clone());
+        other.find(|a| *a != own).expect("someone else's")
+    };
+    let list = |file: &str, info: &[(&str, &str)], rows: &[(&str, &str, &str)]| {
+        gallium_intel::make(&dir.join(file), info, rows).unwrap();
+    };
+    list(
+        "a-shops.db",
+        &[("title", "Shops"), ("color", "blue")],
+        &[(&from, "Corner shop", ""), (&own, "Me", "")],
+    );
+    list(
+        "b-bad.db",
+        &[("title", "Restricted"), ("color", "red"), ("warn", "1")],
+        &[(&from, "Somebody", "")],
+    );
+    std::fs::write(dir.join("c.db"), "no list").unwrap();
+
+    let seen = |j: &Journey, choices: &[ListChoice]| {
+        let mut a = j.app.borrow_mut();
+        a.use_lists(&dir, choices);
+        a.open_tx_of(key, &paid.to_string(), None);
+        let d = &a.tx_windows.last().unwrap().dialog;
+        let cards: Vec<FlowCard> = d
+            .get_outputs()
+            .iter()
+            .chain(d.get_inputs().iter())
+            .collect();
+        let of = |addr: &str| {
+            let c = cards
+                .iter()
+                .find(|c| c.qr_text == crate::fmt::shown(addr.to_string()));
+            let c = c.expect("drawn");
+            (c.mark.to_string(), c.mark_tint, c.mine)
+        };
+        let warnings: Vec<String> = d.get_warnings().iter().map(|w| w.to_string()).collect();
+        let _ = d.hide();
+        (of(&from), of(&own), warnings)
+    };
+    // As the lists suggest themselves: the one that warns comes first.
+    let (other, mine, warnings) = seen(&j, &[]);
+    assert_eq!(
+        other,
+        (
+            "⚠ Restricted: Somebody  ·  Shops: Corner shop".into(),
+            1,
+            false
+        )
+    );
+    assert_eq!(mine, ("Shops: Me".into(), 4, true));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("“Restricted”: Somebody."));
+
+    // The explorer marks them too.
+    j.ui.global::<WalletUi>()
+        .invoke_explore_tx(paid.to_string().into());
+    let node = {
+        let a = j.app.borrow();
+        a.explorers[0].dialog.get_nodes().row_data(0).unwrap()
+    };
+    assert!(
+        node.outputs
+            .iter()
+            .chain(node.inputs.iter())
+            .any(|c| c.mark_tint == 1)
+    );
+
+    // Chosen otherwise: one off, the other another colour and no warning.
+    let choice = |file: &str, on, color: &str| ListChoice {
+        file: file.into(),
+        on,
+        color: color.into(),
+        warn: false,
+    };
+    let chosen = [
+        choice("a-shops.db", false, "blue"),
+        choice("b-bad.db", true, "pink"),
+    ];
+    let (other, mine, warnings) = seen(&j, &chosen);
+    assert_eq!(other, ("Restricted: Somebody".into(), 6, false));
+    assert_eq!(mine, (String::new(), 0, true));
+    assert!(warnings.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The explorer from a transaction in History: back along the chain to one
 /// that is not the wallet's, on again, and its own back, forward, home and
 /// search. The Transaction window has nothing to do with it.

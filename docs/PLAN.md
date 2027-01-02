@@ -209,21 +209,5 @@ devices. In this order (4 and then 5 before 3: agreed the same day):
 
 ## Address intelligence (agreed 2027-01-02)
 
-Optional lists of known addresses (restrictions, exchanges, or anyone's own),
-recognised and marked in the explorer and wherever transactions are shown.
-
-- Each list is a SQLite file of its own in `intelligence/` in Gallium's
-  settings folder. None comes with Gallium, and the program never downloads
-  or updates any.
-- Settings gets a tab "Address intelligence": it leads to `INTELLIGENCE.md`
-  on GitHub, and turns each list on or off, gives it a colour, and sets
-  whether to warn when dealing with an address on it. A warning never
-  prevents a payment.
-- Anyone can make a list of their own.
-- `INTELLIGENCE.md`: how it works, how to download a list, where to put it,
-  how to set it up. It says plainly that this is optional and that every
-  lookup is local: nobody else is asked, except when a list is downloaded.
-- Two scripts: one downloads the lists directly (the author's
-  `fetch-lists.py`, moved to a folder of its own), one turns any CSV into a
-  list.
-- The lists are published on GitHub for download.
+- The ready-made lists are published on GitHub for download, as
+  `INTELLIGENCE.md` says.

@@ -827,8 +827,13 @@ component FlowCardView inherits Rectangle {
     callback copy(string);
     border-radius: 6px * root.zoom;
     border-width: root.boxed ? 2px : 1px;
-    border-color: root.boxed ? Theme.accent : root.card.mine ? Theme.mine.transparentize(0.4) : Theme.line;
-    background: root.card.mine ? Theme.card.mix(Theme.mine, 0.82) : Theme.card;
+    border-color: root.boxed ? Theme.accent
+        : root.card.mine ? Theme.mine.transparentize(0.4)
+        : root.card.mark-tint > 0 ? Theme.mark(root.card.mark-tint).transparentize(0.4)
+        : Theme.line;
+    background: root.card.mine ? Theme.card.mix(Theme.mine, 0.82)
+        : root.card.mark-tint > 0 ? Theme.card.mix(Theme.mark(root.card.mark-tint), 0.88)
+        : Theme.card;
     clip: true;
     Rectangle {
         x: 0;
@@ -919,6 +924,13 @@ component FlowCardView inherits Rectangle {
                     text: root.card.note;
                     font-size: Theme.font-small * root.zoom;
                     color: Theme.muted;
+                    overflow: elide;
+                }
+                if root.card.mark != "": Text {
+                    text: root.card.mark;
+                    font-size: Theme.font-small * root.zoom;
+                    font-weight: 600;
+                    color: Theme.mark(root.card.mark-tint);
                     overflow: elide;
                 }
                 Rectangle { vertical-stretch: 1; }

@@ -43,6 +43,17 @@ export global Theme {
     out property <color> negative: dark ? #ef8f8f : #c62828;
     // The wallet's own addresses among others'.
     out property <color> mine: dark ? #7cc285 : #2e7d32;
+    // The colours of the lists of known addresses, from 1: red, orange,
+    // yellow, blue, purple, pink, grey.
+    public pure function mark(tint: int) -> color {
+        return tint == 1 ? (dark ? #ef8f8f : #c62828)
+            : tint == 2 ? (dark ? #f0a050 : #a84a00)
+            : tint == 3 ? (dark ? #e6cf4a : #7a6200)
+            : tint == 4 ? (dark ? #8fc1ee : #1565c0)
+            : tint == 5 ? (dark ? #cf9be6 : #7b1fa2)
+            : tint == 6 ? (dark ? #f28bb8 : #b0225f)
+            : (dark ? #b0b4ba : #5f6368);
+    }
     out property <color> warning: dark ? #f0b44c : #a35d00;
     out property <color> pending: dark ? #f0b44c : #a35d00;
     out property <color> frozen: dark ? #8fc1ee : #1565c0;

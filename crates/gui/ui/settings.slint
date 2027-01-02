@@ -35,6 +35,20 @@ export struct SwitchRow {
     on: bool,
 }
 
+/// A list of known addresses in the `intelligence` folder.
+export struct IntelRow {
+    file: string,
+    title: string,
+    detail: string,
+    on: bool,
+    /// As in the colour box: 0 red, … 6 grey.
+    color: int,
+    /// Warn of transactions with an address on it.
+    warn: bool,
+    /// A file that cannot be used; `detail` says why.
+    bad: bool,
+}
+
 // A round button holding an icon.
 component IconButton inherits Rectangle {
     in property <string> icon;
@@ -103,6 +117,14 @@ export component SettingsDialog inherits Dialog {
     // The programs that may get what is typed, one per line ("": the
     // system does not tell).
     in property <string> listeners;
+    in property <[IntelRow]> lists;
+    // Where their files are.
+    in property <string> lists-folder;
+    property <string> guide: "https://github.com/gallium-wallet/gallium/blob/main/INTELLIGENCE.md";
+    // Of a list: on, its colour, warn.
+    callback list-changed(int, bool, int, bool);
+    callback look-again();
+    callback copy(string);
     in-out property <int> servers-at-once: 1;
     in-out property <bool> split-addresses;
     in property <string> message;
@@ -156,6 +178,13 @@ export component SettingsDialog inherits Dialog {
                     icon: "M12 3 L19 6 L19 11 C19 16 16 19 12 21 C8 19 5 16 5 11 L5 6 Z";
                     active: root.page == 4;
                     clicked => { root.page = 4; }
+                }
+                NavItem {
+                    text: "Address intelligence";
+                    // A tag.
+                    icon: "M4 4 L12 4 L21 13 L13 21 L4 12 Z M8 8 L8.5 8.5";
+                    active: root.page == 5;
+                    clicked => { root.page = 5; }
                 }
             }
             Rectangle {
@@ -451,6 +480,94 @@ export component SettingsDialog inherits Dialog {
                         Rectangle { height: Theme.s2; }
                         Muted {
                             text: "Whatever a server says is verified: transactions by their txid, input amounts by their parent transactions, spends of your coins by their signatures, confirmations by merkle proofs against proof-of-work headers.";
+                        }
+                    }
+
+                    if root.page == 5: VerticalLayout {
+                        spacing: Theme.s2;
+                        PageTitle { text: "Address intelligence"; }
+                        Muted {
+                            text: "Optional. With lists of known addresses, such as sanctions or exchanges, Gallium marks those addresses in the explorer, in transactions and in the review before you sign. You download a list, or make your own; Gallium itself never fetches or updates one. Every address is looked up on this computer: nobody is asked.";
+                        }
+                        Rectangle { height: Theme.s2; }
+                        CardTitle { text: "Getting lists"; }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: "Read this first";
+                                description: "Where to download lists, where to put them, and how to make your own:\n" + root.guide;
+                                Button {
+                                    text: "Copy link";
+                                    clicked => { root.copy(root.guide); }
+                                }
+                            }
+                            SettingRow {
+                                title: "Folder for the lists";
+                                description: root.lists-folder;
+                                Button {
+                                    text: "Copy path";
+                                    clicked => { root.copy(root.lists-folder); }
+                                }
+                            }
+                        }
+                        Rectangle { height: Theme.s3; }
+                        CardTitle { text: "Your lists"; }
+                        // A card each: one holding them all gets so tall that it was
+                        // drawn wrong (its rounded clip needs a picture of it whole).
+                        for l[i] in root.lists: Card {
+                            SettingRow {
+                                first: true;
+                                dim: !l.on;
+                                title: l.title;
+                                description: l.detail;
+                                if !l.bad: HorizontalLayout {
+                                    spacing: Theme.s3;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 12px;
+                                            height: 12px;
+                                            border-radius: 6px;
+                                            background: l.on ? Theme.mark(l.color + 1) : Theme.faint;
+                                        }
+                                    }
+                                    ComboBox {
+                                        accessible-label: "Colour of " + l.title;
+                                        width: 100px;
+                                        enabled: l.on;
+                                        model: ["Red", "Orange", "Yellow", "Blue", "Purple", "Pink", "Grey"];
+                                        current-index: l.color;
+                                        selected => { root.list-changed(i, l.on, self.current-index, l.warn); }
+                                    }
+                                    Switch {
+                                        accessible-label: "Warn about " + l.title;
+                                        text: "Warn";
+                                        enabled: l.on;
+                                        checked: l.warn;
+                                        toggled => { root.list-changed(i, l.on, l.color, self.checked); }
+                                    }
+                                    Switch {
+                                        accessible-label: "Use " + l.title;
+                                        text: "Use";
+                                        checked: l.on;
+                                        toggled => { root.list-changed(i, self.checked, l.color, l.warn); }
+                                    }
+                                }
+                            }
+                        }
+                        Card {
+                            SettingRow {
+                                first: true;
+                                title: root.lists.length == 0 ? "No lists yet" : "Changed the folder?";
+                                description: "Files put there or taken away are seen when Gallium starts, when Settings opens, or now.";
+                                Button {
+                                    text: "Look again";
+                                    clicked => { root.look-again(); }
+                                }
+                            }
+                        }
+                        Muted {
+                            text: "A warning is shown when you review a payment, and in the transaction's window. It never stops you from sending. Lists can be wrong or out of date, and an address on none of them is not known to be safe. Your own addresses stay green.";
                         }
                     }
 

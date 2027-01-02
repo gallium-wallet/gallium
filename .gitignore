@@ -6,3 +6,8 @@
 /fuzz/artifacts/
 /fuzz/coverage/
 .DS_Store
+
+# Address lists are published for download, not kept here.
+/intelligence/**/*.db
+/intelligence/**/*.db.part
+__pycache__/

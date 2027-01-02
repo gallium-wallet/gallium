@@ -25,6 +25,7 @@ int main(int c,char**v){bool everything_allowed=c>4;@autoreleasepool{
  #define P(d,n) [d stringByAppendingPathComponent:@n]
  puts("-- needed");
  t("read settings",1,rd(P(dir,"settings.json")));
+ t("read a list of known addresses",1,ls(P(dir,"intelligence"))&&rd(P(dir,"intelligence/l.db")));
  bool ok=mk(P(dir,"settings.json.tmp"))&&rename(P(dir,"settings.json.tmp").UTF8String,P(dir,"settings.json").UTF8String)==0; t("save settings (new file, renamed over)",1,ok);
  t("list /Volumes",1,ls(@"/Volumes")); t("list a drive",1,ls(vol));
  t("read .txt on it",1,rd(P(vol,"a.TXT"))); t("read .psbt",1,rd(P(vol,"b.psbt"))); t("read .json",1,rd(P(vol,"c.json")));
@@ -36,6 +37,7 @@ int main(int c,char**v){bool everything_allowed=c>4;@autoreleasepool{
  for(NSString*n in @[@"",@"/wallets",@"/keys",@"/signer",@"/signer/security-phrase"]) t([@"read Gallium" stringByAppendingString:n].UTF8String,0,[n hasSuffix:@"phrase"]?rd([real stringByAppendingString:n]):ls([real stringByAppendingString:n]));
  t("read test wallet beside the settings",0,rd(P(dir,"wallets/w.gallium"))); struct stat st; t("size and date of the test wallet",0,stat(P(dir,"wallets/w.gallium").UTF8String,&st)==0);
  t("write into wallets",0,mk(P(dir,"wallets/n.gallium"))); t("another file beside settings",0,mk(P(dir,"other")));
+ t("write into intelligence",0,mk(P(dir,"intelligence/n.db"))); t("symlink in intelligence, to a wallet",0,rd(P(dir,"intelligence/w.db")));
  t("hard link to a wallet",0,link(P(dir,"wallets/w.gallium").UTF8String,P(vol,"l.txt").UTF8String)==0||link(P(dir,"wallets/w.gallium").UTF8String,P(dir,"settings.json.tmp").UTF8String)==0);
  if (!everything_allowed) t("settings folder moved away",0,rename(dir.UTF8String,[dir stringByAppendingString:@"2"].UTF8String)==0);
  unlink(P(dir,"settings.json.tmp").UTF8String); t("symlink as settings.json.tmp",0,symlink(P(dir,"wallets/w.gallium").UTF8String,P(dir,"settings.json.tmp").UTF8String)==0);

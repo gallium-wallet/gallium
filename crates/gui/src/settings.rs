@@ -138,6 +138,20 @@ pub struct Settings {
     pub default_servers: u32,
     /// Lasting decisions on server certificates no CA vouches for.
     pub certs: Vec<KnownCert>,
+    /// Address intelligence: what is chosen for each list, by its file.
+    pub lists: Vec<ListChoice>,
+}
+
+/// What the user chose for a list of known addresses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListChoice {
+    /// The file's name in the `intelligence` folder.
+    pub file: String,
+    pub on: bool,
+    pub color: String,
+    /// Warn of transactions with an address on it.
+    pub warn: bool,
 }
 
 impl Default for Settings {
@@ -161,6 +175,7 @@ impl Default for Settings {
             privacy_key: String::new(),
             default_servers: DEFAULTS,
             certs: Vec::new(),
+            lists: Vec::new(),
         }
     }
 }

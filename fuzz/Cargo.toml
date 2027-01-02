@@ -16,6 +16,7 @@ libfuzzer-sys = "0.4"
 gallium-core = { path = "../crates/core" }
 gallium-hw-qr = { path = "../crates/hw-qr" }
 gallium-chain = { path = "../crates/chain", features = ["fuzz"] }
+gallium-intel = { path = "../crates/intel", features = ["make"] }
 gallium-pipe = { path = "../crates/pipe" }
 gallium-hw = { path = "../crates/hw" }
 gallium-nfc = { path = "../crates/nfc" }
@@ -41,6 +42,13 @@ name = "seed_corpus"
 path = "src/bin/seed_corpus.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "intel"
+path = "fuzz_targets/intel.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "pipe_signer"

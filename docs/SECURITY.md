@@ -410,6 +410,21 @@ not a risk beyond that of a typical wallet.
   (Trezor THP host key and credential, BitBox02 Noise key) inherit the
   folder's ACL.
 
+### S31 — The app reads lists of known addresses with SQLite, which is C (low)
+
+- **In short**: A list of addresses you got from somebody is opened by the
+  part of Gallium that goes online. A list made to attack SQLite could take
+  that part over; it still has no keys. Without lists nothing is opened.
+- **Source**: `crates/intel/src/lib.rs` (`connect`, `List::open`), run in the
+  app's process.
+- **Issue**: the files come from outside, and SQLite, a large C library
+  outside Rust's memory safety, parses them in the app itself. They are
+  opened read-only, without views, triggers or trusted schemas, and with a
+  limit on work, but not in a process of their own.
+- **Impact**: with a flaw in SQLite, a made-up list could run code as the
+  app, which can do what a compromised app can (`ARCHITECTURE.md` §8). It
+  needs the user to put the file into the folder.
+
 ## Limits of the design
 
 What the trust model accepts (one server can hide transactions, servers

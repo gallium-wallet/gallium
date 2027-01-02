@@ -192,6 +192,8 @@ export component TxDialog inherits Dialog {
     in-out property <bool> details;
     in property <[Field]> fields;
     in property <bool> mixed;
+    // What the user's lists of known addresses warn of.
+    in property <[string]> warnings;
     in property <[FlowCard]> inputs;
     in property <[FlowCard]> outputs;
     in-out property <string> label;
@@ -251,6 +253,12 @@ export component TxDialog inherits Dialog {
         }
         SumBar { sums: root.sums; }
         if root.sums-note != "": Muted { text: root.sums-note; }
+        for w in root.warnings: Text {
+            accessible-live-region: polite;
+            text: "⚠ " + w;
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
         if root.mixed: Text {
             accessible-live-region: polite;
             text: "⚠ This transaction spent coins from several compartments together.";

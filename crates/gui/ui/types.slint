@@ -180,6 +180,10 @@ export struct FlowCard {
     color: color,
     // An address of the wallet, its change included.
     mine: bool,
+    // What the user's lists of known addresses say of it, and its colour for
+    // `Theme.mark` (0: on none).
+    mark: string,
+    mark-tint: int,
     // The one the window was opened for; in the explorer, those connected to
     // another transaction drawn.
     marked: bool,
